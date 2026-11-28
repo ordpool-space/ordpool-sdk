@@ -299,6 +299,14 @@ describe('InscribeMintOrchestrator — the preview names change and tip', () => 
     });
   });
 
+  it('the preview carries the reveal breakdown; its sats add up to the reveal fee', async () => {
+    const p = await previewFor(100_000);
+    const b = p.revealBreakdown;
+    const partSats = b.inscriptions.flatMap((i) => Object.values(i)).reduce((sum, part) => sum + part.feeSats, b.rest.feeSats);
+    expect({ inscriptions: b.inscriptions.length, partSats, bodyBytes: b.inscriptions[0].body.envelopeBytes })
+      .toEqual({ inscriptions: 1, partSats: p.revealFeeSats, bodyBytes: 11 }); // 'hello cat': OP_0 + push of 9 bytes
+  });
+
   it('no tip set: tipSats is null', async () => {
     expect((await previewFor(100_000, content)).tipSats).toBeNull();
   });

@@ -139,6 +139,7 @@ export * from './inscribe/inscription-envelope.js';
 export * from './inscribe/inscription-cbor.js';
 export * from './inscribe/inscription-commit.helper.js';
 export * from './inscribe/inscription-reveal.helper.js';
+export * from './inscribe/reveal-breakdown.js';
 export * from './inscribe/inscription-child-reveal.helper.js';
 export * from './inscribe/inscription-input-adapter.js';
 export * from './inscribe/inscription-fee.helper.js';

@@ -11,6 +11,7 @@ import { buildInscribeCommitPsbt, resolveInscribePostage, type InscribeCommitArg
 import { buildInscriptionEnvelope, type OrdEnvelopeField } from './inscription-envelope.js';
 import { buildInscribeRevealTx, deriveRevealPubkeyXonly } from './inscription-reveal.helper.js';
 import { vsizeWithMaxSignatures } from '../cat21-fee/compute-psbt-vsize.helper.js';
+import { RevealBreakdown, revealBreakdown } from './reveal-breakdown.js';
 
 /**
  * Layer-3 fee simulation for the inscribe commit + reveal pair.
@@ -137,6 +138,8 @@ export interface SimulateInscribeFeesResult {
    * (400,000) is checked against. Not `4 x revealVsize`: vsize rounds up.
    */
   revealWeight: number;
+  /** What each part of each inscription costs in the reveal; the parts sum to the reveal's weight, vsize and fee. */
+  revealBreakdown: RevealBreakdown;
   /**
    * The commit's change output in sats, 0 when the leftover is below the
    * payment address's dust floor and goes to the miners instead
@@ -319,6 +322,7 @@ export function simulateInscribeFees(args: SimulateInscribeFeesArgs): SimulateIn
     combinedVsize: commitVsize + revealVsize,
     commitOutputValueSats,
     commitChangeSats: resolvedCommit.changeSats,
+    revealBreakdown: revealBreakdown(envelope, revealWeight, revealVsize, revealFeeSats),
     fundingRequirementSats: fromFunding + commitFeeSats,
     commitAbsorbedSubDustSats,
   };

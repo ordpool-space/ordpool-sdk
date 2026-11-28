@@ -18,3 +18,5 @@ export {
   type SimulateInscribeFeesResult,
 } from '../inscribe/inscription-fee.helper.js';
 export { simulateBatchInscribeFees } from '../inscribe/inscription-batch.helper.js';
+export * from '../inscribe/reveal-breakdown.js';
+export { MAX_STANDARD_TX_WEIGHT, revealWeightVerdict, type RevealWeightVerdict } from '../inscribe/inscription-reveal.helper.js';

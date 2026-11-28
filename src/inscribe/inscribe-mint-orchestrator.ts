@@ -35,6 +35,7 @@ import {
 import { OrdEnvelopeField } from './inscription-envelope.js';
 import { SimulateInscribeFeesArgs, SimulateInscribeFeesResult, simulateInscribeFees } from './inscription-fee.helper.js';
 import { assertRevealWithinStandardWeight, RevealWeightVerdict, revealWeightVerdict } from './inscription-reveal.helper.js';
+import { RevealBreakdown } from './reveal-breakdown.js';
 import type { InscriptionPropertiesInput } from './inscription-properties.js';
 import { synthesizeEnvelopeFields, type CreateInscribeTransactionsArgs } from './inscription.service.helper.js';
 import { prepareInscribeFundingInput } from './inscription-input-adapter.js';
@@ -207,6 +208,8 @@ export interface InscribePreview {
   absorbedSubDustSats: number;
   /** The tip output, or `null` when there is none. */
   tipSats: number | null;
+  /** What each part of each inscription costs in the reveal, in bytes, weight, vbytes and sats. */
+  revealBreakdown: RevealBreakdown;
 }
 
 /**
@@ -1493,6 +1496,7 @@ function previewOf(sim: SimulateInscribeFeesResult, content: InscribeContent, wa
     changeSats: sim.commitChangeSats > 0 ? sim.commitChangeSats : null,
     absorbedSubDustSats: sim.commitAbsorbedSubDustSats,
     tipSats: content.tip !== undefined && content.tip.value > 0 ? content.tip.value : null,
+    revealBreakdown: sim.revealBreakdown,
   };
 }
 
