@@ -41,7 +41,7 @@ const SELLER_CAT_SCRIPT = btc.p2tr(hex.decode(SELLER_XONLY), undefined, btc.NETW
 const ASSET_COIN: CoreFundingUtxo = { txid: 'b'.repeat(64), vout: 1, value: 400_000 };
 const ASSET_DETAIL: UtxoAssetDetail = { inscriptionIds: ['y'.repeat(64) + 'i0'], runeNames: [], catIds: [], cats: [], catSat: null, rareSat: null };
 /** The coin the user confirmed, which has left the wallet by execute time. */
-const GONE_PIN: CoreFundingUtxo = { txid: 'a'.repeat(64), vout: 0, value: 300_000 };
+const GONE_PIN: CoreFundingUtxo = { txid: '0123456789abcdef'.repeat(4), vout: 0, value: 300_000 };
 /** Present and clean, but covers no action at 10 sat/vB. */
 const TIGHT_PIN: CoreFundingUtxo = { txid: 'e'.repeat(64), vout: 0, value: 600 };
 
@@ -221,7 +221,7 @@ describe('FundingSelectionChangedError as data', () => {
     expect(json).toEqual({
       name: 'FundingSelectionChangedError',
       code: 'funding-selection-changed',
-      message: `The selected funding UTXO ${GONE_PIN.txid}:0 is no longer available. Confirm a funding UTXO again.`,
+      message: 'The selected funding UTXO 012345...cdef:0 is no longer available. Confirm a funding UTXO again.',
       droppedSelection: dropped,
       recommendation: expectedRecommendation,
     });

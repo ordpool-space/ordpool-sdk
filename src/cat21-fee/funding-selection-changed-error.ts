@@ -12,10 +12,15 @@
  * signed and carries what a new confirmation needs: which pick was dropped and
  * why, and the fresh recommendation with every candidate.
  *
+ * The message names the coin by its shortened outpoint, as running text does
+ * on every surface; the full txid and vout are in `droppedSelection`, for a
+ * tooltip, a link or an agent.
+ *
  * Every field is plain JSON, so the error crosses an MCP bridge or a
  * `postMessage` boundary through `toJSON()` with nothing lost.
  */
 
+import { shortenId } from '../format/mempool-format.js';
 import { describeFundingPick, type DroppedSelection } from '../cat21-core/select-funding.js';
 import { AnnotatedFundingUtxo, FundingRecommendation } from './funding-safety.js';
 import type { FundingBlockedCoin } from './funding-blocked-error.js';
@@ -64,7 +69,7 @@ export class FundingSelectionChangedError extends Error {
 
   constructor(droppedSelection: DroppedSelection, rec: FundingRecommendation<AnnotatedFundingUtxo>) {
     super(
-      `The selected funding UTXO ${droppedSelection.txid}:${droppedSelection.vout} ${DROP_REASON_TEXT[droppedSelection.reason]}. Confirm a funding UTXO again.`,
+      `The selected funding UTXO ${shortenId(`${droppedSelection.txid}:${droppedSelection.vout}`)} ${DROP_REASON_TEXT[droppedSelection.reason]}. Confirm a funding UTXO again.`,
     );
     this.name = 'FundingSelectionChangedError';
     this.droppedSelection = { ...droppedSelection };

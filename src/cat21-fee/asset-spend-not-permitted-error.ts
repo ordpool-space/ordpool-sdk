@@ -9,10 +9,14 @@
  * facts the person would have been shown: the coin it would have spent, what
  * the scan named on it, and every candidate.
  *
+ * The message names the coin by its shortened outpoint; the full txid and
+ * vout are in `coin`, for a tooltip, a link or an agent.
+ *
  * Every field is plain JSON, so the error crosses an MCP bridge or a
  * `postMessage` boundary through `toJSON()` with nothing lost.
  */
 
+import { shortenId } from '../format/mempool-format.js';
 import { AnnotatedFundingUtxo, FundingRecommendation } from './funding-safety.js';
 import type { FundingBlockedCoin } from './funding-blocked-error.js';
 import { toFundingCoinJson } from './funding-coin-json.js';
@@ -57,7 +61,7 @@ export class AssetSpendNotPermittedError extends Error {
 
   constructor(coin: AnnotatedFundingUtxo, rec: FundingRecommendation<AnnotatedFundingUtxo>) {
     super(
-      `The funding UTXO ${coin.txid}:${coin.vout} carries assets, and this caller may not spend an asset coin. ` +
+      `The funding UTXO ${shortenId(`${coin.txid}:${coin.vout}`)} carries assets, and this caller may not spend an asset coin. ` +
         'Nothing was signed.',
     );
     this.name = 'AssetSpendNotPermittedError';

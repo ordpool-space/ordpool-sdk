@@ -41,7 +41,7 @@ const ORDINALS_ADDR = btc.p2tr(hex.decode(ORDINALS_XONLY), undefined, btc.NETWOR
 const SELLER_CAT_SCRIPT = btc.p2tr(hex.decode(SELLER_XONLY), undefined, btc.NETWORK).script;
 
 /** The only coin, covering every action at 10 sat/vB and carrying a named inscription. */
-const ASSET_COIN: CoreFundingUtxo = { txid: 'b'.repeat(64), vout: 1, value: 400_000 };
+const ASSET_COIN: CoreFundingUtxo = { txid: 'fedcba9876543210'.repeat(4), vout: 1, value: 400_000 };
 const ASSET_DETAIL: UtxoAssetDetail = { inscriptionIds: ['y'.repeat(64) + 'i0'], runeNames: [], catIds: [], cats: [], catSat: null, rareSat: null };
 const CLEAN_COIN: CoreFundingUtxo = { txid: 'c'.repeat(64), vout: 0, value: 400_000 };
 
@@ -169,7 +169,7 @@ describe.each(FLOWS.map((f) => [f.name, f] as const))('%s under assetSpend', (_n
     expect(json).toEqual({
       name: 'AssetSpendNotPermittedError',
       code: 'asset-spend-not-permitted',
-      message: `The funding UTXO ${ASSET_COIN.txid}:1 carries assets, and this caller may not spend an asset coin. Nothing was signed.`,
+      message: 'The funding UTXO fedcba...3210:1 carries assets, and this caller may not spend an asset coin. Nothing was signed.',
       coin,
       recommendation: { status: 'asset-notice', recommended: coin, candidates: [coin] },
     });
