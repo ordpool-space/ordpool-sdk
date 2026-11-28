@@ -451,3 +451,55 @@ describe('validateInscribeOperation — contentEncoding', () => {
     if (!result.ok) expect(result.reason).toBe('content-encoding-invalid');
   });
 });
+
+describe('validateInscribeOperation — inscribe_batch', () => {
+  const bytes = (n: number) => new Uint8Array(n).fill(0x61);
+  const batch = (inscriptions: Array<{ body: Uint8Array; contentType?: string }>, config: InscribeOperationGateConfig = mainnetConfig) =>
+    validateInscribeOperation({
+      config,
+      operation: { kind: 'inscribe_batch', intent: { recipient: MAINNET_TAPROOT, feeRate: 1.5, inscriptions } },
+    });
+
+  it('accepts entries that together are exactly 350,000 bytes, and reports the total', () => {
+    const result = batch([{ body: bytes(200_000), contentType: 'image/png' }, { body: bytes(150_000), contentType: 'IMAGE/PNG' }]);
+    if (!result.ok || result.resources.kind !== 'inscribe_batch') throw new Error(JSON.stringify(result));
+    expect({
+      totalContentBytes: result.resources.totalContentBytes,
+      contentTypes: result.resources.inscriptions.map((e) => e.contentType),
+    }).toEqual({ totalContentBytes: 350_000, contentTypes: ['image/png', 'image/png'] });
+  });
+
+  it('refuses one byte more in total, each entry being within its own cap', () => {
+    expect(batch([{ body: bytes(200_000) }, { body: bytes(150_001) }]))
+      .toEqual({ ok: false, reason: 'batch-content-too-large', detail: 'total=350001 cap=350000' });
+  });
+
+  it('a configured batch cap replaces the default', () => {
+    expect(batch([{ body: bytes(600) }, { body: bytes(500) }], { ...mainnetConfig, maxBatchContentBytes: 1_000 }))
+      .toEqual({ ok: false, reason: 'batch-content-too-large', detail: 'total=1100 cap=1000' });
+  });
+
+  it('checks every entry like a single inscription and names the entry that fails', () => {
+    const config = { ...mainnetConfig, blockedContentTypes: ['application/javascript'] };
+    expect(batch([{ body: bytes(1), contentType: 'text/plain' }, { body: bytes(1), contentType: 'application/javascript' }], config))
+      .toEqual({ ok: false, reason: 'content-type-blocked', detail: 'inscriptions[1]: application/javascript' });
+    expect(batch([{ body: bytes(10) }, { body: bytes(11) }], { ...mainnetConfig, maxContentBytes: 10 }))
+      .toEqual({ ok: false, reason: 'content-too-large', detail: 'inscriptions[1]: body=11 cap=10' });
+    expect(batch([{ body: 'text' as unknown as Uint8Array }]))
+      .toEqual({ ok: false, reason: 'content-not-bytes', detail: 'inscriptions[0]: "string"' });
+  });
+
+  it('refuses an empty batch and one that is not a list', () => {
+    expect(batch([])).toEqual({ ok: false, reason: 'batch-empty' });
+    expect(batch('x' as unknown as [])).toEqual({ ok: false, reason: 'batch-not-an-array', detail: '"string"' });
+  });
+
+  it('holds the recipient and fee-rate rules of a single inscription', () => {
+    const op = (recipient: string, feeRate: number) => validateInscribeOperation({
+      config: { ...mainnetConfig, ownPaymentAddress: MAINNET_TAPROOT },
+      operation: { kind: 'inscribe_batch', intent: { recipient, feeRate, inscriptions: [{ body: bytes(1) }] } },
+    });
+    expect([op(MAINNET_TAPROOT, 1.5), op('bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4', 0.09)].map((r) => (r.ok ? 'ok' : r.reason)))
+      .toEqual(['self-send', 'fee-rate-below-min-relay']);
+  });
+});

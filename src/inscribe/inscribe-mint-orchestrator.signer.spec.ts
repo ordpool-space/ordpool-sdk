@@ -180,3 +180,36 @@ describe('InscribeMintOrchestrator — a batch with parents announces both signa
       .toEqual({ state: 'error', errorMessage: 'User rejected request' });
   });
 });
+
+// Many small files stay far under the 350 KB batch cap in bytes, yet each
+// inscription adds a P2TR output at four weight units per byte: the reveal
+// crosses Core's MAX_STANDARD_TX_WEIGHT. The snapshot says so before any
+// click, the cost grid stays empty, and mint() signs nothing.
+describe('InscribeMintOrchestrator — a batch too heavy to relay', () => {
+  beforeEach(() => mockInscribeBatchAndBroadcast.mockReset());
+
+  it('reports reveal-too-heavy in the snapshot, offers no coin, and mint() never reaches the signer', async () => {
+    const o = new InscribeMintOrchestrator(deps({ getUtxos: async () => [coin(50_000_000)] }));
+    await o.setWallet(wallet);
+    o.setBatch({
+      mode: 'separate-outputs',
+      inscriptions: Array.from({ length: 3_000 }, (_, i) => ({
+        source: { kind: 'file' as const, body: new TextEncoder().encode(String(i % 10)), contentType: 'text/plain' },
+      })),
+    });
+    o.setFeeRate(1);
+    const s = await waitFor(o, (snap) => snap.userMessage !== null);
+    expect({
+      userMessage: s.userMessage,
+      simulations: s.simulations.length,
+      resolvedFundingUtxo: s.resolvedFundingUtxo,
+    }).toEqual({
+      userMessage: 'This inscription is too large for Bitcoin nodes to pass on (over 400,000 weight units). Use a smaller file, or compress it.',
+      simulations: 0,
+      resolvedFundingUtxo: null,
+    });
+
+    const outcome = await o.mint().then(() => 'minted', () => 'refused');
+    expect({ outcome, signerCalls: mockInscribeBatchAndBroadcast.mock.calls.length }).toEqual({ outcome: 'refused', signerCalls: 0 });
+  });
+});

@@ -569,7 +569,7 @@ export function planInscribeCommit(
   args: InscribeFundingArgs,
   assembly: Omit<InscribeAssembly, 'ephemeralPrivKey'> & {
     /** Measure the reveal for a given commit output; default the single-input reveal. */
-    measureRevealVsize?: SimulateInscribeFeesArgs['measureRevealVsize'];
+    measureReveal?: SimulateInscribeFeesArgs['measureReveal'];
   },
 ): InscribeCommitPlan {
   if (args.feeRatePerVbyte <= 0) {
@@ -641,7 +641,7 @@ export function planInscribeCommit(
       postageSats: assembly.postageSats,
       envelopeScript: envelope,
       inscriptionOutputs: assembly.inscriptionOutputs,
-      measureRevealVsize: assembly.measureRevealVsize,
+      measureReveal: assembly.measureReveal,
       fundingInput: simulationFundingInput,
       senderChangeAddress: args.paymentAddress,
       recipientAddress: assembly.recipientAddress,

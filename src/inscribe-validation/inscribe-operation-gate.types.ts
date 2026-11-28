@@ -84,8 +84,32 @@ export interface InscribeIntent {
  * discriminated union so a future variant (RBF-the-reveal, etc.)
  * can land without rewriting the caller-side dispatch.
  */
+/** One inscription of a batch: its body and how it is labelled. */
+export interface InscribeBatchEntry {
+  /** Body bytes, capped per entry at `maxContentBytes`. */
+  body: Uint8Array;
+  /** MIME type, checked against the same allow- and blocklist as a single inscription. */
+  contentType?: string;
+  /** Optional body-encoding hint (`'gzip'` or `'br'`). */
+  contentEncoding?: InscriptionContentEncoding;
+}
+
+/**
+ * A batch: several inscriptions in one commit and one reveal, all to one
+ * recipient. The bodies together are capped at `maxBatchContentBytes`.
+ */
+export interface InscribeBatchIntent {
+  recipient: string;
+  /** sat/vB target (applied identically to commit + reveal). */
+  feeRate: number;
+  inscriptions: ReadonlyArray<InscribeBatchEntry>;
+  /** Optional reveal-tx tip output, validated like a single inscription's. */
+  tip?: { address: string; value: number };
+}
+
 export type InscribeOperation =
-  | { kind: 'inscribe'; intent: InscribeIntent };
+  | { kind: 'inscribe'; intent: InscribeIntent }
+  | { kind: 'inscribe_batch'; intent: InscribeBatchIntent };
 
 /* ──────────────────────────  Config shape  ────────────────────────── */
 
@@ -117,6 +141,12 @@ export interface InscribeOperationGateConfig {
    * Larger bodies are a Phase-3 Slipstream concern.
    */
   maxContentBytes?: number;
+
+  /**
+   * Maximum size of all bodies of a batch together, in bytes. Default
+   * `DEFAULT_MAX_BATCH_CONTENT_BYTES` (350_000).
+   */
+  maxBatchContentBytes?: number;
 
   /**
    * Positive content-type allowlist (exact case-insensitive match).
@@ -201,7 +231,12 @@ export type InscribeGateRejectReason =
   | 'parent-malformed'
 
   // Content encoding
-  | 'content-encoding-invalid';
+  | 'content-encoding-invalid'
+
+  // Batch
+  | 'batch-not-an-array'
+  | 'batch-empty'
+  | 'batch-content-too-large';
 
 export type InscribeGateResources = {
   kind: 'inscribe';
@@ -224,6 +259,20 @@ export type InscribeGateResources = {
   contentEncoding?: InscriptionContentEncoding;
 };
 
+export type InscribeBatchGateResources = {
+  kind: 'inscribe_batch';
+  recipientScript: Uint8Array;
+  /** Each entry's validated bytes, normalised contentType and encoding, in input order. */
+  inscriptions: ReadonlyArray<{
+    contentBytes: Uint8Array;
+    contentType: string | undefined;
+    contentEncoding: InscriptionContentEncoding | undefined;
+  }>;
+  /** The sum of all body lengths, as checked against the batch cap. */
+  totalContentBytes: number;
+  tip?: { address: string; tipScript: Uint8Array; tipValueSats: number };
+};
+
 export type InscribeOperationGateResult =
-  | { ok: true; resources: InscribeGateResources }
+  | { ok: true; resources: InscribeGateResources | InscribeBatchGateResources }
   | { ok: false; reason: InscribeGateRejectReason; detail?: string };

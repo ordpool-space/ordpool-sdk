@@ -140,6 +140,29 @@ describe('simulateBatchInscribeFees', () => {
     expect(preview.walletInputCount).toBe(0);
   });
 
+  // Many small files: far under the 350 KB batch cap in bytes, yet each
+  // inscription adds a 43-byte P2TR output at four weight units per byte, so
+  // the reveal crosses Core's MAX_STANDARD_TX_WEIGHT (400,000) anyway.
+  const MANY_SMALL = Array.from({ length: 3_000 }, (_, i) => ({ body: enc(String(i % 10)), contentType: 'text/plain' }));
+  const heavy = { inscriptions: MANY_SMALL, feeRatePerVbyte: 1, paymentOutput: { txid: 'd'.repeat(64), vout: 0, value: 50_000_000, status: { confirmed: true } } };
+  const codeOf = (fn: () => unknown): string | null => {
+    try { fn(); return null; } catch (e) { return (e as { code?: string }).code ?? String(e); }
+  };
+
+  it('many small files over the standard weight: the preview refuses them like the build does', () => {
+    expect(MANY_SMALL.reduce((n, e) => n + e.body.length, 0)).toBe(3_000);
+    expect({
+      preview: codeOf(() => previewOf(heavy)),
+      build: codeOf(() => createBatchInscribeTransactions(base(heavy))),
+    }).toEqual({ preview: 'reveal-too-heavy', build: 'reveal-too-heavy' });
+  });
+
+  it('with noLimit the preview prices the same batch and reports its weight over the limit', () => {
+    const preview = previewOf({ ...heavy, noLimit: true });
+    expect(preview.revealWeight).toBeGreaterThan(400_000);
+    expect(preview.revealWeight).toBe(createBatchInscribeTransactions(base({ ...heavy, noLimit: true })).fees.revealWeight);
+  });
+
   it('more inscriptions cost more reveal', () => {
     const one = previewOf({ inscriptions: [{ body: enc('one'), contentType: 'text/plain' }] });
     const three = previewOf({});

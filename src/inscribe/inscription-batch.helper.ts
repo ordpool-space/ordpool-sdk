@@ -322,16 +322,19 @@ function batchWithWalletInputsPlan(args: CreateBatchChildInscribeTransactionsArg
     tip: args.tip,
     network: args.network,
   });
-  /** The reveal vsize for a commit output, wallet inputs included, at zero fee. */
-  const measureRevealVsize: NonNullable<SimulateInscribeFeesArgs['measureRevealVsize']> = (commit) => childReveal({
-    txid: '0'.repeat(64),
-    vout: 0,
-    outputScript: commit.outputScript,
-    taproot: commit.taproot,
-    outputValueSats: commitPostageSats + tipValueSats,
-  }, new Uint8Array(32).fill(0x42)).revealVsize;
+  /** The reveal vsize and weight for a commit output, wallet inputs included, at zero fee. */
+  const measureReveal: NonNullable<SimulateInscribeFeesArgs['measureReveal']> = (commit) => {
+    const { revealVsize, revealWeight } = childReveal({
+      txid: '0'.repeat(64),
+      vout: 0,
+      outputScript: commit.outputScript,
+      taproot: commit.taproot,
+      outputValueSats: commitPostageSats + tipValueSats,
+    }, new Uint8Array(32).fill(0x42));
+    return { revealVsize, revealWeight };
+  };
 
-  return { layout, satpointInputs, commitPostageSats, childReveal, measureRevealVsize };
+  return { layout, satpointInputs, commitPostageSats, childReveal, measureReveal };
 }
 
 /**
@@ -354,7 +357,7 @@ export function simulateBatchInscribeFees(
         layout,
         satpointInputs: [] as ReadonlyArray<ChildRevealParent['utxo']>,
         commitPostageSats: undefined as number | undefined,
-        measureRevealVsize: undefined as SimulateInscribeFeesArgs['measureRevealVsize'],
+        measureReveal: undefined as SimulateInscribeFeesArgs['measureReveal'],
       };
     })();
   const fees = simulateInscribeFees({
@@ -364,13 +367,16 @@ export function simulateBatchInscribeFees(
     envelopeScript: plan.layout.envelope,
     inscriptionOutputs: plan.layout.inscriptionOutputs,
     commitPostageSats: plan.commitPostageSats,
-    measureRevealVsize: plan.measureRevealVsize,
+    measureReveal: plan.measureReveal,
     recipientAddress: args.recipientAddress,
     satOffset: args.satOffset,
     tip: args.tip,
     walletType: args.walletType,
     network: args.network,
   });
+  // The build refuses a reveal over Core's standard weight; so does the
+  // preview, so a batch that cannot be sent never shows as affordable.
+  assertRevealWithinStandardWeight(fees.revealWeight, args.noLimit);
   return {
     ...fees,
     inscriptions: plan.layout.locations,
@@ -381,14 +387,14 @@ export function simulateBatchInscribeFees(
 export function createBatchChildInscribeTransactions(
   args: CreateBatchChildInscribeTransactionsArgs,
 ): CreateBatchChildInscribeTransactionsResult {
-  const { layout, satpointInputs, commitPostageSats, childReveal, measureRevealVsize } =
+  const { layout, satpointInputs, commitPostageSats, childReveal, measureReveal } =
     batchWithWalletInputsPlan(args);
   const plan = planInscribeCommit(args, {
     envelope: layout.envelope,
     ephemeralPubkeyXonly: layout.ephemeralPubkeyXonly,
     inscriptionOutputs: layout.inscriptionOutputs,
     commitPostageSats,
-    measureRevealVsize,
+    measureReveal,
   });
   const commitDust = getMinimumUtxoSize(plan.commit.commitAddress);
   if (plan.commit.commitOutputValueSats < commitDust) {

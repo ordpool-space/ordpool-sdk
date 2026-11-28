@@ -62,14 +62,14 @@ export interface SimulateInscribeFeesArgs {
    */
   inscriptionOutputs?: ReadonlyArray<{ address: string; value: number }>;
   /**
-   * Measure the reveal's vsize for a commit output, instead of building the
-   * single-input reveal. A reveal that also spends parent inscriptions
-   * passes its own builder's measurement here.
+   * Measure the reveal's vsize and weight for a commit output, instead of
+   * building the single-input reveal. A reveal that also spends parent
+   * inscriptions passes its own builder's measurement here.
    */
-  measureRevealVsize?: (commit: {
+  measureReveal?: (commit: {
     outputScript: Uint8Array;
     taproot: InscribeCommitResult['taproot'];
-  }) => number;
+  }) => { revealVsize: number; revealWeight: number };
   /** MIME type encoded into the envelope. */
   contentType?: string;
   /** Optional extra envelope fields (parent, metaprotocol, metadata...). */
@@ -132,6 +132,11 @@ export interface SimulateInscribeFeesResult {
   commitVsize: number;
   /** Reveal vsize (deterministic given the envelope). */
   revealVsize: number;
+  /**
+   * Reveal weight in weight units, the number Core's `MAX_STANDARD_TX_WEIGHT`
+   * (400,000) is checked against. Not `4 x revealVsize`: vsize rounds up.
+   */
+  revealWeight: number;
   /** commitVsize + revealVsize. Useful for package-feerate math. */
   combinedVsize: number;
   /**
@@ -219,8 +224,8 @@ export function simulateInscribeFees(args: SimulateInscribeFeesArgs): SimulateIn
   // The reveal's vsize is deterministic given the envelope and outputs. The
   // placeholder commit (zero fees) supplies the taptree it spends; the reveal
   // is measured at zero fee and the fee computed separately.
-  const revealVsize = args.measureRevealVsize !== undefined
-    ? args.measureRevealVsize({ outputScript: placeholderCommit.commitOutputScript, taproot: placeholderCommit.taproot })
+  const { revealVsize, revealWeight } = args.measureReveal !== undefined
+    ? args.measureReveal({ outputScript: placeholderCommit.commitOutputScript, taproot: placeholderCommit.taproot })
     : buildInscribeRevealTx({
       commitTxid: '0'.repeat(64),
       commitVout: 0,
@@ -242,7 +247,7 @@ export function simulateInscribeFees(args: SimulateInscribeFeesArgs): SimulateIn
       inscriptionOutputs: args.inscriptionOutputs,
       tip: args.tip,
       network: args.network,
-    }).revealVsize;
+    });
   // Rounded up, so the pre-signed reveal never pays below the chosen rate or
   // the node's minimum relay fee.
   const revealFeeSats = feeSatsAtRate(revealVsize, args.feeRatePerVbyte);
@@ -304,6 +309,7 @@ export function simulateInscribeFees(args: SimulateInscribeFeesArgs): SimulateIn
     totalFeeSats: commitFeeSats + revealFeeSats,
     commitVsize,
     revealVsize,
+    revealWeight,
     combinedVsize: commitVsize + revealVsize,
     commitOutputValueSats,
     fundingRequirementSats: fromFunding + commitFeeSats,

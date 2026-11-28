@@ -17,6 +17,9 @@ import { Network, toScureNetwork } from '../network.js';
 import {
   InscribeGateRejectReason,
   InscribeGateResources,
+  InscribeBatchEntry,
+  InscribeBatchGateResources,
+  InscribeBatchIntent,
   InscribeIntent,
   InscribeOperation,
   InscribeOperationGateConfig,
@@ -41,9 +44,11 @@ export function validateInscribeOperation(args: {
   switch (operation.kind) {
     case 'inscribe':
       return validateInscribe(operation.intent, config);
+    case 'inscribe_batch':
+      return validateInscribeBatch(operation.intent, config);
     default: {
-      const _exhaust: never = operation.kind;
-      return reject('unsupported-operation-kind', safeStringify(_exhaust));
+      const _exhaust: never = operation;
+      return reject('unsupported-operation-kind', safeStringify((_exhaust as { kind?: unknown }).kind));
     }
   }
 }
@@ -55,64 +60,20 @@ function validateInscribe(
   config: InscribeOperationGateConfig,
 ): InscribeOperationGateResult {
   // Recipient.
-  const recipient = validateAddress(intent.recipient, config);
+  const recipient = validateRecipient(intent.recipient, config);
   if (recipient.ok === false) return recipient.result;
-
-  const targetNet = toScureNetwork(config.network);
-  if (config.allowedRecipients && config.allowedRecipients.length > 0) {
-    if (!allowlistContainsAddress(intent.recipient, config.allowedRecipients, targetNet)) {
-      return reject('recipient-not-allowed', intent.recipient);
-    }
-  }
-  if (
-    config.ownPaymentAddress &&
-    addressesEquivalent(intent.recipient, config.ownPaymentAddress, targetNet)
-  ) {
-    return reject('self-send', intent.recipient);
-  }
 
   // Fee rate.
   const fee = validateFeeRate(intent.feeRate, config);
   if (fee.ok === false) return fee.result;
 
-  // Content body.
-  if (!ArrayBuffer.isView(intent.body) || intent.body.constructor.name !== 'Uint8Array') {
-    return reject('content-not-bytes', safeStringify(typeof intent.body));
-  }
-  const cap = config.maxContentBytes ?? DEFAULT_MAX_CONTENT_BYTES;
-  if (intent.body.length > cap) {
-    return reject('content-too-large', `body=${intent.body.length} cap=${cap}`);
-  }
-
-  // Content type — optional, validated when present.
-  let normalisedContentType: string | undefined;
-  if (intent.contentType !== undefined) {
-    if (typeof intent.contentType !== 'string') {
-      return reject('content-type-not-string', safeStringify(typeof intent.contentType));
-    }
-    normalisedContentType = intent.contentType.toLowerCase().trim();
-    // Defensive blocklist runs FIRST. A misconfigured allowlist that
-    // accidentally permits `application/javascript` (a JS XSS vector
-    // inside inscribed HTML) still loses to the blocklist.
-    if (config.blockedContentTypes && config.blockedContentTypes.length > 0) {
-      if (config.blockedContentTypes.some(s => s.toLowerCase().trim() === normalisedContentType)) {
-        return reject('content-type-blocked', intent.contentType);
-      }
-    }
-    if (config.allowedContentTypes && config.allowedContentTypes.length > 0) {
-      if (!config.allowedContentTypes.some(s => s.toLowerCase().trim() === normalisedContentType)) {
-        return reject('content-type-not-allowed', intent.contentType);
-      }
-    }
-  }
+  // Content body, type and encoding.
+  const content = validateContent(intent, config, '');
+  if (content.ok === false) return content.result;
 
   // Tip — optional, validated when present.
-  let tipResource: { address: string; tipScript: Uint8Array; tipValueSats: number } | undefined;
-  if (intent.tip !== undefined) {
-    const tipResult = validateTip(intent.tip, config);
-    if (tipResult.ok === false) return tipResult.result;
-    tipResource = tipResult.resource;
-  }
+  const tip = validateTip(intent.tip, config);
+  if (tip.ok === false) return tip.result;
 
   // Note — optional, validated when present.
   let noteBytes: Uint8Array | undefined;
@@ -138,33 +99,155 @@ function validateInscribe(
     }
   }
 
+  return success({
+    kind: 'inscribe',
+    recipientScript: recipient.script,
+    contentBytes: content.resource.contentBytes,
+    contentType: content.resource.contentType,
+    tip: tip.resource,
+    noteBytes,
+    parentBytes,
+    contentEncoding: content.resource.contentEncoding,
+  });
+}
+
+/**
+ * A batch: one commit and one reveal carrying every inscription. Each entry
+ * passes the same content checks as a single inscription, and all bodies
+ * together stay within `maxBatchContentBytes`, because they share one reveal.
+ */
+function validateInscribeBatch(
+  intent: InscribeBatchIntent,
+  config: InscribeOperationGateConfig,
+): InscribeOperationGateResult {
+  const recipient = validateRecipient(intent.recipient, config);
+  if (recipient.ok === false) return recipient.result;
+
+  const fee = validateFeeRate(intent.feeRate, config);
+  if (fee.ok === false) return fee.result;
+
+  if (!Array.isArray(intent.inscriptions)) {
+    return reject('batch-not-an-array', safeStringify(typeof intent.inscriptions));
+  }
+  if (intent.inscriptions.length === 0) {
+    return reject('batch-empty');
+  }
+  const inscriptions: ContentResource[] = [];
+  for (const [i, entry] of intent.inscriptions.entries()) {
+    if (!isObject(entry)) return reject('intent-not-an-object', `inscriptions[${i}]`);
+    const content = validateContent(entry as unknown as InscribeBatchEntry, config, `inscriptions[${i}]: `);
+    if (content.ok === false) return content.result;
+    inscriptions.push(content.resource);
+  }
+  const totalContentBytes = inscriptions.reduce((sum, e) => sum + e.contentBytes.length, 0);
+  const batchCap = config.maxBatchContentBytes ?? DEFAULT_MAX_BATCH_CONTENT_BYTES;
+  if (totalContentBytes > batchCap) {
+    return reject('batch-content-too-large', `total=${totalContentBytes} cap=${batchCap}`);
+  }
+
+  const tip = validateTip(intent.tip, config);
+  if (tip.ok === false) return tip.result;
+
+  return success({
+    kind: 'inscribe_batch',
+    recipientScript: recipient.script,
+    inscriptions,
+    totalContentBytes,
+    tip: tip.resource,
+  });
+}
+
+/** The recipient: a well-formed address on the network, on the allowlist when one is set, not a self-send. */
+function validateRecipient(
+  address: unknown,
+  config: InscribeOperationGateConfig,
+): HelperResult<{ script: Uint8Array }> {
+  const recipient = validateAddress(address, config);
+  if (recipient.ok === false) return recipient;
+  const value = address as string;
+  const targetNet = toScureNetwork(config.network);
+  if (config.allowedRecipients && config.allowedRecipients.length > 0) {
+    if (!allowlistContainsAddress(value, config.allowedRecipients, targetNet)) {
+      return { ok: false, result: reject('recipient-not-allowed', value) };
+    }
+  }
+  if (config.ownPaymentAddress && addressesEquivalent(value, config.ownPaymentAddress, targetNet)) {
+    return { ok: false, result: reject('self-send', value) };
+  }
+  return recipient;
+}
+
+/** The validated content of one inscription. */
+interface ContentResource {
+  contentBytes: Uint8Array;
+  contentType: string | undefined;
+  contentEncoding: InscriptionContentEncoding | undefined;
+}
+
+/**
+ * Body bytes, size cap, content type and encoding of one inscription.
+ * `at` prefixes the rejection detail (`inscriptions[2]: `) so a batch names
+ * the entry that failed; empty for a single inscription.
+ */
+function validateContent(
+  entry: { body: unknown; contentType?: unknown; contentEncoding?: unknown },
+  config: InscribeOperationGateConfig,
+  at: string,
+): HelperResult<{ resource: ContentResource }> {
+  // Content body.
+  if (!ArrayBuffer.isView(entry.body) || entry.body.constructor.name !== 'Uint8Array') {
+    return { ok: false, result: reject('content-not-bytes', `${at}${safeStringify(typeof entry.body)}`) };
+  }
+  const body = entry.body as Uint8Array;
+  const cap = config.maxContentBytes ?? DEFAULT_MAX_CONTENT_BYTES;
+  if (body.length > cap) {
+    return { ok: false, result: reject('content-too-large', `${at}body=${body.length} cap=${cap}`) };
+  }
+
+  // Content type — optional, validated when present.
+  let normalisedContentType: string | undefined;
+  if (entry.contentType !== undefined) {
+    if (typeof entry.contentType !== 'string') {
+      return { ok: false, result: reject('content-type-not-string', `${at}${safeStringify(typeof entry.contentType)}`) };
+    }
+    normalisedContentType = entry.contentType.toLowerCase().trim();
+    // Defensive blocklist runs FIRST. A misconfigured allowlist that
+    // accidentally permits `application/javascript` (a JS XSS vector
+    // inside inscribed HTML) still loses to the blocklist.
+    if (config.blockedContentTypes && config.blockedContentTypes.length > 0) {
+      if (config.blockedContentTypes.some(s => s.toLowerCase().trim() === normalisedContentType)) {
+        return { ok: false, result: reject('content-type-blocked', `${at}${entry.contentType}`) };
+      }
+    }
+    if (config.allowedContentTypes && config.allowedContentTypes.length > 0) {
+      if (!config.allowedContentTypes.some(s => s.toLowerCase().trim() === normalisedContentType)) {
+        return { ok: false, result: reject('content-type-not-allowed', `${at}${entry.contentType}`) };
+      }
+    }
+  }
+
   // Content encoding — 'gzip' or 'br'. This is the untrusted-input
   // boundary (agent mode), so validate against the runtime allowlist
   // even though the typed surface narrows it.
   let contentEncoding: InscriptionContentEncoding | undefined;
-  if (intent.contentEncoding !== undefined) {
-    if (!INSCRIPTION_CONTENT_ENCODINGS.includes(intent.contentEncoding)) {
-      return reject('content-encoding-invalid', safeStringify(intent.contentEncoding));
+  if (entry.contentEncoding !== undefined) {
+    const encoding = entry.contentEncoding as InscriptionContentEncoding;
+    if (!INSCRIPTION_CONTENT_ENCODINGS.includes(encoding)) {
+      return { ok: false, result: reject('content-encoding-invalid', `${at}${safeStringify(entry.contentEncoding)}`) };
     }
-    contentEncoding = intent.contentEncoding;
+    contentEncoding = encoding;
   }
 
-  return success({
-    kind: 'inscribe',
-    recipientScript: recipient.script,
-    contentBytes: intent.body,
-    contentType: normalisedContentType,
-    tip: tipResource,
-    noteBytes,
-    parentBytes,
-    contentEncoding,
-  });
+  return {
+    ok: true,
+    resource: { contentBytes: body, contentType: normalisedContentType, contentEncoding },
+  };
 }
 
 /**
  * Validate the optional reveal-tx tip output.
  *
- * A tip is either absent OR fully valid — no partial passes. `value=0`
+ * A tip is either absent (`undefined`, no resource) OR fully valid, no partial passes. `value=0`
  * is allowed as a no-op (matches the reveal builder's zero-skip
  * sentinel); the resource is only produced when `value > 0`.
  */
@@ -172,6 +255,7 @@ function validateTip(
   tip: unknown,
   config: InscribeOperationGateConfig,
 ): HelperResult<{ resource: { address: string; tipScript: Uint8Array; tipValueSats: number } | undefined }> {
+  if (tip === undefined) return { ok: true, resource: undefined };
   if (!isObject(tip)) {
     return { ok: false, result: reject('tip-not-an-object', safeStringify(typeof tip)) };
   }
@@ -238,6 +322,16 @@ const DEFAULT_MAX_NOTE_BYTES = 128;
  * cap. Override via `config.maxContentBytes`.
  */
 const DEFAULT_MAX_CONTENT_BYTES = 350_000;
+
+/**
+ * Default cap on the bodies of all inscriptions in a batch together, in
+ * bytes: 350 KB, the maintainer's decision for ordpool (2026-11-28), because a
+ * batch's files share one reveal. Necessary, not sufficient: each inscription
+ * also adds a non-witness output at four weight units per byte, so the reveal
+ * weight is checked against MAX_STANDARD_TX_WEIGHT when it is simulated and
+ * built. Override via `config.maxBatchContentBytes`.
+ */
+export const DEFAULT_MAX_BATCH_CONTENT_BYTES = 350_000;
 
 /* ──────────────────────────  Helpers  ────────────────────────── */
 
@@ -323,6 +417,6 @@ function reject(
   return { ok: false, reason, detail };
 }
 
-function success(resources: InscribeGateResources): InscribeOperationGateResult {
+function success(resources: InscribeGateResources | InscribeBatchGateResources): InscribeOperationGateResult {
   return { ok: true, resources };
 }
