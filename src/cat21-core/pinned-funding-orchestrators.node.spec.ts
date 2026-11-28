@@ -269,7 +269,9 @@ describe('an execute call that races the recompute after a new pin', () => {
       json: {
         name: 'FundingPreviewStaleError',
         code: 'funding-preview-stale',
-        message: 'The funding preview is still being updated for the selected UTXO. Try again in a moment.',
+        // The pin is set in the same tick as the call, so the refusal names that.
+        message: 'The funding preview is still being updated for the selected UTXO. Try again in a moment.'
+          + ' An input changed in the same tick as this call: do not call a setter between the click and the execute method; gate the action on previewUpToDate instead.',
         selected: { txid: OTHER.txid, vout: 0 },
       },
       prompts: [],
