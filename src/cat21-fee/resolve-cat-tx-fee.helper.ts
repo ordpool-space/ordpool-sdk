@@ -25,6 +25,8 @@
  * pass-2 simulation (whose `finalFeeSats` is the realised fee, sub-dust absorb
  * included), or `null` when even the whole budget can't meet the rate.
  */
+
+import { feeSatsAtRate } from './fee-sats.js';
 export interface CatTxFeeSimulation {
   vsize: number;
   /** Realised miner fee for this build = requested fee + any absorbed sub-dust change. */
@@ -61,18 +63,18 @@ export function resolveCatTxFee<T extends CatTxFeeSimulation>(
   // With-change form: fee 0 keeps the leftover maximal, so a change output is
   // present and we measure the larger of the two possible sizes.
   const withChange = simulate(0);
-  const withChangeFee = Math.ceil(withChange.vsize * rate);
+  const withChangeFee = feeSatsAtRate(withChange.vsize, rate);
   if (withChangeFee <= budget) {
     // Affordable. Settle at that fee; if the leftover now falls below dust the
     // builder drops the change output and folds it into `finalFeeSats`.
     const settled = simulate(withChangeFee);
-    if (Math.ceil(settled.vsize * rate) <= budget) return settled;
+    if (feeSatsAtRate(settled.vsize, rate) <= budget) return settled;
   }
 
   // With-change doesn't fit the budget. Spend the whole budget as fee (no change
   // output; always a valid build for a covered coin) and accept iff that clears
   // the requested rate for the no-change size.
   const noChange = simulate(budget);
-  if (budget >= Math.ceil(noChange.vsize * rate)) return noChange;
+  if (budget >= feeSatsAtRate(noChange.vsize, rate)) return noChange;
   return null;
 }

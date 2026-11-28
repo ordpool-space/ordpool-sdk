@@ -139,8 +139,9 @@ export function estimateTaprootVbytes(
  * ord's fee for `vsize` vbytes at `feeRatePerVb`: the product rounded to the
  * nearest sat, halves away from zero (cat21-ord src/fee_rate.rs,
  * `FeeRate::fee`: `(self.0 * vsize as f64).round()`). At a fractional fee rate
- * this can be a sat below the rounded-up value, and ord's reveal and commit
- * output amounts follow it.
+ * this can be a sat below the rounded-up value. This is the ord model for the
+ * parity proofs; every transaction the SDK builds pays `feeSatsAtRate`, which
+ * rounds up as Bitcoin Core does when it checks the minimum relay fee.
  */
 export function ordFeeSats(vsize: number, feeRatePerVb: number): number {
   // Math.round rounds halves up, which for a positive product is Rust's

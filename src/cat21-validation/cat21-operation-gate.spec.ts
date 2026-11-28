@@ -207,12 +207,22 @@ describe('validateCat21Operation — mint fee-rate rejections', () => {
     expect(result).toMatchObject({ ok: false, reason: 'fee-rate-not-finite-number' });
   });
 
-  it('rejects a non-integer feeRate as fee-rate-not-integer', () => {
+  // Fractional rates are what a fee estimator recommends (0.85, 1.83, 3.51);
+  // 0.1 is Bitcoin Core's minimum relay fee since v29.1.
+  it.each([0.1, 0.85, 1.5, 1.501, 3.51])('accepts the fractional feeRate %s', (rate: number) => {
     const result = validateCat21Operation({
       config: mainnetConfig,
-      operation: { kind: 'mint', intent: mintIntent({ feeRate: 1.5 }) },
+      operation: { kind: 'mint', intent: mintIntent({ feeRate: rate }) },
     });
-    expect(result).toMatchObject({ ok: false, reason: 'fee-rate-not-integer' });
+    expect(result).toMatchObject({ ok: true, resources: { kind: 'mint' } });
+  });
+
+  it.each([0.09, Number.MIN_VALUE])('rejects %s, below the minimum relay fee, as fee-rate-below-min-relay', (rate: number) => {
+    const result = validateCat21Operation({
+      config: mainnetConfig,
+      operation: { kind: 'mint', intent: mintIntent({ feeRate: rate }) },
+    });
+    expect(result).toEqual({ ok: false, reason: 'fee-rate-below-min-relay', detail: `${rate} < 0.1` });
   });
 
   it('rejects zero feeRate as fee-rate-not-positive', () => {

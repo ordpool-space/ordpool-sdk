@@ -39,7 +39,7 @@ import {
   type SimulateInscribeFeesArgs,
   type SimulateInscribeFeesResult,
 } from './inscription-fee.helper.js';
-import { ordFeeSats } from '../cat21-fee/ord-coin-select.js';
+import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 import { resolveCatTxFee } from '../cat21-fee/resolve-cat-tx-fee.helper.js';
 import {
   buildChildInscribeRevealTx,
@@ -957,7 +957,7 @@ export function createChildInscribeTransactions(
       network: args.network,
     });
     revealVsize = simChildReveal.revealVsize;
-    revealFeeSats = ordFeeSats(revealVsize, args.feeRatePerVbyte);
+    revealFeeSats = feeSatsAtRate(revealVsize, args.feeRatePerVbyte);
 
     // Commit fee via the guess-free two-topology resolver (revealFeeReserve =
     // the CHILD reveal fee). No vB seed; no-change/absorb fallback so a coin

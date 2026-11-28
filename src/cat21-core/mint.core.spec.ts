@@ -101,6 +101,22 @@ describe('mint.core — simulateMint', () => {
     expect(sim.feeSats).toBeGreaterThan(0);
   });
 
+  // Fee-estimator rates are fractional (0.85, 1.83, 3.51); 0.1 is Core's
+  // minimum relay fee. The fee in sats is whole and never below vsize x rate,
+  // so the effective rate never drops under the chosen one.
+  it.each([0.1, 0.85, 1.5, 1.501, 3.51])('a fractional rate %s => a whole fee at or above vsize x rate', async (rate) => {
+    const clean = coin('c', 100_000);
+    const sim = await simulateMint(params({ feeRatePerVbyte: rate }), { utxos: utxosPort([clean]), scan: scanPort() });
+    if (sim.vsize === null || sim.feeSats === null) throw new Error(`no measurement: ${sim.status}`);
+    const milli = Math.round(rate * 1000);
+    expect({
+      status: sim.status,
+      whole: Number.isInteger(sim.feeSats),
+      coversRate: sim.feeSats * 1000 >= milli * sim.vsize,
+      underOneSatOver: sim.feeSats * 1000 - milli * sim.vsize < 1000,
+    }).toEqual({ status: 'ready', whole: true, coversRate: true, underOneSatOver: true });
+  });
+
   it('EXPERT-REQUIRED: only an asset coin covers', async () => {
     const asset = coin('d', 100_000);
     const sim = await simulateMint(params(), { utxos: utxosPort([asset]), scan: scanPort({ [op(asset)]: 'has-assets' }) });

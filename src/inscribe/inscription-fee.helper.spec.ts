@@ -45,6 +45,31 @@ function makeRecipientP2tr() {
 
 describe('simulateInscribeFees', () => {
 
+  // A fractional rate: commit and reveal fees are whole and never below
+  // vsize x rate. The reveal is pre-signed, so a reveal fee rounded down at
+  // 0.1 sat/vB is refused by Core (EvaluateFeeUp) after the commit is out.
+  it.each([0.1, 0.85, 1.5, 1.501, 3.51])('at %s sat/vB both fees are whole and cover vsize x rate', (rate) => {
+    const { fundingAddress, fundingInput } = makeFundingUtxo(100_000);
+    const r = simulateInscribeFees({
+      feeRatePerVbyte: rate,
+      body: new TextEncoder().encode('fractional'),
+      contentType: 'text/plain',
+      fundingInput,
+      senderChangeAddress: fundingAddress,
+      recipientAddress: makeRecipientP2tr().address!,
+      ephemeralPubkeyXonly: schnorr.getPublicKey(RECIPIENT_PRIV),
+      network: NETWORK,
+    });
+    const milli = Math.round(rate * 1000);
+    expect({
+      commitWhole: Number.isInteger(r.commitFeeSats),
+      revealWhole: Number.isInteger(r.revealFeeSats),
+      commitCovers: r.commitFeeSats * 1000 >= milli * r.commitVsize,
+      revealCovers: r.revealFeeSats * 1000 >= milli * r.revealVsize,
+      revealUnderOneSatOver: r.revealFeeSats * 1000 - milli * r.revealVsize < 1000,
+    }).toEqual({ commitWhole: true, revealWhole: true, commitCovers: true, revealCovers: true, revealUnderOneSatOver: true });
+  });
+
   it('returns commit_fee + reveal_fee = total at a fixed fee rate', () => {
     const { fundingInput, fundingAddress } = makeFundingUtxo(100_000);
     const result = simulateInscribeFees({

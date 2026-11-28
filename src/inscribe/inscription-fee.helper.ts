@@ -2,7 +2,7 @@ import * as btc from '@scure/btc-signer';
 import { schnorr } from '@noble/curves/secp256k1';
 
 import { getDummyKeypair } from '../cat21-fee/dummy-keypair.js';
-import { ordFeeSats } from '../cat21-fee/ord-coin-select.js';
+import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 import { resolveCatTxFee } from '../cat21-fee/resolve-cat-tx-fee.helper.js';
 import { Network, toScureNetwork } from '../network.js';
 import type { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
@@ -243,9 +243,9 @@ export function simulateInscribeFees(args: SimulateInscribeFeesArgs): SimulateIn
       tip: args.tip,
       network: args.network,
     }).revealVsize;
-  // ord's rounding (FeeRate::fee), so the commit output matches ord's at
-  // fractional fee rates too.
-  const revealFeeSats = ordFeeSats(revealVsize, args.feeRatePerVbyte);
+  // Rounded up, so the pre-signed reveal never pays below the chosen rate or
+  // the node's minimum relay fee.
+  const revealFeeSats = feeSatsAtRate(revealVsize, args.feeRatePerVbyte);
 
   // ---- Step 2: commit fee (revealFeeReserve = revealFeeSats). ----
   // The funding coin covers the commit output (cat postage + reveal-fee reserve

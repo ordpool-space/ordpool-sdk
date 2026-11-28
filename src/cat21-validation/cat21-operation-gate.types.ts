@@ -231,7 +231,7 @@ export type Cat21GateRejectReason =
   // Fee rate
   | 'fee-rate-not-finite-number'
   | 'fee-rate-not-positive'
-  | 'fee-rate-not-integer'
+  | 'fee-rate-below-min-relay'
   | 'fee-rate-above-cap'
 
   // Tip value

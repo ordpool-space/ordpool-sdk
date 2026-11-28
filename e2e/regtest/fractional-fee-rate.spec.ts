@@ -1,0 +1,145 @@
+/**
+ * Fractional fee rates against bitcoind v30.2, end to end.
+ *
+ * A fee estimator recommends rates such as 0.85, 1.83 or 3.51 sat/vB, and
+ * Bitcoin Core relays down to 0.1 sat/vB. The SDK rounds every fee in sats up
+ * (`feeSatsAtRate`), because Core computes the fee it requires with
+ * `EvaluateFeeUp`: a fee rounded to the nearest sat can land under the minimum
+ * relay fee at 0.1 sat/vB, and for an inscribe that would be the pre-signed
+ * reveal, refused after the commit is out.
+ *
+ * Each case broadcasts for real and asserts what the node holds: the tx is in
+ * the mempool, and the fee it pays is at least vsize x rate in whole sats, by
+ * the node's own vsize.
+ */
+
+import { describe, expect, it, beforeAll } from '@jest/globals';
+import { secp256k1, schnorr } from '@noble/curves/secp256k1';
+import { base58, base64 } from '@scure/base';
+import * as btc from '@scure/btc-signer';
+
+import { executeMint } from '../../src/cat21-core/mint.core';
+import { BroadcastPort, ContentScanPort, SignPort, UtxosPort } from '../../src/cat21-core/ports';
+import { broadcastCommitAndReveal, esploraInscribeTransport } from '../../src/inscribe/inscribe-package-broadcast';
+import { createInscribeTransactions } from '../../src/inscribe/inscription.service.helper';
+import { Network, toScureNetwork } from '../../src/network';
+import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
+import {
+  ELECTRS_URL,
+  fundCommonSats,
+  fundUninscribed,
+  getFundedAccount,
+  getUtxos,
+  mineBlocks,
+  postTx,
+  rpc,
+  waitForElectrsSync,
+} from './regtest-helpers';
+
+const net = Network.Regtest;
+const scure = toScureNetwork(net);
+
+/** What the node's mempool says about a tx: its vsize and the fee it pays, in sats. */
+function mempoolEntry(txid: string): { vsize: number; feeSats: number } {
+  const e = JSON.parse(rpc('getmempoolentry', txid)) as { vsize: number; fees: { base: number } };
+  return { vsize: e.vsize, feeSats: Math.round(e.fees.base * 1e8) };
+}
+
+/** The fee is at least vsize x rate, compared in millisats so no float enters. */
+function coversRate(entry: { vsize: number; feeSats: number }, rate: number): boolean {
+  return entry.feeSats * 1000 >= Math.round(rate * 1000) * entry.vsize;
+}
+
+/** Regtest WIF to the raw 32-byte private key (version byte 0xef, compressed). */
+function wifToPrivateKey(wif: string): Uint8Array {
+  return base58.decode(wif).slice(1, 33);
+}
+
+describe('fractional fee rates on regtest (bitcoind v30.2)', () => {
+  beforeAll(async () => {
+    const tip = mineBlocks(1);
+    await waitForElectrsSync(tip);
+  });
+
+  describe.each([1.5, 0.1])('mint at %s sat/vB', (rate) => {
+    it('executeMint broadcasts, the node accepts it, and the fee covers the rate', async () => {
+      const priv = wifToPrivateKey(getFundedAccount().wif);
+      const pub = secp256k1.getPublicKey(priv, true);
+      // A fresh payment key per case, so the two cases never share a coin.
+      const payPriv = secp256k1.utils.randomPrivateKey();
+      const payPub = secp256k1.getPublicKey(payPriv, true);
+      const paymentAddress = btc.p2wpkh(payPub, scure).address!;
+      const ordinalsAddress = btc.p2tr(pub.subarray(1, 33), undefined, scure, true).address!;
+      await fundCommonSats(paymentAddress, 0.01);
+
+      const utxos: UtxosPort = {
+        spendableUtxos: async (addr) => (await getUtxos(addr)).map((u) => ({ txid: u.txid, vout: u.vout, value: u.value })),
+      };
+      const scan: ContentScanPort = { classify: async () => 'clean' };
+      const sign: SignPort = {
+        sign: async (psbt, indexes) => {
+          const tx = btc.Transaction.fromPSBT(psbt);
+          const idxs = indexes === 'all' ? Array.from({ length: tx.inputsLength }, (_, i) => i) : indexes;
+          for (const i of idxs) tx.signIdx(payPriv, i, [btc.SigHash.ALL]);
+          tx.finalize();
+          return { hex: tx.hex, weight: tx.weight };
+        },
+      };
+      const broadcast: BroadcastPort = { broadcast: async (hex) => ({ txid: await postTx(hex), channel: 'mempool' }) };
+
+      const out = await executeMint(
+        {
+          walletType: KnownOrdinalWalletType.cat21wallet,
+          network: net,
+          paymentPublicKey: payPub,
+          paymentAddress,
+          recipientAddress: ordinalsAddress,
+          feeRatePerVbyte: rate,
+        },
+        { utxos, scan, sign, broadcast },
+        { assetSpend: 'after-notice' },
+      );
+
+      const entry = mempoolEntry(out.txid);
+      expect({ txid: out.txid, covers: coversRate(entry, rate) }).toEqual({ txid: out.txid, covers: true });
+      const tip = mineBlocks(1);
+      await waitForElectrsSync(tip);
+    });
+  });
+
+  describe.each([1.5, 0.1])('inscribe at %s sat/vB', (rate) => {
+    it('commit and reveal go out as a package, the node accepts both, and each fee covers the rate', async () => {
+      const f = await fundUninscribed();
+      const built = createInscribeTransactions({
+        paymentOutput: { ...f.utxo, status: { confirmed: true } },
+        paymentPublicKey: f.fundingPubkey,
+        paymentAddress: f.fundingAddr,
+        recipientAddress: btc.p2tr(schnorr.getPublicKey(schnorr.utils.randomPrivateKey()), undefined, scure, true).address!,
+        body: new TextEncoder().encode(`fractional fee rate ${rate}`),
+        contentType: 'text/plain;charset=utf-8',
+        feeRatePerVbyte: rate,
+        network: net,
+      });
+      const processed = JSON.parse(rpc(
+        '-rpcwallet=ordpool-e2e', '-named', 'walletprocesspsbt',
+        `psbt=${base64.encode(built.commitPsbt)}`, 'sign=true', 'finalize=true',
+      )) as { complete: boolean; hex: string };
+      expect(processed.complete).toBe(true);
+
+      await broadcastCommitAndReveal(esploraInscribeTransport([ELECTRS_URL]), {
+        commitHex: processed.hex,
+        revealHex: built.revealHex,
+        commitTxId: built.commitTxid,
+        revealTxId: built.revealTxid,
+        commitAddress: built.commitAddress,
+        ephemeral: built.ephemeral,
+      });
+
+      const commit = mempoolEntry(built.commitTxid);
+      const reveal = mempoolEntry(built.revealTxid);
+      expect({ commit: coversRate(commit, rate), reveal: coversRate(reveal, rate) }).toEqual({ commit: true, reveal: true });
+      const tip = mineBlocks(1);
+      await waitForElectrsSync(tip);
+    });
+  });
+});

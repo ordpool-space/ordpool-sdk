@@ -124,6 +124,22 @@ describe('validateInscribeOperation — inscribe recipient + fee-rate rejections
     if (!result.ok) expect(result.reason).toBe('fee-rate-not-positive');
   });
 
+  it.each([0.1, 0.85, 1.5, 1.501, 3.51])('accepts the fractional feeRate %s', (rate: number) => {
+    const result = validateInscribeOperation({
+      config: mainnetConfig,
+      operation: { kind: 'inscribe', intent: inscribeIntent({ feeRate: rate }) },
+    });
+    expect(result.ok).toBe(true);
+  });
+
+  it.each([0.09, Number.MIN_VALUE])('rejects %s, below the minimum relay fee, as fee-rate-below-min-relay', (rate: number) => {
+    const result = validateInscribeOperation({
+      config: mainnetConfig,
+      operation: { kind: 'inscribe', intent: inscribeIntent({ feeRate: rate }) },
+    });
+    expect(result).toEqual({ ok: false, reason: 'fee-rate-below-min-relay', detail: `${rate} < 0.1` });
+  });
+
   it('rejects feeRate above maxFeeRatePerVbyte cap', () => {
     const result = validateInscribeOperation({
       config: { ...mainnetConfig, maxFeeRatePerVbyte: 100 },

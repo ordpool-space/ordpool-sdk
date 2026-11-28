@@ -24,6 +24,7 @@ import {
   UtxosPort,
 } from './ports.js';
 import { DroppedSelection, describeFundingPick, FundingPinContent, selectFunding } from './select-funding.js';
+import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 
 
 /**
@@ -233,7 +234,7 @@ async function planOffer(
     };
   }
   const noChangeVsize = offerVsize(buildOffer(params, largest, feeBudget(largest.value), true));
-  const target = params.priceSats + params.targetCat.value + Math.ceil(noChangeVsize * params.feeRatePerVbyte);
+  const target = params.priceSats + params.targetCat.value + feeSatsAtRate(noChangeVsize, params.feeRatePerVbyte);
   // Preferred (change-headroom) target: a coin >= this leaves an above-dust
   // change at the requested rate, so the realised fee-rate lands on the typed
   // rate instead of a sub-dust leftover being absorbed into the fee. Delta over
@@ -246,8 +247,8 @@ async function planOffer(
   const withChangeVsize = offerVsize(buildOffer(params, largest, 0, true));
   const preferredTarget =
     target +
-    Math.ceil(withChangeVsize * params.feeRatePerVbyte) -
-    Math.ceil(noChangeVsize * params.feeRatePerVbyte) +
+    feeSatsAtRate(withChangeVsize, params.feeRatePerVbyte) -
+    feeSatsAtRate(noChangeVsize, params.feeRatePerVbyte) +
     changeDustFloor(params.paymentAddress);
   const recommendation = await selectFunding(utxos, target, ports.scan, preferredTarget, params.fundingTopology);
   // Per-coin cost for the picker, on every status: the surface that renders a

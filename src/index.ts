@@ -75,6 +75,7 @@ export * from './cat21-mint/sat-rarity.helper.js';
 // --- cat21 fee simulation + coin selection (Layer 3, shared) ---
 export * from './cat21-fee/coin-selection.helper.js';
 export * from './cat21-fee/dummy-keypair.js';
+export * from './cat21-fee/fee-sats.js';
 export * from './cat21-fee/min-relay-fee.js';
 export * from './cat21-fee/ord-coin-select.js';
 export * from './cat21-fee/funding-safety.js';

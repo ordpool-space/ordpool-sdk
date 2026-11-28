@@ -29,6 +29,7 @@ import {
   UtxosPort,
 } from './ports.js';
 import { DroppedSelection, describeFundingPick, FundingPinContent, selectFunding } from './select-funding.js';
+import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 
 
 /**
@@ -217,7 +218,7 @@ async function planMint(
     };
   }
   const noChangeVsize = measureVsize(buildMint(params, largest, largest.value - fixedOutputs, true));
-  const target = fixedOutputs + Math.ceil(noChangeVsize * params.feeRatePerVbyte);
+  const target = fixedOutputs + feeSatsAtRate(noChangeVsize, params.feeRatePerVbyte);
   // Preferred (change-headroom) target: cat postage + tip + the WITH-CHANGE
   // miner fee + a dust floor. A coin >= this leaves an above-dust change at the
   // requested rate, so the realised fee-rate lands on the typed rate instead of
@@ -234,7 +235,7 @@ async function planMint(
   const withChangeVsize = measureVsize(buildMint(params, largest, 0, true));
   const preferredTarget =
     fixedOutputs +
-    Math.ceil(withChangeVsize * params.feeRatePerVbyte) +
+    feeSatsAtRate(withChangeVsize, params.feeRatePerVbyte) +
     changeDustFloor(params.paymentAddress);
 
   const recommendation = await selectFunding(utxos, target, ports.scan, preferredTarget, params.fundingTopology);

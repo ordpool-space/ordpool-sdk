@@ -16,6 +16,7 @@ import { base64, hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
 import { addressesEquivalent, allowlistContainsAddress } from '../cat21-script/address-format.js';
+import { BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE } from '../cat21-fee/min-relay-fee.js';
 import { Network, toScureNetwork } from '../network.js';
 
 import type {
@@ -334,11 +335,17 @@ function validateFeeRate(
   if (typeof feeRate !== 'number' || !Number.isFinite(feeRate)) {
     return { ok: false, result: reject('fee-rate-not-finite-number', safeStringify(feeRate)) };
   }
-  if (!Number.isInteger(feeRate)) {
-    return { ok: false, result: reject('fee-rate-not-integer', safeStringify(feeRate)) };
-  }
   if (feeRate <= 0) {
     return { ok: false, result: reject('fee-rate-not-positive', safeStringify(feeRate)) };
+  }
+  // A fractional rate is valid (0.85, 1.501 sat/vB); every builder rounds the
+  // fee in sats up (`feeSatsAtRate`). Below the minimum relay fee no node
+  // relays the transaction.
+  if (feeRate < BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE) {
+    return {
+      ok: false,
+      result: reject('fee-rate-below-min-relay', `${safeStringify(feeRate)} < ${BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE}`),
+    };
   }
   if (config.maxFeeRatePerVbyte != null && feeRate > config.maxFeeRatePerVbyte) {
     return {

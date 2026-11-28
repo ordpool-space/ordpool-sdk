@@ -30,6 +30,7 @@ import {
   UtxosPort,
 } from './ports.js';
 import { DroppedSelection, describeFundingPick, FundingPinContent, selectFunding } from './select-funding.js';
+import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 
 
 /**
@@ -233,7 +234,7 @@ async function planTransfer(
     };
   }
   const noChangeVsize = measureVsize(buildTransfer(params, largest, feeBudget(largest.value), true));
-  const target = Math.ceil(noChangeVsize * params.feeRatePerVbyte);
+  const target = feeSatsAtRate(noChangeVsize, params.feeRatePerVbyte);
   // Preferred (change-headroom) target: a coin >= this leaves an above-dust
   // change at the requested rate, so the realised fee-rate lands on the typed
   // rate instead of a sub-dust leftover being absorbed into the fee. Expressed
@@ -243,8 +244,8 @@ async function planTransfer(
   const withChangeVsize = measureVsize(buildTransfer(params, largest, 0, true));
   const preferredTarget =
     target +
-    Math.ceil(withChangeVsize * params.feeRatePerVbyte) -
-    Math.ceil(noChangeVsize * params.feeRatePerVbyte) +
+    feeSatsAtRate(withChangeVsize, params.feeRatePerVbyte) -
+    feeSatsAtRate(noChangeVsize, params.feeRatePerVbyte) +
     changeDustFloor(params.paymentAddress);
   const recommendation = await selectFunding(utxos, target, ports.scan, preferredTarget, params.fundingTopology);
   // Per-coin cost for the picker, on every status: the surface that renders a
