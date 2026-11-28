@@ -307,12 +307,12 @@ describe('InscribeMintOrchestrator: the person-facing failure text', () => {
     expect(s.userMessage).not.toContain('padding input');
   });
 
-  it('a failure with no person-facing wording repeats the developer one, so a screen needs no fallback', async () => {
+  it('a coin load that fails gets the shared coins-unavailable sentence, the developer text kept', async () => {
     const o = new InscribeMintOrchestrator({ ...deps, getUtxos: async () => { throw new Error('electrs down'); } });
     await o.setWallet(wallet);
     const s = o.getSnapshot();
     expect(s.errorMessage).toBe('Failed to load UTXOs: electrs down');
-    expect(s.userMessage).toBe(s.errorMessage);
+    expect(s.userMessage).toBe('The coins in your wallet could not be loaded. Check your connection and reload the page.');
   });
 
   it('clears with the error it belongs to', async () => {

@@ -121,6 +121,16 @@ describe('InscribeMintOrchestrator — sign + broadcast (inscribeAndBroadcast mo
     });
   });
 
+  it('a failure with no person-facing wording repeats the developer one, so a screen needs no fallback', async () => {
+    mockInscribeAndBroadcast.mockReturnValue(throwError(() => new Error('reveal broadcast failed')));
+    const o = new InscribeMintOrchestrator(deps());
+    await ready(o);
+    await expect(o.mint()).rejects.toThrow('reveal broadcast failed');
+    const s = o.getSnapshot();
+    expect({ errorMessage: s.errorMessage, userMessage: s.userMessage, failureCode: s.failureCode })
+      .toEqual({ errorMessage: 'reveal broadcast failed', userMessage: 'reveal broadcast failed', failureCode: null });
+  });
+
   it('mint() failure: inscribeAndBroadcast rejects -> state error', async () => {
     mockInscribeAndBroadcast.mockReturnValue(throwError(() => new Error('reveal broadcast failed')));
     const o = new InscribeMintOrchestrator(deps());

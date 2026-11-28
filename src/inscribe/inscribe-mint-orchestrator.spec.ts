@@ -158,6 +158,33 @@ describe('InscribeMintOrchestrator (framework-agnostic)', () => {
     expect(o.getSnapshot().simulations).toEqual([]);
   });
 
+  // The same sentence the cat21 orchestrators give for this failure; the raw
+  // request text stays in errorMessage for agents.
+  it('getUtxos rejection => coins-unavailable, the shared sentence, the raw text kept', async () => {
+    const o = new InscribeMintOrchestrator(
+      deps({ getUtxos: async () => { throw new TypeError('Failed to fetch'); } }),
+    );
+    await o.setWallet(wallet);
+    const s = o.getSnapshot();
+    expect({ failureCode: s.failureCode, userMessage: s.userMessage, errorMessage: s.errorMessage }).toEqual({
+      failureCode: 'coins-unavailable',
+      userMessage: 'The coins in your wallet could not be loaded. Check your connection and reload the page.',
+      errorMessage: 'Failed to load UTXOs: Failed to fetch',
+    });
+  });
+
+  it('a later failure without a code clears coins-unavailable', async () => {
+    let fail = true;
+    const o = new InscribeMintOrchestrator(
+      deps({ getUtxos: async () => { if (fail) throw new TypeError('Failed to fetch'); return []; } }),
+    );
+    await o.setWallet(wallet);
+    expect(o.getSnapshot().failureCode).toBe('coins-unavailable');
+    fail = false;
+    o.reset();
+    expect(o.getSnapshot().failureCode).toBeNull();
+  });
+
   it('reset() clears the simulation grid + funding recommendation, not just feeRate', async () => {
     const o = new InscribeMintOrchestrator(deps());
     await o.setWallet(wallet);

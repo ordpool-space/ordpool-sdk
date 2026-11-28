@@ -36,6 +36,7 @@ import { OrdEnvelopeField } from './inscription-envelope.js';
 import { SimulateInscribeFeesArgs, SimulateInscribeFeesResult, simulateInscribeFees } from './inscription-fee.helper.js';
 import { assertRevealWithinStandardWeight, RevealWeightVerdict, revealWeightVerdict } from './inscription-reveal.helper.js';
 import { RevealBreakdown } from './reveal-breakdown.js';
+import { TxFailureCode, coinsUnavailableFailure } from '../cat21-broadcast/tx-failure-message.js';
 import type { InscriptionPropertiesInput } from './inscription-properties.js';
 import { synthesizeEnvelopeFields, type CreateInscribeTransactionsArgs } from './inscription.service.helper.js';
 import { prepareInscribeFundingInput } from './inscription-input-adapter.js';
@@ -373,6 +374,12 @@ export interface InscribeSnapshot {
    * screen can show this and never need a fallback.
    */
   userMessage: string | null;
+  /**
+   * `'coins-unavailable'` when the wallet's coins could not be loaded, the same
+   * code and sentence the cat21 orchestrators give for it; `null` for every
+   * other failure, whose kind `userMessage` already words.
+   */
+  failureCode: TxFailureCode | null;
   successResult: InscribeAndBroadcastResult | null;
   /** Non-null while the wallet is being asked to sign; see `InscribeSigningStep`. */
   signing: InscribeSigningStep | null;
@@ -548,6 +555,7 @@ export class InscribeMintOrchestrator {
     droppedSelection: null,
     errorMessage: null,
     userMessage: null,
+    failureCode: null,
     successResult: null,
     signing: null,
     compression: null,
@@ -653,8 +661,7 @@ export class InscribeMintOrchestrator {
     } catch (err) {
       this.utxos = [];
       this.utxosRead = false;
-      const message = `Failed to load UTXOs: ${errorMessage(err)}`;
-      this.patch({ state: 'error', errorMessage: message, userMessage: message });
+      this.patch({ state: 'error', ...coinsUnavailableFailure(`Failed to load UTXOs: ${errorMessage(err)}`) });
       return;
     }
     await this.recompute();
@@ -1439,8 +1446,9 @@ export class InscribeMintOrchestrator {
     this.patch(next);
   }
 
+  /** Every write goes through here; a failure written without a code clears the previous one. */
   private patch(next: Partial<InscribeSnapshot>): void {
-    this.store.patch(next);
+    this.store.patch('errorMessage' in next && !('failureCode' in next) ? { ...next, failureCode: null } : next);
   }
 }
 
