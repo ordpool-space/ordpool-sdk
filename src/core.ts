@@ -179,6 +179,7 @@ export * from './cat21-offer/cat21-accept-offer-orchestrator.js';
 // --- CAT-21 broadcast (mempool / Slipstream dispatcher) ---
 export * from './cat21-broadcast/broadcast.helper.js';
 export * from './cat21-broadcast/slipstream.helper.js';
+export * from './cat21-broadcast/tx-failure-message.js';
 
 // --- CAT-21 share (canonical CatOutpoint type + permalink query
 //     builders/parsers for ask, buy, accept-offer, transfer — single

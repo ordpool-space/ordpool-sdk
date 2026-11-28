@@ -116,6 +116,7 @@ export * from './cat21-transfer/cat21-transfer-orchestrator.js';
 // --- cat21 broadcast (mempool / Slipstream dispatcher + Slipstream client) ---
 export * from './cat21-broadcast/broadcast.helper.js';
 export * from './cat21-broadcast/slipstream.helper.js';
+export * from './cat21-broadcast/tx-failure-message.js';
 
 // --- cat21 share (canonical CatOutpoint type + permalink query
 //     builders/parsers — single source of truth for URL params and

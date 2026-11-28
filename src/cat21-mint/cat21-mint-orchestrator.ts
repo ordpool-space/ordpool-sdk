@@ -28,6 +28,7 @@ import { SimulateTransactionResult, TxnOutput } from './cat21.service.types.js';
 import { dedupeUtxosByOutpoint } from '../cat21-core/dedupe-utxos.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
+import { TxFailureSnapshotFields, txFailureFields } from '../cat21-broadcast/tx-failure-message.js';
 
 /**
  * High-level mint API. Plain class, no signals. The SDK owns this
@@ -100,7 +101,7 @@ export interface MintOrchestratorDeps {
 }
 
 /** Everything a consumer template needs, emitted on every state change. */
-export interface MintSnapshot {
+export interface MintSnapshot extends TxFailureSnapshotFields {
   state: MintOrchestratorState;
   feeRate: number | null;
   /**
@@ -158,7 +159,6 @@ export interface MintSnapshot {
    * different coin than the one they chose.
    */
   droppedSelection: DroppedSelection | null;
-  errorMessage: string | null;
   successTxId: string | null;
 }
 
@@ -193,6 +193,8 @@ export class Cat21MintOrchestrator {
     resolvedFundingStatus: 'scanning',
     droppedSelection: null,
     errorMessage: null,
+    userMessage: null,
+    failureCode: null,
     successTxId: null,
   });
   /** Current snapshot; writes go only through `patch`. */
@@ -606,8 +608,9 @@ export class Cat21MintOrchestrator {
 
   /* jscpd:ignore-end */
 
+  /** Every write goes through here, so `userMessage` and `failureCode` always follow `errorMessage`. */
   private patch(next: Partial<MintSnapshot>): void {
-    this.store.patch(next);
+    this.store.patch('errorMessage' in next ? { ...next, ...txFailureFields(next.errorMessage ?? null) } : next);
   }
 }
 

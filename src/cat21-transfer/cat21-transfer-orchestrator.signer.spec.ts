@@ -99,4 +99,19 @@ describe('Cat21TransferOrchestrator — sign + broadcast (signer mocked)', () =>
     expect({ state: o.getSnapshot().state, errorMessage: o.getSnapshot().errorMessage })
       .toEqual({ state: 'error', errorMessage: 'User rejected request' });
   });
+
+  // A node's refusal as electrs relays it (Core v30.2 src/validation.cpp).
+  it('transfer() failure: a node refusal reads as a plain sentence; the raw text stays in errorMessage', async () => {
+    const raw = 'sendrawtransaction RPC error: {"code":-26,"message":"min relay fee not met, 100 < 141"}';
+    mockSignTransfer.mockReturnValue(throwError(() => new Error(raw)));
+    const o = new Cat21TransferOrchestrator(deps());
+    await ready(o);
+    await expect(o.transfer()).rejects.toBeDefined();
+    const snap = o.getSnapshot();
+    expect({ errorMessage: snap.errorMessage, failureCode: snap.failureCode, userMessage: snap.userMessage }).toEqual({
+      errorMessage: raw,
+      failureCode: 'fee-below-relay-minimum',
+      userMessage: 'The fee rate is below what Bitcoin nodes accept right now. Nothing was sent. Raise the fee rate and try again.',
+    });
+  });
 });

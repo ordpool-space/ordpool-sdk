@@ -32,6 +32,7 @@ import { Cat21Holding } from './cat21-transfer.types.js';
 import { dedupeUtxosByOutpoint } from '../cat21-core/dedupe-utxos.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
+import { TxFailureSnapshotFields, txFailureFields } from '../cat21-broadcast/tx-failure-message.js';
 
 /**
  * FRAMEWORK-AGNOSTIC high-level transfer API. Plain class. Owns
@@ -87,7 +88,7 @@ export interface TransferSimulationView {
   catOutputSats: number;
 }
 
-export interface TransferSnapshot {
+export interface TransferSnapshot extends TxFailureSnapshotFields {
   state: TransferOrchestratorState;
   catUtxo: Cat21Holding | null;
   recipientAddress: string | null;
@@ -148,7 +149,6 @@ export interface TransferSnapshot {
    * silently moves the user onto a different coin than the one they chose.
    */
   droppedSelection: DroppedSelection | null;
-  errorMessage: string | null;
   successTxId: string | null;
 }
 
@@ -187,6 +187,8 @@ export class Cat21TransferOrchestrator {
     resolvedFundingStatus: 'scanning',
     droppedSelection: null,
     errorMessage: null,
+    userMessage: null,
+    failureCode: null,
     successTxId: null,
   });
   /** Current snapshot; writes go only through `patch`. */
@@ -488,8 +490,9 @@ export class Cat21TransferOrchestrator {
     return makeUtxosPort(this.utxos);
   }
 
+  /** Every write goes through here, so `userMessage` and `failureCode` always follow `errorMessage`. */
   private patch(next: Partial<TransferSnapshot>): void {
-    this.store.patch(next);
+    this.store.patch('errorMessage' in next ? { ...next, ...txFailureFields(next.errorMessage ?? null) } : next);
   }
 }
 

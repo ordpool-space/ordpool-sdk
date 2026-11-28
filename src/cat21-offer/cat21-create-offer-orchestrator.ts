@@ -27,6 +27,7 @@ import { finalizeOfferBuyerInputs } from './finalize-offer-buyer-inputs.js';
 import { dedupeUtxosByOutpoint } from '../cat21-core/dedupe-utxos.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
+import { TxFailureSnapshotFields, txFailureFields } from '../cat21-broadcast/tx-failure-message.js';
 
 /**
  * FRAMEWORK-AGNOSTIC high-level create-offer (buyer bid) API. Plain class.
@@ -81,7 +82,7 @@ export interface OfferBidArtifact {
   hex: string;
 }
 
-export interface CreateOfferSnapshot {
+export interface CreateOfferSnapshot extends TxFailureSnapshotFields {
   state: CreateOfferOrchestratorState;
   targetCat: BuyOfferTargetCat | null;
   priceSats: number | null;
@@ -139,7 +140,6 @@ export interface CreateOfferSnapshot {
    */
   droppedSelection: DroppedSelection | null;
   bid: OfferBidArtifact | null;
-  errorMessage: string | null;
 }
 
 const EMPTY_RECOMMENDATION = emptyRecommendation<TxnOutput & AnnotatedFundingUtxo>();
@@ -178,6 +178,8 @@ export class Cat21CreateOfferOrchestrator {
     droppedSelection: null,
     bid: null,
     errorMessage: null,
+    userMessage: null,
+    failureCode: null,
   });
   /** Current snapshot; writes go only through `patch`. */
   private get snap(): CreateOfferSnapshot {
@@ -449,8 +451,9 @@ export class Cat21CreateOfferOrchestrator {
 
   /* jscpd:ignore-end */
 
+  /** Every write goes through here, so `userMessage` and `failureCode` always follow `errorMessage`. */
   private patch(next: Partial<CreateOfferSnapshot>): void {
-    this.store.patch(next);
+    this.store.patch('errorMessage' in next ? { ...next, ...txFailureFields(next.errorMessage ?? null) } : next);
   }
 }
 
