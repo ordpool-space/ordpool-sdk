@@ -5,7 +5,6 @@ import { ContentScanPort, CoreFundingUtxo } from '../cat21-core/ports.js';
 import { assertPinnedContentFresh, makeUtxosPort, sameSelection, SnapshotStore, toCoreFundingPin, toCoreFundingUtxo, withShownContent } from '../cat21-core/orchestrator-support.js';
 import { MintCoreParams, simulateMint, MintStatus } from '../cat21-core/mint.core.js';
 import { DroppedSelection, FundingPinContent, resolveFundingPick } from '../cat21-core/select-funding.js';
-import { resolveCatTxFee } from '../cat21-fee/resolve-cat-tx-fee.helper.js';
 import {
   AnnotatedFundingUtxo,
   emptyRecommendation,
@@ -23,12 +22,12 @@ import { CAT21_POSTAGE_SATS } from '../cat21-protocol/cat21-postage.js';
 import { Network } from '../network.js';
 import { findSignerOrThrow } from '../wallet/signers/index.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
-import { createTransaction, simulateMintTransaction } from './cat21.service.helper.js';
-import { SimulateTransactionResult, TxnOutput } from './cat21.service.types.js';
+import { createTransaction } from './cat21.service.helper.js';
+import { TxnOutput } from './cat21.service.types.js';
 import { dedupeUtxosByOutpoint } from '../cat21-core/dedupe-utxos.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
-import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, insufficientFundsFailure, pricingFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
+import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, pricingFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { PreviewSnapshotFields, refuseStalePreview } from '../cat21-core/orchestrator-support.js';
 
 /**
@@ -388,13 +387,15 @@ export class Cat21MintOrchestrator {
     }
 
     const paymentPublicKey = hex.decode(wallet.paymentPublicKey);
-    const resolved = this.resolveFee(wallet, selected, paymentPublicKey, feeRate);
-    if (!resolved) {
-      const msg = 'Insufficient funds for the mint at the current fee rate';
-      this.patch({ state: 'error', ...insufficientFundsFailure(msg) });
-      throw new Error(msg);
+    // The fee the picker showed for this coin, from the same measurement that
+    // decided it covers (mint.core's build), so what is signed is what was
+    // shown. The preview belongs to the current inputs (refuseStalePreview),
+    // and every coin is a candidate, so a coin that covers has a priced row.
+    const row = this.snap.candidateFees.find((f) => f.txid === selected.txid && f.vout === selected.vout);
+    if (!row || row.finalFeeSats === null) {
+      throw new Error(`the preview has no fee for ${selected.txid}:${selected.vout}, which it picked`);
     }
-    const transactionFee = BigInt(resolved.finalFeeSats);
+    const transactionFee = BigInt(row.finalFeeSats);
 
     this.patch({ state: 'minting', ...NO_TX_FAILURE, successTxId: null });
     try {
@@ -591,32 +592,6 @@ export class Cat21MintOrchestrator {
         },
         insufficient: false,
       };
-    });
-  }
-
-  private resolveFee(
-    wallet: MintWalletContext,
-    utxo: TxnOutput,
-    paymentPublicKey: Uint8Array,
-    feeRate: number,
-  ): { sim: SimulateTransactionResult; vsize: number; finalFeeSats: number } | null {
-    const budget = utxo.value - CAT21_POSTAGE_SATS;
-    if (budget < 0) return null;
-    return resolveCatTxFee({
-      simulate: (feeSats) => {
-        const sim = simulateMintTransaction(
-          wallet.type,
-          wallet.ordinalsAddress,
-          utxo,
-          wallet.paymentAddress,
-          paymentPublicKey,
-          BigInt(feeSats),
-          this.deps.network,
-        );
-        return { sim, vsize: sim.vsize, finalFeeSats: Number(sim.finalTransactionFee) };
-      },
-      feeRatePerVbyte: feeRate,
-      feeBudgetSats: budget,
     });
   }
 

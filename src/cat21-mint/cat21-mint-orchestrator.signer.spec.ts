@@ -130,6 +130,29 @@ describe('Cat21MintOrchestrator — sign + broadcast (signer mocked)', () => {
     release();
   });
 
+  // What is signed is what the picker showed: the PSBT's fee (input minus
+  // outputs) equals the preview row's fee for the coin, at a rate where the
+  // per-vbyte cost makes any second measurement visible.
+  it('mint() signs exactly the fee the preview row shows for the picked coin', async () => {
+    let signedFee: number | null = null;
+    mockSignSingleFundingInput.mockImplementation((input: { psbtBytes: Uint8Array }) => {
+      const tx = btc.Transaction.fromPSBT(input.psbtBytes);
+      const inSats = Number(tx.getInput(0).witnessUtxo?.amount ?? 0n);
+      let outSats = 0;
+      for (let i = 0; i < tx.outputsLength; i++) outSats += Number(tx.getOutput(i).amount ?? 0n);
+      signedFee = inSats - outSats;
+      return of({ txId: 'ok' });
+    });
+    const o = new Cat21MintOrchestrator(deps());
+    await o.setWallet(wallet);
+    o.setFeeRate(37);
+    const s = await waitFor(o, (snap) => snap.previewUpToDate && snap.resolvedFundingUtxo !== null);
+    const row = s.candidateFees.find((f) => f.txid === s.resolvedFundingUtxo?.txid && f.vout === s.resolvedFundingUtxo?.vout);
+    await o.mint();
+    expect({ signedFee, shown: row?.finalFeeSats }).toEqual({ signedFee: row?.finalFeeSats, shown: row?.finalFeeSats });
+    expect(signedFee).toBeGreaterThan(0);
+  });
+
   it('mint() auto-picks the clean covering coin when none is explicitly selected', async () => {
     mockSignSingleFundingInput.mockReturnValue(of({ txId: 'ok' }));
     const o = new Cat21MintOrchestrator(deps());

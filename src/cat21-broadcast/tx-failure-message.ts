@@ -24,7 +24,7 @@
  * The kind of failure, for a caller that branches on it instead of the text.
  * The first group is a transaction that was signed or sent and did not go
  * out; the last group happens before anything is signed (loading the coins,
- * pricing them, reading a pasted offer, a coin too small) and never says a
+ * pricing them, reading a pasted offer, a preview that is behind) and never says a
  * transaction was not sent.
  */
 export type TxFailureCode =
@@ -40,7 +40,6 @@ export type TxFailureCode =
   | 'unknown'
   | 'coins-unavailable'
   | 'pricing-failed'
-  | 'insufficient-funds'
   | 'offer-unreadable'
   | 'preview-stale';
 
@@ -75,8 +74,6 @@ const MESSAGES: Record<TxFailureCode, string> = {
     'The coins in your wallet could not be loaded. Check your connection and reload the page.',
   'pricing-failed':
     'The fee for your coins could not be worked out. Reload the page to try again.',
-  'insufficient-funds':
-    'Your wallet does not hold enough Bitcoin for this at the current fee rate. Add funds or lower the fee rate.',
   'offer-unreadable':
     'This is not a valid offer. Check that you pasted the whole offer, then try again.',
   'preview-stale':
@@ -137,9 +134,6 @@ export const coinsUnavailableFailure = (raw: string): TxFailureFieldsSet => fail
 
 /** The fee for the coins could not be worked out. Nothing was signed; the text is not read. */
 export const pricingFailure = (raw: string): TxFailureFieldsSet => failureOf('pricing-failed', raw);
-
-/** The chosen coin does not cover the action at this fee rate, found before signing. */
-export const insufficientFundsFailure = (raw: string): TxFailureFieldsSet => failureOf('insufficient-funds', raw);
 
 /**
  * The preview did not belong to the current inputs when the person clicked
