@@ -198,6 +198,15 @@ export interface InscribePreview {
   totalSpentSats: number;
   /** How often the wallet asks to sign for this shape. */
   walletPrompts: number;
+  /**
+   * The change that comes back to the payment address, or `null` when the
+   * leftover is below that address's dust floor and goes to the miners.
+   */
+  changeSats: number | null;
+  /** The leftover that went to the miners instead of coming back as change; 0 when change is emitted. */
+  absorbedSubDustSats: number;
+  /** The tip output, or `null` when there is none. */
+  tipSats: number | null;
 }
 
 /**
@@ -1481,6 +1490,9 @@ function previewOf(sim: SimulateInscribeFeesResult, content: InscribeContent, wa
     fundingRequirementSats: sim.fundingRequirementSats,
     totalSpentSats: sim.totalFeeSats + postageSats + (content.tip?.value ?? 0),
     walletPrompts,
+    changeSats: sim.commitChangeSats > 0 ? sim.commitChangeSats : null,
+    absorbedSubDustSats: sim.commitAbsorbedSubDustSats,
+    tipSats: content.tip !== undefined && content.tip.value > 0 ? content.tip.value : null,
   };
 }
 

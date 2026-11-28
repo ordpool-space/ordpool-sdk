@@ -259,3 +259,47 @@ describe('InscribeMintOrchestrator — a single inscription too heavy to relay',
     expect({ outcome, signerCalls: mockInscribeAndBroadcast.mock.calls.length }).toEqual({ outcome: 'refused', signerCalls: 0 });
   });
 });
+
+// Change and tip on the preview, so a page lists them without subtracting.
+// The coin spent splits exactly into change + tip + postage + fees, also at
+// the payment address's dust floor (294 sats for this P2WPKH payer), where the
+// leftover stops coming back and goes to the miners.
+describe('InscribeMintOrchestrator — the preview names change and tip', () => {
+  const withTip: InscribeContent = { ...content, tip: { address: ORDINALS_ADDR, value: 1_000 } };
+  const previewFor = async (value: number, c: InscribeContent = withTip) => {
+    const o = new InscribeMintOrchestrator(deps({ getUtxos: async () => [coin(value)] }));
+    await o.setWallet(wallet);
+    o.setContent(c);
+    o.setFeeRate(10);
+    const s = await waitFor(o, (snap) => snap.simulations.length > 0);
+    const preview = s.simulations[0].preview;
+    if (!preview) throw new Error('no preview');
+    return preview;
+  };
+  const split = (p: { changeSats: number | null; tipSats: number | null; postageSats: number; totalFeeSats: number }) =>
+    (p.changeSats ?? 0) + (p.tipSats ?? 0) + p.postageSats + p.totalFeeSats;
+
+  it('a coin with room: change and tip are named, and they, postage and fees add up to the coin', async () => {
+    const p = await previewFor(100_000);
+    expect({ tipSats: p.tipSats, absorbed: p.absorbedSubDustSats, split: split(p), hasChange: (p.changeSats ?? 0) > 0 })
+      .toEqual({ tipSats: 1_000, absorbed: 0, split: 100_000, hasChange: true });
+  });
+
+  it('at the dust floor change comes back; one sat under it goes to the miners and the split still adds up', async () => {
+    const roomy = await previewFor(100_000);
+    const spentWithoutChange = 100_000 - (roomy.changeSats ?? 0);
+    const atFloor = await previewFor(spentWithoutChange + 294);
+    const underFloor = await previewFor(spentWithoutChange + 293);
+    expect({
+      atFloor: { changeSats: atFloor.changeSats, absorbed: atFloor.absorbedSubDustSats, split: split(atFloor) },
+      underFloor: { changeSats: underFloor.changeSats, absorbedPositive: underFloor.absorbedSubDustSats > 0, split: split(underFloor) },
+    }).toEqual({
+      atFloor: { changeSats: 294, absorbed: 0, split: spentWithoutChange + 294 },
+      underFloor: { changeSats: null, absorbedPositive: true, split: spentWithoutChange + 293 },
+    });
+  });
+
+  it('no tip set: tipSats is null', async () => {
+    expect((await previewFor(100_000, content)).tipSats).toBeNull();
+  });
+});

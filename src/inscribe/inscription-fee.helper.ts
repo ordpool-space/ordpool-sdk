@@ -137,6 +137,12 @@ export interface SimulateInscribeFeesResult {
    * (400,000) is checked against. Not `4 x revealVsize`: vsize rounds up.
    */
   revealWeight: number;
+  /**
+   * The commit's change output in sats, 0 when the leftover is below the
+   * payment address's dust floor and goes to the miners instead
+   * (`commitAbsorbedSubDustSats` then says how much).
+   */
+  commitChangeSats: number;
   /** commitVsize + revealVsize. Useful for package-feerate math. */
   combinedVsize: number;
   /**
@@ -291,7 +297,7 @@ export function simulateInscribeFees(args: SimulateInscribeFeesArgs): SimulateIn
       const realisedFee = commitFeeBudget - commit.changeSats;
       // Whatever the realised fee exceeds the requested one by is change that
       // fell below the dust floor and was folded in rather than emitted.
-      return { vsize: vsizeWithMaxSignatures(tx), finalFeeSats: realisedFee, absorbedSubDustSats: realisedFee - feeSats };
+      return { vsize: vsizeWithMaxSignatures(tx), finalFeeSats: realisedFee, absorbedSubDustSats: realisedFee - feeSats, changeSats: commit.changeSats };
     },
   });
   if (!resolvedCommit) {
@@ -312,6 +318,7 @@ export function simulateInscribeFees(args: SimulateInscribeFeesArgs): SimulateIn
     revealWeight,
     combinedVsize: commitVsize + revealVsize,
     commitOutputValueSats,
+    commitChangeSats: resolvedCommit.changeSats,
     fundingRequirementSats: fromFunding + commitFeeSats,
     commitAbsorbedSubDustSats,
   };

@@ -101,6 +101,9 @@ describe('Cat21CreateOfferOrchestrator (framework-agnostic)', () => {
     expect(s.simulation?.feeSats).toBeGreaterThan(0);
     expect(s.simulation?.changeSats).toBeGreaterThan(0);
     expect(s.simulation?.buyerFundingUtxo.txid).toBe(coin('c', 100_000).txid);
+    // The vsize the fee is priced on: change is emitted, so at 10 sat/vB the fee is exactly 10 x vsize.
+    expect({ fee: s.simulation?.feeSats, tenTimesVsize: 10 * (s.simulation?.vsize ?? 0) })
+      .toEqual({ fee: s.simulation?.feeSats, tenTimesVsize: s.simulation?.feeSats });
   });
 
   it('recommendation candidates are lifted to TxnOutput — carry status + the scan bucket (picker-ready)', async () => {
