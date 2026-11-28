@@ -15,3 +15,12 @@ export const BITCOIN_MIN_RELAY_FEE_SAT_PER_KVB = 100;
 
 /** {@link BITCOIN_MIN_RELAY_FEE_SAT_PER_KVB} as sat/vByte (100 / 1000). */
 export const BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE = BITCOIN_MIN_RELAY_FEE_SAT_PER_KVB / 1000;
+
+/**
+ * True for a fee rate a default-configured node relays: a finite number at or
+ * above {@link BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE}. Fractional rates are
+ * valid; the fee in sats is rounded up when the transaction is built.
+ */
+export function isRelayableFeeRate(rate: number): boolean {
+  return Number.isFinite(rate) && rate >= BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE;
+}

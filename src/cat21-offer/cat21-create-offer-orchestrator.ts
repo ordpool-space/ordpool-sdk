@@ -26,6 +26,7 @@ import { BuyOfferTargetCat } from './cat21-offer.types.js';
 import { finalizeOfferBuyerInputs } from './finalize-offer-buyer-inputs.js';
 import { dedupeUtxosByOutpoint } from '../cat21-core/dedupe-utxos.js';
 import { errorMessage } from '../wallet/wallet-error.js';
+import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 
 /**
  * FRAMEWORK-AGNOSTIC high-level create-offer (buyer bid) API. Plain class.
@@ -286,7 +287,7 @@ export class Cat21CreateOfferOrchestrator {
   }
   setSellerPaymentAddress(addr: string | null): void { this.patch({ sellerPaymentAddress: addr }); void this.recompute(); }
   setBuyerReceiveAddress(addr: string | null): void { this.patch({ buyerReceiveAddress: addr }); void this.recompute(); }
-  setFeeRate(rate: number): void { if (Number.isFinite(rate) && rate > 0) { this.patch({ feeRate: rate }); void this.recompute(); } }
+  setFeeRate(rate: number): void { if (isRelayableFeeRate(rate)) { this.patch({ feeRate: rate }); void this.recompute(); } }
   setSelectedFundingUtxo(utxo: (TxnOutput & FundingPinContent) | null): void {
     if (sameSelection(this.snap.selectedFundingUtxo, utxo)) return;
     // A drop describes the PREVIOUS pick; the recompute decides the new one.

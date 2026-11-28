@@ -124,10 +124,14 @@ describe('inscribe postage → parity with `ord wallet inscribe --postage`', () 
     180_000,
   );
 
-  it('fractional fee rates: reveal fee and commit output match ord, which rounds rather than rounds up', async () => {
-    // ord's fee is round(rate x vsize) (FeeRate::fee). At these rates the
-    // product lands on both sides of .5, so at least one case below is one
-    // where rounding up would give a different fee; the test checks that too.
+  it('fractional fee rates: the reveal is byte-sized like ord\'s, and its fee rounds up where ord rounds to nearest', async () => {
+    // ord's fee is round(rate x vsize) (FeeRate::fee). The SDK rounds up,
+    // because Bitcoin Core v30.2 computes the fee it requires with
+    // EvaluateFeeUp: a pre-signed reveal rounded down can fall under the
+    // minimum relay fee. So the commit output equals ord's plus exactly the
+    // sat that rounding up adds, and nothing else differs. At these rates the
+    // product lands on both sides of .5, so at least one case is one where the
+    // two roundings disagree; the test checks that too.
     const rates = [1.1, 1.3, 2.7, 0.6];
     let discriminating = 0;
     for (const rate of rates) {
@@ -148,9 +152,14 @@ describe('inscribe postage → parity with `ord wallet inscribe --postage`', () 
         feeRatePerVbyte: rate,
         network: Network.Regtest,
       });
+      // Both fees in integers: the rate in sat/kvB times the vsize, in millisats.
+      const exactMilli = Math.round(rate * 1000) * ordReveal.vsize;
+      const ordFee = Math.round(exactMilli / 1000);
+      const roundedUpFee = Math.floor((exactMilli + 999) / 1000);
       expect(sdk.fees.revealVsize).toBe(ordReveal.vsize);
-      expect(sdk.fees.commitOutputValueSats).toBe(ordCommit.vout[0]);
-      if (Math.ceil(ordReveal.vsize * rate) !== Math.round(ordReveal.vsize * rate)) discriminating++;
+      expect(sdk.fees.revealFeeSats).toBe(roundedUpFee);
+      expect(sdk.fees.commitOutputValueSats).toBe(ordCommit.vout[0] - ordFee + roundedUpFee);
+      if (roundedUpFee !== ordFee) discriminating++;
     }
     expect(discriminating).toBeGreaterThan(0);
   });

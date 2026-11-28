@@ -79,6 +79,7 @@ import { InscribeInputError, failInscribe, inscribeUserMessage } from './inscrib
 import { selectPaddingUtxo } from './padding-utxo.js';
 import { batchParentFromInscriptionId } from './parent-resolve.js';
 import { errorMessage } from '../wallet/wallet-error.js';
+import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 
 /**
  * What is being inscribed: a file, or a delegate that points at another
@@ -637,7 +638,7 @@ export class InscribeMintOrchestrator {
   }
 
   setFeeRate(rate: number): void {
-    if (!Number.isFinite(rate) || rate <= 0) return;
+    if (!isRelayableFeeRate(rate)) return;
     this.patch({ feeRate: rate });
     void this.recompute();
   }

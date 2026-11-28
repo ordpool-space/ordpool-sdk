@@ -31,6 +31,7 @@ import { TxnOutput } from '../cat21-mint/cat21.service.types.js';
 import { Cat21Holding } from './cat21-transfer.types.js';
 import { dedupeUtxosByOutpoint } from '../cat21-core/dedupe-utxos.js';
 import { errorMessage } from '../wallet/wallet-error.js';
+import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 
 /**
  * FRAMEWORK-AGNOSTIC high-level transfer API. Plain class. Owns
@@ -298,7 +299,7 @@ export class Cat21TransferOrchestrator {
   }
 
   setFeeRate(rate: number): void {
-    if (!Number.isFinite(rate) || rate <= 0) return;
+    if (!isRelayableFeeRate(rate)) return;
     this.patch({ feeRate: rate });
     void this.recompute();
   }
