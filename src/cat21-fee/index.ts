@@ -13,6 +13,8 @@ export * from './funding-safety.js';
 export * from './funding-blocked-error.js';
 export * from './funding-selection-changed-error.js';
 export * from './asset-spend-not-permitted-error.js';
+export * from './fee-sats.js';
 export * from './min-relay-fee.js';
+export * from './replacement-fee.js';
 export * from './ord-coin-select.js';
 export * from './resolve-cat-tx-fee.helper.js';

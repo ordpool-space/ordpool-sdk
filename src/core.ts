@@ -135,6 +135,7 @@ export * from './cat21-fee/dummy-keypair.js';
 export * from './cat21-fee/compute-psbt-vsize.helper.js';
 export * from './cat21-fee/fee-sats.js';
 export * from './cat21-fee/min-relay-fee.js';
+export * from './cat21-fee/replacement-fee.js';
 export * from './cat21-fee/ord-coin-select.js';
 export * from './cat21-fee/funding-safety.js';
 export * from './cat21-fee/funding-blocked-error.js';
