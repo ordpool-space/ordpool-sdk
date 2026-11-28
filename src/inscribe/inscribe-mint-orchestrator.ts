@@ -530,6 +530,8 @@ export class InscribeMintOrchestrator {
   private recomputeSeq = 0;
   /** The recompute whose result the snapshot shows; equal to `recomputeSeq` when the preview is current. */
   private settledSeq = 0;
+  /** An input changed in the current tick; the stale-preview refusal names that case. */
+  private changedThisTick = false;
   /**
    * The funding requirement the current `fundingRecommendation` was decided
    * against, written in the same step. `mint()` resolves the pick with it, so
@@ -718,6 +720,10 @@ export class InscribeMintOrchestrator {
    * chose it), then `inscribeAndBroadcast` (build commit + reveal,
    * wallet-sign the commit's single funding input, broadcast both).
    * Watch-only wallets bridge through `promptForSignedPsbt`.
+   *
+   * Do not call a setter between the user's click and this call; gate the
+   * action on `previewUpToDate` instead. A setter there starts a new
+   * recompute, and the call is refused as `FundingPreviewStaleError`.
    */
   async mint(
     promptForSignedPsbt?: (unsigned: { base64: string; hex: string }) => Promise<string>,
@@ -728,7 +734,7 @@ export class InscribeMintOrchestrator {
     if (this.snap.content?.satTarget?.kind === 'in-funding' && this.snap.selectedUtxo === null) {
       this.refuseSatWithoutSelection();
     }
-    refuseStalePreview(this.settledSeq, this.recomputeSeq, this.snap.selectedUtxo, (failure) => this.patch({ ...failure }));
+    refuseStalePreview(this.settledSeq, this.recomputeSeq, this.snap.selectedUtxo, (failure) => this.patch({ ...failure }), this.changedThisTick);
     const wallet = this.wallet;
     const feeRate = this.snap.feeRate;
     const content = this.snap.content;
@@ -906,6 +912,8 @@ export class InscribeMintOrchestrator {
    */
   private recompute(): Promise<void> {
     if (this.snap.previewUpToDate) this.patch({ previewUpToDate: false });
+    this.changedThisTick = true;
+    queueMicrotask(() => { this.changedThisTick = false; });
     return this.computePreview();
   }
 

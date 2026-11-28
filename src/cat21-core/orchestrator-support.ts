@@ -129,6 +129,10 @@ export interface PreviewSnapshotFields {
    * current inputs; `false` from the moment a fee rate, content, pin or wallet
    * changes until that recompute lands. The execute method refuses with
    * `FundingPreviewStaleError` while it is `false`.
+   *
+   * Do not call a setter between the user's click and the execute method;
+   * gate the action on `previewUpToDate` instead. A setter there starts a new
+   * recompute, so every click is refused.
    */
   previewUpToDate: boolean;
 }
@@ -145,9 +149,10 @@ export function refuseStalePreview(
   currentSeq: number,
   selected: { txid: string; vout: number } | null | undefined,
   report: (failure: TxFailureFieldsSet) => void,
+  changedThisTick = false,
 ): void {
   if (settledSeq === currentSeq) return;
-  const err = new FundingPreviewStaleError(selected ? { txid: selected.txid, vout: selected.vout } : null);
+  const err = new FundingPreviewStaleError(selected ? { txid: selected.txid, vout: selected.vout } : null, changedThisTick);
   report(previewStaleFailure(err.message));
   throw err;
 }

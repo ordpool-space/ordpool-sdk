@@ -130,6 +130,26 @@ describe('Cat21MintOrchestrator — sign + broadcast (signer mocked)', () => {
     release();
   });
 
+  // A setter called right before mint() in the same tick (code, not a person)
+  // gets a refusal that says so; a click a tick later, with the recompute
+  // still running, gets the plain refusal.
+  it('the stale refusal names a setter called in the same tick, and only then', async () => {
+    let release: () => void = () => {};
+    let hold = false;
+    const o = new Cat21MintOrchestrator(deps({
+      scan: { classify: async () => { if (hold) await new Promise<void>((r) => { release = r; }); return 'clean'; } },
+    }));
+    await ready(o);
+    hold = true;
+    const message = (p: Promise<unknown>) => p.then(() => '', (e: Error) => e.message);
+    o.setFeeRate(20);
+    const sameTick = await message(o.mint());
+    const later = await message(o.mint());
+    expect({ sameTickNamesIt: sameTick.includes('same tick'), laterNamesIt: later.includes('same tick'), laterStale: later.startsWith('The funding preview is still being updated') })
+      .toEqual({ sameTickNamesIt: true, laterNamesIt: false, laterStale: true });
+    release();
+  });
+
   // What is signed is what the picker showed: the PSBT's fee (input minus
   // outputs) equals the preview row's fee for the coin, at a rate where the
   // per-vbyte cost makes any second measurement visible.

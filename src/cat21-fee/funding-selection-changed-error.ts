@@ -135,10 +135,18 @@ export class FundingPreviewStaleError extends Error {
   readonly code: FundingPreviewStaleErrorCode = 'funding-preview-stale';
   readonly selected: { txid: string; vout: number } | null;
 
-  constructor(selected: { txid: string; vout: number } | null) {
-    super(selected
+  /**
+   * `changedThisTick`: an input changed in the same tick as the call, which a
+   * person cannot do but code that calls a setter right before the execute
+   * method does; the message then says so.
+   */
+  constructor(selected: { txid: string; vout: number } | null, changedThisTick = false) {
+    super((selected
       ? 'The funding preview is still being updated for the selected UTXO. Try again in a moment.'
-      : 'The funding preview is still being updated for the current inputs. Try again in a moment.');
+      : 'The funding preview is still being updated for the current inputs. Try again in a moment.')
+      + (changedThisTick
+        ? ' An input changed in the same tick as this call: do not call a setter between the click and the execute method; gate the action on previewUpToDate instead.'
+        : ''));
     this.name = 'FundingPreviewStaleError';
     this.selected = selected ? { txid: selected.txid, vout: selected.vout } : null;
   }

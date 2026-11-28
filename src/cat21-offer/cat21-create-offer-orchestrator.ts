@@ -163,6 +163,8 @@ export class Cat21CreateOfferOrchestrator {
   private recomputeSeq = 0;
   /** The recompute whose result the snapshot shows; equal to `recomputeSeq` when the preview is current. */
   private settledSeq = 0;
+  /** An input changed in the current tick; the stale-preview refusal names that case. */
+  private changedThisTick = false;
   private readonly store = new SnapshotStore<CreateOfferSnapshot>({
     state: 'idle',
     targetCat: null,
@@ -307,11 +309,15 @@ export class Cat21CreateOfferOrchestrator {
   /**
    * Build + buyer-sign the bid PSBT (the artifact). No broadcast — the seller
    * accepts + broadcasts later. `bid` on success carries the shareable base64/hex.
+   *
+   * Do not call a setter between the user's click and this call; gate the
+   * action on `previewUpToDate` instead. A setter there starts a new
+   * recompute, and the call is refused as `FundingPreviewStaleError`.
    */
   async createOffer(
     promptForSignedPsbt?: (unsigned: { base64: string; hex: string }) => Promise<string>,
   ): Promise<OfferBidArtifact> {
-    refuseStalePreview(this.settledSeq, this.recomputeSeq, this.snap.selectedFundingUtxo, (failure) => this.patch({ ...failure }));
+    refuseStalePreview(this.settledSeq, this.recomputeSeq, this.snap.selectedFundingUtxo, (failure) => this.patch({ ...failure }), this.changedThisTick);
     const params = this.params();
     const sim = this.snap.simulation;
     if (!params) throw new Error(this.missingInputError());
@@ -374,6 +380,8 @@ export class Cat21CreateOfferOrchestrator {
    */
   private recompute(): Promise<void> {
     if (this.snap.previewUpToDate) this.patch({ previewUpToDate: false });
+    this.changedThisTick = true;
+    queueMicrotask(() => { this.changedThisTick = false; });
     return this.computePreview();
   }
 

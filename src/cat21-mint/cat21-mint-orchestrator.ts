@@ -182,6 +182,8 @@ export class Cat21MintOrchestrator {
   private recomputeSeq = 0;
   /** The recompute whose result the snapshot shows; equal to `recomputeSeq` when the preview is current. */
   private settledSeq = 0;
+  /** An input changed in the current tick; the stale-preview refusal names that case. */
+  private changedThisTick = false;
   private readonly store = new SnapshotStore<MintSnapshot>({
     state: 'idle',
     feeRate: null,
@@ -355,14 +357,18 @@ export class Cat21MintOrchestrator {
    * Execute the mint: pick via `resolveFundingPick` (the explicit override
    * while it still covers, else the recommended coin on `auto` and on
    * `asset-notice`, never an asset coin on `expert-required` unless the user
-   * chose it), two-pass fee, build, and sign+broadcast via the wallet's
-   * internal signer. Browser wallets sign-and-broadcast in one call;
+   * chose it), the fee the preview row shows for that coin, build, and
+   * sign+broadcast via the wallet's internal signer. Browser wallets sign-and-broadcast in one call;
    * watch-only wallets bridge through `promptForSignedPsbt`.
+   *
+   * Do not call a setter between the user's click and this call; gate the
+   * action on `previewUpToDate` instead. A setter there starts a new
+   * recompute, and the call is refused as `FundingPreviewStaleError`.
    */
   async mint(
     promptForSignedPsbt?: (unsigned: { base64: string; hex: string }) => Promise<string>,
   ): Promise<{ txId: string }> {
-    refuseStalePreview(this.settledSeq, this.recomputeSeq, this.snap.selectedUtxo, (failure) => this.patch({ ...failure }));
+    refuseStalePreview(this.settledSeq, this.recomputeSeq, this.snap.selectedUtxo, (failure) => this.patch({ ...failure }), this.changedThisTick);
     const wallet = this.wallet;
     const feeRate = this.snap.feeRate;
     const rec = this.snap.fundingRecommendation;
@@ -459,6 +465,8 @@ export class Cat21MintOrchestrator {
    */
   private recompute(): Promise<void> {
     if (this.snap.previewUpToDate) this.patch({ previewUpToDate: false });
+    this.changedThisTick = true;
+    queueMicrotask(() => { this.changedThisTick = false; });
     return this.computePreview();
   }
 

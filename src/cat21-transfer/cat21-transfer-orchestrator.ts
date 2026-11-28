@@ -174,6 +174,8 @@ export class Cat21TransferOrchestrator {
   private recomputeSeq = 0;
   /** The recompute whose result the snapshot shows; equal to `recomputeSeq` when the preview is current. */
   private settledSeq = 0;
+  /** An input changed in the current tick; the stale-preview refusal names that case. */
+  private changedThisTick = false;
   private readonly store = new SnapshotStore<TransferSnapshot>({
     state: 'idle',
     catUtxo: null,
@@ -337,11 +339,15 @@ export class Cat21TransferOrchestrator {
    * Execute the transfer: build the real PSBT with the previewed funding + fee
    * and sign+broadcast via the wallet's internal `signTransfer` (input 0 = cat
    * at the ordinals address; funding inputs 1..N at the payment address).
+   *
+   * Do not call a setter between the user's click and this call; gate the
+   * action on `previewUpToDate` instead. A setter there starts a new
+   * recompute, and the call is refused as `FundingPreviewStaleError`.
    */
   async transfer(
     promptForSignedPsbt?: (unsigned: { base64: string; hex: string }) => Promise<string>,
   ): Promise<{ txId: string }> {
-    refuseStalePreview(this.settledSeq, this.recomputeSeq, this.snap.selectedFundingUtxo, (failure) => this.patch({ ...failure }));
+    refuseStalePreview(this.settledSeq, this.recomputeSeq, this.snap.selectedFundingUtxo, (failure) => this.patch({ ...failure }), this.changedThisTick);
     const wallet = this.wallet;
     const cat = this.snap.catUtxo;
     const recipient = this.snap.recipientAddress;
@@ -412,6 +418,8 @@ export class Cat21TransferOrchestrator {
    */
   private recompute(): Promise<void> {
     if (this.snap.previewUpToDate) this.patch({ previewUpToDate: false });
+    this.changedThisTick = true;
+    queueMicrotask(() => { this.changedThisTick = false; });
     return this.computePreview();
   }
 
