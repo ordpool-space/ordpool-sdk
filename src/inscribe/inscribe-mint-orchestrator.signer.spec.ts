@@ -199,6 +199,8 @@ describe('InscribeMintOrchestrator — a batch too heavy to relay', () => {
     });
     o.setFeeRate(1);
     const s = await waitFor(o, (snap) => snap.userMessage !== null);
+    expect({ limit: s.revealWeight?.limit, tooHeavy: s.revealWeight?.tooHeavy, over: (s.revealWeight?.revealWeight ?? 0) > 400_000 })
+      .toEqual({ limit: 400_000, tooHeavy: true, over: true });
     expect({
       userMessage: s.userMessage,
       simulations: s.simulations.length,
@@ -211,5 +213,49 @@ describe('InscribeMintOrchestrator — a batch too heavy to relay', () => {
 
     const outcome = await o.mint().then(() => 'minted', () => 'refused');
     expect({ outcome, signerCalls: mockInscribeBatchAndBroadcast.mock.calls.length }).toEqual({ outcome: 'refused', signerCalls: 0 });
+  });
+});
+
+// A body just under the 350 KB cap fits; the same body with 60 KB of metadata
+// takes the reveal over Core's MAX_STANDARD_TX_WEIGHT. The body cap alone
+// cannot see that, so the snapshot says it before any click.
+describe('InscribeMintOrchestrator — a single inscription too heavy to relay', () => {
+  beforeEach(() => mockInscribeAndBroadcast.mockReset());
+
+  const withBody = (metadata?: Uint8Array): InscribeContent => ({
+    source: { kind: 'file', body: new Uint8Array(349_000).fill(0x61), contentType: 'text/plain' },
+    ...(metadata ? { metadata } : {}),
+  });
+  const settle = async (c: InscribeContent) => {
+    const o = new InscribeMintOrchestrator(deps({ getUtxos: async () => [coin(5_000_000)] }));
+    await o.setWallet(wallet);
+    o.setContent(c);
+    o.setFeeRate(1);
+    const s = await waitFor(o, (snap) => snap.userMessage !== null || snap.fundingRecommendation.status === 'auto');
+    return { o, s };
+  };
+
+  it('a 349,000-byte body alone is priced and offered', async () => {
+    const { s } = await settle(withBody());
+    expect({ userMessage: s.userMessage, simulations: s.simulations.length, offered: s.resolvedFundingUtxo !== null })
+      .toEqual({ userMessage: null, simulations: 1, offered: true });
+    // The verdict and the preview carry the same measured weight, under the limit.
+    const weight = s.revealWeight?.revealWeight ?? 0;
+    expect({ verdict: s.revealWeight, preview: s.simulations[0].preview?.revealWeight })
+      .toEqual({ verdict: { revealWeight: weight, limit: 400_000, tooHeavy: false }, preview: weight });
+    expect(weight).toBeGreaterThan(349_000);
+  });
+
+  it('the same body with 60 KB of metadata reports reveal-too-heavy, offers no coin, and mint() never reaches the signer', async () => {
+    const { o, s } = await settle(withBody(new Uint8Array(60_000).fill(0x62)));
+    expect({ limit: s.revealWeight?.limit, tooHeavy: s.revealWeight?.tooHeavy, over: (s.revealWeight?.revealWeight ?? 0) > 400_000 })
+      .toEqual({ limit: 400_000, tooHeavy: true, over: true });
+    expect({ userMessage: s.userMessage, simulations: s.simulations.length, resolvedFundingUtxo: s.resolvedFundingUtxo }).toEqual({
+      userMessage: 'This inscription is too large for Bitcoin nodes to pass on (over 400,000 weight units). Use a smaller file, or compress it.',
+      simulations: 0,
+      resolvedFundingUtxo: null,
+    });
+    const outcome = await o.mint().then(() => 'minted', () => 'refused');
+    expect({ outcome, signerCalls: mockInscribeAndBroadcast.mock.calls.length }).toEqual({ outcome: 'refused', signerCalls: 0 });
   });
 });

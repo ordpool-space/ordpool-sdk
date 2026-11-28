@@ -271,9 +271,28 @@ export function deriveRevealPubkeyXonly(privKey: Uint8Array): Uint8Array {
  */
 export const MAX_STANDARD_TX_WEIGHT = 400_000;
 
+/**
+ * A reveal's weight against the relay limit, as a page shows it beside the
+ * cost (a bar against `limit`) and a button decides on it (`tooHeavy`). A
+ * page reads this instead of deriving weight from vsize.
+ */
+export interface RevealWeightVerdict {
+  /** The reveal's weight in weight units, measured from the built transaction. */
+  revealWeight: number;
+  /** `MAX_STANDARD_TX_WEIGHT`. */
+  limit: number;
+  /** Over the limit and `noLimit` not set: every builder refuses it with `reveal-too-heavy`. */
+  tooHeavy: boolean;
+}
+
+/** The verdict the builders apply to a reveal of `revealWeight`. */
+export function revealWeightVerdict(revealWeight: number, noLimit?: boolean): RevealWeightVerdict {
+  return { revealWeight, limit: MAX_STANDARD_TX_WEIGHT, tooHeavy: !noLimit && revealWeight > MAX_STANDARD_TX_WEIGHT };
+}
+
 /** ord's refusal of a non-standard reveal, with its message. */
 export function assertRevealWithinStandardWeight(revealWeight: number, noLimit: boolean | undefined): void {
-  if (!noLimit && revealWeight > MAX_STANDARD_TX_WEIGHT) {
+  if (revealWeightVerdict(revealWeight, noLimit).tooHeavy) {
     failInscribe(
       'reveal-too-heavy',
       `reveal transaction weight greater than ${MAX_STANDARD_TX_WEIGHT} (MAX_STANDARD_TX_WEIGHT): ${revealWeight}`,

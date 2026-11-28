@@ -34,6 +34,7 @@ import {
 } from './inscription-batch.helper.js';
 import { OrdEnvelopeField } from './inscription-envelope.js';
 import { SimulateInscribeFeesArgs, SimulateInscribeFeesResult, simulateInscribeFees } from './inscription-fee.helper.js';
+import { assertRevealWithinStandardWeight, RevealWeightVerdict, revealWeightVerdict } from './inscription-reveal.helper.js';
 import type { InscriptionPropertiesInput } from './inscription-properties.js';
 import { synthesizeEnvelopeFields, type CreateInscribeTransactionsArgs } from './inscription.service.helper.js';
 import { prepareInscribeFundingInput } from './inscription-input-adapter.js';
@@ -184,6 +185,8 @@ export interface InscribePreview {
   commitVsize: number;
   commitFeeSats: number;
   revealVsize: number;
+  /** The reveal's weight in weight units, the number checked against `MAX_STANDARD_TX_WEIGHT`. */
+  revealWeight: number;
   revealFeeSats: number;
   /** Commit plus reveal miner fees. */
   totalFeeSats: number;
@@ -376,6 +379,13 @@ export interface InscribeSnapshot {
    * The reveal spends each and hands it straight back.
    */
   parents: ReadonlyArray<InscribeResolvedParent> | null;
+  /**
+   * The reveal's weight against the relay limit for the current content and
+   * fee rate, single or batch alike. `tooHeavy` is the same verdict the build
+   * applies, and with it `userMessage` says so and no coin is offered. `null`
+   * until there is something to measure.
+   */
+  revealWeight: RevealWeightVerdict | null;
 }
 
 /** Shown when the failure is a defect rather than something the person entered. */
@@ -531,6 +541,7 @@ export class InscribeMintOrchestrator {
     compression: null,
     padding: null,
     parents: null,
+    revealWeight: null,
   });
   /** Current snapshot; writes go only through `patch`. */
   private get snap(): InscribeSnapshot {
@@ -605,7 +616,7 @@ export class InscribeMintOrchestrator {
       this.utxosRead = false;
       this.patch({
         state: 'idle', simulations: [], fundingRecommendation: EMPTY_RECOMMENDATION,
-        resolvedFundingUtxo: null, resolvedFundingStatus: 'scanning',
+        resolvedFundingUtxo: null, resolvedFundingStatus: 'scanning', revealWeight: null,
       });
       return;
     }
@@ -851,6 +862,7 @@ export class InscribeMintOrchestrator {
       compression: null,
       padding: null,
       parents: null,
+      revealWeight: null,
       state: this.wallet ? 'ready' : 'idle',
     });
   }
@@ -894,6 +906,7 @@ export class InscribeMintOrchestrator {
         resolvedFundingUtxo: null,
         resolvedFundingStatus: measuredEmpty ? 'insufficient' : 'scanning',
         droppedSelection: null,
+        revealWeight: null,
       });
       return;
     }
@@ -912,6 +925,29 @@ export class InscribeMintOrchestrator {
     const fundingCandidates = ready.paddingUtxo === undefined
       ? this.utxos
       : this.utxos.filter((u) => !(u.txid === ready.paddingUtxo?.txid && u.vout === ready.paddingUtxo?.vout));
+    // The funding target is the requirement against a synthetic large-value
+    // input (depends on content + fee + input script type, not the coin's
+    // value), so coin-selection safety is known before any coin is chosen.
+    // The same measurement carries the reveal's weight: metadata, traits or a
+    // gallery can take a reveal over Core's standard weight with a body under
+    // the cap, and the build refuses that, so the preview refuses it first.
+    let probe: SimulateInscribeFeesResult | null;
+    try {
+      probe = simulateInscribeFees(this.simulationArgs(ready, wallet, recipient, feeRate, prepareInscribeFundingInput({
+        utxo: { txid: '0'.repeat(64), vout: 0, value: 100_000_000, status: { confirmed: true } },
+        paymentPublicKey,
+        paymentAddress: wallet.paymentAddress,
+        isSimulation: true,
+        network: this.deps.network,
+      })));
+    } catch {
+      probe = null;
+    }
+    const revealWeight = probe === null ? null : revealWeightVerdict(probe.revealWeight);
+    if (revealWeight?.tooHeavy) {
+      this.reportTooHeavy(seq, revealWeight);
+      return;
+    }
     if (this.snap.errorMessage !== null && this.snap.state !== 'error') this.patch({ errorMessage: null, userMessage: null });
 
     const simulations = fundingCandidates.map<InscribeUtxoSimulation>((utxo) => {
@@ -939,22 +975,7 @@ export class InscribeMintOrchestrator {
       }
     });
 
-    // The funding target is the requirement against a synthetic large-value
-    // input (depends on content + fee + input script type, not the coin's
-    // value), so coin-selection safety is known before any coin is chosen.
-    let target: number | null = null;
-    try {
-      const fundingInput = prepareInscribeFundingInput({
-        utxo: { txid: '0'.repeat(64), vout: 0, value: 100_000_000, status: { confirmed: true } },
-        paymentPublicKey,
-        paymentAddress: wallet.paymentAddress,
-        isSimulation: true,
-        network: this.deps.network,
-      });
-      target = simulateInscribeFees(this.simulationArgs(ready, wallet, recipient, feeRate, fundingInput)).fundingRequirementSats;
-    } catch {
-      target = null;
-    }
+    const target: number | null = probe?.fundingRequirementSats ?? null;
 
     let fundingRecommendation: FundingRecommendation<TxnOutput & AnnotatedFundingUtxo>;
     if (target === null) {
@@ -1001,7 +1022,7 @@ export class InscribeMintOrchestrator {
       : fundingRecommendation.status === 'insufficient' ? 'insufficient'
       : fundingRecommendation.status === 'scanning' ? 'scanning' : 'expert-required';
     this.fundingTarget = target;
-    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo, resolvedFundingStatus, droppedSelection });
+    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo, resolvedFundingStatus, droppedSelection, revealWeight });
   }
 
   /** The same grid and funding pick as a single inscription, for a batch. */
@@ -1018,8 +1039,8 @@ export class InscribeMintOrchestrator {
     const promptsFor = (b: InscribeBatchContent): number =>
       (b.parents?.length ?? b.parentIds?.length ?? 0) > 0 || b.mode === 'satpoints' ? 2 : 1;
     const prompts = promptsFor(batch);
-    const simulateFor = (utxo: TxnOutput): SimulateInscribeFeesResult =>
-      simulateBatchInscribeFees(batchArgs(ready, wallet, feeRate, this.deps.network, utxo), {
+    const simulateFor = (utxo: TxnOutput, noLimit?: boolean): SimulateInscribeFeesResult =>
+      simulateBatchInscribeFees({ ...batchArgs(ready, wallet, feeRate, this.deps.network, utxo), ...(noLimit ? { noLimit } : {}) }, {
         fundingInput: prepareInscribeFundingInput({
           utxo, paymentPublicKey, paymentAddress: wallet.paymentAddress,
           isSimulation: true, network: this.deps.network,
@@ -1029,16 +1050,24 @@ export class InscribeMintOrchestrator {
         changeDustLimitSats: changeDustFloor(wallet.paymentAddress),
       });
 
+    let probe: SimulateInscribeFeesResult;
     try {
       await this.ensureBatchBrotli(batch);
       ready = await this.resolveBatchCompression(batch, seq);
       ready = await this.resolveBatchParents(ready, wallet, seq);
-      simulateFor({ txid: '0'.repeat(64), vout: 0, value: 100_000_000, status: { confirmed: true } });
+      // Measured with noLimit so the weight is known even when it is over the
+      // limit: the page shows it against the limit either way.
+      probe = simulateFor({ txid: '0'.repeat(64), vout: 0, value: 100_000_000, status: { confirmed: true } }, true);
     } catch (err) {
       this.reportRecomputeFailure(seq, err);
       return;
     }
     if (seq !== this.recomputeSeq) return;
+    const revealWeight = revealWeightVerdict(probe.revealWeight);
+    if (revealWeight.tooHeavy) {
+      this.reportTooHeavy(seq, revealWeight);
+      return;
+    }
     if (this.snap.errorMessage !== null && this.snap.state !== 'error') this.patch({ errorMessage: null, userMessage: null });
 
     const simulations = this.utxos.map<InscribeUtxoSimulation>((utxo) => {
@@ -1090,7 +1119,7 @@ export class InscribeMintOrchestrator {
       : fundingRecommendation.status === 'insufficient' ? 'insufficient'
       : fundingRecommendation.status === 'scanning' ? 'scanning' : 'expert-required';
     this.fundingTarget = target;
-    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo, resolvedFundingStatus, droppedSelection });
+    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo, resolvedFundingStatus, droppedSelection, revealWeight });
   }
 
   /**
@@ -1364,13 +1393,27 @@ export class InscribeMintOrchestrator {
    * developer text stays on `errorMessage` for logs and bug reports, and the
    * person gets a sentence they can act on.
    */
-  private reportRecomputeFailure(seq: number, err: unknown): void {
+  /**
+   * A reveal over the relay limit: the builders' own `reveal-too-heavy`
+   * refusal, reported before any click, with the measured weight kept for a
+   * page that shows it against the limit.
+   */
+  private reportTooHeavy(seq: number, revealWeight: RevealWeightVerdict): void {
+    try {
+      assertRevealWithinStandardWeight(revealWeight.revealWeight, undefined);
+    } catch (err) {
+      this.reportRecomputeFailure(seq, err, revealWeight);
+    }
+  }
+
+  private reportRecomputeFailure(seq: number, err: unknown, revealWeight: RevealWeightVerdict | null = null): void {
     const fromInput = err instanceof InscribeInputError;
     this.patchIfCurrent(seq, {
       simulations: [],
       fundingRecommendation: EMPTY_RECOMMENDATION,
       resolvedFundingUtxo: null,
       droppedSelection: null,
+      revealWeight,
       errorMessage: errorMessage(err),
       userMessage: fromInput ? inscribeUserMessage(err) : UNEXPECTED_FAILURE_MESSAGE,
       ...(fromInput ? {} : { state: 'error' as const }),
@@ -1431,6 +1474,7 @@ function previewOf(sim: SimulateInscribeFeesResult, content: InscribeContent, wa
     commitVsize: sim.commitVsize,
     commitFeeSats: sim.commitFeeSats,
     revealVsize: sim.revealVsize,
+    revealWeight: sim.revealWeight,
     revealFeeSats: sim.revealFeeSats,
     totalFeeSats: sim.totalFeeSats,
     postageSats,
