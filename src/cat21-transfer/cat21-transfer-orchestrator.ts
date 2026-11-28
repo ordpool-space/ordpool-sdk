@@ -32,7 +32,7 @@ import { Cat21Holding } from './cat21-transfer.types.js';
 import { dedupeUtxosByOutpoint } from '../cat21-core/dedupe-utxos.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
-import { TxFailureSnapshotFields, txFailureFields } from '../cat21-broadcast/tx-failure-message.js';
+import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, pricingFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
 
 /**
  * FRAMEWORK-AGNOSTIC high-level transfer API. Plain class. Owns
@@ -253,7 +253,7 @@ export class Cat21TransferOrchestrator {
     {
       this.patch({
         catUtxo: null, recipientAddress: null, selectedFundingUtxo: null, droppedSelection: null,
-        targetPostageSats: null, errorMessage: null, successTxId: null,
+        targetPostageSats: null, ...NO_TX_FAILURE, successTxId: null,
       });
     }
     if (!wallet) {
@@ -286,7 +286,7 @@ export class Cat21TransferOrchestrator {
     } catch (err) {
       this.utxos = [];
       this.utxosRead = false;
-      this.patch({ state: 'error', errorMessage: `Failed to load UTXOs: ${errorMessage(err)}` });
+      this.patch({ state: 'error', ...coinsUnavailableFailure(`Failed to load UTXOs: ${errorMessage(err)}`) });
       return;
     }
     await this.recompute();
@@ -357,7 +357,7 @@ export class Cat21TransferOrchestrator {
     );
     await assertPinnedContentFresh(this.snap.selectedFundingUtxo, this.deps.scan, this.snap.fundingRecommendation, () => void this.recompute());
 
-    this.patch({ state: 'transferring', errorMessage: null, successTxId: null });
+    this.patch({ state: 'transferring', ...NO_TX_FAILURE, successTxId: null });
     try {
       const built = buildTransfer(
         this.paramsFor(wallet, cat, recipient, feeRate),
@@ -382,7 +382,7 @@ export class Cat21TransferOrchestrator {
       this.patch({ state: 'success', successTxId: txId });
       return { txId };
     } catch (err) {
-      this.patch({ state: 'error', errorMessage: errorMessage(err) });
+      this.patch({ state: 'error', ...sendFailure(errorMessage(err)) });
       throw err;
     }
   }
@@ -390,7 +390,7 @@ export class Cat21TransferOrchestrator {
   reset(): void {
     this.patch({
       catUtxo: null, recipientAddress: null, feeRate: null, selectedFundingUtxo: null,
-      targetPostageSats: null, simulation: null, errorMessage: null, successTxId: null,
+      targetPostageSats: null, simulation: null, ...NO_TX_FAILURE, successTxId: null,
       resolvedFundingUtxo: null, resolvedFundingStatus: 'scanning', droppedSelection: null,
       state: this.wallet ? 'ready' : 'idle',
     });
@@ -435,7 +435,7 @@ export class Cat21TransferOrchestrator {
         fundingRecommendation: EMPTY_RECOMMENDATION, candidateFees: [],
         fundingRequirementSats: 0, fundingPreferredSats: 0,
         resolvedFundingUtxo: null, resolvedFundingStatus: null, droppedSelection: null,
-        errorMessage: `Could not price the funding coins: ${errorMessage(err)}`,
+        ...pricingFailure(`Could not price the funding coins: ${errorMessage(err)}`),
         state: 'error',
       });
       return;
@@ -490,9 +490,13 @@ export class Cat21TransferOrchestrator {
     return makeUtxosPort(this.utxos);
   }
 
-  /** Every write goes through here, so `userMessage` and `failureCode` always follow `errorMessage`. */
-  private patch(next: Partial<TransferSnapshot>): void {
-    this.store.patch('errorMessage' in next ? { ...next, ...txFailureFields(next.errorMessage ?? null) } : next);
+  /**
+   * Every write goes through here. The failure fields are written together,
+   * by the function that names the failure's kind (`TxFailurePatch`), never as
+   * a bare `errorMessage`.
+   */
+  private patch(next: Omit<Partial<TransferSnapshot>, keyof TxFailureSnapshotFields> & TxFailurePatch): void {
+    this.store.patch(next);
   }
 }
 

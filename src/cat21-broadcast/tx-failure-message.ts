@@ -20,7 +20,13 @@
  *     "Fee exceeds maximum configured by user".
  */
 
-/** The kind of failure, for a caller that branches on it instead of the text. */
+/**
+ * The kind of failure, for a caller that branches on it instead of the text.
+ * The first group is a transaction that was signed or sent and did not go
+ * out; the last group happens before anything is signed (loading the coins,
+ * pricing them, reading a pasted offer, a coin too small) and never says a
+ * transaction was not sent.
+ */
 export type TxFailureCode =
   | 'fee-below-relay-minimum'
   | 'replacement-fee-too-low'
@@ -31,7 +37,11 @@ export type TxFailureCode =
   | 'not-standard'
   | 'wallet-declined'
   | 'network-unreachable'
-  | 'unknown';
+  | 'unknown'
+  | 'coins-unavailable'
+  | 'pricing-failed'
+  | 'insufficient-funds'
+  | 'offer-unreadable';
 
 export interface TxFailure {
   code: TxFailureCode;
@@ -60,6 +70,14 @@ const MESSAGES: Record<TxFailureCode, string> = {
     'The network could not be reached, so the transaction may not have been sent. Check your connection and your wallet history, then try again.',
   'unknown':
     'Something went wrong and the transaction was not sent. Try again, and report it if it keeps happening.',
+  'coins-unavailable':
+    'The coins in your wallet could not be loaded. Check your connection and reload the page.',
+  'pricing-failed':
+    'The fee for your coins could not be worked out. Reload the page to try again.',
+  'insufficient-funds':
+    'Your wallet does not hold enough Bitcoin for this at the current fee rate. Add funds or lower the fee rate.',
+  'offer-unreadable':
+    'This is not a valid offer. Check that you pasted the whole offer, then try again.',
 };
 
 /** Substrings per code, checked in this order; the first match wins. */
@@ -96,6 +114,45 @@ export function describeTxFailure(detail: string): TxFailure {
   return { code: 'unknown', userMessage: MESSAGES.unknown };
 }
 
+/** The three failure fields, always written together. */
+export type TxFailureFieldsSet = { errorMessage: string; userMessage: string; failureCode: TxFailureCode };
+
+/** No failure: the three fields cleared together. */
+export const NO_TX_FAILURE = { errorMessage: null, userMessage: null, failureCode: null } as const;
+
+const failureOf = (code: TxFailureCode, raw: string): TxFailureFieldsSet =>
+  ({ errorMessage: raw, userMessage: MESSAGES[code], failureCode: code });
+
+/** Signing or sending failed: the raw text is read for the reason (`describeTxFailure`). */
+export function sendFailure(raw: string): TxFailureFieldsSet {
+  const { code } = describeTxFailure(raw);
+  return failureOf(code, raw);
+}
+
+/** The wallet's coins could not be loaded. Nothing was signed; the text is not read. */
+export const coinsUnavailableFailure = (raw: string): TxFailureFieldsSet => failureOf('coins-unavailable', raw);
+
+/** The fee for the coins could not be worked out. Nothing was signed; the text is not read. */
+export const pricingFailure = (raw: string): TxFailureFieldsSet => failureOf('pricing-failed', raw);
+
+/** The chosen coin does not cover the action at this fee rate, found before signing. */
+export const insufficientFundsFailure = (raw: string): TxFailureFieldsSet => failureOf('insufficient-funds', raw);
+
+/** A pasted offer could not be read. Nothing was signed; `validationResult` names why. */
+export const offerUnreadableFailure = (raw: string): TxFailureFieldsSet => failureOf('offer-unreadable', raw);
+
+/**
+ * What an orchestrator's `patch()` takes for the failure fields: all three
+ * set by one of the functions above, all three cleared with `NO_TX_FAILURE`,
+ * or none of them. Setting `errorMessage` on its own does not type-check, so
+ * every failure states its kind where it happens instead of being guessed
+ * from its text.
+ */
+export type TxFailurePatch =
+  | TxFailureFieldsSet
+  | typeof NO_TX_FAILURE
+  | { errorMessage?: never; userMessage?: never; failureCode?: never };
+
 /** The failure fields of the mint, transfer and create-offer snapshots. */
 export interface TxFailureSnapshotFields {
   /** The raw failure text (a node's reject reason, a wallet's refusal), for agents and logs. A page shows `userMessage`. */
@@ -107,8 +164,9 @@ export interface TxFailureSnapshotFields {
 }
 
 /**
- * The `userMessage` and `failureCode` an orchestrator snapshot carries beside
- * `errorMessage`: both `null` when there is no error.
+ * The `userMessage` and `failureCode` for a signing or sending failure's raw
+ * text: both `null` when there is no error. For a snapshot write use
+ * `sendFailure`, which sets all three fields.
  */
 export function txFailureFields(errorMessage: string | null): { userMessage: string | null; failureCode: TxFailureCode | null } {
   if (errorMessage === null) return { userMessage: null, failureCode: null };

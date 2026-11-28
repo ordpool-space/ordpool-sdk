@@ -111,4 +111,19 @@ describe('Cat21AcceptOfferOrchestrator — seller sign + broadcast (signer mocke
     expect({ state: o.getSnapshot().state, errorMessage: o.getSnapshot().errorMessage })
       .toEqual({ state: 'error', errorMessage: 'User rejected request' });
   });
+
+  // A node's refusal as electrs relays it (Core v30.2 src/validation.cpp).
+  it('acceptOffer() failure: a node refusal reads as a plain sentence; the raw text stays in errorMessage', async () => {
+    const raw = 'sendrawtransaction RPC error: {"code":-26,"message":"bad-txns-inputs-missingorspent"}';
+    mockSignOfferAccept.mockReturnValue(throwError(() => new Error(raw)));
+    const o = new Cat21AcceptOfferOrchestrator(deps());
+    parsed(o);
+    await expect(o.acceptOffer()).rejects.toBeDefined();
+    const snap = o.getSnapshot();
+    expect({ errorMessage: snap.errorMessage, failureCode: snap.failureCode, userMessage: snap.userMessage }).toEqual({
+      errorMessage: raw,
+      failureCode: 'inputs-missing-or-spent',
+      userMessage: 'A coin this transaction spends is already spent or no longer available. Nothing was sent. Refresh your wallet and try again.',
+    });
+  });
 });

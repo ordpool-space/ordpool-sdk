@@ -169,6 +169,23 @@ describe('Cat21TransferOrchestrator (framework-agnostic)', () => {
     expect(o.getSnapshot().simulation).toBeNull();
   });
 
+  // A coin load that fails is not a failed transaction: nothing was signed or
+  // sent, so the sentence must not say so, even for a fetch error whose text
+  // reads like a broadcast that may have gone out.
+  it('getUtxos rejection => coins-unavailable, a sentence about the coins, the raw text kept', async () => {
+    const o = new Cat21TransferOrchestrator(
+      deps({ getUtxos: async () => { throw new TypeError('Failed to fetch'); } }),
+    );
+    await o.setWallet(wallet);
+    const s = o.getSnapshot();
+    expect({ failureCode: s.failureCode, userMessage: s.userMessage, errorMessage: s.errorMessage, mentionsSent: /sent/i.test(s.userMessage ?? '') }).toEqual({
+      failureCode: 'coins-unavailable',
+      userMessage: 'The coins in your wallet could not be loaded. Check your connection and reload the page.',
+      errorMessage: 'Failed to load UTXOs: Failed to fetch',
+      mentionsSent: false,
+    });
+  });
+
   it('a failed recompute reports the reason AND reaches state error', async () => {
     // Without both halves the page renders "not enough Bitcoin, add funds" for
     // a code or network fault, and the user tops up an address that was never
@@ -184,6 +201,11 @@ describe('Cat21TransferOrchestrator (framework-agnostic)', () => {
     o.setFeeRate(10);
     for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 5));
     const s = o.getSnapshot();
+    // Pricing failed before anything was signed: its own sentence, never "not sent".
+    expect({ failureCode: s.failureCode, userMessage: s.userMessage }).toEqual({
+      failureCode: 'pricing-failed',
+      userMessage: 'The fee for your coins could not be worked out. Reload the page to try again.',
+    });
     expect(s.errorMessage).toMatch(/Could not price the funding coins/);
     // The builder's own words travel, not a generic placeholder.
     expect(s.errorMessage).toMatch(/Unknown letter/);

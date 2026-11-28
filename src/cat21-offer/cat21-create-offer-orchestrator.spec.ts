@@ -170,6 +170,37 @@ describe('Cat21CreateOfferOrchestrator (framework-agnostic)', () => {
     expect(o.getSnapshot().errorMessage).toBe('Failed to load UTXOs: electrs 502');
   });
 
+  // A coin load that fails is not a failed transaction: nothing was signed or
+  // sent, so the sentence must not say so, even for a fetch error whose text
+  // reads like a broadcast that may have gone out.
+  // A builder that cannot work from the params (a wrong-network payment
+  // address) fails the pricing before anything is signed.
+  it('a failed pricing => pricing-failed, a sentence about the fee, the builder text kept', async () => {
+    const o = new Cat21CreateOfferOrchestrator(deps());
+    await o.setWallet({ ...wallet, paymentAddress: 'tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx' });
+    fillInputs(o);
+    const s = await waitFor(o, (snap) => snap.errorMessage !== null);
+    expect({ failureCode: s.failureCode, userMessage: s.userMessage, raw: /Could not price the funding coins/.test(s.errorMessage ?? '') }).toEqual({
+      failureCode: 'pricing-failed',
+      userMessage: 'The fee for your coins could not be worked out. Reload the page to try again.',
+      raw: true,
+    });
+  });
+
+  it('getUtxos rejection => coins-unavailable, a sentence about the coins, the raw text kept', async () => {
+    const o = new Cat21CreateOfferOrchestrator(
+      deps({ getUtxos: async () => { throw new TypeError('Failed to fetch'); } }),
+    );
+    await o.setWallet(wallet);
+    const s = o.getSnapshot();
+    expect({ failureCode: s.failureCode, userMessage: s.userMessage, errorMessage: s.errorMessage, mentionsSent: /sent/i.test(s.userMessage ?? '') }).toEqual({
+      failureCode: 'coins-unavailable',
+      userMessage: 'The coins in your wallet could not be loaded. Check your connection and reload the page.',
+      errorMessage: 'Failed to load UTXOs: Failed to fetch',
+      mentionsSent: false,
+    });
+  });
+
   it('INSUFFICIENT: coin too small => no sim, createOffer refuses with the price+fee message', async () => {
     const o = new Cat21CreateOfferOrchestrator(deps({ getUtxos: async () => [coin('c', 500)] }));
     await o.setWallet(wallet);

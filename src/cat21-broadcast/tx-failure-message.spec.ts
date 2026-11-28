@@ -10,7 +10,10 @@
  */
 import { describe, expect, it } from '@jest/globals';
 
-import { describeTxFailure, txFailureFields } from './tx-failure-message.js';
+import {
+  coinsUnavailableFailure, describeTxFailure, insufficientFundsFailure, NO_TX_FAILURE, offerUnreadableFailure,
+  pricingFailure, sendFailure, txFailureFields,
+} from './tx-failure-message.js';
 
 // electrs' wrapping of a bitcoind sendrawtransaction refusal.
 const electrs = (message: string) => `sendrawtransaction RPC error: {"code":-26,"message":"${message}"}`;
@@ -82,5 +85,26 @@ describe('describeTxFailure: outside the node', () => {
 
   it('no error, no message', () => {
     expect(txFailureFields(null)).toEqual({ userMessage: null, failureCode: null });
+  });
+});
+
+describe('failures before anything is signed name their kind and never read the text', () => {
+  // A node reason in the raw text must not turn a load or pricing failure
+  // into a "not sent" sentence: the kind is chosen where the failure happens.
+  const nodeText = electrs('min relay fee not met, 100 < 141');
+
+  it.each([
+    [coinsUnavailableFailure, 'coins-unavailable', 'The coins in your wallet could not be loaded. Check your connection and reload the page.'],
+    [pricingFailure, 'pricing-failed', 'The fee for your coins could not be worked out. Reload the page to try again.'],
+    [insufficientFundsFailure, 'insufficient-funds', 'Your wallet does not hold enough Bitcoin for this at the current fee rate. Add funds or lower the fee rate.'],
+    [offerUnreadableFailure, 'offer-unreadable', 'This is not a valid offer. Check that you pasted the whole offer, then try again.'],
+  ] as const)('%p -> %s, whatever the text says', (fn, failureCode, userMessage) => {
+    expect(fn(nodeText)).toEqual({ errorMessage: nodeText, userMessage, failureCode });
+    expect(/sent/i.test(userMessage)).toBe(false);
+  });
+
+  it('sendFailure reads the text; NO_TX_FAILURE clears all three', () => {
+    expect(sendFailure(nodeText).failureCode).toBe('fee-below-relay-minimum');
+    expect(NO_TX_FAILURE).toEqual({ errorMessage: null, userMessage: null, failureCode: null });
   });
 });

@@ -28,7 +28,7 @@ import { SimulateTransactionResult, TxnOutput } from './cat21.service.types.js';
 import { dedupeUtxosByOutpoint } from '../cat21-core/dedupe-utxos.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
-import { TxFailureSnapshotFields, txFailureFields } from '../cat21-broadcast/tx-failure-message.js';
+import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, insufficientFundsFailure, pricingFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
 
 /**
  * High-level mint API. Plain class, no signals. The SDK owns this
@@ -286,7 +286,7 @@ export class Cat21MintOrchestrator {
     if (sameWallet(this.wallet, wallet)) return;
     this.wallet = wallet;
     this.recomputeSeq++; // invalidate any in-flight recompute from the old wallet
-    this.patch({ selectedUtxo: null, droppedSelection: null, errorMessage: null, successTxId: null });
+    this.patch({ selectedUtxo: null, droppedSelection: null, ...NO_TX_FAILURE, successTxId: null });
     if (!wallet) {
       this.utxos = [];
       this.utxosRead = false;
@@ -317,7 +317,7 @@ export class Cat21MintOrchestrator {
     } catch (err) {
       this.utxos = [];
       this.utxosRead = false;
-      this.patch({ state: 'error', errorMessage: `Failed to load UTXOs: ${errorMessage(err)}` });
+      this.patch({ state: 'error', ...coinsUnavailableFailure(`Failed to load UTXOs: ${errorMessage(err)}`) });
       return;
     }
     await this.recompute();
@@ -385,12 +385,12 @@ export class Cat21MintOrchestrator {
     const resolved = this.resolveFee(wallet, selected, paymentPublicKey, feeRate);
     if (!resolved) {
       const msg = 'Insufficient funds for the mint at the current fee rate';
-      this.patch({ state: 'error', errorMessage: msg });
+      this.patch({ state: 'error', ...insufficientFundsFailure(msg) });
       throw new Error(msg);
     }
     const transactionFee = BigInt(resolved.finalFeeSats);
 
-    this.patch({ state: 'minting', errorMessage: null, successTxId: null });
+    this.patch({ state: 'minting', ...NO_TX_FAILURE, successTxId: null });
     try {
       const { tx } = createTransaction(
         wallet.type,
@@ -418,7 +418,7 @@ export class Cat21MintOrchestrator {
       this.patch({ state: 'success', successTxId: txId });
       return { txId };
     } catch (err) {
-      this.patch({ state: 'error', errorMessage: errorMessage(err) });
+      this.patch({ state: 'error', ...sendFailure(errorMessage(err)) });
       throw err;
     }
   }
@@ -436,7 +436,7 @@ export class Cat21MintOrchestrator {
       resolvedFundingUtxo: null,
       resolvedFundingStatus: 'scanning',
       droppedSelection: null,
-      errorMessage: null,
+      ...NO_TX_FAILURE,
       successTxId: null,
       state: this.wallet ? 'ready' : 'idle',
     });
@@ -512,12 +512,12 @@ export class Cat21MintOrchestrator {
       // stays `ready` is unreachable and the screen falls through to "not
       // enough Bitcoin, add funds" for what is a code or network fault.
       ...(recomputeError
-        ? { errorMessage: recomputeError, state: 'error' as const }
+        ? { ...pricingFailure(recomputeError), state: 'error' as const }
         // And a SUCCESSFUL recompute must not clear a message it did not
         // write. `mint()`'s broadcast failure and `loadUtxos`'s failure both
         // land on this field, and clobbering one leaves `state: 'error'` with
         // nothing to render: a dead end with no text and no CTA.
-        : this.snap.state === 'error' ? {} : { errorMessage: null }),
+        : this.snap.state === 'error' ? {} : NO_TX_FAILURE),
     });
   }
 
@@ -608,9 +608,13 @@ export class Cat21MintOrchestrator {
 
   /* jscpd:ignore-end */
 
-  /** Every write goes through here, so `userMessage` and `failureCode` always follow `errorMessage`. */
-  private patch(next: Partial<MintSnapshot>): void {
-    this.store.patch('errorMessage' in next ? { ...next, ...txFailureFields(next.errorMessage ?? null) } : next);
+  /**
+   * Every write goes through here. The failure fields are written together,
+   * by the function that names the failure's kind (`TxFailurePatch`), never as
+   * a bare `errorMessage`.
+   */
+  private patch(next: Omit<Partial<MintSnapshot>, keyof TxFailureSnapshotFields> & TxFailurePatch): void {
+    this.store.patch(next);
   }
 }
 

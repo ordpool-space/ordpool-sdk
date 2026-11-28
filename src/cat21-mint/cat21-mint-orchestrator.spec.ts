@@ -240,6 +240,23 @@ describe('Cat21MintOrchestrator (framework-agnostic)', () => {
     expect(o.getSnapshot().simulations).toEqual([]);
   });
 
+  // A coin load that fails is not a failed transaction: nothing was signed or
+  // sent, so the sentence must not say so, even for a fetch error whose text
+  // reads like a broadcast that may have gone out.
+  it('getUtxos rejection => coins-unavailable, a sentence about the coins, the raw text kept', async () => {
+    const o = new Cat21MintOrchestrator(
+      deps({ getUtxos: async () => { throw new TypeError('Failed to fetch'); } }),
+    );
+    await o.setWallet(wallet);
+    const s = o.getSnapshot();
+    expect({ failureCode: s.failureCode, userMessage: s.userMessage, errorMessage: s.errorMessage, mentionsSent: /sent/i.test(s.userMessage ?? '') }).toEqual({
+      failureCode: 'coins-unavailable',
+      userMessage: 'The coins in your wallet could not be loaded. Check your connection and reload the page.',
+      errorMessage: 'Failed to load UTXOs: Failed to fetch',
+      mentionsSent: false,
+    });
+  });
+
   it("mint() rejects with 'No UTXO selected' when funding is insufficient (not expert)", async () => {
     const o = new Cat21MintOrchestrator(deps({ getUtxos: async () => [coin('c', 400)] }));
     await o.setWallet(wallet);
@@ -350,6 +367,11 @@ describe('Cat21MintOrchestrator.refreshUtxos', () => {
     await o.setWallet({ ...wallet, ordinalsAddress: 'tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx' });
     o.setFeeRate(10);
     const s = await waitFor(o, (s) => s.errorMessage !== null);
+    // Pricing failed before anything was signed: its own sentence, never "not sent".
+    expect({ failureCode: s.failureCode, userMessage: s.userMessage }).toEqual({
+      failureCode: 'pricing-failed',
+      userMessage: 'The fee for your coins could not be worked out. Reload the page to try again.',
+    });
     expect(s.errorMessage).toMatch(/Could not price the funding coins/);
     expect(s.simulations).toEqual([]);
     expect(s.fundingRecommendation.status).toBe('scanning');

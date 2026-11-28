@@ -94,12 +94,25 @@ describe('Cat21AcceptOfferOrchestrator (framework-agnostic)', () => {
     expect(s.validationResult?.ok).toBe(false);
   });
 
+  it('garbage paste => the sentence is about the offer, not a failed transaction', () => {
+    const o = new Cat21AcceptOfferOrchestrator(deps());
+    fillIntent(o);
+    o.setPastedOffer('not-a-psbt');
+    const s = o.getSnapshot();
+    expect({ userMessage: s.userMessage, failureCode: s.failureCode, hasRaw: s.errorMessage !== null }).toEqual({
+      userMessage: 'This is not a valid offer. Check that you pasted the whole offer, then try again.',
+      failureCode: 'offer-unreadable',
+      hasRaw: true,
+    });
+  });
+
   it('oversize paste => invalid before decoding', () => {
     const o = new Cat21AcceptOfferOrchestrator(deps());
     fillIntent(o);
     o.setPastedOffer('cHNidP'.padEnd(Cat21AcceptOfferOrchestrator.MAX_PASTED_OFFER_BYTES + 1, 'A'));
     expect(o.getSnapshot().state).toBe('invalid');
     expect(o.getSnapshot().errorMessage).toMatch(/too large/);
+    expect(o.getSnapshot().failureCode).toBe('offer-unreadable');
   });
 
   it('form incomplete (no floor/cat/addr) => stays idle, never validates', () => {

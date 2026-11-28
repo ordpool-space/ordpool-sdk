@@ -27,7 +27,7 @@ import { finalizeOfferBuyerInputs } from './finalize-offer-buyer-inputs.js';
 import { dedupeUtxosByOutpoint } from '../cat21-core/dedupe-utxos.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
-import { TxFailureSnapshotFields, txFailureFields } from '../cat21-broadcast/tx-failure-message.js';
+import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, pricingFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
 
 /**
  * FRAMEWORK-AGNOSTIC high-level create-offer (buyer bid) API. Plain class.
@@ -243,7 +243,7 @@ export class Cat21CreateOfferOrchestrator {
     {
       this.patch({
         targetCat: null, priceSats: null, sellerPaymentAddress: null, buyerReceiveAddress: wallet?.ordinalsAddress ?? null,
-        selectedFundingUtxo: null, droppedSelection: null, bid: null, errorMessage: null,
+        selectedFundingUtxo: null, droppedSelection: null, bid: null, ...NO_TX_FAILURE,
       });
     }
     if (!wallet) {
@@ -276,7 +276,7 @@ export class Cat21CreateOfferOrchestrator {
     } catch (err) {
       this.utxos = [];
       this.utxosRead = false;
-      this.patch({ state: 'error', errorMessage: `Failed to load UTXOs: ${errorMessage(err)}` });
+      this.patch({ state: 'error', ...coinsUnavailableFailure(`Failed to load UTXOs: ${errorMessage(err)}`) });
       return;
     }
     await this.recompute();
@@ -320,7 +320,7 @@ export class Cat21CreateOfferOrchestrator {
     );
     await assertPinnedContentFresh(this.snap.selectedFundingUtxo, this.deps.scan, this.snap.fundingRecommendation, () => void this.recompute());
 
-    this.patch({ state: 'creating', errorMessage: null, bid: null });
+    this.patch({ state: 'creating', ...NO_TX_FAILURE, bid: null });
     try {
       const built = buildOffer(params, sim.buyerFundingUtxo, sim.feeSats, false);
       const signer = findSignerOrThrow(params.walletType);
@@ -343,7 +343,7 @@ export class Cat21CreateOfferOrchestrator {
       this.patch({ state: 'success', bid });
       return bid;
     } catch (err) {
-      this.patch({ state: 'error', errorMessage: errorMessage(err) });
+      this.patch({ state: 'error', ...sendFailure(errorMessage(err)) });
       throw err;
     }
   }
@@ -352,7 +352,7 @@ export class Cat21CreateOfferOrchestrator {
     this.patch({
       targetCat: null, priceSats: null, sellerPaymentAddress: null,
       buyerReceiveAddress: this.wallet?.ordinalsAddress ?? null,
-      feeRate: null, selectedFundingUtxo: null, simulation: null, bid: null, errorMessage: null,
+      feeRate: null, selectedFundingUtxo: null, simulation: null, bid: null, ...NO_TX_FAILURE,
       resolvedFundingUtxo: null, resolvedFundingStatus: 'scanning', droppedSelection: null,
       state: this.wallet ? 'ready' : 'idle',
     });
@@ -410,7 +410,7 @@ export class Cat21CreateOfferOrchestrator {
         fundingRecommendation: EMPTY_RECOMMENDATION, candidateFees: [],
         fundingRequirementSats: 0, fundingPreferredSats: 0,
         resolvedFundingUtxo: null, resolvedFundingStatus: null, droppedSelection: null,
-        errorMessage: `Could not price the funding coins: ${errorMessage(err)}`,
+        ...pricingFailure(`Could not price the funding coins: ${errorMessage(err)}`),
         state: 'error',
       });
     }
@@ -451,9 +451,13 @@ export class Cat21CreateOfferOrchestrator {
 
   /* jscpd:ignore-end */
 
-  /** Every write goes through here, so `userMessage` and `failureCode` always follow `errorMessage`. */
-  private patch(next: Partial<CreateOfferSnapshot>): void {
-    this.store.patch('errorMessage' in next ? { ...next, ...txFailureFields(next.errorMessage ?? null) } : next);
+  /**
+   * Every write goes through here. The failure fields are written together,
+   * by the function that names the failure's kind (`TxFailurePatch`), never as
+   * a bare `errorMessage`.
+   */
+  private patch(next: Omit<Partial<CreateOfferSnapshot>, keyof TxFailureSnapshotFields> & TxFailurePatch): void {
+    this.store.patch(next);
   }
 }
 

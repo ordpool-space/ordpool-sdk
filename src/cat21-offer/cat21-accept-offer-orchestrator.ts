@@ -9,6 +9,7 @@ import { validateCat21BuyOfferPsbt } from './cat21-offer.helper.js';
 import { Cat21OfferValidation } from './cat21-offer.types.js';
 import { decodePastedPsbt } from './decode-pasted-psbt.js';
 import { errorMessage } from '../wallet/wallet-error.js';
+import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, offerUnreadableFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
 
 /**
  * FRAMEWORK-AGNOSTIC seller-side accept-offer API. Plain class.
@@ -48,7 +49,7 @@ export interface AcceptOfferPreview {
   postageSats: number;
 }
 
-export interface AcceptOfferSnapshot {
+export interface AcceptOfferSnapshot extends TxFailureSnapshotFields {
   state: AcceptOfferOrchestratorState;
   pastedOffer: string | null;
   floorPriceSats: number | null;
@@ -56,7 +57,6 @@ export interface AcceptOfferSnapshot {
   expectedSellerPaymentAddress: PaymentAddress | null;
   preview: AcceptOfferPreview | null;
   validationResult: Cat21OfferValidation | null;
-  errorMessage: string | null;
   successTxId: string | null;
   channel: BroadcastOutcome['channel'] | null;
 }
@@ -84,6 +84,8 @@ export class Cat21AcceptOfferOrchestrator {
     preview: null,
     validationResult: null,
     errorMessage: null,
+    userMessage: null,
+    failureCode: null,
     successTxId: null,
     channel: null,
   };
@@ -142,7 +144,7 @@ export class Cat21AcceptOfferOrchestrator {
     if (trimmed.length > MAX_PASTED_OFFER_BYTES) {
       const msg = `Pasted offer too large: ${trimmed.length} bytes > ${MAX_PASTED_OFFER_BYTES} cap`;
       this.patch({
-        pastedOffer: trimmed, errorMessage: msg, preview: null, state: 'invalid',
+        pastedOffer: trimmed, ...offerUnreadableFailure(msg), preview: null, state: 'invalid',
         validationResult: { ok: false, reason: 'malformed-offer-psbt', detail: msg },
       });
       return;
@@ -203,7 +205,7 @@ export class Cat21AcceptOfferOrchestrator {
     if (!preview || this.snap.state !== 'parsed') throw new Error('No validated offer to accept');
     if (!expectedCat || !expectedAddr || floor === null) throw new Error('Offer form incomplete');
 
-    this.patch({ state: 'accepting', errorMessage: null, successTxId: null, channel: null });
+    this.patch({ state: 'accepting', ...NO_TX_FAILURE, successTxId: null, channel: null });
     try {
       const params: AcceptOfferCoreParams = {
         walletType: wallet.type,
@@ -222,7 +224,7 @@ export class Cat21AcceptOfferOrchestrator {
       this.patch({ state: 'success', successTxId: outcome.txid, channel: outcome.channel });
       return outcome;
     } catch (err) {
-      this.patch({ state: 'error', errorMessage: errorMessage(err) });
+      this.patch({ state: 'error', ...sendFailure(errorMessage(err)) });
       throw err;
     }
   }
@@ -246,7 +248,7 @@ export class Cat21AcceptOfferOrchestrator {
     } catch (err) {
       const msg = errorMessage(err);
       this.patch({
-        errorMessage: msg, preview: null, state: 'invalid',
+        ...offerUnreadableFailure(msg), preview: null, state: 'invalid',
         validationResult: { ok: false, reason: 'malformed-offer-psbt', detail: msg },
       });
       return;
@@ -277,12 +279,12 @@ export class Cat21AcceptOfferOrchestrator {
     if (validation.ok) {
       this.patch({
         validationResult: validation,
-        errorMessage: null,
+        ...NO_TX_FAILURE,
         preview: { psbtBytes, catUtxo: expectedCat, pricePaidSats: validation.pricePaidSats, postageSats: validation.postageSats },
         state: 'parsed',
       });
     } else {
-      this.patch({ validationResult: validation, errorMessage: null, preview: null, state: 'invalid' });
+      this.patch({ validationResult: validation, ...NO_TX_FAILURE, preview: null, state: 'invalid' });
     }
   }
 
@@ -299,13 +301,19 @@ export class Cat21AcceptOfferOrchestrator {
       // A wallet swap must not leave a prior accept's success/error/txid on the
       // snapshot under the new wallet; return to a clean idle.
       state: 'idle',
-      errorMessage: null,
+      ...NO_TX_FAILURE,
       successTxId: null,
       channel: null,
     });
   }
 
-  private patch(next: Partial<AcceptOfferSnapshot>): void {
+  /**
+   * Every write goes through here. The failure fields are written together,
+   * by the function that names the failure's kind (`TxFailurePatch`): a
+   * pasted offer that cannot be read is `offer-unreadable`, a refused
+   * signature or broadcast is read by `sendFailure`.
+   */
+  private patch(next: Omit<Partial<AcceptOfferSnapshot>, keyof TxFailureSnapshotFields> & TxFailurePatch): void {
     this.snap = { ...this.snap, ...next };
     for (const l of this.listeners) l(this.snap);
   }
