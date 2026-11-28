@@ -6,7 +6,8 @@ import { secp256k1 } from '@noble/curves/secp256k1';
 import { Network, toScureNetwork } from '../network.js';
 import { simulateBatchInscribeFees } from '../inscribe/inscription-batch.helper.js';
 import { prepareInscribeFundingInput } from '../inscribe/inscription-input-adapter.js';
-import { vsizeWithMaxSignatures } from './compute-psbt-vsize.helper.js';
+import { computePsbtVsize, vsizeWithMaxSignatures } from './compute-psbt-vsize.helper.js';
+import { getDummyKeypair, getDummyLegacyTransaction } from './dummy-keypair.js';
 
 const net = toScureNetwork(Network.Regtest);
 const recipient = btc.p2tr(secp256k1.getPublicKey(new Uint8Array(32).fill(9), true).slice(1), undefined, net).address!;
@@ -94,5 +95,38 @@ describe('the batch commit preview does not depend on the dummy signature', () =
       seen.add(sim.commitVsize);
     }
     expect([...seen]).toEqual([153]);
+  });
+});
+
+// computePsbtVsize measures a PSBT with the SDK's dummy key. Its DER
+// signature is 71 or 72 bytes depending on the message, so the measurement
+// must count the longest: otherwise a wallet that signs with 72 bytes
+// broadcasts a transaction larger than the fee was priced for. A legacy P2PKH
+// input carries the signature in its scriptSig, where one byte is a whole
+// vbyte, so every 71-byte dummy shows the difference.
+describe('computePsbtVsize counts the longest signature', () => {
+  it('a 71-byte dummy signature is measured as 72', () => {
+    const mainnet = toScureNetwork(Network.Mainnet);
+    const { dummyPrivateKey, addressP2PKH } = getDummyKeypair(mainnet);
+    const prev = getDummyLegacyTransaction({ txid: '0'.repeat(64), vout: 0, value: 100_000, status: { confirmed: true } }, mainnet);
+    let checked = 0;
+    const mismatches: string[] = [];
+    for (let change = 80_000; change < 80_040; change++) {
+      const tx = new btc.Transaction();
+      tx.addInput({ txid: prev.id, index: 0, nonWitnessUtxo: hex.decode(prev.hex) });
+      tx.addOutputAddress(addressP2PKH, BigInt(change), mainnet);
+      const psbt = tx.toPSBT();
+      // The dummy signature this message gets, and the tx with the longest one instead.
+      const signed = btc.Transaction.fromPSBT(psbt);
+      signed.signIdx(dummyPrivateKey, 0);
+      signed.finalizeIdx(0);
+      const [sig, key] = btc.Script.decode(signed.getInput(0).finalScriptSig!) as [Uint8Array, Uint8Array];
+      if (sig.length >= 72) continue;
+      checked++;
+      signed.updateInput(0, { finalScriptSig: btc.Script.encode([new Uint8Array(72), key]) }, true);
+      const measured = computePsbtVsize({ psbt, network: mainnet });
+      if (measured !== signed.vsize) mismatches.push(`change=${change}: measured ${measured}, with 72 bytes ${signed.vsize}`);
+    }
+    expect({ someShortDummy: checked > 0, mismatches }).toEqual({ someShortDummy: true, mismatches: [] });
   });
 });

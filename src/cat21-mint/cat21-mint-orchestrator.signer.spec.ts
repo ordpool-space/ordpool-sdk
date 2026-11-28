@@ -14,6 +14,7 @@ jest.mock('../wallet/signers', () => ({
 
 import { Network } from '../network.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
+import { getDummyKeypair } from '../cat21-fee/dummy-keypair.js';
 import { TxnOutput } from './cat21.service.types.js';
 import {
   Cat21MintOrchestrator,
@@ -171,6 +172,56 @@ describe('Cat21MintOrchestrator — sign + broadcast (signer mocked)', () => {
     await o.mint();
     expect({ signedFee, shown: row?.finalFeeSats }).toEqual({ signedFee: row?.finalFeeSats, shown: row?.finalFeeSats });
     expect(signedFee).toBeGreaterThan(0);
+  });
+
+  // A DER signature is 70 to 72 bytes. The fee is measured with every ECDSA
+  // signature counted at 72 (vsizeWithMaxSignatures), so a wallet that signs
+  // with the longest signature still pays at least the chosen rate on the
+  // transaction it broadcasts. A legacy P2PKH payer carries the signature in
+  // the scriptSig, where each byte is a whole vbyte, so a shorter measurement
+  // would show here at any rate.
+  const LEGACY_PAYMENT_ADDR = btc.p2pkh(hex.decode(PAYMENT_PUB), btc.NETWORK).address!;
+  /** A coin at the legacy address, with the previous transaction a legacy input needs. */
+  const legacyCoin = (): TxnOutput => {
+    const { dummyPrivateKey, dummyPublicKey } = getDummyKeypair(btc.NETWORK);
+    const prev = new btc.Transaction();
+    prev.addInput({ txid: '0'.repeat(64), index: 0, witnessUtxo: { script: btc.p2wpkh(dummyPublicKey, btc.NETWORK).script, amount: 200_000n } });
+    prev.addOutputAddress(LEGACY_PAYMENT_ADDR, 100_000n, btc.NETWORK);
+    prev.signIdx(dummyPrivateKey, 0);
+    prev.finalize();
+    return { txid: prev.id, vout: 0, status: { confirmed: true }, value: 100_000, transactionHex: prev.hex };
+  };
+  it.each([
+    ['P2WPKH', PAYMENT_ADDR, 1], ['P2WPKH', PAYMENT_ADDR, 37], ['P2WPKH', PAYMENT_ADDR, 101],
+    // The dummy signature in the measurement is 71 or 72 bytes depending on
+    // the message, so a run of rates is sure to include 71-byte measurements.
+    ...Array.from({ length: 24 }, (_, i) => ['P2PKH', LEGACY_PAYMENT_ADDR, i + 1] as const),
+  ] as const)('%s payer at %s sat/vB: the signed fee covers the rate on a tx carrying a 72-byte signature', async (_kind, paymentAddress, rate) => {
+    let paid: { fee: number; vsize72: number } | null = null;
+    mockSignSingleFundingInput.mockImplementation((input: { psbtBytes: Uint8Array }) => {
+      const tx = btc.Transaction.fromPSBT(input.psbtBytes);
+      const prev = tx.getInput(0);
+      const inSats = Number(prev.witnessUtxo?.amount ?? 0n)
+        || Number(btc.Transaction.fromRaw(prev.nonWitnessUtxo ? btc.RawTx.encode(prev.nonWitnessUtxo) : new Uint8Array()).getOutput(prev.index ?? 0).amount ?? 0n);
+      let outSats = 0;
+      for (let i = 0; i < tx.outputsLength; i++) outSats += Number(tx.getOutput(i).amount ?? 0n);
+      // The wallet's signature: the longest DER (72 bytes), with the 33-byte key.
+      const sig72 = new Uint8Array(72).fill(0x30);
+      const key = hex.decode(PAYMENT_PUB);
+      if (paymentAddress === LEGACY_PAYMENT_ADDR) tx.updateInput(0, { finalScriptSig: btc.Script.encode([sig72, key]) });
+      else tx.updateInput(0, { finalScriptWitness: [sig72, key] });
+      paid = { fee: inSats - outSats, vsize72: tx.vsize };
+      return of({ txId: 'ok' });
+    });
+    const legacy = paymentAddress === LEGACY_PAYMENT_ADDR;
+    const o = new Cat21MintOrchestrator(deps(legacy ? { getUtxos: async () => [legacyCoin()] } : {}));
+    await o.setWallet({ ...wallet, paymentAddress });
+    o.setFeeRate(rate);
+    await waitFor(o, (snap) => snap.previewUpToDate && snap.resolvedFundingUtxo !== null);
+    await o.mint();
+    if (!paid) throw new Error('signer not reached');
+    const { fee, vsize72 } = paid as { fee: number; vsize72: number };
+    expect({ coversRate: fee >= rate * vsize72, fee, vsize72 }).toEqual({ coversRate: true, fee, vsize72 });
   });
 
   it('mint() auto-picks the clean covering coin when none is explicitly selected', async () => {
