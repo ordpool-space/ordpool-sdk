@@ -494,6 +494,51 @@ describe('validateInscribeOperation — inscribe_batch', () => {
     expect(batch('x' as unknown as [])).toEqual({ ok: false, reason: 'batch-not-an-array', detail: '"string"' });
   });
 
+  it('an entry may name its own recipient; one without inherits the intent\'s', () => {
+    const own = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
+    const result = validateInscribeOperation({
+      config: mainnetConfig,
+      operation: {
+        kind: 'inscribe_batch',
+        intent: { recipient: MAINNET_TAPROOT, feeRate: 1.5, inscriptions: [{ body: bytes(1) }, { body: bytes(1), recipient: own }] },
+      },
+    });
+    if (!result.ok || result.resources.kind !== 'inscribe_batch') throw new Error(JSON.stringify(result));
+    const single = (recipient: string) => {
+      const r = validateInscribeOperation({
+        config: mainnetConfig,
+        operation: { kind: 'inscribe', intent: { recipient, feeRate: 1.5, body: bytes(1) } },
+      });
+      if (!r.ok) throw new Error(r.reason);
+      return r.resources.recipientScript;
+    };
+    expect(result.resources.inscriptions.map((e) => e.recipientScript))
+      .toEqual([single(MAINNET_TAPROOT), single(own)]);
+  });
+
+  it('mixed recipients: an invalid one is refused like a single inscription\'s, naming the entry', () => {
+    const op = (recipient: string, config: InscribeOperationGateConfig = mainnetConfig) => validateInscribeOperation({
+      config,
+      operation: {
+        kind: 'inscribe_batch',
+        intent: {
+          recipient: MAINNET_TAPROOT,
+          feeRate: 1.5,
+          inscriptions: [{ body: bytes(1) }, { body: bytes(1), recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4' }, { body: bytes(1), recipient }],
+        },
+      },
+    });
+    expect([
+      op('not-an-address'),
+      op(TESTNET_ADDR),
+      op('bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4', { ...mainnetConfig, ownPaymentAddress: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4' }),
+    ]).toEqual([
+      { ok: false, reason: 'recipient-not-a-bitcoin-address', detail: 'inscriptions[2]: not-an-address' },
+      { ok: false, reason: 'recipient-wrong-network', detail: `inscriptions[2]: ${TESTNET_ADDR}` },
+      { ok: false, reason: 'self-send', detail: 'inscriptions[1]: bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4' },
+    ]);
+  });
+
   it('holds the recipient and fee-rate rules of a single inscription', () => {
     const op = (recipient: string, feeRate: number) => validateInscribeOperation({
       config: { ...mainnetConfig, ownPaymentAddress: MAINNET_TAPROOT },

@@ -92,11 +92,18 @@ export interface InscribeBatchEntry {
   contentType?: string;
   /** Optional body-encoding hint (`'gzip'` or `'br'`). */
   contentEncoding?: InscriptionContentEncoding;
+  /**
+   * Where this inscription lands. Omitted, it goes to the intent's
+   * `recipient`; set, it gets the same address, network, allowlist and
+   * self-send checks.
+   */
+  recipient?: string;
 }
 
 /**
- * A batch: several inscriptions in one commit and one reveal, all to one
- * recipient. The bodies together are capped at `maxBatchContentBytes`.
+ * A batch: several inscriptions in one commit and one reveal. Each goes to
+ * the intent's `recipient` unless it names its own. The bodies together are
+ * capped at `maxBatchContentBytes`.
  */
 export interface InscribeBatchIntent {
   recipient: string;
@@ -262,8 +269,10 @@ export type InscribeGateResources = {
 export type InscribeBatchGateResources = {
   kind: 'inscribe_batch';
   recipientScript: Uint8Array;
-  /** Each entry's validated bytes, normalised contentType and encoding, in input order. */
+  /** Each entry's validated bytes, normalised contentType, encoding and recipient script, in input order. */
   inscriptions: ReadonlyArray<{
+    /** The entry's own recipient, or the intent's when it names none. */
+    recipientScript: Uint8Array;
     contentBytes: Uint8Array;
     contentType: string | undefined;
     contentEncoding: InscriptionContentEncoding | undefined;

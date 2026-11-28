@@ -132,12 +132,22 @@ function validateInscribeBatch(
   if (intent.inscriptions.length === 0) {
     return reject('batch-empty');
   }
-  const inscriptions: ContentResource[] = [];
-  for (const [i, entry] of intent.inscriptions.entries()) {
-    if (!isObject(entry)) return reject('intent-not-an-object', `inscriptions[${i}]`);
-    const content = validateContent(entry as unknown as InscribeBatchEntry, config, `inscriptions[${i}]: `);
+  const inscriptions: Array<ContentResource & { recipientScript: Uint8Array }> = [];
+  for (const [i, raw] of intent.inscriptions.entries()) {
+    if (!isObject(raw)) return reject('intent-not-an-object', `inscriptions[${i}]`);
+    const entry = raw as unknown as InscribeBatchEntry;
+    const at = `inscriptions[${i}]: `;
+    const content = validateContent(entry, config, at);
     if (content.ok === false) return content.result;
-    inscriptions.push(content.resource);
+    // An entry without its own recipient goes to the intent's; one with its
+    // own gets the same checks, and a refusal names the entry.
+    let recipientScript = recipient.script;
+    if (entry.recipient !== undefined) {
+      const own = validateRecipient(entry.recipient, config);
+      if (own.ok === false) return withDetailPrefix(own.result, at);
+      recipientScript = own.script;
+    }
+    inscriptions.push({ ...content.resource, recipientScript });
   }
   const totalContentBytes = inscriptions.reduce((sum, e) => sum + e.contentBytes.length, 0);
   const batchCap = config.maxBatchContentBytes ?? DEFAULT_MAX_BATCH_CONTENT_BYTES;
@@ -155,6 +165,11 @@ function validateInscribeBatch(
     totalContentBytes,
     tip: tip.resource,
   });
+}
+
+/** A refusal whose detail is prefixed with the batch entry it is about. */
+function withDetailPrefix(result: InscribeOperationGateResult, at: string): InscribeOperationGateResult {
+  return result.ok ? result : { ...result, detail: `${at}${result.detail ?? ''}` };
 }
 
 /** The recipient: a well-formed address on the network, on the allowlist when one is set, not a self-send. */
