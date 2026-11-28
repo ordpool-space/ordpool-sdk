@@ -156,3 +156,33 @@ export function refuseStalePreview(
   report(previewStaleFailure(err.message));
   throw err;
 }
+
+/**
+ * Whether a setter's new value equals the current one, so the setter can be a
+ * no-op that neither marks the preview stale nor starts a recompute: a page
+ * that sets the same fee rate or content again (on re-render, or right before
+ * a click) must not turn every click into a `preview-stale` refusal.
+ *
+ * Structural, never by reference: bytes compare by content, arrays element by
+ * element, plain objects field by field (a field set to `undefined` equals a
+ * missing one), numbers, strings, booleans and bigints by value.
+ */
+export function sameInput(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (a instanceof Uint8Array || b instanceof Uint8Array) {
+    if (!(a instanceof Uint8Array && b instanceof Uint8Array) || a.length !== b.length) return false;
+    return a.every((byte, i) => byte === b[i]);
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!(Array.isArray(a) && Array.isArray(b)) || a.length !== b.length) return false;
+    return a.every((item, i) => sameInput(item, b[i]));
+  }
+  const ra = a as Record<string, unknown>;
+  const rb = b as Record<string, unknown>;
+  const keys = new Set([...Object.keys(ra), ...Object.keys(rb)]);
+  for (const key of keys) {
+    if (!sameInput(ra[key], rb[key])) return false;
+  }
+  return true;
+}

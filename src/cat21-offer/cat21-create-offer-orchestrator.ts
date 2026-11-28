@@ -28,7 +28,7 @@ import { dedupeUtxosByOutpoint } from '../cat21-core/dedupe-utxos.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, pricingFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
-import { PreviewSnapshotFields, refuseStalePreview } from '../cat21-core/orchestrator-support.js';
+import { PreviewSnapshotFields, refuseStalePreview, sameInput } from '../cat21-core/orchestrator-support.js';
 
 /**
  * FRAMEWORK-AGNOSTIC high-level create-offer (buyer bid) API. Plain class.
@@ -289,16 +289,32 @@ export class Cat21CreateOfferOrchestrator {
     await this.recompute();
   }
 
-  setTargetCat(cat: BuyOfferTargetCat | null): void { this.patch({ targetCat: cat }); void this.recompute(); }
+  setTargetCat(cat: BuyOfferTargetCat | null): void {
+    if (sameInput(cat, this.snap.targetCat)) return;
+    this.patch({ targetCat: cat });
+    void this.recompute();
+  }
   setPriceSats(price: number): void {
     // Floor to whole sats: a fractional price reaches BigInt(price + value) in
     // the offer builder, which throws RangeError on a non-integer.
     const p = Math.floor(price);
-    if (Number.isFinite(price) && p > 0) { this.patch({ priceSats: p }); void this.recompute(); }
+    if (Number.isFinite(price) && p > 0 && p !== this.snap.priceSats) { this.patch({ priceSats: p }); void this.recompute(); }
   }
-  setSellerPaymentAddress(addr: string | null): void { this.patch({ sellerPaymentAddress: addr }); void this.recompute(); }
-  setBuyerReceiveAddress(addr: string | null): void { this.patch({ buyerReceiveAddress: addr }); void this.recompute(); }
-  setFeeRate(rate: number): void { if (isRelayableFeeRate(rate)) { this.patch({ feeRate: rate }); void this.recompute(); } }
+  setSellerPaymentAddress(addr: string | null): void {
+    if (addr === this.snap.sellerPaymentAddress) return;
+    this.patch({ sellerPaymentAddress: addr });
+    void this.recompute();
+  }
+  setBuyerReceiveAddress(addr: string | null): void {
+    if (addr === this.snap.buyerReceiveAddress) return;
+    this.patch({ buyerReceiveAddress: addr });
+    void this.recompute();
+  }
+  setFeeRate(rate: number): void {
+    if (!isRelayableFeeRate(rate) || rate === this.snap.feeRate) return;
+    this.patch({ feeRate: rate });
+    void this.recompute();
+  }
   setSelectedFundingUtxo(utxo: (TxnOutput & FundingPinContent) | null): void {
     if (sameSelection(this.snap.selectedFundingUtxo, utxo)) return;
     // A drop describes the PREVIOUS pick; the recompute decides the new one.

@@ -83,7 +83,7 @@ import { selectPaddingUtxo } from './padding-utxo.js';
 import { batchParentFromInscriptionId } from './parent-resolve.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
-import { PreviewSnapshotFields, refuseStalePreview } from '../cat21-core/orchestrator-support.js';
+import { PreviewSnapshotFields, refuseStalePreview, sameInput } from '../cat21-core/orchestrator-support.js';
 
 /**
  * What is being inscribed: a file, or a delegate that points at another
@@ -675,7 +675,7 @@ export class InscribeMintOrchestrator {
   }
 
   setFeeRate(rate: number): void {
-    if (!isRelayableFeeRate(rate)) return;
+    if (!isRelayableFeeRate(rate) || rate === this.snap.feeRate) return;
     this.patch({ feeRate: rate });
     void this.recompute();
   }
@@ -699,6 +699,8 @@ export class InscribeMintOrchestrator {
   }
 
   setContent(content: InscribeContent | null): void {
+    // The same content again, with no batch to clear, changes nothing.
+    if (this.snap.batch === null && sameInput(content, this.snap.content)) return;
     this.patch({ content, batch: null });
     void this.recompute();
   }
@@ -709,6 +711,7 @@ export class InscribeMintOrchestrator {
    * mode, the wallet signs twice and the snapshot's `signing` says so.
    */
   setBatch(batch: InscribeBatchContent | null): void {
+    if (this.snap.content === null && sameInput(batch, this.snap.batch)) return;
     this.patch({ batch, content: null });
     void this.recompute();
   }

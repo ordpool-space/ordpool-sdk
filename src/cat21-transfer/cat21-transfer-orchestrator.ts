@@ -33,7 +33,7 @@ import { dedupeUtxosByOutpoint } from '../cat21-core/dedupe-utxos.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, pricingFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
-import { PreviewSnapshotFields, refuseStalePreview } from '../cat21-core/orchestrator-support.js';
+import { PreviewSnapshotFields, refuseStalePreview, sameInput } from '../cat21-core/orchestrator-support.js';
 
 /**
  * FRAMEWORK-AGNOSTIC high-level transfer API. Plain class. Owns
@@ -300,17 +300,19 @@ export class Cat21TransferOrchestrator {
   }
 
   setCatUtxo(cat: Cat21Holding | null): void {
+    if (sameInput(cat, this.snap.catUtxo)) return;
     this.patch({ catUtxo: cat });
     void this.recompute();
   }
 
   setRecipientAddress(recipient: string | null): void {
+    if (recipient === this.snap.recipientAddress) return;
     this.patch({ recipientAddress: recipient });
     void this.recompute();
   }
 
   setFeeRate(rate: number): void {
-    if (!isRelayableFeeRate(rate)) return;
+    if (!isRelayableFeeRate(rate) || rate === this.snap.feeRate) return;
     this.patch({ feeRate: rate });
     void this.recompute();
   }
@@ -331,6 +333,7 @@ export class Cat21TransferOrchestrator {
    */
   setTargetPostageSats(sats: number | null): void {
     if (sats !== null && (!Number.isFinite(sats) || sats <= 0)) return;
+    if (sats === this.snap.targetPostageSats) return;
     this.patch({ targetPostageSats: sats });
     void this.recompute();
   }

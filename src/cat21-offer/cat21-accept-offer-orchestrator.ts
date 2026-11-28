@@ -10,6 +10,7 @@ import { Cat21OfferValidation } from './cat21-offer.types.js';
 import { decodePastedPsbt } from './decode-pasted-psbt.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, offerUnreadableFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
+import { sameInput } from '../cat21-core/orchestrator-support.js';
 
 /**
  * FRAMEWORK-AGNOSTIC seller-side accept-offer API. Plain class.
@@ -137,6 +138,7 @@ export class Cat21AcceptOfferOrchestrator {
    */
   setPastedOffer(paste: string | null): void {
     const trimmed = paste && paste.trim() ? paste.trim() : null;
+    if (trimmed === this.snap.pastedOffer) return;
     if (!trimmed) {
       this.patch({ pastedOffer: null, preview: null, validationResult: null, state: 'idle' });
       return;
@@ -154,7 +156,7 @@ export class Cat21AcceptOfferOrchestrator {
   }
 
   setFloorPriceSats(sats: number): void {
-    if (!Number.isFinite(sats) || sats < 0) return;
+    if (!Number.isFinite(sats) || sats < 0 || Math.floor(sats) === this.snap.floorPriceSats) return;
     this.patch({ floorPriceSats: Math.floor(sats) });
     this.revalidate();
   }
@@ -172,6 +174,7 @@ export class Cat21AcceptOfferOrchestrator {
   }
 
   setExpectedCatUtxo(utxo: CatOutpoint | null): void {
+    if (sameInput(utxo, this.snap.expectedCatUtxo)) return;
     this.patch({ expectedCatUtxo: utxo });
     this.revalidate();
   }
@@ -183,6 +186,7 @@ export class Cat21AcceptOfferOrchestrator {
    * URL permalink, never from an ord / electrs ownership query.
    */
   setExpectedSellerPaymentAddress(address: PaymentAddress | null): void {
+    if (address === this.snap.expectedSellerPaymentAddress) return;
     this.patch({ expectedSellerPaymentAddress: address });
     this.revalidate();
   }

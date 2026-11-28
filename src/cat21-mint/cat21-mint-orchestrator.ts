@@ -330,7 +330,7 @@ export class Cat21MintOrchestrator {
   }
 
   setFeeRate(rate: number): void {
-    if (!isRelayableFeeRate(rate)) return;
+    if (!isRelayableFeeRate(rate) || rate === this.snap.feeRate) return;
     this.patch({ feeRate: rate });
     void this.recompute();
   }
