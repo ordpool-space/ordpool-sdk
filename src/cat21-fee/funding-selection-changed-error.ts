@@ -115,13 +115,15 @@ export interface FundingPreviewStaleErrorJson {
   name: 'FundingPreviewStaleError';
   code: FundingPreviewStaleErrorCode;
   message: string;
-  selected: { txid: string; vout: number };
+  /** The pinned coin the preview has not caught up with, or `null` when the preview is behind the inputs as a whole. */
+  selected: { txid: string; vout: number } | null;
 }
 
 /**
- * Thrown by an orchestrator's execute method when the user pinned a coin that
- * still stands, but the funding preview it would spend was priced for another
- * coin, because execute ran before the recompute for the new pin landed.
+ * Thrown by an orchestrator's execute method when the funding preview it would
+ * spend does not belong to the current inputs: the fee rate, the content or
+ * the pinned coin changed and the recompute for them has not landed. With a
+ * pinned coin, `selected` names it; otherwise `selected` is `null`.
  *
  * Not a changed selection: the pin is kept and nothing needs confirming
  * again. The caller waits for the next snapshot and retries.
@@ -131,12 +133,14 @@ export interface FundingPreviewStaleErrorJson {
  */
 export class FundingPreviewStaleError extends Error {
   readonly code: FundingPreviewStaleErrorCode = 'funding-preview-stale';
-  readonly selected: { txid: string; vout: number };
+  readonly selected: { txid: string; vout: number } | null;
 
-  constructor(selected: { txid: string; vout: number }) {
-    super('The funding preview is still being updated for the selected UTXO. Try again in a moment.');
+  constructor(selected: { txid: string; vout: number } | null) {
+    super(selected
+      ? 'The funding preview is still being updated for the selected UTXO. Try again in a moment.'
+      : 'The funding preview is still being updated for the current inputs. Try again in a moment.');
     this.name = 'FundingPreviewStaleError';
-    this.selected = { txid: selected.txid, vout: selected.vout };
+    this.selected = selected ? { txid: selected.txid, vout: selected.vout } : null;
   }
 
   /** The error as plain data, for an agent on the other side of a bridge. */

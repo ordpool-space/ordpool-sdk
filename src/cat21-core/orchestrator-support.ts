@@ -1,5 +1,6 @@
 import { AnnotatedFundingUtxo, FundingRecommendation } from '../cat21-fee/funding-safety.js';
-import { FundingSelectionChangedError } from '../cat21-fee/funding-selection-changed-error.js';
+import { FundingPreviewStaleError, FundingSelectionChangedError } from '../cat21-fee/funding-selection-changed-error.js';
+import { previewStaleFailure, TxFailureFieldsSet } from '../cat21-broadcast/tx-failure-message.js';
 import { ContentScanPort, CoreFundingUtxo, UtxosPort } from './ports.js';
 import { classifyFundingCoin, FundingPinContent, pinContentHeld } from './select-funding.js';
 
@@ -119,4 +120,34 @@ export async function assertPinnedContentFresh(
   if (pinContentHeld(pin, { txid: pin.txid, vout: pin.vout, value: 0, ...current })) return;
   onStale();
   throw new FundingSelectionChangedError({ txid: pin.txid, vout: pin.vout, reason: 'contents-changed' }, recommendation);
+}
+
+/** Whether the preview in a snapshot belongs to the current inputs. */
+export interface PreviewSnapshotFields {
+  /**
+   * `true` once the preview (recommendation, fees, pick) is computed for the
+   * current inputs; `false` from the moment a fee rate, content, pin or wallet
+   * changes until that recompute lands. The execute method refuses with
+   * `FundingPreviewStaleError` while it is `false`.
+   */
+  previewUpToDate: boolean;
+}
+
+/**
+ * The execute-path guard against a preview that does not belong to the
+ * current inputs: a fee rate, content or pin changed and its recompute has
+ * not landed, so the coin and fee the preview names are not the ones the
+ * person is now looking at. Reports the failure (`preview-stale`) through
+ * `report` and throws `FundingPreviewStaleError` before anything is signed.
+ */
+export function refuseStalePreview(
+  settledSeq: number,
+  currentSeq: number,
+  selected: { txid: string; vout: number } | null | undefined,
+  report: (failure: TxFailureFieldsSet) => void,
+): void {
+  if (settledSeq === currentSeq) return;
+  const err = new FundingPreviewStaleError(selected ? { txid: selected.txid, vout: selected.vout } : null);
+  report(previewStaleFailure(err.message));
+  throw err;
 }

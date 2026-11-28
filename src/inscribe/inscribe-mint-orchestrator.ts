@@ -83,6 +83,7 @@ import { selectPaddingUtxo } from './padding-utxo.js';
 import { batchParentFromInscriptionId } from './parent-resolve.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
+import { PreviewSnapshotFields, refuseStalePreview } from '../cat21-core/orchestrator-support.js';
 
 /**
  * What is being inscribed: a file, or a delegate that points at another
@@ -325,7 +326,7 @@ export interface InscribeOrchestratorDeps {
 /** Mirrors mint.core's three outcomes for the resolved funding answer. */
 export type InscribeFundingStatus = 'ready' | 'asset-notice' | 'expert-required' | 'scanning' | 'insufficient';
 
-export interface InscribeSnapshot {
+export interface InscribeSnapshot extends PreviewSnapshotFields {
   state: InscribeMintState;
   feeRate: number | null;
   /**
@@ -527,6 +528,8 @@ export class InscribeMintOrchestrator {
   // recompute whose captured seq is stale drops its result instead of
   // overwriting a newer snapshot (the plain-class replacement for switchMap).
   private recomputeSeq = 0;
+  /** The recompute whose result the snapshot shows; equal to `recomputeSeq` when the preview is current. */
+  private settledSeq = 0;
   /**
    * The funding requirement the current `fundingRecommendation` was decided
    * against, written in the same step. `mint()` resolves the pick with it, so
@@ -551,6 +554,7 @@ export class InscribeMintOrchestrator {
     simulations: [],
     fundingRecommendation: EMPTY_RECOMMENDATION,
     resolvedFundingUtxo: null,
+    previewUpToDate: false,
     resolvedFundingStatus: 'scanning',
     droppedSelection: null,
     errorMessage: null,
@@ -627,6 +631,7 @@ export class InscribeMintOrchestrator {
     if (sameWallet(this.wallet, wallet)) return;
     this.wallet = wallet;
     this.recomputeSeq++; // invalidate any in-flight recompute from the old wallet
+    this.patch({ previewUpToDate: false });
     {
       const content = this.snap.content && withoutWalletCoins(this.snap.content);
       this.patch({ selectedUtxo: null, droppedSelection: null, content, batch: null, errorMessage: null, userMessage: null, successResult: null, compression: null, padding: null, parents: null });
@@ -717,6 +722,13 @@ export class InscribeMintOrchestrator {
   async mint(
     promptForSignedPsbt?: (unsigned: { base64: string; hex: string }) => Promise<string>,
   ): Promise<InscribeAndBroadcastResult> {
+    // A sat inside the funding coin needs that coin chosen explicitly; with no
+    // choice at all the answer is the same whatever the preview says, so it
+    // comes before the preview check.
+    if (this.snap.content?.satTarget?.kind === 'in-funding' && this.snap.selectedUtxo === null) {
+      this.refuseSatWithoutSelection();
+    }
+    refuseStalePreview(this.settledSeq, this.recomputeSeq, this.snap.selectedUtxo, (failure) => this.patch({ ...failure }));
     const wallet = this.wallet;
     const feeRate = this.snap.feeRate;
     const content = this.snap.content;
@@ -741,9 +753,7 @@ export class InscribeMintOrchestrator {
       && selected.txid === this.snap.selectedUtxo.txid && selected.vout === this.snap.selectedUtxo.vout;
     if (satInSelected && !pickIsSelection) {
       // The automatic pick would put the inscription on a sat of another coin.
-      failInscribe('sat-utxo-must-be-selected',
-        'Select the UTXO that holds the sat to inscribe onto (satOffset counts within it)',
-        'Choose the coin that holds the sat you want to inscribe on; the automatic choice would use a different coin.');
+      this.refuseSatWithoutSelection();
     }
     if (!selected) {
       if (rec.status === 'expert-required') {
@@ -888,7 +898,37 @@ export class InscribeMintOrchestrator {
 
   // --- internals ----------------------------------------------------------
 
-  private async recompute(): Promise<void> {
+  /**
+   * Recompute the preview for the current inputs. `previewUpToDate` turns
+   * false synchronously here, the moment an input changes, and true again in
+   * the same patch that carries the result for those inputs (`settle`); the
+   * execute method refuses while it is false.
+   */
+  private recompute(): Promise<void> {
+    if (this.snap.previewUpToDate) this.patch({ previewUpToDate: false });
+    return this.computePreview();
+  }
+
+  /** A sat inside the funding coin, with that coin not chosen explicitly. */
+  private refuseSatWithoutSelection(): never {
+    return failInscribe('sat-utxo-must-be-selected',
+      'Select the UTXO that holds the sat to inscribe onto (satOffset counts within it)',
+      'Choose the coin that holds the sat you want to inscribe on; the automatic choice would use a different coin.');
+  }
+
+  /**
+   * Mark the preview current when `seq` is still the newest recompute: spread
+   * into the patch that carries its result. A `preview-stale` refusal from a
+   * click during the recompute is cleared with it.
+   */
+  private settle(seq: number): { previewUpToDate?: true } {
+    if (seq !== this.recomputeSeq) return {};
+    this.settledSeq = seq;
+    if (this.snap.failureCode === 'preview-stale') this.patch({ errorMessage: null, userMessage: null });
+    return { previewUpToDate: true };
+  }
+
+  private async computePreview(): Promise<void> {
     const seq = ++this.recomputeSeq;
     const wallet = this.wallet;
     const feeRate = this.snap.feeRate;
@@ -926,6 +966,7 @@ export class InscribeMintOrchestrator {
         resolvedFundingStatus: measuredEmpty ? 'insufficient' : 'scanning',
         droppedSelection: null,
         revealWeight: null,
+        ...this.settle(seq),
       });
       return;
     }
@@ -1041,7 +1082,7 @@ export class InscribeMintOrchestrator {
       : fundingRecommendation.status === 'insufficient' ? 'insufficient'
       : fundingRecommendation.status === 'scanning' ? 'scanning' : 'expert-required';
     this.fundingTarget = target;
-    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo, resolvedFundingStatus, droppedSelection, revealWeight });
+    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo, resolvedFundingStatus, droppedSelection, revealWeight, ...this.settle(seq) });
   }
 
   /** The same grid and funding pick as a single inscription, for a batch. */
@@ -1138,7 +1179,7 @@ export class InscribeMintOrchestrator {
       : fundingRecommendation.status === 'insufficient' ? 'insufficient'
       : fundingRecommendation.status === 'scanning' ? 'scanning' : 'expert-required';
     this.fundingTarget = target;
-    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo, resolvedFundingStatus, droppedSelection, revealWeight });
+    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo, resolvedFundingStatus, droppedSelection, revealWeight, ...this.settle(seq) });
   }
 
   /**
@@ -1433,6 +1474,7 @@ export class InscribeMintOrchestrator {
       resolvedFundingUtxo: null,
       droppedSelection: null,
       revealWeight,
+      ...this.settle(seq),
       errorMessage: errorMessage(err),
       userMessage: fromInput ? inscribeUserMessage(err) : UNEXPECTED_FAILURE_MESSAGE,
       ...(fromInput ? {} : { state: 'error' as const }),

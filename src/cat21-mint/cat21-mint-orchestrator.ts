@@ -29,6 +29,7 @@ import { dedupeUtxosByOutpoint } from '../cat21-core/dedupe-utxos.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, insufficientFundsFailure, pricingFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
+import { PreviewSnapshotFields, refuseStalePreview } from '../cat21-core/orchestrator-support.js';
 
 /**
  * High-level mint API. Plain class, no signals. The SDK owns this
@@ -101,7 +102,7 @@ export interface MintOrchestratorDeps {
 }
 
 /** Everything a consumer template needs, emitted on every state change. */
-export interface MintSnapshot extends TxFailureSnapshotFields {
+export interface MintSnapshot extends TxFailureSnapshotFields, PreviewSnapshotFields {
   state: MintOrchestratorState;
   feeRate: number | null;
   /**
@@ -180,6 +181,8 @@ export class Cat21MintOrchestrator {
   // recompute whose captured seq is stale drops its result instead of
   // overwriting a newer snapshot (the plain-class replacement for switchMap).
   private recomputeSeq = 0;
+  /** The recompute whose result the snapshot shows; equal to `recomputeSeq` when the preview is current. */
+  private settledSeq = 0;
   private readonly store = new SnapshotStore<MintSnapshot>({
     state: 'idle',
     feeRate: null,
@@ -190,6 +193,7 @@ export class Cat21MintOrchestrator {
     fundingRequirementSats: 0,
     fundingPreferredSats: 0,
     resolvedFundingUtxo: null,
+    previewUpToDate: false,
     resolvedFundingStatus: 'scanning',
     droppedSelection: null,
     errorMessage: null,
@@ -286,6 +290,7 @@ export class Cat21MintOrchestrator {
     if (sameWallet(this.wallet, wallet)) return;
     this.wallet = wallet;
     this.recomputeSeq++; // invalidate any in-flight recompute from the old wallet
+    this.patch({ previewUpToDate: false });
     this.patch({ selectedUtxo: null, droppedSelection: null, ...NO_TX_FAILURE, successTxId: null });
     if (!wallet) {
       this.utxos = [];
@@ -358,6 +363,7 @@ export class Cat21MintOrchestrator {
   async mint(
     promptForSignedPsbt?: (unsigned: { base64: string; hex: string }) => Promise<string>,
   ): Promise<{ txId: string }> {
+    refuseStalePreview(this.settledSeq, this.recomputeSeq, this.snap.selectedUtxo, (failure) => this.patch({ ...failure }));
     const wallet = this.wallet;
     const feeRate = this.snap.feeRate;
     const rec = this.snap.fundingRecommendation;
@@ -444,7 +450,30 @@ export class Cat21MintOrchestrator {
 
   // --- internals ----------------------------------------------------------
 
-  private async recompute(): Promise<void> {
+  /**
+   * Recompute the preview for the current inputs. `previewUpToDate` turns
+   * false synchronously here, the moment an input changes, and true again in
+   * the same patch that carries the result for those inputs (`settle`); the
+   * execute method refuses while it is false.
+   */
+  private recompute(): Promise<void> {
+    if (this.snap.previewUpToDate) this.patch({ previewUpToDate: false });
+    return this.computePreview();
+  }
+
+  /**
+   * Mark the preview current when `seq` is still the newest recompute: spread
+   * into the patch that carries its result. A `preview-stale` refusal from a
+   * click during the recompute is cleared with it.
+   */
+  private settle(seq: number): { previewUpToDate?: true } {
+    if (seq !== this.recomputeSeq) return {};
+    this.settledSeq = seq;
+    if (this.snap.failureCode === 'preview-stale') this.patch(NO_TX_FAILURE);
+    return { previewUpToDate: true };
+  }
+
+  private async computePreview(): Promise<void> {
     const seq = ++this.recomputeSeq;
     const wallet = this.wallet;
     const feeRate = this.snap.feeRate;
@@ -457,6 +486,7 @@ export class Cat21MintOrchestrator {
         resolvedFundingUtxo: null,
         resolvedFundingStatus: measuredEmpty ? 'insufficient' : 'scanning',
         droppedSelection: null,
+        ...this.settle(seq),
       });
       return;
     }
@@ -507,6 +537,7 @@ export class Cat21MintOrchestrator {
       fundingRecommendation, candidateFees,
       fundingRequirementSats, fundingPreferredSats,
       resolvedFundingUtxo, resolvedFundingStatus, droppedSelection,
+      ...this.settle(seq),
       // Keeping the reason is not enough on its own: every consumer gates its
       // banner on `state === 'error'`, so a message written while the state
       // stays `ready` is unreachable and the screen falls through to "not

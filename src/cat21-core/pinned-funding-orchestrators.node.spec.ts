@@ -81,6 +81,7 @@ interface Harness {
   setFeeRate(rate: number): void;
   execute(prompt: (u: { base64: string; hex: string }) => Promise<string>): Promise<unknown>;
   until(pred: (v: View) => boolean): Promise<View>;
+  snapshot(): { previewUpToDate: boolean; failureCode: string | null; userMessage: string | null };
 }
 
 function settle(o: { subscribe(fn: (s: SnapLike) => void): () => void }, pred: (v: View) => boolean): Promise<View> {
@@ -116,6 +117,7 @@ const HARNESSES: Array<() => Harness> = [
       setFeeRate: (r) => o.setFeeRate(r),
       execute: (prompt) => o.mint(prompt),
       until: (pred) => settle(o, pred),
+      snapshot: () => o.getSnapshot(),
     };
   },
   () => {
@@ -134,6 +136,7 @@ const HARNESSES: Array<() => Harness> = [
       setFeeRate: (r) => o.setFeeRate(r),
       execute: (prompt) => o.mint(prompt),
       until: (pred) => settle(o, pred),
+      snapshot: () => o.getSnapshot(),
     };
   },
   () => {
@@ -151,6 +154,7 @@ const HARNESSES: Array<() => Harness> = [
       setFeeRate: (r) => o.setFeeRate(r),
       execute: (prompt) => o.transfer(prompt),
       until: (pred) => settle(o, pred),
+      snapshot: () => o.getSnapshot(),
     };
   },
   () => {
@@ -175,6 +179,7 @@ const HARNESSES: Array<() => Harness> = [
       setFeeRate: (r) => o.setFeeRate(r),
       execute: (prompt) => o.createOffer(prompt),
       until: (pred) => settle(o, pred),
+      snapshot: () => o.getSnapshot(),
     };
   },
 ];
@@ -475,5 +480,40 @@ describe('a pin made on a failed scan, after a retry scan finds an inscription',
     await h.rescan();
 
     expect(h.view().dropped).toBe('contents-changed');
+  });
+});
+
+// The fee rate is read at click time, the pick and the requirement come from
+// the last finished recompute. A click between a rate change and its
+// recompute landing would spend a coin priced for the old rate, so every
+// execute method refuses until the preview belongs to the current inputs.
+describe.each(HARNESSES.map((make) => [make().name, make] as const))('%s right after a fee-rate change', (_name, make) => {
+  it('refuses with FundingPreviewStaleError before any prompt, and the refusal clears when the preview lands', async () => {
+    const h = make();
+    await h.start();
+    await h.until((v) => v.status === 'ready');
+    expect(h.snapshot().previewUpToDate).toBe(true);
+
+    h.setFeeRate(HIGH);
+    const stale = h.snapshot();
+    const prompts: string[] = [];
+    const err = await h.execute(async (u) => { prompts.push(u.hex); return 'signed'; }).then(() => null, (e: unknown) => e);
+    const refused = h.snapshot();
+    expect({
+      upToDateAtClick: stale.previewUpToDate,
+      isStaleError: isFundingPreviewStaleError(err),
+      prompts: prompts.length,
+      failureCode: refused.failureCode,
+      userMessage: refused.userMessage,
+    }).toEqual({
+      upToDateAtClick: false,
+      isStaleError: true,
+      prompts: 0,
+      failureCode: 'preview-stale',
+      userMessage: 'The price changed while you clicked. Check the new total and try again.',
+    });
+
+    await h.until(() => h.snapshot().previewUpToDate);
+    expect({ upToDate: h.snapshot().previewUpToDate, failureCode: h.snapshot().failureCode }).toEqual({ upToDate: true, failureCode: null });
   });
 });

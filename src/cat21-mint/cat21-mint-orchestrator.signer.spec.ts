@@ -100,10 +100,11 @@ describe('Cat21MintOrchestrator — sign + broadcast (signer mocked)', () => {
   });
 
   // The fee rate is read at click time; the pick and the requirement come from
-  // the last finished recompute. Raise the rate and click before the new
-  // recompute lands, and the picked coin no longer covers: refused before
-  // anything is signed, as insufficient funds.
-  it('mint() right after a fee-rate rise, before the recompute lands: insufficient-funds, nothing signed', async () => {
+  // the last finished recompute. A click after a rate rise, while the new
+  // recompute is still running (its scan held here), is refused as a stale
+  // preview before anything is signed, with the coin priced for the old rate
+  // never spent.
+  it('mint() right after a fee-rate rise, before the recompute lands: preview-stale, nothing signed', async () => {
     let release: () => void = () => {};
     let hold = false;
     const o = new Cat21MintOrchestrator(deps({
@@ -118,12 +119,12 @@ describe('Cat21MintOrchestrator — sign + broadcast (signer mocked)', () => {
     await ready(o);
     hold = true;
     o.setFeeRate(100);
-    const outcome = await o.mint().then(() => 'minted', (e: Error) => e.message);
+    const outcome = await o.mint().then(() => 'minted', (e: Error) => e.name);
     const s = o.getSnapshot();
-    expect({ outcome, failureCode: s.failureCode, userMessage: s.userMessage, signerCalls: mockSignSingleFundingInput.mock.calls.length }).toEqual({
-      outcome: 'Insufficient funds for the mint at the current fee rate',
-      failureCode: 'insufficient-funds',
-      userMessage: 'Your wallet does not hold enough Bitcoin for this at the current fee rate. Add funds or lower the fee rate.',
+    expect({ outcome, failureCode: s.failureCode, previewUpToDate: s.previewUpToDate, signerCalls: mockSignSingleFundingInput.mock.calls.length }).toEqual({
+      outcome: 'FundingPreviewStaleError',
+      failureCode: 'preview-stale',
+      previewUpToDate: false,
       signerCalls: 0,
     });
     release();

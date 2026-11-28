@@ -41,7 +41,8 @@ export type TxFailureCode =
   | 'coins-unavailable'
   | 'pricing-failed'
   | 'insufficient-funds'
-  | 'offer-unreadable';
+  | 'offer-unreadable'
+  | 'preview-stale';
 
 export interface TxFailure {
   code: TxFailureCode;
@@ -78,6 +79,8 @@ const MESSAGES: Record<TxFailureCode, string> = {
     'Your wallet does not hold enough Bitcoin for this at the current fee rate. Add funds or lower the fee rate.',
   'offer-unreadable':
     'This is not a valid offer. Check that you pasted the whole offer, then try again.',
+  'preview-stale':
+    'The price changed while you clicked. Check the new total and try again.',
 };
 
 /** Substrings per code, checked in this order; the first match wins. */
@@ -137,6 +140,13 @@ export const pricingFailure = (raw: string): TxFailureFieldsSet => failureOf('pr
 
 /** The chosen coin does not cover the action at this fee rate, found before signing. */
 export const insufficientFundsFailure = (raw: string): TxFailureFieldsSet => failureOf('insufficient-funds', raw);
+
+/**
+ * The preview did not belong to the current inputs when the person clicked
+ * (a fee rate, content or pin changed and its recompute had not landed).
+ * Nothing was signed; the orchestrator clears this once the new preview lands.
+ */
+export const previewStaleFailure = (raw: string): TxFailureFieldsSet => failureOf('preview-stale', raw);
 
 /** A pasted offer could not be read. Nothing was signed; `validationResult` names why. */
 export const offerUnreadableFailure = (raw: string): TxFailureFieldsSet => failureOf('offer-unreadable', raw);

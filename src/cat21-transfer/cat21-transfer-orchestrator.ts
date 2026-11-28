@@ -33,6 +33,7 @@ import { dedupeUtxosByOutpoint } from '../cat21-core/dedupe-utxos.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, pricingFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
+import { PreviewSnapshotFields, refuseStalePreview } from '../cat21-core/orchestrator-support.js';
 
 /**
  * FRAMEWORK-AGNOSTIC high-level transfer API. Plain class. Owns
@@ -88,7 +89,7 @@ export interface TransferSimulationView {
   catOutputSats: number;
 }
 
-export interface TransferSnapshot extends TxFailureSnapshotFields {
+export interface TransferSnapshot extends TxFailureSnapshotFields, PreviewSnapshotFields {
   state: TransferOrchestratorState;
   catUtxo: Cat21Holding | null;
   recipientAddress: string | null;
@@ -171,6 +172,8 @@ export class Cat21TransferOrchestrator {
   // recompute whose captured seq is stale drops its result instead of
   // overwriting a newer snapshot (the plain-class replacement for switchMap).
   private recomputeSeq = 0;
+  /** The recompute whose result the snapshot shows; equal to `recomputeSeq` when the preview is current. */
+  private settledSeq = 0;
   private readonly store = new SnapshotStore<TransferSnapshot>({
     state: 'idle',
     catUtxo: null,
@@ -184,6 +187,7 @@ export class Cat21TransferOrchestrator {
     fundingRequirementSats: 0,
     fundingPreferredSats: 0,
     resolvedFundingUtxo: null,
+    previewUpToDate: false,
     resolvedFundingStatus: 'scanning',
     droppedSelection: null,
     errorMessage: null,
@@ -250,6 +254,7 @@ export class Cat21TransferOrchestrator {
     if (sameWallet(this.wallet, wallet)) return;
     this.wallet = wallet;
     this.recomputeSeq++; // invalidate any in-flight recompute from the old wallet
+    this.patch({ previewUpToDate: false });
     {
       this.patch({
         catUtxo: null, recipientAddress: null, selectedFundingUtxo: null, droppedSelection: null,
@@ -336,6 +341,7 @@ export class Cat21TransferOrchestrator {
   async transfer(
     promptForSignedPsbt?: (unsigned: { base64: string; hex: string }) => Promise<string>,
   ): Promise<{ txId: string }> {
+    refuseStalePreview(this.settledSeq, this.recomputeSeq, this.snap.selectedFundingUtxo, (failure) => this.patch({ ...failure }));
     const wallet = this.wallet;
     const cat = this.snap.catUtxo;
     const recipient = this.snap.recipientAddress;
@@ -398,7 +404,30 @@ export class Cat21TransferOrchestrator {
 
   // --- internals ----------------------------------------------------------
 
-  private async recompute(): Promise<void> {
+  /**
+   * Recompute the preview for the current inputs. `previewUpToDate` turns
+   * false synchronously here, the moment an input changes, and true again in
+   * the same patch that carries the result for those inputs (`settle`); the
+   * execute method refuses while it is false.
+   */
+  private recompute(): Promise<void> {
+    if (this.snap.previewUpToDate) this.patch({ previewUpToDate: false });
+    return this.computePreview();
+  }
+
+  /**
+   * Mark the preview current when `seq` is still the newest recompute: spread
+   * into the patch that carries its result. A `preview-stale` refusal from a
+   * click during the recompute is cleared with it.
+   */
+  private settle(seq: number): { previewUpToDate?: true } {
+    if (seq !== this.recomputeSeq) return {};
+    this.settledSeq = seq;
+    if (this.snap.failureCode === 'preview-stale') this.patch(NO_TX_FAILURE);
+    return { previewUpToDate: true };
+  }
+
+  private async computePreview(): Promise<void> {
     const seq = ++this.recomputeSeq;
     const wallet = this.wallet;
     const feeRate = this.snap.feeRate;
@@ -410,6 +439,7 @@ export class Cat21TransferOrchestrator {
       this.patch({
         simulation: null, fundingRecommendation: measuredEmpty ? INSUFFICIENT_RECOMMENDATION : EMPTY_RECOMMENDATION, candidateFees: [], fundingRequirementSats: 0, fundingPreferredSats: 0,
         resolvedFundingUtxo: null, resolvedFundingStatus: measuredEmpty ? 'insufficient' : 'scanning', droppedSelection: null,
+        ...this.settle(seq),
       });
       return;
     }
@@ -435,6 +465,7 @@ export class Cat21TransferOrchestrator {
         fundingRecommendation: EMPTY_RECOMMENDATION, candidateFees: [],
         fundingRequirementSats: 0, fundingPreferredSats: 0,
         resolvedFundingUtxo: null, resolvedFundingStatus: null, droppedSelection: null,
+        ...this.settle(seq),
         ...pricingFailure(`Could not price the funding coins: ${errorMessage(err)}`),
         state: 'error',
       });
@@ -449,6 +480,7 @@ export class Cat21TransferOrchestrator {
       resolvedFundingUtxo: sim.fundingUtxo,
       resolvedFundingStatus: sim.status,
       droppedSelection: sim.droppedSelection,
+      ...this.settle(seq),
       // `asset-notice` is a PROCEED state: the plan is built and the coin is
       // chosen, the caller's obligation is to name what sits on it. Withholding
       // the summary here would leave a consumer with a buildable transaction it
