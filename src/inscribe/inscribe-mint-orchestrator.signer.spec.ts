@@ -167,4 +167,16 @@ describe('InscribeMintOrchestrator — a batch with parents announces both signa
     expect(o.getSnapshot().signing).toBeNull();
     expect(o.getSnapshot().state).toBe('success');
   });
+
+  // The shape Leather and cat21-wallet reject with (captured in cat21-wallet
+  // tests/specs/rpc-sip30-requests/rpc-stx-sign-transaction.spec.ts): a plain
+  // JSON-RPC response object, not an Error.
+  it('mint() failure: a JSON-RPC rejection object from the wallet -> its message, not [object Object]', async () => {
+    mockInscribeAndBroadcast.mockReturnValue(throwError(() => ({ jsonrpc: '2.0', id: 'x', error: { code: 4001, message: 'User rejected request' } })));
+    const o = new InscribeMintOrchestrator(deps());
+    await ready(o);
+    await expect(o.mint()).rejects.toBeDefined();
+    expect({ state: o.getSnapshot().state, errorMessage: o.getSnapshot().errorMessage })
+      .toEqual({ state: 'error', errorMessage: 'User rejected request' });
+  });
 });

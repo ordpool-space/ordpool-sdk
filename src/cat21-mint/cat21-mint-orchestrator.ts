@@ -26,6 +26,7 @@ import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { createTransaction, simulateMintTransaction } from './cat21.service.helper.js';
 import { SimulateTransactionResult, TxnOutput } from './cat21.service.types.js';
 import { dedupeUtxosByOutpoint } from '../cat21-core/dedupe-utxos.js';
+import { errorMessage } from '../wallet/wallet-error.js';
 
 /**
  * High-level mint API. Plain class, no signals. The SDK owns this
@@ -313,7 +314,7 @@ export class Cat21MintOrchestrator {
     } catch (err) {
       this.utxos = [];
       this.utxosRead = false;
-      this.patch({ state: 'error', errorMessage: `Failed to load UTXOs: ${errMsg(err)}` });
+      this.patch({ state: 'error', errorMessage: `Failed to load UTXOs: ${errorMessage(err)}` });
       return;
     }
     await this.recompute();
@@ -414,7 +415,7 @@ export class Cat21MintOrchestrator {
       this.patch({ state: 'success', successTxId: txId });
       return { txId };
     } catch (err) {
-      this.patch({ state: 'error', errorMessage: errMsg(err) });
+      this.patch({ state: 'error', errorMessage: errorMessage(err) });
       throw err;
     }
   }
@@ -491,7 +492,7 @@ export class Cat21MintOrchestrator {
       // so discarding the error here produces a screen that refuses and cannot
       // say why, which is indistinguishable from an empty wallet and takes a CI
       // bisect to tell apart.
-      recomputeError = `Could not price the funding coins: ${errMsg(err)}`;
+      recomputeError = `Could not price the funding coins: ${errorMessage(err)}`;
     }
     if (seq !== this.recomputeSeq) return; // a newer input superseded this run
     this.patch({
@@ -609,6 +610,3 @@ export class Cat21MintOrchestrator {
   }
 }
 
-function errMsg(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}

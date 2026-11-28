@@ -24,6 +24,7 @@ export {
   type SignMessageResult,
 } from './wallet/wallet.service.types.js';
 export { KnownOrdinalWallets } from './wallet/known-ordinal-wallets.js';
+export { errorMessage, toWalletRequestError, WalletRequestError } from './wallet/wallet-error.js';
 // Branded Bitcoin address types — see core.ts for the rationale.
 export * from './wallet/address-types.js';
 export * from './format/mempool-format.js';

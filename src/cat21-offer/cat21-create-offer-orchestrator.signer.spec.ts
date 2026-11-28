@@ -91,4 +91,16 @@ describe('Cat21CreateOfferOrchestrator — buyer sign (signer mocked)', () => {
     expect(o.getSnapshot().state).toBe('error');
     expect(o.getSnapshot().bid).toBeNull();
   });
+
+  // The shape Leather and cat21-wallet reject with (captured in cat21-wallet
+  // tests/specs/rpc-sip30-requests/rpc-stx-sign-transaction.spec.ts): a plain
+  // JSON-RPC response object, not an Error.
+  it('createOffer() failure: a JSON-RPC rejection object from the wallet -> its message, not [object Object]', async () => {
+    mockSignOfferCreatePsbt.mockReturnValue(throwError(() => ({ jsonrpc: '2.0', id: 'x', error: { code: 4001, message: 'User rejected request' } })));
+    const o = new Cat21CreateOfferOrchestrator(deps());
+    await ready(o);
+    await expect(o.createOffer()).rejects.toBeDefined();
+    expect({ state: o.getSnapshot().state, errorMessage: o.getSnapshot().errorMessage })
+      .toEqual({ state: 'error', errorMessage: 'User rejected request' });
+  });
 });

@@ -8,6 +8,7 @@ import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { validateCat21BuyOfferPsbt } from './cat21-offer.helper.js';
 import { Cat21OfferValidation } from './cat21-offer.types.js';
 import { decodePastedPsbt } from './decode-pasted-psbt.js';
+import { errorMessage } from '../wallet/wallet-error.js';
 
 /**
  * FRAMEWORK-AGNOSTIC seller-side accept-offer API. Plain class.
@@ -221,7 +222,7 @@ export class Cat21AcceptOfferOrchestrator {
       this.patch({ state: 'success', successTxId: outcome.txid, channel: outcome.channel });
       return outcome;
     } catch (err) {
-      this.patch({ state: 'error', errorMessage: errMsg(err) });
+      this.patch({ state: 'error', errorMessage: errorMessage(err) });
       throw err;
     }
   }
@@ -243,7 +244,7 @@ export class Cat21AcceptOfferOrchestrator {
     try {
       psbtBytes = decodePastedPsbt(paste);
     } catch (err) {
-      const msg = errMsg(err);
+      const msg = errorMessage(err);
       this.patch({
         errorMessage: msg, preview: null, state: 'invalid',
         validationResult: { ok: false, reason: 'malformed-offer-psbt', detail: msg },
@@ -270,7 +271,7 @@ export class Cat21AcceptOfferOrchestrator {
         network: this.deps.network,
       });
     } catch (err) {
-      validation = { ok: false, reason: 'malformed-offer-psbt', detail: errMsg(err) };
+      validation = { ok: false, reason: 'malformed-offer-psbt', detail: errorMessage(err) };
     }
 
     if (validation.ok) {
@@ -310,6 +311,3 @@ export class Cat21AcceptOfferOrchestrator {
   }
 }
 
-function errMsg(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}

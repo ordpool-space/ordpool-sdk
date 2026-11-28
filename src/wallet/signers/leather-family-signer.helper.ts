@@ -10,6 +10,7 @@ import {
   WalletSigner,
   WalletSignerInternalImpls,
 } from '../wallet.service.types.js';
+import { toWalletRequestError } from '../wallet-error.js';
 import { operationNamedDefaults } from './operation-named-defaults.js';
 import { flattenSigningIndexes } from './signing-targets.helper.js';
 
@@ -63,7 +64,16 @@ function signedMultiInputPsbt(
  * Signing scope stays central (operationNamedDefaults), so the signingMap ban
  * is untouched; only the signPsbt plumbing is shared.
  */
-export function makeLeatherFamilySigner(config: LeatherFamilyConfig): WalletSigner {
+export function makeLeatherFamilySigner(walletConfig: LeatherFamilyConfig): WalletSigner {
+  // The provider rejects with its JSON-RPC response object, not an Error;
+  // every caller downstream gets a WalletRequestError with the wallet's message.
+  const config: LeatherFamilyConfig = {
+    ...walletConfig,
+    signPsbt: (psbtHex, signAtIndex, network) =>
+      walletConfig.signPsbt(psbtHex, signAtIndex, network).catch((err: unknown) => {
+        throw toWalletRequestError(err);
+      }),
+  };
   const legacy: WalletSignerInternalImpls = {
     signAndBroadcast(input: SignAndBroadcastInput): Observable<{ txId: string }> {
       return defer(() => from(config.signPsbt(hex.encode(input.psbtBytes), 0, input.network))).pipe(

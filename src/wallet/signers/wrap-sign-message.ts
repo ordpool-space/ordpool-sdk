@@ -1,5 +1,6 @@
 import { defer, from, map, Observable } from 'rxjs';
 
+import { toWalletRequestError } from '../wallet-error.js';
 import { SignMessageResult } from '../wallet.service.types.js';
 
 /**
@@ -13,5 +14,9 @@ import { SignMessageResult } from '../wallet.service.types.js';
 export function wrapSignMessage(
   callWallet: () => Promise<string>,
 ): Observable<SignMessageResult> {
-  return defer(() => from(callWallet())).pipe(map((signature) => ({ signature })));
+  // A provider rejection is often a plain object; it reaches the caller as an Error.
+  const call = () => callWallet().catch((err: unknown) => {
+    throw toWalletRequestError(err);
+  });
+  return defer(() => from(call())).pipe(map((signature) => ({ signature })));
 }

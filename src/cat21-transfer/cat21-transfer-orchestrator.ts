@@ -30,6 +30,7 @@ import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { TxnOutput } from '../cat21-mint/cat21.service.types.js';
 import { Cat21Holding } from './cat21-transfer.types.js';
 import { dedupeUtxosByOutpoint } from '../cat21-core/dedupe-utxos.js';
+import { errorMessage } from '../wallet/wallet-error.js';
 
 /**
  * FRAMEWORK-AGNOSTIC high-level transfer API. Plain class. Owns
@@ -280,7 +281,7 @@ export class Cat21TransferOrchestrator {
     } catch (err) {
       this.utxos = [];
       this.utxosRead = false;
-      this.patch({ state: 'error', errorMessage: `Failed to load UTXOs: ${errMsg(err)}` });
+      this.patch({ state: 'error', errorMessage: `Failed to load UTXOs: ${errorMessage(err)}` });
       return;
     }
     await this.recompute();
@@ -376,7 +377,7 @@ export class Cat21TransferOrchestrator {
       this.patch({ state: 'success', successTxId: txId });
       return { txId };
     } catch (err) {
-      this.patch({ state: 'error', errorMessage: errMsg(err) });
+      this.patch({ state: 'error', errorMessage: errorMessage(err) });
       throw err;
     }
   }
@@ -429,7 +430,7 @@ export class Cat21TransferOrchestrator {
         fundingRecommendation: EMPTY_RECOMMENDATION, candidateFees: [],
         fundingRequirementSats: 0, fundingPreferredSats: 0,
         resolvedFundingUtxo: null, resolvedFundingStatus: null, droppedSelection: null,
-        errorMessage: `Could not price the funding coins: ${errMsg(err)}`,
+        errorMessage: `Could not price the funding coins: ${errorMessage(err)}`,
         state: 'error',
       });
       return;
@@ -489,6 +490,3 @@ export class Cat21TransferOrchestrator {
   }
 }
 
-function errMsg(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}

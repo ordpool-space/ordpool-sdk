@@ -87,6 +87,18 @@ describe('Cat21MintOrchestrator — sign + broadcast (signer mocked)', () => {
     expect(o.getSnapshot().errorMessage).toBe('user rejected');
   });
 
+  // The shape Leather and cat21-wallet reject with (captured in cat21-wallet
+  // tests/specs/rpc-sip30-requests/rpc-stx-sign-transaction.spec.ts): a plain
+  // JSON-RPC response object, not an Error.
+  it('mint() failure: a JSON-RPC rejection object from the wallet -> its message, not [object Object]', async () => {
+    mockSignSingleFundingInput.mockReturnValue(throwError(() => ({ jsonrpc: '2.0', id: 'x', error: { code: 4001, message: 'User rejected request' } })));
+    const o = new Cat21MintOrchestrator(deps());
+    await ready(o);
+    await expect(o.mint()).rejects.toBeDefined();
+    expect({ state: o.getSnapshot().state, errorMessage: o.getSnapshot().errorMessage })
+      .toEqual({ state: 'error', errorMessage: 'User rejected request' });
+  });
+
   it('mint() auto-picks the clean covering coin when none is explicitly selected', async () => {
     mockSignSingleFundingInput.mockReturnValue(of({ txId: 'ok' }));
     const o = new Cat21MintOrchestrator(deps());

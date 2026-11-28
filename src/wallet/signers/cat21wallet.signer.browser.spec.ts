@@ -5,6 +5,7 @@ import { firstValueFrom, of } from 'rxjs';
 
 import { Network, toScureNetwork } from '../../network.js';
 import { getDummyKeypair } from '../../cat21-mint/cat21.service.helper.js';
+import { WalletRequestError } from '../wallet-error.js';
 import { cat21walletSigner } from './cat21wallet.signer.js';
 
 
@@ -177,5 +178,48 @@ describe('cat21walletSigner.signMessage', () => {
       caught = e as Error;
     }
     expect(caught?.message).toContain('CAT-21 wallet provider not present');
+  });
+});
+
+// cat21-wallet (a Leather fork) rejects `request()` with its JSON-RPC response
+// object, the shape captured in cat21-wallet
+// tests/specs/rpc-sip30-requests/rpc-stx-sign-transaction.spec.ts.
+describe('cat21walletSigner: a rejected request reaches the caller as a WalletRequestError', () => {
+  const REJECTION = { jsonrpc: '2.0', id: 'x', error: { code: 4001, message: 'User rejected request' } };
+
+  beforeEach(() => {
+    (window as unknown as { Cat21Provider: { isCat21: true; request: jest.Mock } }).Cat21Provider = {
+      isCat21: true,
+      request: jest.fn(async () => { throw REJECTION; }),
+    };
+  });
+
+  afterEach(() => {
+    delete (window as unknown as { Cat21Provider?: unknown }).Cat21Provider;
+  });
+
+  const caught = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e);
+
+  it('signPsbt', async () => {
+    const err = await caught(firstValueFrom(cat21walletSigner.signSingleFundingInput({
+      psbtBytes: new Uint8Array(64),
+      paymentAddress: 'bc1qpayment',
+      network: Network.Mainnet,
+      broadcast: () => of('unused'),
+    })));
+    expect(err).toBeInstanceOf(WalletRequestError);
+    expect({ message: (err as WalletRequestError).message, code: (err as WalletRequestError).code })
+      .toEqual({ message: 'User rejected request', code: 4001 });
+  });
+
+  it('signMessage', async () => {
+    const err = await caught(firstValueFrom(cat21walletSigner.signMessage({
+      address: 'bc1pordinals',
+      message: 'ordpool sign-message',
+      network: Network.Mainnet,
+    })));
+    expect(err).toBeInstanceOf(WalletRequestError);
+    expect({ message: (err as WalletRequestError).message, code: (err as WalletRequestError).code })
+      .toEqual({ message: 'User rejected request', code: 4001 });
   });
 });

@@ -78,6 +78,7 @@ import {
 import { InscribeInputError, failInscribe, inscribeUserMessage } from './inscribe-errors.js';
 import { selectPaddingUtxo } from './padding-utxo.js';
 import { batchParentFromInscriptionId } from './parent-resolve.js';
+import { errorMessage } from '../wallet/wallet-error.js';
 
 /**
  * What is being inscribed: a file, or a delegate that points at another
@@ -628,7 +629,7 @@ export class InscribeMintOrchestrator {
     } catch (err) {
       this.utxos = [];
       this.utxosRead = false;
-      const message = `Failed to load UTXOs: ${errMsg(err)}`;
+      const message = `Failed to load UTXOs: ${errorMessage(err)}`;
       this.patch({ state: 'error', errorMessage: message, userMessage: message });
       return;
     }
@@ -773,7 +774,7 @@ export class InscribeMintOrchestrator {
       this.patch({ state: 'success', successResult: result, signing: null });
       return result;
     } catch (err) {
-      this.patch({ state: 'error', errorMessage: errMsg(err), userMessage: inscribeUserMessage(err), signing: null });
+      this.patch({ state: 'error', errorMessage: errorMessage(err), userMessage: inscribeUserMessage(err), signing: null });
       throw err;
     }
   }
@@ -825,7 +826,7 @@ export class InscribeMintOrchestrator {
       this.patch({ state: 'success', successResult: result, signing: null });
       return result;
     } catch (err) {
-      this.patch({ state: 'error', errorMessage: errMsg(err), userMessage: inscribeUserMessage(err), signing: null });
+      this.patch({ state: 'error', errorMessage: errorMessage(err), userMessage: inscribeUserMessage(err), signing: null });
       throw err;
     }
   }
@@ -1369,7 +1370,7 @@ export class InscribeMintOrchestrator {
       fundingRecommendation: EMPTY_RECOMMENDATION,
       resolvedFundingUtxo: null,
       droppedSelection: null,
-      errorMessage: errMsg(err),
+      errorMessage: errorMessage(err),
       userMessage: fromInput ? inscribeUserMessage(err) : UNEXPECTED_FAILURE_MESSAGE,
       ...(fromInput ? {} : { state: 'error' as const }),
     });
@@ -1438,6 +1439,3 @@ function previewOf(sim: SimulateInscribeFeesResult, content: InscribeContent, wa
   };
 }
 
-function errMsg(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}

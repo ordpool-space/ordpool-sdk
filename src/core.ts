@@ -60,6 +60,7 @@ export {
   type LeatherStxAddress,
 } from './wallet/wallet.service.types.js';
 export { KnownOrdinalWallets } from './wallet/known-ordinal-wallets.js';
+export { errorMessage, toWalletRequestError, WalletRequestError } from './wallet/wallet-error.js';
 
 // --- Branded Bitcoin address types (compile-time separation of
 //     OrdinalsAddress vs PaymentAddress). Belongs at core so any
