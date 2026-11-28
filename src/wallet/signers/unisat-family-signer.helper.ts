@@ -14,6 +14,7 @@ import {
 } from '../wallet.service.types.js';
 import { operationNamedDefaults } from './operation-named-defaults.js';
 import { resolveSigningTargets } from './signing-targets.helper.js';
+import { toWalletRequestError } from '../wallet-error.js';
 
 interface UnisatFamilyToSignInput {
   index: number;
@@ -92,6 +93,13 @@ export function makeUnisatFamilySigner(config: UnisatFamilyConfig): WalletSigner
     return rows;
   };
 
+  // The provider rejects with a plain object (`{ code, message }`), not an
+  // Error; every caller downstream gets a WalletRequestError with the
+  // wallet's message and code.
+  const signPsbt: UnisatFamilyRpc['signPsbt'] = (psbtHex, options) =>
+    config.getProvider().signPsbt(psbtHex, options).catch((err: unknown) => {
+      throw toWalletRequestError(err);
+    });
   const legacy: WalletSignerInternalImpls = {
     signAndBroadcast(input: SignAndBroadcastInput): Observable<{ txId: string }> {
       const psbtHex = hex.encode(input.psbtBytes);
@@ -102,7 +110,7 @@ export function makeUnisatFamilySigner(config: UnisatFamilyConfig): WalletSigner
       if (config.firstInputSighashTypes) {
         row.sighashTypes = [...config.firstInputSighashTypes];
       }
-      return from(config.getProvider().signPsbt(psbtHex, { autoFinalized: false, toSignInputs: [row] })).pipe(
+      return from(signPsbt(psbtHex, { autoFinalized: false, toSignInputs: [row] })).pipe(
         switchMap((signedPsbtHex) => broadcastSignedPsbt(input, hex.decode(signedPsbtHex))),
       );
     },
@@ -110,7 +118,7 @@ export function makeUnisatFamilySigner(config: UnisatFamilyConfig): WalletSigner
     signMultiInputAndBroadcast(input: SignMultiInputAndBroadcastInput): Observable<{ txId: string }> {
       const psbtHex = hex.encode(input.psbtBytes);
       const toSignInputs = toSignInputsFromTargets(input, resolveSigningTargets(input));
-      return from(config.getProvider().signPsbt(psbtHex, { autoFinalized: false, toSignInputs })).pipe(
+      return from(signPsbt(psbtHex, { autoFinalized: false, toSignInputs })).pipe(
         switchMap((signedPsbtHex) => broadcastSignedPsbt(input, hex.decode(signedPsbtHex))),
       );
     },
@@ -118,7 +126,7 @@ export function makeUnisatFamilySigner(config: UnisatFamilyConfig): WalletSigner
     signPsbtOnly(input: SignPsbtOnlyInput): Observable<Uint8Array> {
       const psbtHex = hex.encode(input.psbtBytes);
       const toSignInputs = toSignInputsFromTargets(input, resolveSigningTargets(input));
-      return from(config.getProvider().signPsbt(psbtHex, { autoFinalized: false, toSignInputs })).pipe(
+      return from(signPsbt(psbtHex, { autoFinalized: false, toSignInputs })).pipe(
         map((signedPsbtHex) => hex.decode(signedPsbtHex)),
       );
     },

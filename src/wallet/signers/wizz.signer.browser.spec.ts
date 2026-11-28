@@ -9,6 +9,7 @@ jest.mock('../psbt-extract', () => ({
 }));
 import { broadcastSignedPsbt } from '../psbt-extract.js';
 
+import { WalletRequestError } from '../wallet-error.js';
 import { wizzSigner } from './wizz.signer.js';
 
 
@@ -68,6 +69,26 @@ describe('wizzSigner.signSingleFundingInput', () => {
 
     await expect(firstValueFrom(result$)).rejects.toThrow('user rejected');
     expect(broadcastSignedPsbtMock).toHaveBeenCalledTimes(0);
+  });
+
+  // A Unisat-family provider rejects with a plain `{ code, message }` object.
+  // Passed through raw, a caller sees "[object Object]" and Playwright prints
+  // "Object"; the adapter hands on a WalletRequestError with both fields.
+  it('when signPsbt rejects with a plain { code, message } object, the caller gets a WalletRequestError with both', async () => {
+    signPsbtMock.mockRejectedValue({ code: 4001, message: 'User rejected the request.' } as never);
+
+    const err = await firstValueFrom(wizzSigner.signSingleFundingInput({
+      psbtBytes: new Uint8Array(8),
+      paymentAddress: 'bc1qpayment',
+      network: Network.Mainnet,
+      broadcast: () => of('UNUSED'),
+    })).then(() => null, (e: unknown) => e);
+
+    expect({
+      isWalletRequestError: err instanceof WalletRequestError,
+      message: (err as Error).message,
+      code: (err as WalletRequestError).code,
+    }).toEqual({ isWalletRequestError: true, message: 'User rejected the request.', code: 4001 });
   });
 
   it('when broadcastSignedPsbt errors (mempool rejected), the adapter propagates the error', async () => {
