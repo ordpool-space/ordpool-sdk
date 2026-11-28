@@ -117,6 +117,30 @@ describe('mint.core — simulateMint', () => {
     }).toEqual({ status: 'ready', whole: true, coversRate: true, underOneSatOver: true });
   });
 
+  // The coverage threshold at a fractional rate, on the one coin where rounding
+  // decides: worth exactly the threshold rounded to the nearest sat, which is
+  // one sat short of what the no-change mint must pay rounded up. That coin
+  // cannot mint at the rate, so the answer is insufficient, not a pick.
+  it('a coin one sat under the rounded-up threshold at a fractional rate is insufficient', async () => {
+    const PROBE = coin('e', 100_000);
+    // The no-change vsize, measured: at 1 sat/vB the threshold is 546 + vsize.
+    const atOne = await simulateMint(params({ feeRatePerVbyte: 1 }), { utxos: utxosPort([PROBE]), scan: scanPort() });
+    const vsize = atOne.fundingRequirementSats - 546;
+    // A rate whose fee for that vsize lands below .5, so round-to-nearest is
+    // one sat under rounding up. Found from the measured vsize, not assumed.
+    let milli = 1_001;
+    while ((milli * vsize) % 1000 === 0 || (milli * vsize) % 1000 >= 500) milli++;
+    const rate = milli / 1000;
+    const roundedUpFee = Math.floor((milli * vsize + 999) / 1000);
+    const nearestFee = Math.round((milli * vsize) / 1000);
+    expect(roundedUpFee - nearestFee).toBe(1);
+
+    const short = coin('d', 546 + nearestFee);
+    const sim = await simulateMint(params({ feeRatePerVbyte: rate }), { utxos: utxosPort([short]), scan: scanPort() });
+    expect({ status: sim.status, requirementSats: sim.fundingRequirementSats, fundingUtxo: sim.fundingUtxo })
+      .toEqual({ status: 'insufficient', requirementSats: 546 + roundedUpFee, fundingUtxo: null });
+  });
+
   it('EXPERT-REQUIRED: only an asset coin covers', async () => {
     const asset = coin('d', 100_000);
     const sim = await simulateMint(params(), { utxos: utxosPort([asset]), scan: scanPort({ [op(asset)]: 'has-assets' }) });
