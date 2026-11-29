@@ -2,7 +2,7 @@ import { describe, expect, it } from '@jest/globals';
 
 import { KnownOrdinalWalletType, WindowLike } from './wallet.service.types.js';
 import { WalletCapability, WalletPlatform } from './wallet-capabilities.js';
-import { detectWalletPlatform, walletPickerRows } from './wallet-picker.js';
+import { detectWalletPlatform, walletPickerRows, walletPickerView } from './wallet-picker.js';
 
 /** A window with only the named providers injected. */
 const windowWith = (...providers: string[]): WindowLike => {
@@ -171,5 +171,51 @@ describe('detectWalletPlatform', () => {
       .toContain(KnownOrdinalWalletType.phantom);
     expect(walletPickerRows({ win: phone })
       .find(r => r.wallet === KnownOrdinalWalletType.leather)?.reachableHere).toBe(false);
+  });
+});
+
+describe('walletPickerView', () => {
+  const names = (rows: ReturnType<typeof walletPickerRows>) => rows.map(r => r.wallet);
+
+  it('on desktop with Unisat injected: usable rows here, the mobile-only group under its heading, no empty-state line', () => {
+    const view = walletPickerView({ win: windowWith('unisat'), platform: WalletPlatform.Desktop });
+    expect({
+      here: names(view.here),
+      heading: view.otherPlatform?.heading,
+      other: view.otherPlatform && names(view.otherPlatform.rows),
+      noWalletLine: view.noWalletLine,
+    }).toEqual({
+      here: ['unisat', 'cat21wallet', 'xverse', 'leather', 'wizz', 'okx', 'alby', 'xpub'],
+      heading: 'Also supported on mobile',
+      other: ['phantom', 'binance'],
+      noWalletLine: null,
+    });
+  });
+
+  it('on mobile: the desktop-only group under "Also supported on desktop", and the empty-state line when nothing is injected', () => {
+    const view = walletPickerView({ win: windowWith(), platform: WalletPlatform.Mobile });
+    expect({
+      here: names(view.here),
+      heading: view.otherPlatform?.heading,
+      other: view.otherPlatform && names(view.otherPlatform.rows),
+      noWalletLine: view.noWalletLine,
+    }).toEqual({
+      here: ['xverse', 'okx', 'phantom', 'binance', 'xpub'],
+      heading: 'Also supported on desktop',
+      other: ['cat21wallet', 'leather', 'unisat', 'wizz', 'alby'],
+      noWalletLine: 'No wallet detected in this browser.',
+    });
+  });
+
+  it('shows the empty-state line on desktop when only the watch-only row can connect', () => {
+    const view = walletPickerView({ win: windowWith(), platform: WalletPlatform.Desktop });
+    expect(view.here.find(r => r.wallet === KnownOrdinalWalletType.xpub)?.action).toBe('connect-xpub');
+    expect(view.noWalletLine).toBe('No wallet detected in this browser.');
+  });
+
+  it('has no other-platform group when every wallet for the capability runs here (SignMessage on desktop)', () => {
+    const view = walletPickerView({ platform: WalletPlatform.Desktop, capability: WalletCapability.SignMessage });
+    expect(view.otherPlatform).toBeNull();
+    expect(view.here.length).toBeGreaterThan(0);
   });
 });

@@ -142,6 +142,7 @@ export * from './cat21-fee/funding-blocked-error.js';
 export * from './cat21-fee/funding-selection-changed-error.js';
 export * from './cat21-fee/asset-spend-not-permitted-error.js';
 export * from './cat21-fee/candidate-fees.js';
+export * from './cat21-fee/coin-card.js';
 export * from './wallet/wallet-identity.js';
 
 // --- Orchestration core (ports + async flows; no RxJS — the single source

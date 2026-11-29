@@ -64,6 +64,16 @@ export function formatSats(sats: number | bigint): string {
 }
 
 /**
+ * A sat amount as every family surface writes it: grouped with a space, then
+ * the unit. One formatter for the coin cards, the cost line and the button.
+ *
+ *   formatSatAmount(21000)  ->  "21 000 sat"
+ */
+export function formatSatAmount(sats: number | bigint): string {
+  return `${formatSats(sats)} sat`;
+}
+
+/**
  * A sat amount with an optional CURRENT-USD equivalent appended: the readout
  * the ordpool family shows wherever a sat value is a real amount someone is
  * deciding on (a mint cost, an ask, a bid). The sat count is the stable

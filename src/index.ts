@@ -83,6 +83,7 @@ export * from './cat21-fee/funding-blocked-error.js';
 export * from './cat21-fee/funding-selection-changed-error.js';
 export * from './cat21-fee/asset-spend-not-permitted-error.js';
 export * from './cat21-fee/candidate-fees.js';
+export * from './cat21-fee/coin-card.js';
 export * from './wallet/wallet-identity.js';
 export * from './cat21-fee/funding-recommendation.service.js';
 export * from './cat21-fee/fee-sats.js';

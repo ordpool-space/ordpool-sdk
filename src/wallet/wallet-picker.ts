@@ -229,3 +229,46 @@ export function walletPickerRows(options: WalletPickerOptions = {}): WalletPicke
     .sort((a, b) => rank(a.row) - rank(b.row) || a.i - b.i)
     .map(({ row }) => row);
 }
+
+/** The connect dialog as every site renders it: rows here, the other platform's group, the empty-state line. */
+export interface WalletPickerView {
+  /** Rows usable on this device, in {@link walletPickerRows} order. */
+  here: WalletPickerRow[];
+  /** The wallets that run only on the other platform, under their heading. Null when there are none. */
+  otherPlatform: {
+    heading: 'Also supported on mobile' | 'Also supported on desktop';
+    rows: WalletPickerRow[];
+  } | null;
+  /**
+   * "No wallet detected in this browser." exactly when no wallet provider is
+   * detected on this device: no row can `connect`. Watch-only needs no
+   * provider, so its row does not count. Null otherwise.
+   */
+  noWalletLine: 'No wallet detected in this browser.' | null;
+}
+
+/**
+ * {@link walletPickerRows}, grouped the way the connect dialog shows them, so
+ * the sites render the groups, the heading and the empty-state line from here
+ * instead of each deciding them.
+ */
+export function walletPickerView(options: WalletPickerOptions = {}): WalletPickerView {
+  const rows = walletPickerRows(options);
+  const here = rows.filter(r => r.reachableHere);
+  const elsewhere = rows.filter(r => !r.reachableHere);
+  // Every unreachable row carries the same action (the other platform), so
+  // the first one names the group.
+  const otherPlatform = elsewhere.length === 0
+    ? null
+    : {
+        heading: elsewhere[0].action === 'use-on-desktop'
+          ? 'Also supported on desktop' as const
+          : 'Also supported on mobile' as const,
+        rows: elsewhere,
+      };
+  return {
+    here,
+    otherPlatform,
+    noWalletLine: rows.some(r => r.action === 'connect') ? null : 'No wallet detected in this browser.',
+  };
+}
