@@ -92,9 +92,10 @@ export function formatSatAmount(sats: number | bigint): string {
  * the ordpool family shows wherever a sat value is a real amount someone is
  * deciding on (a mint cost, an ask, a bid). The sat count is the stable
  * anchor; the USD figure floats with the live BTC price, exactly as
- * mempool/ordpool present fiat.
+ * mempool/ordpool present fiat. The fiat half carries no "~": the sats are
+ * exact and the fiat is that exact amount at the live rate.
  *
- *   formatSatsWithUsd(3000, 65000)  ->  "3 000 sat (~$1.95)"
+ *   formatSatsWithUsd(3000, 65000)  ->  "3 000 sat ($1.95)"
  *   formatSatsWithUsd(0, 65000)     ->  "0 sat ($0.00)"
  *   formatSatsWithUsd(10, 65000)    ->  "10 sat (<$0.01)"
  *   formatSatsWithUsd(3000, null)   ->  "3 000 sat"
@@ -126,9 +127,9 @@ export interface FiatDisplayOptions {
  * A sat amount with a CURRENT fiat equivalent appended, in whichever currency
  * the caller asks for.
  *
- *   formatSatsWithFiat(3000, 65000, { currency: 'USD' })  ->  "3 000 sat (~$1.95)"
- *   formatSatsWithFiat(3000, 60000, { currency: 'EUR' })  ->  "3 000 sat (~€1.80)"
- *   formatSatsWithFiat(3000, 11962841, { currency: 'JPY' }) -> "3 000 sat (~¥359)"
+ *   formatSatsWithFiat(3000, 65000, { currency: 'USD' })  ->  "3 000 sat ($1.95)"
+ *   formatSatsWithFiat(3000, 60000, { currency: 'EUR' })  ->  "3 000 sat (€1.80)"
+ *   formatSatsWithFiat(3000, 11962841, { currency: 'JPY' }) -> "3 000 sat (¥359)"
  *   formatSatsWithFiat(3000, null,  { currency: 'EUR' })  ->  "3 000 sat"
  *
  * The currency decides its own symbol, grouping and number of decimal places,
@@ -152,7 +153,34 @@ export function formatSatsWithFiat(
   options: FiatDisplayOptions,
 ): string {
   const satStr = formatSatAmount(sats);
-  if (ratePerBtc == null) return satStr;
+  const fiat = formatFiatAmount(sats, ratePerBtc, options);
+  return fiat === null ? satStr : `${satStr} (${fiat})`;
+}
+
+/**
+ * The fiat half alone, for a column or a cost line that places it itself:
+ *
+ *   formatFiatAmount(5800, 65000, { currency: 'USD' })  ->  "$3.77"
+ *   formatFiatAmount(10, 65000, { currency: 'USD' })    ->  "<$0.01"
+ *   formatFiatAmount(0, 65000, { currency: 'USD' })     ->  "$0.00"
+ *   formatFiatAmount(5800, null, { currency: 'USD' })   ->  null
+ *
+ * Null without a rate, so the caller drops the fiat rather than show a stale
+ * or zero figure. Zero is a real zero; only a positive value below the
+ * currency's smallest unit becomes "less than" it, because it would otherwise
+ * round to a zero that reads as free. Where a currency puts a space between
+ * code and amount ("CHF 3.77"), `Intl` writes it as U+00A0, so the two stay
+ * together; the spec pins that.
+ *
+ * @throws When `currency` is not a code `Intl` recognises, rather than
+ *         silently rendering the code as though it were a symbol.
+ */
+export function formatFiatAmount(
+  sats: number | bigint,
+  ratePerBtc: number | null,
+  options: FiatDisplayOptions,
+): string | null {
+  if (ratePerBtc == null) return null;
 
   const locale = options.locale ?? 'en-US';
   let format: Intl.NumberFormat;
@@ -164,19 +192,12 @@ export function formatSatsWithFiat(
 
   const value = (Number(sats) / 1e8) * ratePerBtc;
   // The currency's own smallest representable unit: 0.01 for dollars and
-  // euros, 1 for yen. Anything positive below it would round to a displayed
-  // zero, which reads as free.
+  // euros, 1 for yen.
   const smallestUnit = 10 ** -(format.resolvedOptions().minimumFractionDigits ?? 2);
 
-  let fiatStr: string;
-  if (value === 0) {
-    fiatStr = format.format(0);
-  } else if (value > 0 && value < smallestUnit) {
-    fiatStr = `<${format.format(smallestUnit)}`;
-  } else {
-    fiatStr = `~${format.format(value)}`;
-  }
-  return `${satStr} (${fiatStr})`;
+  return value > 0 && value < smallestUnit
+    ? `<${format.format(smallestUnit)}`
+    : format.format(value);
 }
 
 export function formatSatsWithUsd(sats: number | bigint, usdPerBtc: number | null): string {

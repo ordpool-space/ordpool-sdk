@@ -17,7 +17,7 @@ import { formatSatAmount } from '../format/mempool-format.js';
 import { WalletPlatform } from '../wallet/wallet-capabilities.js';
 import { walletPickerView } from '../wallet/wallet-picker.js';
 import { CandidateFeeRow } from './candidate-fees.js';
-import { CoinCardCandidate, coinCardView, droppedPickLine, formatFeeRateLabel } from './coin-card.js';
+import { CoinCardCandidate, coinCardView, droppedPickLine, expertRequiredListLine, formatFeeRateLabel } from './coin-card.js';
 import { fundingNoticeView } from './funding-notice-view.js';
 import { FundingRecommendationStatus } from './funding-safety.js';
 
@@ -76,6 +76,7 @@ function allStrings(): { strings: string[]; walletNames: string[] } {
     }
   }
   for (const reason of ['gone', 'below-requirement', 'contents-changed'] as const) out.push(droppedPickLine({ reason }) ?? '');
+  for (const candidate of candidates) out.push(expertRequiredListLine({ status: 'expert-required', recommended: candidate }) ?? '');
   for (const platform of [WalletPlatform.Desktop, WalletPlatform.Mobile]) {
     const v = walletPickerView({ platform, currentUrl: 'https://cat21.space/cat/42' });
     out.push(...(v.noWalletLine ? [v.noWalletLine] : []), ...(v.otherPlatform ? [v.otherPlatform.heading] : []));
@@ -95,6 +96,12 @@ describe('SDK display strings', () => {
 
   it('never put an ordinary space next to a digit', () => {
     expect(strings.filter((s) => /\d | \d/.test(s))).toEqual([]);
+  });
+
+  it('join an asset word to its identifier with U+00A0 (Inscription, Rune, Cat)', () => {
+    const assetLines = strings.filter((x) => /^(Inscription|Rune|Cat)\b/.test(x));
+    expect(assetLines.length).toBeGreaterThan(0);
+    expect(assetLines.filter((x) => !/^(Inscription|Rune|Cat)\u00a0/.test(x))).toEqual([]);
   });
 
   it('never use a middle dot or an em dash', () => {

@@ -927,13 +927,14 @@ async function seedRuneCoin(options = {}) {
         headers: { Accept: 'application/json' },
     }).then((r) => r.json());
     let seeded = { txid, vout, value: output.value, address: output.address };
+    let heldAmount = entry.amount;
     if (options.address !== undefined) {
         // The funding scan reads the PAYMENT address, so a rune left at ord's own
         // address is a coin the scan never sees.
         const sendArgs = ['send', '--fee-rate', String(feeRate)];
         if (options.valueSats !== undefined)
             sendArgs.push('--postage', `${options.valueSats}sat`);
-        sendArgs.push(options.address, `1000:${runeName}`);
+        sendArgs.push(options.address, `${options.sendAmount ?? '1000'}:${runeName}`);
         const sent = ordStockWalletCli(walletName, ...sendArgs);
         const sentTxid = JSON.parse(sent).txid;
         const sentTip = mineBlocks(1);
@@ -945,11 +946,12 @@ async function seedRuneCoin(options = {}) {
                 'A guard spec positions this coin by value, so a different one silently changes what is proven.');
         }
         seeded = { txid: sentTxid, vout: moved.vout, value: moved.value, address: moved.address };
+        heldAmount = moved.amount;
     }
     return {
         ...seeded,
         runeName,
-        amount: entry.amount,
+        amount: heldAmount,
         divisibility: entry.divisibility,
         symbol: entry.symbol,
         etchingTxid: etching.entry?.etching ?? '',
@@ -969,11 +971,12 @@ async function findRuneOutput(txid, runeName, address) {
     const seen = [];
     for (let vout = 0; vout < raw.vout.length; vout++) {
         const output = await getStockOrdOutput(`${txid}:${vout}`);
-        if (!output.runes?.[runeName])
+        const held = output.runes?.[runeName];
+        if (!held)
             continue;
         seen.push(`${vout}@${output.address}`);
         if (output.address === address)
-            return { vout, value: output.value, address: output.address };
+            return { vout, value: output.value, address: output.address, amount: held.amount };
     }
     throw new Error(`findRuneOutput: no output of ${txid} carries ${runeName} at ${address}. ` +
         `Outputs holding the rune: ${seen.length ? seen.join(', ') : 'none'}.`);

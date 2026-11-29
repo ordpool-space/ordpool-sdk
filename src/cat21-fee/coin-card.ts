@@ -13,6 +13,7 @@ import type { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
 import { ordpoolFamilyMember } from '../family/ordpool-family.js';
 import { formatSatAmount, NBSP } from '../format/mempool-format.js';
 import { CandidateFeeRow, classifyCandidateFee, outpointKey } from './candidate-fees.js';
+import { expertRequiredCause } from './funding-safety.js';
 import type { FundingRecommendationStatus } from './funding-safety.js';
 
 /** The coin list's visible title. */
@@ -173,8 +174,8 @@ export function coinAssetLines(
   for (const name of assets.runeNames) {
     const balance = assets.runeBalances?.[name] ?? null;
     const text = balance === null
-      ? `Rune ${name}, amount unknown`
-      : `Rune ${name}${NBSP}${formatRunePile(balance)}`;
+      ? `Rune${NBSP}${name}, amount unknown`
+      : `Rune${NBSP}${name}${NBSP}${formatRunePile(balance)}`;
     lines.push({
       text,
       title: text,
@@ -273,6 +274,28 @@ export function coinCardView(candidate: CoinCardCandidate, options: CoinCardOpti
       ? { label: 'Check' }
       : candidate.bucket === 'failed' ? { label: 'Check again' } : null,
   };
+}
+
+/**
+ * The line above the opened coin list when nothing can be spent for the person
+ * and no notice can name what the covering coins carry: their assets could not
+ * be named, or their scan failed. The coins stay pickable, so the line says
+ * how to go on. Null in every other state: a named-asset stop has the notice
+ * box ({@link fundingNoticeView}), and nothing else opens the list this way.
+ */
+export function expertRequiredListLine(rec: {
+  status: FundingRecommendationStatus;
+  recommended: { bucket: UtxoScanBucket; assets?: UtxoAssetDetail } | null;
+} | null): string | null {
+  if (rec?.status !== 'expert-required') return null;
+  switch (expertRequiredCause(rec)) {
+    case 'unnamed-assets':
+      return 'No plain coin covers this. Pick one of the coins below to pay with it anyway, or send plain bitcoin to your payment address.';
+    case 'unknown-content':
+      return 'What these coins carry could not be checked. Check again, or pick one below to pay with it anyway.';
+    default:
+      return null;
+  }
 }
 
 /** The line above the coin list when the person's pick was replaced, or null when it was not. */

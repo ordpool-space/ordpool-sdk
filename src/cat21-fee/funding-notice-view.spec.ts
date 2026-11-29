@@ -40,8 +40,8 @@ describe('fundingNoticeView', () => {
       runeBalances: { 'UNCOMMON•GOODS': { amount: '1', divisibility: 0, symbol: '⧉' } },
     }) });
     expect(view?.assetLines.map(l => l.text)).toEqual([
-      'Rune UNCOMMON•GOODS\u00a01\u00a0⧉',
-      'Rune DOG•GO•TO•THE•MOON, amount unknown',
+      'Rune\u00a0UNCOMMON•GOODS\u00a01\u00a0⧉',
+      'Rune\u00a0DOG•GO•TO•THE•MOON, amount unknown',
     ]);
   });
 

@@ -142,7 +142,8 @@ describe('funding-safety classification vs real ord (regtest)', () => {
   });
 
   it('a coin really carrying a rune is refused, keyed by the rune ord spells', async () => {
-    const coin = await seedRuneCoin({ address });
+    // A fractional send, so the decimal part of the amount is proven too.
+    const coin = await seedRuneCoin({ address, sendAmount: '1000.5' });
     const c = await classify(coin.txid, coin.vout);
 
     expect(c.clean).toBe(false);
@@ -151,13 +152,14 @@ describe('funding-safety classification vs real ord (regtest)', () => {
     // rune readout indexes by.
     expect(Object.keys(c.runes as object)).toContain(coin.runeName);
 
-    // The amount ord reports reaches the asset detail every port and
-    // recommendation carries, and the card and the notice render it as ord
-    // does: 100000 base units at divisibility 2 is "1000", then U+00A0 and the
-    // symbol. Every space touching the number is U+00A0, written as an escape.
+    // The amount ord reports for this coin reaches the asset detail every
+    // port and recommendation carries, and the card and the notice render it
+    // as ord does: 100050 base units at divisibility 2 is "1000.5", then
+    // U+00A0 and the symbol. Every space here is U+00A0, written as an escape.
+    expect(coin.amount).toBe(100_050);
     const assets = assetDetailOfClassification(c);
-    expect(assets.runeBalances?.[coin.runeName]).toEqual({ amount: '100000', divisibility: 2, symbol: '@' });
-    const line = `Rune ${coin.runeName}\u00a01000\u00a0@`;
+    expect(assets.runeBalances?.[coin.runeName]).toEqual({ amount: '100050', divisibility: 2, symbol: '@' });
+    const line = `Rune\u00a0${coin.runeName}\u00a01000.5\u00a0@`;
     expect(coinAssetLines(assets)[0].text).toBe(line);
     expect(fundingNoticeView({ bucket: 'assets', assets })?.assetLines[0].text).toBe(line);
   });

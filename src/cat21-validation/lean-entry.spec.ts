@@ -58,6 +58,22 @@ const built = fs.existsSync(path.join(DIST, 'cat21-validation/index.js'));
     expect([m.COIN_LIST_TITLE, m.COIN_LIST_ARIA_LABEL, m.COIN_CANNOT_BE_PICKED_PREFIX]).toEqual(['Pay from', 'Funding coin', 'Can’t be picked: ']);
   });
 
+  it('funding-view loads through require, as its exports map promises, without sats-connect or axios', () => {
+    const CJS = path.resolve(__dirname, '../../dist-cjs');
+    const entry = path.join(CJS, 'funding-view/index.js');
+    const before = new Set(Object.keys(require.cache));
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const m = require(entry) as Record<string, unknown>;
+    const loaded = Object.keys(require.cache).filter((k) => !before.has(k));
+    expect({
+      coinCardView: typeof m['coinCardView'],
+      fundingNoticeView: typeof m['fundingNoticeView'],
+      formatSatAmount: typeof m['formatSatAmount'],
+      peers: loaded.filter((k) => /[\\/]node_modules[\\/](sats-connect|axios)[\\/]/.test(k)),
+      walletFiles: loaded.filter((k) => k.startsWith(CJS) && k.includes(`${path.sep}wallet${path.sep}`)).map((k) => path.relative(CJS, k)),
+    }).toEqual({ coinCardView: 'function', fundingNoticeView: 'function', formatSatAmount: 'function', peers: [], walletFiles: [] });
+  });
+
   it('cat21-validation exposes what a seller backend needs', async () => {
     const m = await import(path.join(DIST, 'cat21-validation/index.js'));
     expect({

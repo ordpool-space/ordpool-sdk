@@ -1111,6 +1111,13 @@ export async function seedRuneCoin(
      * would never have picked, and its survival proves nothing.
      */
     valueSats?: number;
+    /**
+     * How much of the rune to send to `address`, in ord's decimal notation
+     * ("1000", "1000.5"; the rune has divisibility 2 and a premine of 1000.00).
+     * Default: the whole premine. The returned amount is read from the sent
+     * coin, so a fractional send proves the decimal part end to end.
+     */
+    sendAmount?: string;
   } = {},
 ): Promise<SeededRuneCoin> {
   const runeName = options.runeName ?? uniqueRuneName();
@@ -1192,12 +1199,13 @@ export async function seedRuneCoin(
   }).then((r) => r.json()) as { entry?: { etching?: string } };
 
   let seeded = { txid, vout, value: output.value, address: output.address };
+  let heldAmount = entry.amount;
   if (options.address !== undefined) {
     // The funding scan reads the PAYMENT address, so a rune left at ord's own
     // address is a coin the scan never sees.
     const sendArgs = ['send', '--fee-rate', String(feeRate)];
     if (options.valueSats !== undefined) sendArgs.push('--postage', `${options.valueSats}sat`);
-    sendArgs.push(options.address, `1000:${runeName}`);
+    sendArgs.push(options.address, `${options.sendAmount ?? '1000'}:${runeName}`);
     const sent = ordStockWalletCli(walletName, ...sendArgs);
     const sentTxid = (JSON.parse(sent) as { txid: string }).txid;
     const sentTip = mineBlocks(1);
@@ -1211,12 +1219,13 @@ export async function seedRuneCoin(
       );
     }
     seeded = { txid: sentTxid, vout: moved.vout, value: moved.value, address: moved.address };
+    heldAmount = moved.amount;
   }
 
   return {
     ...seeded,
     runeName,
-    amount: entry.amount,
+    amount: heldAmount,
     divisibility: entry.divisibility,
     symbol: entry.symbol,
     etchingTxid: etching.entry?.etching ?? '',
@@ -1236,14 +1245,15 @@ async function findRuneOutput(
   txid: string,
   runeName: string,
   address: string,
-): Promise<{ vout: number; value: number; address: string }> {
+): Promise<{ vout: number; value: number; address: string; amount: number }> {
   const raw = JSON.parse(rpc('getrawtransaction', txid, 'true')) as { vout: Array<unknown> };
   const seen: string[] = [];
   for (let vout = 0; vout < raw.vout.length; vout++) {
     const output = await getStockOrdOutput(`${txid}:${vout}`);
-    if (!output.runes?.[runeName]) continue;
+    const held = output.runes?.[runeName];
+    if (!held) continue;
     seen.push(`${vout}@${output.address}`);
-    if (output.address === address) return { vout, value: output.value, address: output.address };
+    if (output.address === address) return { vout, value: output.value, address: output.address, amount: held.amount };
   }
   throw new Error(
     `findRuneOutput: no output of ${txid} carries ${runeName} at ${address}. ` +

@@ -2,7 +2,7 @@
   // CommonJS emit for the SERVER-FACING subpaths only.
   //
   // A NestJS backend consumes cat21-validation / cat21-session / network from
-  // CommonJS. Node itself can require() the ESM build (24+ here, 25 in prod),
+  // CommonJS, and a CommonJS test runner renders coin cards from funding-view. Node itself can require() the ESM build (24+ here, 25 in prod),
   // but a jest CJS runtime with node_modules untransformed cannot, and that is
   // where a backend's unit tests live. So those three subpaths carry a require
   // condition pointing here.

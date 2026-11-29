@@ -24,6 +24,7 @@ import {
   CoinCardOptions,
   coinCardView,
   droppedPickLine,
+  expertRequiredListLine,
   formatFeeRateLabel,
   shortenIdentifier,
 } from './coin-card.js';
@@ -225,8 +226,8 @@ describe('coinCardView', () => {
         href: `https://ordpool.space/tx/6fb976ab49dcec017f1e201e84395983204ae1a7c2abf7ced0a85d692e442799?artifact=${INSCRIPTION}`,
       },
       {
-        text: 'Rune UNCOMMON•GOODS\u00a01\u00a0⧉',
-        title: 'Rune UNCOMMON•GOODS\u00a01\u00a0⧉',
+        text: 'Rune\u00a0UNCOMMON•GOODS\u00a01\u00a0⧉',
+        title: 'Rune\u00a0UNCOMMON•GOODS\u00a01\u00a0⧉',
         href: `https://ordpool.space/tx/${OTHER}?artifact=UNCOMMON%E2%80%A2GOODS`,
       },
       { text: 'Cat\u00a0#1385', title: CAT_ID, href: 'https://cat21.space/cat/1385' },
@@ -243,7 +244,7 @@ describe('coinCardView', () => {
     ['no entry for this rune', { 'OTHER•RUNE': { amount: '5', divisibility: 0, symbol: null } }],
   ])('a rune whose amount is not known (%s) says so, unlinked without an etching', (_name, runeBalances) => {
     expect(coinAssetLines(detail({ runeNames: ['DOG•GO•TO•THE•MOON'], runeBalances }))).toEqual([
-      { text: 'Rune DOG•GO•TO•THE•MOON, amount unknown', title: 'Rune DOG•GO•TO•THE•MOON, amount unknown', href: null },
+      { text: 'Rune\u00a0DOG•GO•TO•THE•MOON, amount unknown', title: 'Rune\u00a0DOG•GO•TO•THE•MOON, amount unknown', href: null },
     ]);
   });
 
@@ -252,7 +253,7 @@ describe('coinCardView', () => {
       runeNames: ['TEST•RUNE'],
       runeBalances: { 'TEST•RUNE': { amount: '100000', divisibility: 2, symbol: null } },
     }));
-    expect(lines[0].text).toBe('Rune TEST•RUNE\u00a01000\u00a0¤');
+    expect(lines[0].text).toBe('Rune\u00a0TEST•RUNE\u00a01000\u00a0¤');
   });
 
   it('a cat without a number: "Cat" and the short id, linked to its sat when known, else to its inscription', () => {
@@ -336,6 +337,26 @@ describe('scanAction', () => {
     ['assets', null],
   ] as const)('%s: %p', (bucket, action) => {
     expect(coinCardView(coin({ bucket }), opts()).scanAction).toEqual(action);
+  });
+});
+
+describe('expertRequiredListLine', () => {
+  const named = { inscriptionIds: ['abc123i0'], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null };
+  it.each([
+    ['unnamed assets', { bucket: 'assets' as const }, 'No plain coin covers this. Pick one of the coins below to pay with it anyway, or send plain bitcoin to your payment address.'],
+    ['a failed scan', { bucket: 'failed' as const }, 'What these coins carry could not be checked. Check again, or pick one below to pay with it anyway.'],
+    ['named assets (the notice box speaks)', { bucket: 'assets' as const, assets: named }, null],
+  ])('expert-required on %s', (_name, recommended, line) => {
+    expect(expertRequiredListLine({ status: 'expert-required', recommended })).toBe(line);
+  });
+
+  it.each(['auto', 'asset-notice', 'scanning', 'insufficient'] as const)('null on %s', (status) => {
+    expect(expertRequiredListLine({ status, recommended: { bucket: 'failed' } })).toBeNull();
+  });
+
+  it('null without a recommendation', () => {
+    expect(expertRequiredListLine(null)).toBeNull();
+    expect(expertRequiredListLine({ status: 'expert-required', recommended: null })).toBeNull();
   });
 });
 

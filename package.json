@@ -51,6 +51,7 @@
     },
     "./funding-view": {
       "types": "./dist/funding-view/index.d.ts",
+      "require": "./dist-cjs/funding-view/index.js",
       "default": "./dist/funding-view/index.js"
     },
     "./cat21-validation": {
