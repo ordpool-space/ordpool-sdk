@@ -188,6 +188,15 @@ answers come from a real ord synced to the regtest chain:
    `seedListedCat`, `seedRareSatCoin`, `seedDirtyCoin`). A plain funding coin
    from `fundCommonSats` classifies `clean` against the two real ords.
 
+### `backend-log-errors.sh`: the backend's error lines at the end of a lane
+
+A lane that starts the `ordpool-backend` profile runs
+`bash node_modules/ordpool-sdk/e2e/backend-log-errors.sh` as its last step
+with `if: always()`. It prints how many lines the backend logged at priority
+`err` (`<timestamp> [<pid>] ERR: …`) and the lines themselves. It reports only;
+it fails only when it cannot read the container's logs. The container defaults
+to `${E2E_PREFIX:-ordpool-e2e}-ordpool-backend`.
+
 ### `regtest/fees-electrs-stub.mjs` is not an ord
 
 The stub on `E2E_FEES_STUB_PORT` (slot 0: 8998) serves fees (`/api/v1/fees/recommended`, `/admin/fees`,
