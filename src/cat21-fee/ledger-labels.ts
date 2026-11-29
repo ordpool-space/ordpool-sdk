@@ -1,9 +1,11 @@
 /**
- * The row labels of the cost ledger a mint, inscribe or cube form shows under
+ * The row labels of the cost ledger a mint, inscribe, offer, sale or cube form shows under
  * its action: what the person pays, what they get and where the rest goes.
  * One set for every page, so ordpool.space, cat21.space and cubes name the
  * same row the same way.
  */
+
+import { shortenIdentifier } from './coin-card.js';
 
 /** What the action creates for the person: a cat (mint), an inscription (inscribe), a cube. */
 export type LedgerAssetKind = 'cat' | 'inscription' | 'cube';
@@ -21,6 +23,10 @@ export const LEDGER_LABELS = {
   change: 'Change back to you',
   /** Change below the address's dust floor, counted in the fee: the miners keep it instead of an output. */
   leftoverToMiners: 'Leftover to the miners',
+  /** What a buy offer or a sale pays the seller. */
+  price: 'Price',
+  /** A tip paid as its own output, the address shortened to its first and last eight characters. */
+  tipTo: (address: string): string => `Tip to ${shortenIdentifier(address)}`,
   /** The funding coin the action spends. */
   paidFrom: 'Paid from',
 } as const;

@@ -20,6 +20,8 @@ describe('LEDGER_LABELS', () => {
       change: LEDGER_LABELS.change,
       leftoverToMiners: LEDGER_LABELS.leftoverToMiners,
       paidFrom: LEDGER_LABELS.paidFrom,
+      price: LEDGER_LABELS.price,
+      tipTo: LEDGER_LABELS.tipTo('bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0'),
     }).toEqual({
       networkFee: 'Network fee',
       commit: 'Commit',
@@ -28,6 +30,8 @@ describe('LEDGER_LABELS', () => {
       change: 'Change back to you',
       leftoverToMiners: 'Leftover to the miners',
       paidFrom: 'Paid from',
+      price: 'Price',
+      tipTo: 'Tip to bc1p0xlx\u2026vqzk5jj0',
     });
   });
 
