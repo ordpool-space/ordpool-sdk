@@ -1,0 +1,13 @@
+/**
+ * `ordpool-sdk/funding-view`: every string a funding coin card, the coin list
+ * and the funding notice show, plus the fee row they read.
+ *
+ * A subpath so a page or a component test renders the cards without the
+ * package barrel, whose wallet connectors pull sats-connect and axios into the
+ * bundle. `walletPickerView` is not here: it detects installed wallets and so
+ * needs the connector graph.
+ */
+export * from '../cat21-fee/candidate-fees.js';
+export * from '../cat21-fee/coin-card.js';
+export * from '../cat21-fee/funding-notice-view.js';
+export { formatSatAmount } from '../format/mempool-format.js';

@@ -49,6 +49,10 @@
       "types": "./dist/cat21-fee/index.d.ts",
       "default": "./dist/cat21-fee/index.js"
     },
+    "./funding-view": {
+      "types": "./dist/funding-view/index.d.ts",
+      "default": "./dist/funding-view/index.js"
+    },
     "./cat21-validation": {
       "types": "./dist/cat21-validation/index.d.ts",
       "require": "./dist-cjs/cat21-validation/index.js",

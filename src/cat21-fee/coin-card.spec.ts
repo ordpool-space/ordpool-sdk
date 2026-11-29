@@ -86,6 +86,7 @@ describe('coinCardView', () => {
       disabledReason: null,
       statusNotes: [],
       picked: true,
+      scanAction: null,
     });
   });
 
@@ -134,8 +135,20 @@ describe('coinCardView', () => {
       ['auto', 'Recommended'],
       ['asset-notice', 'Recommended'],
       ['expert-required', 'Best fit, not picked'],
-    ] as const)('%s on the recommended coin: %s', (status, badge) => {
-      expect(coinCardView(coin(), opts({ recommendation: { status, recommended: { txid: TXID, vout: 0 } } })).badge).toBe(badge);
+    ] as const)('%s on the recommended coin, nothing picked: %s', (status, badge) => {
+      expect(coinCardView(coin(), opts({ pickedOutpoint: null, recommendation: { status, recommended: { txid: TXID, vout: 0 } } })).badge).toBe(badge);
+    });
+
+    it('"Recommended" stays on the recommended coin while another coin is picked', () => {
+      expect(coinCardView(coin(), opts({ pickedOutpoint: `${OTHER}:0` })).badge).toBe('Recommended');
+    });
+
+    it.each([
+      ['another coin', `${OTHER}:0`],
+      ['the best-fit coin itself', KEY],
+    ])('"Best fit, not picked" goes away once %s is picked', (_name, picked) => {
+      const rec = { status: 'expert-required' as const, recommended: { txid: TXID, vout: 0 } };
+      expect(coinCardView(coin(), opts({ recommendation: rec, pickedOutpoint: picked })).badge).toBeNull();
     });
 
     it('none on another coin, none without a recommendation', () => {
@@ -247,6 +260,18 @@ describe('coinCardView', () => {
     expect(coinAssetLines(detail({ catIds: [CAT_ID], cats: [], catSat: 7 }))).toEqual([
       { text: 'Cat cccccccc…cccccci0', title: CAT_ID, href: 'https://cat21.space/sat/7' },
     ]);
+  });
+});
+
+describe('scanAction', () => {
+  it.each([
+    ['unscanned', { label: 'Check' }],
+    ['failed', { label: 'Check again' }],
+    ['scanning', null],
+    ['clean', null],
+    ['assets', null],
+  ] as const)('%s: %p', (bucket, action) => {
+    expect(coinCardView(coin({ bucket }), opts()).scanAction).toEqual(action);
   });
 });
 

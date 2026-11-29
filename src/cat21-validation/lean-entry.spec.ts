@@ -10,7 +10,7 @@ import * as path from 'node:path';
  * mistake. This walks the BUILT graph, because the hazard is what the emitted
  * files import, not what the source appears to.
  */
-function graphOf(entry: string): { files: number; bare: string[] } {
+function graphOf(entry: string): { files: number; bare: string[]; paths: string[] } {
   const seen = new Set<string>();
   const bare = new Set<string>();
   const stack = [path.resolve(entry)];
@@ -28,7 +28,7 @@ function graphOf(entry: string): { files: number; bare: string[] } {
       }
     }
   }
-  return { files: seen.size, bare: [...bare].sort() };
+  return { files: seen.size, bare: [...bare].sort(), paths: [...seen] };
 }
 
 const DIST = path.resolve(__dirname, '../../dist');
@@ -44,6 +44,19 @@ const built = fs.existsSync(path.join(DIST, 'cat21-validation/index.js'));
       expect(bare.filter((d) => d === 'sats-connect')).toEqual([]);
     },
   );
+
+  it('funding-view renders the coin cards without the wallet connectors, sats-connect or axios', async () => {
+    const { bare, paths } = graphOf(path.join(DIST, 'funding-view/index.js'));
+    expect({
+      peers: bare.filter((d) => d === 'sats-connect' || d === 'axios'),
+      walletFiles: paths.filter((p) => p.includes(`${path.sep}wallet${path.sep}`)).map((p) => path.relative(DIST, p)),
+    }).toEqual({ peers: [], walletFiles: [] });
+
+    const m = await import(path.join(DIST, 'funding-view/index.js'));
+    expect([m.coinCardView, m.coinAssetLines, m.droppedPickLine, m.fundingNoticeView, m.formatSatAmount, m.shortenIdentifier, m.classifyCandidateFee, m.outpointKey]
+      .map((f) => typeof f)).toEqual(Array(8).fill('function'));
+    expect([m.COIN_LIST_TITLE, m.COIN_LIST_ARIA_LABEL, m.COIN_CANNOT_BE_PICKED_PREFIX]).toEqual(['Pay from', 'Funding coin', 'Can’t be picked: ']);
+  });
 
   it('cat21-validation exposes what a seller backend needs', async () => {
     const m = await import(path.join(DIST, 'cat21-validation/index.js'));

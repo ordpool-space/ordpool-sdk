@@ -5,14 +5,15 @@
  * verbatim and owns only the layout and the radio.
  */
 
-import { CatOnOutpoint, namesAssets, UtxoAssetDetail } from '../cat21-core/ports.js';
-import { DroppedSelection } from '../cat21-core/select-funding.js';
+import { namesAssets } from '../cat21-core/ports.js';
+import type { CatOnOutpoint, UtxoAssetDetail } from '../cat21-core/ports.js';
+import type { DroppedSelection } from '../cat21-core/select-funding.js';
 import { formatRunePile } from '../cat21-mint/rune-amount.js';
-import { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
+import type { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
 import { ordpoolFamilyMember } from '../family/ordpool-family.js';
 import { formatSatAmount } from '../format/mempool-format.js';
 import { CandidateFeeRow, classifyCandidateFee, outpointKey } from './candidate-fees.js';
-import { FundingRecommendationStatus } from './funding-safety.js';
+import type { FundingRecommendationStatus } from './funding-safety.js';
 
 /** The coin list's visible title. */
 export const COIN_LIST_TITLE = 'Pay from';
@@ -68,6 +69,8 @@ export interface CoinCardView {
   statusNotes: string[];
   /** Whether this is the coin the action will spend (the checked radio). */
   picked: boolean;
+  /** The card's scan button: "Check" while unscanned, "Check again" after a failed scan. Null otherwise. */
+  scanAction: { label: 'Check' | 'Check again' } | null;
 }
 
 /** A candidate as the card reads it: the annotated funding coin, plus its confirmation when the source knows it. */
@@ -188,10 +191,17 @@ function contentLinesOf(candidate: CoinCardCandidate, options: CoinCardOptions):
   }
 }
 
-function badgeOf(key: string, rec: CoinCardOptions['recommendation']): CoinCardView['badge'] {
+/**
+ * "Recommended" marks the coin the SDK would spend, also while the person has
+ * picked another one. "Best fit, not picked" is a hint for the deliberate
+ * choice on `expert-required`, so it goes away once a coin is picked: the
+ * choice it pointed at has been made.
+ */
+function badgeOf(key: string, options: CoinCardOptions): CoinCardView['badge'] {
+  const rec = options.recommendation;
   if (!rec?.recommended || outpointKey(rec.recommended) !== key) return null;
   if (rec.status === 'auto' || rec.status === 'asset-notice') return 'Recommended';
-  if (rec.status === 'expert-required') return 'Best fit, not picked';
+  if (rec.status === 'expert-required' && options.pickedOutpoint === null) return 'Best fit, not picked';
   return null;
 }
 
@@ -229,13 +239,16 @@ export function coinCardView(candidate: CoinCardCandidate, options: CoinCardOpti
   return {
     outpoint: key,
     amountLabel: formatSatAmount(candidate.value),
-    badge: badgeOf(key, options.recommendation),
+    badge: badgeOf(key, options),
     metaLine,
     outpointTitle: key,
     contentLines: contentLinesOf(candidate, options),
     disabledReason,
     statusNotes,
     picked: options.pickedOutpoint === key,
+    scanAction: candidate.bucket === 'unscanned'
+      ? { label: 'Check' }
+      : candidate.bucket === 'failed' ? { label: 'Check again' } : null,
   };
 }
 
