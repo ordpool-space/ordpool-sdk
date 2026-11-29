@@ -209,8 +209,8 @@ describe('coinCardView', () => {
         href: `https://ordpool.space/tx/6fb976ab49dcec017f1e201e84395983204ae1a7c2abf7ced0a85d692e442799?artifact=${INSCRIPTION}`,
       },
       {
-        text: 'Rune UNCOMMON•GOODS 1 ⧉',
-        title: 'Rune UNCOMMON•GOODS 1 ⧉',
+        text: 'Rune UNCOMMON•GOODS 1\u00a0⧉',
+        title: 'Rune UNCOMMON•GOODS 1\u00a0⧉',
         href: `https://ordpool.space/tx/${OTHER}?artifact=UNCOMMON%E2%80%A2GOODS`,
       },
       { text: 'Cat #1385', title: CAT_ID, href: 'https://cat21.space/cat/1385' },

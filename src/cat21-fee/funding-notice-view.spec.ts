@@ -1,0 +1,83 @@
+/**
+ * @test-kind unit
+ * Real:   fundingNoticeView, coinAssetLines, the /core and main barrels
+ * Faked:  nothing
+ * Proves: the notice box's words for the coin being spent, per case: named
+ *         assets are listed under "carries assets"; a failed or missing scan
+ *         and an unnamed answer each get their own heading and the
+ *         "Whatever it carries" sentence, and never claim named assets; a
+ *         clean coin gets no notice; the layout line follows the topology
+ */
+import { describe, expect, it } from '@jest/globals';
+
+import * as core from '../core.js';
+import * as main from '../index.js';
+import { UtxoAssetDetail } from '../cat21-core/ports.js';
+import { fundingNoticeView } from './funding-notice-view.js';
+
+const INSCRIPTION = '6fb976ab49dcec017f1e201e84395983204ae1a7c2abf7ced0a85d692e442799i0';
+const detail = (over: Partial<UtxoAssetDetail> = {}): UtxoAssetDetail => ({
+  inscriptionIds: [], runeNames: [], catIds: [], cats: [], catSat: null, rareSat: null, ...over,
+});
+const UNKNOWN = 'Whatever it carries leaves the coin and goes to whoever this transaction pays, back to you as change, or to the miners.';
+
+describe('fundingNoticeView', () => {
+  it('named assets: lists them under "carries assets"', () => {
+    expect(fundingNoticeView({ bucket: 'assets', assets: detail({ inscriptionIds: [INSCRIPTION] }) })).toEqual({
+      heading: 'This payment uses a coin that carries assets',
+      assetLines: [{
+        text: 'Inscription 6fb976ab…442799i0',
+        title: INSCRIPTION,
+        href: `https://ordpool.space/tx/6fb976ab49dcec017f1e201e84395983204ae1a7c2abf7ced0a85d692e442799?artifact=${INSCRIPTION}`,
+      }],
+      sentence: 'They leave the coin and go to whoever this transaction pays, back to you as change, or to the miners.',
+    });
+  });
+
+  it('passes the rune balances through to the asset lines', () => {
+    const view = fundingNoticeView(
+      { bucket: 'assets', assets: detail({ runeNames: ['UNCOMMON•GOODS'] }) },
+      { runeBalances: { 'UNCOMMON•GOODS': { amount: 1, divisibility: 0, symbol: '⧉' } } },
+    );
+    expect(view?.assetLines.map(l => l.text)).toEqual(['Rune UNCOMMON•GOODS 1\u00a0⧉']);
+  });
+
+  it.each(['failed', 'unscanned', 'scanning'] as const)('content not known (%s): "could not be checked", no asset lines', (bucket) => {
+    expect(fundingNoticeView({ bucket })).toEqual({
+      heading: 'This payment uses a coin whose contents could not be checked',
+      assetLines: [],
+      sentence: UNKNOWN,
+    });
+  });
+
+  it.each([
+    ['without a detail', undefined],
+    ['with a detail that names nothing', detail()],
+  ])('unnamed assets %s: "could not be named", no asset lines', (_name, assets) => {
+    expect(fundingNoticeView({ bucket: 'assets', assets })).toEqual({
+      heading: 'This payment uses a coin with assets that could not be named',
+      assetLines: [],
+      sentence: UNKNOWN,
+    });
+  });
+
+  it('no notice for a plain-bitcoin coin or no coin', () => {
+    expect(fundingNoticeView({ bucket: 'clean' })).toBeNull();
+    expect(fundingNoticeView(null)).toBeNull();
+  });
+
+  it.each([
+    ['separate-payment-address', 'Your wallet pays from a separate payment address.'],
+    ['one-address-for-everything', 'Your wallet keeps coins and cats at one address.'],
+  ] as const)('layout line for %s', (topology, line) => {
+    expect(fundingNoticeView({ bucket: 'failed' }, { topology })?.layoutLine).toBe(line);
+  });
+
+  it('no layout line without a topology', () => {
+    expect(fundingNoticeView({ bucket: 'failed' })).not.toHaveProperty('layoutLine');
+  });
+
+  it('is exported at the main entry and /core', () => {
+    expect([core.fundingNoticeView, main.fundingNoticeView]).toEqual([fundingNoticeView, fundingNoticeView]);
+  });
+});

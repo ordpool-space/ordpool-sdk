@@ -1,0 +1,81 @@
+/**
+ * The words of the funding notice box for the coin the action will spend, so
+ * no surface builds them (HQ FORM-CONCEPT.md, "The notice box"). The box never
+ * claims assets it cannot name: a coin whose scan failed, or whose assets the
+ * scan could not name, gets a heading that says exactly that.
+ */
+
+import { namesAssets, UtxoAssetDetail } from '../cat21-core/ports.js';
+import { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
+import { CoinCardContentLine, CoinCardOptions, coinAssetLines } from './coin-card.js';
+import { WalletAddressTopology } from './funding-safety.js';
+
+/** Every string of the notice box. */
+export interface FundingNoticeView {
+  heading:
+    | 'This payment uses a coin that carries assets'
+    | 'This payment uses a coin whose contents could not be checked'
+    | 'This payment uses a coin with assets that could not be named';
+  /** One line per named asset, as on the coin card. Empty when nothing is named. */
+  assetLines: CoinCardContentLine[];
+  /** Where whatever is on the coin goes. One sentence, never per asset. */
+  sentence: string;
+  /** The muted line about the wallet's address layout, when the caller passed the topology. */
+  layoutLine?: 'Your wallet pays from a separate payment address.' | 'Your wallet keeps coins and cats at one address.';
+}
+
+/** The coin the notice is about: the resolved funding coin, with its scan answer. */
+export interface FundingNoticePick {
+  bucket: UtxoScanBucket;
+  assets?: UtxoAssetDetail;
+}
+
+export interface FundingNoticeOptions extends Pick<CoinCardOptions, 'runeBalances' | 'runeEtchingTxid'> {
+  /** The wallet's layout. Omitted: no `layoutLine`. */
+  topology?: WalletAddressTopology;
+}
+
+const NAMED_SENTENCE =
+  'They leave the coin and go to whoever this transaction pays, back to you as change, or to the miners.';
+const UNKNOWN_SENTENCE =
+  'Whatever it carries leaves the coin and goes to whoever this transaction pays, back to you as change, or to the miners.';
+
+/**
+ * The notice for `pick`, or null when the coin is plain bitcoin and there is
+ * nothing to say. A coin whose content is not known (scan failed, not yet
+ * scanned, still scanning) is described as unchecked, never as clean.
+ */
+export function fundingNoticeView(
+  pick: FundingNoticePick | null,
+  options: FundingNoticeOptions = {},
+): FundingNoticeView | null {
+  if (!pick || pick.bucket === 'clean') return null;
+
+  let view: FundingNoticeView;
+  if (pick.bucket === 'assets' && pick.assets && namesAssets(pick.assets)) {
+    view = {
+      heading: 'This payment uses a coin that carries assets',
+      assetLines: coinAssetLines(pick.assets, options),
+      sentence: NAMED_SENTENCE,
+    };
+  } else if (pick.bucket === 'assets') {
+    view = {
+      heading: 'This payment uses a coin with assets that could not be named',
+      assetLines: pick.assets ? coinAssetLines(pick.assets, options) : [],
+      sentence: UNKNOWN_SENTENCE,
+    };
+  } else {
+    view = {
+      heading: 'This payment uses a coin whose contents could not be checked',
+      assetLines: [],
+      sentence: UNKNOWN_SENTENCE,
+    };
+  }
+
+  if (options.topology === 'separate-payment-address') {
+    view.layoutLine = 'Your wallet pays from a separate payment address.';
+  } else if (options.topology === 'one-address-for-everything') {
+    view.layoutLine = 'Your wallet keeps coins and cats at one address.';
+  }
+  return view;
+}
