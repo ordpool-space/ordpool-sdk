@@ -12,6 +12,9 @@
  * Three responsibilities:
  *
  *   1. /api/v1/fees/recommended  → static low-fee body.
+ *      /api/v1/prices            → BTC exchange rates, the captured answer
+ *                                  of our own endpoint (fixtures/ordpool-prices.json),
+ *                                  so a fiat column renders on regtest.
  *
  *   2. /api/status               → cat21-indexer-shape status (totalCats=0,
  *      /api/cats/numbers/:ipp/:p    lastSyncTime=null, empty cats lists).
@@ -60,6 +63,14 @@ const DEFAULT_FEES = {
   economyFee: 1,
   minimumFee: 1,
 };
+
+// The rates /api/v1/prices answers with by default: ordpool.space's own
+// endpoint, captured once (source and date in the file). A lane that needs a
+// different rate sets it with POST /admin/prices; the default stays the
+// captured answer.
+const PRICES_CAPTURE = createRequire(import.meta.url)('./fixtures/ordpool-prices.json');
+const DEFAULT_PRICES = PRICES_CAPTURE.body;
+let currentPrices = { ...DEFAULT_PRICES };
 
 // Live state — mutable so a test can POST /admin/fees with a "hot
 // mempool" preset before opening the page. Both the REST poll AND
@@ -234,6 +245,42 @@ const server = http.createServer((req, res) => {
     currentFees = { ...DEFAULT_FEES };
     broadcastSnapshot();
     console.log(`[admin] fees → reset to default`);
+    res.writeHead(204, CORS_BASE);
+    res.end();
+    return;
+  }
+  if (req.method === 'GET' && pathname === '/api/v1/prices') {
+    jsonResponse(res, JSON.stringify(currentPrices));
+    return;
+  }
+  // Admin: set the rates, so a lane can render a wide fiat amount.
+  //   POST /admin/prices        body: a (partial) prices JSON, merged over the captured default
+  //   POST /admin/prices/reset  no body: restores the captured default
+  if (req.method === 'POST' && pathname === '/admin/prices') {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      try {
+        const incoming = JSON.parse(Buffer.concat(chunks).toString() || '{}');
+        // Only an object merges over the rates; a string or an array would
+        // spread its characters or indexes into them.
+        if (incoming === null || typeof incoming !== 'object' || Array.isArray(incoming)) {
+          throw new Error('expected a JSON object of rates');
+        }
+        currentPrices = { ...DEFAULT_PRICES, ...incoming };
+        console.log(`[admin] prices → ${JSON.stringify(currentPrices)}`);
+        res.writeHead(204, CORS_BASE);
+        res.end();
+      } catch (err) {
+        res.writeHead(400, { 'content-type': 'text/plain', ...CORS_BASE });
+        res.end(`bad json: ${err.message}`);
+      }
+    });
+    return;
+  }
+  if (req.method === 'POST' && pathname === '/admin/prices/reset') {
+    currentPrices = { ...DEFAULT_PRICES };
+    console.log(`[admin] prices → reset to default`);
     res.writeHead(204, CORS_BASE);
     res.end();
     return;
