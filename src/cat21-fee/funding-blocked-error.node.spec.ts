@@ -54,7 +54,7 @@ const BLOCKED_OUTPOINT = `${BLOCKED_TXID}:${BLOCKED_VOUT}`;
 
 const NAMED_DETAIL: UtxoAssetDetail = {
   inscriptionIds: ['abc123i0'],
-  runeNames: ['UNCOMMON•GOODS'],
+  runeNames: ['UNCOMMON•GOODS'], runeBalances: { 'UNCOMMON•GOODS': { amount: '1', divisibility: 0, symbol: '⧉' } },
   catIds: ['cafe00i0'],
   cats: [{ id: 'cafe00i0', number: null }],
   catSat: null,
@@ -448,7 +448,7 @@ describe('FundingBlockedError as data', () => {
           bucket: 'assets',
           assets: {
             inscriptionIds: ['abc123i0'],
-            runeNames: ['UNCOMMON•GOODS'],
+            runeNames: ['UNCOMMON•GOODS'], runeBalances: { 'UNCOMMON•GOODS': { amount: '1', divisibility: 0, symbol: '⧉' } },
             catIds: ['cafe00i0'],
             cats: [{ id: 'cafe00i0', number: null }],
             catSat: null,
@@ -463,7 +463,7 @@ describe('FundingBlockedError as data', () => {
             bucket: 'assets',
             assets: {
               inscriptionIds: ['abc123i0'],
-              runeNames: ['UNCOMMON•GOODS'],
+              runeNames: ['UNCOMMON•GOODS'], runeBalances: { 'UNCOMMON•GOODS': { amount: '1', divisibility: 0, symbol: '⧉' } },
               catIds: ['cafe00i0'],
               cats: [{ id: 'cafe00i0', number: null }],
               catSat: null,

@@ -49,15 +49,15 @@ const opts = (over: Partial<CoinCardOptions> = {}): CoinCardOptions => ({
   ...over,
 });
 const detail = (over: Partial<UtxoAssetDetail> = {}): UtxoAssetDetail => ({
-  inscriptionIds: [], runeNames: [], catIds: [], cats: [], catSat: null, rareSat: null, ...over,
+  inscriptionIds: [], runeNames: [], catIds: [], cats: [], catSat: null, rareSat: null, runeBalances: null, ...over,
 });
 
 describe('number and identifier formatting', () => {
   it.each([
-    [21_000, '21 000 sat'],
-    [1_583, '1 583 sat'],
-    [546, '546 sat'],
-    [1_234_567n, '1 234 567 sat'],
+    [21_000, '21\u00a0000\u00a0sat'],
+    [1_583, '1\u00a0583\u00a0sat'],
+    [546, '546\u00a0sat'],
+    [1_234_567n, '1\u00a0234\u00a0567\u00a0sat'],
   ])('formatSatAmount(%p) = %p', (sats, expected) => {
     expect(formatSatAmount(sats)).toBe(expected);
   });
@@ -68,7 +68,7 @@ describe('number and identifier formatting', () => {
     expect(shortenIdentifier('a'.repeat(17))).toBe('aaaaaaaa…aaaaaaaa');
   });
 
-  it.each([[5, '5 sat/vB'], [0.1, '0.1 sat/vB'], [1.25, '1.25 sat/vB'], [2.5, '2.5 sat/vB']])(
+  it.each([[5, '5\u00a0sat/vB'], [0.1, '0.1\u00a0sat/vB'], [1.25, '1.25\u00a0sat/vB'], [2.5, '2.5\u00a0sat/vB']])(
     'formatFeeRateLabel(%p) = %p', (rate, expected) => {
       expect(formatFeeRateLabel(rate)).toBe(expected);
     });
@@ -78,9 +78,10 @@ describe('coinCardView', () => {
   it('a clean, recommended, picked, confirmed coin with a normal fee', () => {
     expect(coinCardView(coin(), opts())).toEqual({
       outpoint: KEY,
-      amountLabel: '21 000 sat',
+      amountLabel: '21\u00a0000\u00a0sat',
       badge: 'Recommended',
-      metaLine: `Fee 954 sat · ${SHORT}`,
+      feeLine: 'Fee\u00a0954\u00a0sat',
+      outpointLine: SHORT,
       outpointTitle: KEY,
       contentLines: [{ text: 'Plain bitcoin', title: null, href: null }],
       disabledReason: null,
@@ -92,17 +93,19 @@ describe('coinCardView', () => {
 
   it('names the change folded into the fee when the coin over-pays', () => {
     const view = coinCardView(coin(), opts({ fee: feeRow({ finalFeeSats: 1_200, absorbedSubDustSats: 246 }) }));
-    expect(view.metaLine).toBe(`Fee 1 200 sat, including 246 sat of change too small to send back · ${SHORT}`);
+    expect(view.feeLine).toBe('Fee\u00a01\u00a0200\u00a0sat, including\u00a0246\u00a0sat of change too small to send back');
   });
 
   it('claims nothing about over-pay when the fold is not reported', () => {
     const view = coinCardView(coin(), opts({ fee: feeRow({ absorbedSubDustSats: null }) }));
-    expect(view.metaLine).toBe(`Fee 954 sat · ${SHORT}`);
+    expect(view.feeLine).toBe('Fee\u00a0954\u00a0sat');
   });
 
-  it('shows the outpoint alone without a fee row', () => {
-    expect(coinCardView(coin(), opts({ fee: null })).metaLine).toBe(SHORT);
-    expect(coinCardView(coin(), opts({ fee: undefined })).metaLine).toBe(SHORT);
+  it('has no fee line without a fee row, and the outpoint line always', () => {
+    for (const fee of [null, undefined]) {
+      const view = coinCardView(coin(), opts({ fee }));
+      expect({ feeLine: view.feeLine, outpointLine: view.outpointLine }).toEqual({ feeLine: null, outpointLine: SHORT });
+    }
   });
 
   describe('a coin that cannot fund the action', () => {
@@ -110,18 +113,18 @@ describe('coinCardView', () => {
 
     it('names the rate', () => {
       const view = coinCardView(coin(), opts({ fee: unavailable }));
-      expect({ metaLine: view.metaLine, disabledReason: view.disabledReason })
-        .toEqual({ metaLine: SHORT, disabledReason: 'Can’t be picked: too small at 5 sat/vB.' });
+      expect({ feeLine: view.feeLine, disabledReason: view.disabledReason })
+        .toEqual({ feeLine: null, disabledReason: 'Can’t be picked: too small at\u00a05\u00a0sat/vB.' });
     });
 
     it('names a fractional rate', () => {
       expect(coinCardView(coin(), opts({ fee: unavailable, feeRate: 0.5 })).disabledReason)
-        .toBe('Can’t be picked: too small at 0.5 sat/vB.');
+        .toBe('Can’t be picked: too small at\u00a00.5\u00a0sat/vB.');
     });
 
     it('names the rate generically when it is not known', () => {
       expect(coinCardView(coin(), opts({ fee: unavailable, feeRate: null })).disabledReason)
-        .toBe('Can’t be picked: too small at this fee rate.');
+        .toBe('Can’t be picked: too small at\u00a0this fee rate.');
     });
 
     it('puts the builder reason after the prefix when the builder refused the coin', () => {
@@ -210,55 +213,61 @@ describe('coinCardView', () => {
       cats: [{ id: CAT_ID, number: 1385 }],
       catSat: 1_000_000,
       rareSat: { sat: '1234567', block: 73, rarity: 'uncommon' },
+      runeBalances: { 'UNCOMMON•GOODS': { amount: '1', divisibility: 0, symbol: '⧉' } },
     });
     const view = coinCardView(coin({ bucket: 'assets', assets }), opts({
-      runeBalances: { 'UNCOMMON•GOODS': { amount: 1, divisibility: 0, symbol: '⧉' } },
       runeEtchingTxid: (name) => (name === 'UNCOMMON•GOODS' ? OTHER : null),
     }));
     expect(view.contentLines).toEqual([
       {
-        text: 'Inscription 6fb976ab…442799i0',
+        text: 'Inscription\u00a06fb976ab…442799i0',
         title: INSCRIPTION,
         href: `https://ordpool.space/tx/6fb976ab49dcec017f1e201e84395983204ae1a7c2abf7ced0a85d692e442799?artifact=${INSCRIPTION}`,
       },
       {
-        text: 'Rune UNCOMMON•GOODS 1\u00a0⧉',
-        title: 'Rune UNCOMMON•GOODS 1\u00a0⧉',
+        text: 'Rune UNCOMMON•GOODS\u00a01\u00a0⧉',
+        title: 'Rune UNCOMMON•GOODS\u00a01\u00a0⧉',
         href: `https://ordpool.space/tx/${OTHER}?artifact=UNCOMMON%E2%80%A2GOODS`,
       },
-      { text: 'Cat #1385', title: CAT_ID, href: 'https://cat21.space/cat/1385' },
+      { text: 'Cat\u00a0#1385', title: CAT_ID, href: 'https://cat21.space/cat/1385' },
       {
-        text: 'Rare sat · uncommon · block 73',
-        title: 'uncommon · sat 1234567 · block 73',
+        text: 'Uncommon sat from block\u00a073',
+        title: 'Uncommon sat\u00a01234567\u00a0from block\u00a073',
         href: 'https://cat21.space/sat/1234567',
       },
     ]);
   });
 
-  it('a rune without a known balance or etching is its bare name, unlinked', () => {
-    expect(coinAssetLines(detail({ runeNames: ['DOG•GO•TO•THE•MOON'] }))).toEqual([
-      { text: 'Rune DOG•GO•TO•THE•MOON', title: 'Rune DOG•GO•TO•THE•MOON', href: null },
+  it.each([
+    ['no balances reported', null],
+    ['no entry for this rune', { 'OTHER•RUNE': { amount: '5', divisibility: 0, symbol: null } }],
+  ])('a rune whose amount is not known (%s) says so, unlinked without an etching', (_name, runeBalances) => {
+    expect(coinAssetLines(detail({ runeNames: ['DOG•GO•TO•THE•MOON'], runeBalances }))).toEqual([
+      { text: 'Rune DOG•GO•TO•THE•MOON, amount unknown', title: 'Rune DOG•GO•TO•THE•MOON, amount unknown', href: null },
     ]);
   });
 
-  it('a balance that is not a pile leaves the bare name', () => {
-    expect(coinAssetLines(detail({ runeNames: ['X'] }), { runeBalances: { X: { amount: 1.5, divisibility: 0 } } })[0].text)
-      .toBe('Rune X');
+  it('a rune with divisibility shows its decimal amount and the fallback symbol', () => {
+    const lines = coinAssetLines(detail({
+      runeNames: ['TEST•RUNE'],
+      runeBalances: { 'TEST•RUNE': { amount: '100000', divisibility: 2, symbol: null } },
+    }));
+    expect(lines[0].text).toBe('Rune TEST•RUNE\u00a01000\u00a0¤');
   });
 
   it('a cat without a number: "Cat" and the short id, linked to its sat when known, else to its inscription', () => {
     const unnumbered = { catIds: [CAT_ID], cats: [{ id: CAT_ID, number: null }] };
     expect(coinAssetLines(detail({ ...unnumbered, catSat: 42 }))).toEqual([
-      { text: 'Cat cccccccc…cccccci0', title: CAT_ID, href: 'https://cat21.space/sat/42' },
+      { text: 'Cat\u00a0cccccccc…cccccci0', title: CAT_ID, href: 'https://cat21.space/sat/42' },
     ]);
     expect(coinAssetLines(detail({ ...unnumbered, catSat: null }))).toEqual([
-      { text: 'Cat cccccccc…cccccci0', title: CAT_ID, href: `https://ordpool.space/tx/${'c'.repeat(64)}?artifact=${CAT_ID}` },
+      { text: 'Cat\u00a0cccccccc…cccccci0', title: CAT_ID, href: `https://ordpool.space/tx/${'c'.repeat(64)}?artifact=${CAT_ID}` },
     ]);
   });
 
   it('cat ids without the numbered list are read as unnumbered cats', () => {
     expect(coinAssetLines(detail({ catIds: [CAT_ID], cats: [], catSat: 7 }))).toEqual([
-      { text: 'Cat cccccccc…cccccci0', title: CAT_ID, href: 'https://cat21.space/sat/7' },
+      { text: 'Cat\u00a0cccccccc…cccccci0', title: CAT_ID, href: 'https://cat21.space/sat/7' },
     ]);
   });
 });

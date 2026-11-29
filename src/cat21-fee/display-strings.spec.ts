@@ -1,0 +1,107 @@
+/**
+ * @test-kind unit
+ * Real:   coinCardView, coinAssetLines, fundingNoticeView, droppedPickLine,
+ *         formatSatAmount, formatFeeRateLabel, walletPickerView
+ * Faked:  nothing
+ * Proves: every string these display functions produce, across their states,
+ *         keeps a number on one line (no ordinary space next to a digit, only
+ *         U+00A0) and contains neither a middle dot (U+00B7) nor an em dash.
+ *         Rune names and wallet product names are names, not a number and
+ *         its word, so they are taken out of the space check; the glyph
+ *         check still reads the wallet names.
+ */
+import { describe, expect, it } from '@jest/globals';
+
+import { UtxoAssetDetail } from '../cat21-core/ports.js';
+import { formatSatAmount } from '../format/mempool-format.js';
+import { WalletPlatform } from '../wallet/wallet-capabilities.js';
+import { walletPickerView } from '../wallet/wallet-picker.js';
+import { CandidateFeeRow } from './candidate-fees.js';
+import { CoinCardCandidate, coinCardView, droppedPickLine, formatFeeRateLabel } from './coin-card.js';
+import { fundingNoticeView } from './funding-notice-view.js';
+import { FundingRecommendationStatus } from './funding-safety.js';
+
+const TXID = '1a2b3c4d'.repeat(8);
+const RUNES = ['UNCOMMON•GOODS', 'DOG•GO•TO•THE•MOON'];
+const ASSETS: UtxoAssetDetail = {
+  inscriptionIds: [`${'6f'.repeat(32)}i0`, `${'9'.repeat(64)}i12`],
+  runeNames: RUNES,
+  runeBalances: { 'UNCOMMON•GOODS': { amount: '123456789', divisibility: 2, symbol: '⧉' } },
+  catIds: [`${'7'.repeat(64)}i0`, `${'8'.repeat(64)}i0`],
+  cats: [{ id: `${'7'.repeat(64)}i0`, number: 1385 }, { id: `${'8'.repeat(64)}i0`, number: null }],
+  catSat: 1_234_567_890,
+  rareSat: { sat: '1234567890', block: 6, rarity: 'uncommon' },
+};
+
+const fees: (CandidateFeeRow | null)[] = [
+  null,
+  { txid: TXID, vout: 1, finalFeeSats: 1_234_567, vsize: 190, absorbedSubDustSats: 0 },
+  { txid: TXID, vout: 1, finalFeeSats: 1_200, vsize: 190, absorbedSubDustSats: 246 },
+  { txid: TXID, vout: 1, finalFeeSats: 954, vsize: 190, absorbedSubDustSats: null },
+  { txid: TXID, vout: 1, finalFeeSats: null, vsize: null, absorbedSubDustSats: null },
+];
+const candidates: CoinCardCandidate[] = (['clean', 'assets', 'failed', 'unscanned', 'scanning'] as const).flatMap((bucket) =>
+  [true, false].map((confirmed) => ({
+    txid: TXID, vout: 1, value: 198_689, bucket, status: { confirmed },
+    ...(bucket === 'assets' ? { assets: ASSETS } : {}),
+  })));
+const statuses: FundingRecommendationStatus[] = ['auto', 'asset-notice', 'expert-required', 'scanning', 'insufficient'];
+
+/** Every display string the functions produce over these states, and the wallet names among them. */
+function allStrings(): { strings: string[]; walletNames: string[] } {
+  const out: string[] = [];
+  const walletNames: string[] = [];
+  for (const sats of [0, 7, 546, 1_583, 21_000, 198_689, 1_234_567_890]) out.push(formatSatAmount(sats));
+  for (const rate of [0.1, 1, 5, 12.5, 1_000]) out.push(formatFeeRateLabel(rate));
+  for (const candidate of candidates) {
+    for (const fee of fees) {
+      for (const status of statuses) {
+        for (const feeRate of [null, 5, 0.5, 1_000]) {
+          const v = coinCardView(candidate, {
+            feeRate, fee, pickedOutpoint: null,
+            recommendation: { status, recommended: { txid: TXID, vout: 1 } },
+          });
+          out.push(v.amountLabel, v.outpointLine, ...v.statusNotes);
+          if (v.badge) out.push(v.badge);
+          if (v.feeLine) out.push(v.feeLine);
+          if (v.disabledReason) out.push(v.disabledReason);
+          if (v.scanAction) out.push(v.scanAction.label);
+          for (const l of v.contentLines) out.push(l.text, ...(l.title ? [l.title] : []));
+        }
+      }
+    }
+    for (const topology of [undefined, 'separate-payment-address', 'one-address-for-everything'] as const) {
+      const n = fundingNoticeView(candidate, { topology });
+      if (n) out.push(n.heading, n.sentence, ...(n.layoutLine ? [n.layoutLine] : []), ...n.assetLines.flatMap((l) => [l.text, l.title ?? '']));
+    }
+  }
+  for (const reason of ['gone', 'below-requirement', 'contents-changed'] as const) out.push(droppedPickLine({ reason }) ?? '');
+  for (const platform of [WalletPlatform.Desktop, WalletPlatform.Mobile]) {
+    const v = walletPickerView({ platform, currentUrl: 'https://cat21.space/cat/42' });
+    out.push(...(v.noWalletLine ? [v.noWalletLine] : []), ...(v.otherPlatform ? [v.otherPlatform.heading] : []));
+    for (const r of [...v.here, ...(v.otherPlatform?.rows ?? [])]) { walletNames.push(r.label); out.push(r.actionLabel); }
+  }
+  // Rune names are data; their own spacer is not ours to judge.
+  const strings = out.filter((s) => s !== '').map((s) => RUNES.reduce((acc, name) => acc.split(name).join('RUNE'), s));
+  return { strings, walletNames };
+}
+
+describe('SDK display strings', () => {
+  const { strings, walletNames } = allStrings();
+
+  it('cover many states', () => {
+    expect(strings.length).toBeGreaterThan(1_000);
+  });
+
+  it('never put an ordinary space next to a digit', () => {
+    expect(strings.filter((s) => /\d | \d/.test(s))).toEqual([]);
+  });
+
+  it('never use a middle dot or an em dash', () => {
+    expect([...strings, ...walletNames].filter((s) => /[\u00b7\u2014]/.test(s))).toEqual([]);
+  });
+
+  it('write the thousands groups and the unit gap of a sat amount as U+00A0', () => {
+    expect(formatSatAmount(198_689)).toBe('198\u00a0689\u00a0sat');
+  });
+});

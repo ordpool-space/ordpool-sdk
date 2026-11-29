@@ -10,7 +10,8 @@
  * `makeWatchOnlyProbe` excludes it from spendable funds, conservatively).
  */
 
-import { CatOnOutpoint } from '../../cat21-core/ports.js';
+import { CatOnOutpoint, UtxoAssetDetail } from '../../cat21-core/ports.js';
+import { readRuneBalances } from '../../cat21-mint/rune-amount.js';
 import { lookupCatNumber } from '../../cat21-ord/cat-number.js';
 import {
   classifyUtxoContent,
@@ -61,6 +62,24 @@ export async function classifyOutpoint(
     number: lookUp ? await lookupCatNumber(options.cat21OrdApiUrl, id, { signal: options.signal }) : null,
   })));
   return { outpoint, ...classification, cats };
+}
+
+/**
+ * The asset detail a `ContentScanPort` reports for a classified outpoint: what
+ * a notice and a coin card name, rune balances included. Shared so a port
+ * built on `classifyOutpoint` (the wallet's) carries the same detail as the
+ * `UtxoContentScanner`.
+ */
+export function assetDetailOfClassification(c: OutpointClassification): UtxoAssetDetail {
+  return {
+    inscriptionIds: c.inscriptionIds,
+    runeNames: c.runes ? Object.keys(c.runes) : [],
+    catIds: c.catIds,
+    cats: c.cats,
+    catSat: c.catSat,
+    rareSat: c.rareSat,
+    runeBalances: readRuneBalances(c.runes),
+  };
 }
 
 async function fetchOutput<T>(baseUrl: string, outpoint: string, signal?: AbortSignal): Promise<T> {

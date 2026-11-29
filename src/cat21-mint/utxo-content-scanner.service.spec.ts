@@ -180,8 +180,9 @@ describe('UtxoContentScanner.classify (ContentScanPort adapter)', () => {
       verdict: 'has-assets',
       assets: {
         inscriptionIds: ['abc123i0'],
-        // Rune BALANCES stay behind; a row renders the name.
         runeNames: ['UNCOMMON•GOODS'],
+        // And how much of it: a line says what would be lost.
+        runeBalances: { 'UNCOMMON•GOODS': { amount: '1', divisibility: 0, symbol: '⧉' } },
         catIds: ['def456i0'],
         cats: [{ id: 'def456i0', number: 1234 }],
         // The sat the cats sit on, for a cat whose number is unknown.
@@ -332,6 +333,7 @@ describe('UtxoContentScanner cat numbers', () => {
         // The opening sat of cat21-ord's first range, which is the cat's sat.
         catSat: cat21OrdOutputWithCatFixture.sat_ranges[0][0],
         rareSat: null,
+        runeBalances: null,
       },
     });
     expect(inscriptionCalls(calls)).toEqual([`${cat21OrdApiUrl}/inscription/${REGTEST_CAT_ID}`]);

@@ -64,13 +64,21 @@ export function formatSats(sats: number | bigint): string {
 }
 
 /**
- * A sat amount as every family surface writes it: grouped with a space, then
- * the unit. One formatter for the coin cards, the cost line and the button.
+ * U+00A0, NO-BREAK SPACE. Every space that touches a number in a display
+ * string is this one, so a line never breaks inside a number or between a
+ * number and its word ("block" / "6" on a phone reads as a verb).
+ */
+export const NBSP = '\u00a0';
+
+/**
+ * A sat amount as every family surface writes it: groups of three, then the
+ * unit, all joined by no-break spaces so it never wraps. One formatter for
+ * the coin cards, the cost line and the button.
  *
- *   formatSatAmount(21000)  ->  "21 000 sat"
+ *   formatSatAmount(21000)  ->  "21 000 sat" (both spaces U+00A0)
  */
 export function formatSatAmount(sats: number | bigint): string {
-  return `${formatSats(sats)} sat`;
+  return `${formatSats(sats).split(GROUP).join(NBSP)}${NBSP}sat`;
 }
 
 /**

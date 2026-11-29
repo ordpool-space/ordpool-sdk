@@ -1,3 +1,4 @@
+import type { RuneBalance } from '../cat21-mint/rune-amount.js';
 import { FundingUtxo } from '../cat21-fee/coin-selection.helper.js';
 
 /**
@@ -56,6 +57,15 @@ export interface UtxoAssetDetail {
   catSat: number | null;
   /** The rare sat, when one is present. */
   rareSat: { sat: string; block: number; rarity: string } | null;
+  /**
+   * How much of each rune in `runeNames` sits on this outpoint, read from
+   * ord's `/output` `runes` map (`readRuneBalances`), so a line says what
+   * would be lost. Null when the scan reported no runes map. A rune in
+   * `runeNames` without an entry here has an unreadable balance, and its line
+   * says the amount is unknown. Required, so a mapping that forgets it fails
+   * to compile instead of dropping the amounts.
+   */
+  runeBalances: Record<string, RuneBalance> | null;
 }
 
 /** One CAT-21 cat on an outpoint: its inscription id and, when known, its cat number. */

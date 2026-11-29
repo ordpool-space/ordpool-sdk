@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
-import { classifyOutpoint } from './classify-outpoint.js';
+import { assetDetailOfClassification, classifyOutpoint } from './classify-outpoint.js';
 import { cat21OrdCatInscriptionFixture, cat21OrdOutputWithCatFixture } from '../../cat21-ord/cats-at-output.fixtures.js';
 
 const ORD = 'https://ord.ordpool.space';
@@ -156,5 +156,28 @@ describe('classifyOutpoint cat numbers', () => {
     });
 
     expect({ cats: c.cats, lookups: inscriptionCalls(spy) }).toEqual({ cats: [{ id: CAT_ID, number: null }], lookups: [] });
+  });
+});
+
+describe('assetDetailOfClassification', () => {
+  const base = {
+    outpoint: 'aa:0', clean: false, indexed: true, rarityChecked: true,
+    inscriptionIds: ['abc123i0'], catIds: [], cats: [], catSat: null, rareSat: null,
+  };
+
+  it('carries every rune with the amount ord reports, so a line says what would be lost', () => {
+    expect(assetDetailOfClassification({
+      ...base,
+      runes: { 'TEST•RUNE': { amount: 100000, divisibility: 2, symbol: '@' }, 'BAD•RUNE': { amount: 1.5, divisibility: 0 } },
+    })).toEqual({
+      inscriptionIds: ['abc123i0'],
+      runeNames: ['TEST•RUNE', 'BAD•RUNE'],
+      runeBalances: { 'TEST•RUNE': { amount: '100000', divisibility: 2, symbol: '@' } },
+      catIds: [], cats: [], catSat: null, rareSat: null,
+    });
+  });
+
+  it('no runes map: no names, balances null', () => {
+    expect(assetDetailOfClassification({ ...base, runes: null })).toMatchObject({ runeNames: [], runeBalances: null });
   });
 });

@@ -23,7 +23,9 @@ import { secp256k1 } from '@noble/curves/secp256k1';
 import * as btc from '@scure/btc-signer';
 
 import { Network, toScureNetwork } from '../../src/network';
-import { classifyOutpoint } from '../../src/wallet/xpub/classify-outpoint';
+import { coinAssetLines } from '../../src/cat21-fee/coin-card';
+import { fundingNoticeView } from '../../src/cat21-fee/funding-notice-view';
+import { assetDetailOfClassification, classifyOutpoint } from '../../src/wallet/xpub/classify-outpoint';
 import {
   ORD_STOCK_URL,
   catInscriptionId,
@@ -148,6 +150,16 @@ describe('funding-safety classification vs real ord (regtest)', () => {
     // Keyed by the SPACED name, exactly as ord emits it: the shape the SDK's
     // rune readout indexes by.
     expect(Object.keys(c.runes as object)).toContain(coin.runeName);
+
+    // The amount ord reports reaches the asset detail every port and
+    // recommendation carries, and the card and the notice render it as ord
+    // does: 100000 base units at divisibility 2 is "1000", then U+00A0 and the
+    // symbol. Every space touching the number is U+00A0, written as an escape.
+    const assets = assetDetailOfClassification(c);
+    expect(assets.runeBalances?.[coin.runeName]).toEqual({ amount: '100000', divisibility: 2, symbol: '@' });
+    const line = `Rune ${coin.runeName}\u00a01000\u00a0@`;
+    expect(coinAssetLines(assets)[0].text).toBe(line);
+    expect(fundingNoticeView({ bucket: 'assets', assets })?.assetLines[0].text).toBe(line);
   });
 
   it('a coin really carrying a notable sat is refused, with the sat ord named', async () => {

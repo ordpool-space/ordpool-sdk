@@ -17,7 +17,7 @@ import { fundingNoticeView } from './funding-notice-view.js';
 
 const INSCRIPTION = '6fb976ab49dcec017f1e201e84395983204ae1a7c2abf7ced0a85d692e442799i0';
 const detail = (over: Partial<UtxoAssetDetail> = {}): UtxoAssetDetail => ({
-  inscriptionIds: [], runeNames: [], catIds: [], cats: [], catSat: null, rareSat: null, ...over,
+  inscriptionIds: [], runeNames: [], catIds: [], cats: [], catSat: null, rareSat: null, runeBalances: null, ...over,
 });
 const UNKNOWN = 'Whatever it carries leaves the coin and goes to whoever this transaction pays, back to you as change, or to the miners.';
 
@@ -26,7 +26,7 @@ describe('fundingNoticeView', () => {
     expect(fundingNoticeView({ bucket: 'assets', assets: detail({ inscriptionIds: [INSCRIPTION] }) })).toEqual({
       heading: 'This payment uses a coin that carries assets',
       assetLines: [{
-        text: 'Inscription 6fb976ab…442799i0',
+        text: 'Inscription\u00a06fb976ab…442799i0',
         title: INSCRIPTION,
         href: `https://ordpool.space/tx/6fb976ab49dcec017f1e201e84395983204ae1a7c2abf7ced0a85d692e442799?artifact=${INSCRIPTION}`,
       }],
@@ -34,12 +34,15 @@ describe('fundingNoticeView', () => {
     });
   });
 
-  it('passes the rune balances through to the asset lines', () => {
-    const view = fundingNoticeView(
-      { bucket: 'assets', assets: detail({ runeNames: ['UNCOMMON•GOODS'] }) },
-      { runeBalances: { 'UNCOMMON•GOODS': { amount: 1, divisibility: 0, symbol: '⧉' } } },
-    );
-    expect(view?.assetLines.map(l => l.text)).toEqual(['Rune UNCOMMON•GOODS 1\u00a0⧉']);
+  it('reads each rune amount from the coin, and says so when one is not known', () => {
+    const view = fundingNoticeView({ bucket: 'assets', assets: detail({
+      runeNames: ['UNCOMMON•GOODS', 'DOG•GO•TO•THE•MOON'],
+      runeBalances: { 'UNCOMMON•GOODS': { amount: '1', divisibility: 0, symbol: '⧉' } },
+    }) });
+    expect(view?.assetLines.map(l => l.text)).toEqual([
+      'Rune UNCOMMON•GOODS\u00a01\u00a0⧉',
+      'Rune DOG•GO•TO•THE•MOON, amount unknown',
+    ]);
   });
 
   it('uses a custom linkFor for the asset lines', () => {

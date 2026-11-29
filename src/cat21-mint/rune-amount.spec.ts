@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from '@jest/globals';
 
-import { MAX_RUNE_DIVISIBILITY, formatRuneAmount, formatRunePile } from './rune-amount.js';
+import { MAX_RUNE_DIVISIBILITY, formatRuneAmount, formatRunePile, readRuneBalance, readRuneBalances } from './rune-amount.js';
 
 const U128_MAX = '340282366920938463463374607431768211455';
 
@@ -184,5 +184,36 @@ describe('formatRuneAmount: the shapes ord actually emits', () => {
     expect(String(1e21)).toBe('1e+21');
     expect(() => formatRuneAmount(String(1e21), 0)).toThrow('decimal base units');
     expect(formatRuneAmount(BigInt(1e21), 0)).toBe('1000000000000000000000');
+  });
+});
+
+describe('readRuneBalance: one entry of ord\'s /output runes map', () => {
+  it.each([
+    ['a JSON number, as ord sends it', { amount: 100000, divisibility: 2, symbol: '@' }, { amount: '100000', divisibility: 2, symbol: '@' }],
+    ['a digit string', { amount: '340282366920938463463374607431768211455', divisibility: 0, symbol: null }, { amount: '340282366920938463463374607431768211455', divisibility: 0, symbol: null }],
+    ['a bigint', { amount: 5n, divisibility: 1 }, { amount: '5', divisibility: 1, symbol: null }],
+    ['an empty symbol', { amount: 1, divisibility: 0, symbol: '' }, { amount: '1', divisibility: 0, symbol: null }],
+  ])('reads %s', (_name, value, expected) => {
+    expect(readRuneBalance(value)).toEqual(expected);
+  });
+
+  it.each([
+    ['a fractional number', { amount: 1.5, divisibility: 0 }],
+    ['a negative number', { amount: -1, divisibility: 0 }],
+    ['an exponent string', { amount: '1e21', divisibility: 0 }],
+    ['a missing divisibility', { amount: 1 }],
+    ['a divisibility above 38', { amount: 1, divisibility: 39 }],
+    ['a fractional divisibility', { amount: 1, divisibility: 1.5 }],
+    ['not an object', 7],
+    ['null', null],
+  ])('refuses %s', (_name, value) => {
+    expect(readRuneBalance(value)).toBeNull();
+  });
+
+  it('readRuneBalances keeps the readable entries and is null without a map', () => {
+    expect(readRuneBalances({ A: { amount: 1, divisibility: 0 }, B: { amount: 1.5, divisibility: 0 } }))
+      .toEqual({ A: { amount: '1', divisibility: 0, symbol: null } });
+    expect(readRuneBalances(null)).toBeNull();
+    expect(readRuneBalances(undefined)).toBeNull();
   });
 });

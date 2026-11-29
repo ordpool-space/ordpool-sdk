@@ -14,7 +14,7 @@ import {
  */
 const ASSETS = {
   inscriptionIds: ['abc123i0'],
-  runeNames: ['UNCOMMON•GOODS'],
+  runeNames: ['UNCOMMON•GOODS'], runeBalances: null,
   catIds: ['def456i0'],
   cats: [{ id: 'def456i0', number: null }],
   catSat: null,

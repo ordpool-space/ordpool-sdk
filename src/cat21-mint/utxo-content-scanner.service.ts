@@ -1,3 +1,4 @@
+import { readRuneBalances } from './rune-amount.js';
 import { BehaviorSubject, Observable, catchError, firstValueFrom, forkJoin, from, mergeMap, of, shareReplay, tap } from 'rxjs';
 
 import { CatOnOutpoint, ContentScanPort, UtxoAssetDetail, UtxoClassification } from '../cat21-core/ports.js';
@@ -273,9 +274,8 @@ function trimSlash(url: string): string {
 }
 
 /**
- * Project a completed scan onto the port's asset shape. Rune BALANCES stay
- * behind; the names are what a notice or a picker row shows, and ord's balance
- * objects are not renderable without `formatRunePile`.
+ * Project a completed scan onto the port's asset shape, rune balances
+ * included, so a line says how much of each rune the coin carries.
  */
 export function toAssetDetail(content: UtxoContent): UtxoAssetDetail {
   return {
@@ -285,5 +285,6 @@ export function toAssetDetail(content: UtxoContent): UtxoAssetDetail {
     cats: content.cats,
     catSat: content.catSat,
     rareSat: content.rareSat,
+    runeBalances: readRuneBalances(content.runes),
   };
 }

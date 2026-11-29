@@ -30,7 +30,7 @@ export interface FundingNoticePick {
   assets?: UtxoAssetDetail;
 }
 
-export interface FundingNoticeOptions extends Pick<CoinCardOptions, 'runeBalances' | 'runeEtchingTxid' | 'linkFor'> {
+export interface FundingNoticeOptions extends Pick<CoinCardOptions, 'runeEtchingTxid' | 'linkFor'> {
   /** The wallet's layout. Omitted: no `layoutLine`. */
   topology?: WalletAddressTopology;
 }

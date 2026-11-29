@@ -117,6 +117,55 @@ export const RUNE_SYMBOL_SEPARATOR = '\u00A0';
 export const RUNE_SYMBOL_FALLBACK = '\u00A4';
 
 /**
+ * A rune balance in a JSON-safe shape: base units as a decimal string, so it
+ * survives `JSON.stringify` (a bigint does not) and keeps every digit of a
+ * u128 that a string carried in.
+ */
+export interface RuneBalance {
+  amount: string;
+  divisibility: number;
+  symbol: string | null;
+}
+
+/**
+ * Read one balance object from ord's `/output/<outpoint>` `runes` map, or null
+ * when it is not a readable pile.
+ *
+ * ord serialises the amount as a bare JSON NUMBER; a string or bigint is
+ * accepted too. A number is taken only as a non-negative integer, read through
+ * `BigInt`, never `String`: `String(1e21)` is `"1e+21"`. A number above
+ * `Number.MAX_SAFE_INTEGER` has already lost its last digits inside
+ * `JSON.parse`, before this runs, and nothing here can recover them.
+ */
+export function readRuneBalance(value: unknown): RuneBalance | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { amount, divisibility, symbol } = value as { amount?: unknown; divisibility?: unknown; symbol?: unknown };
+  let units: string | null = null;
+  if (typeof amount === 'number' && Number.isInteger(amount) && amount >= 0) units = BigInt(amount).toString();
+  else if (typeof amount === 'bigint' && amount >= 0n) units = amount.toString();
+  else if (typeof amount === 'string' && /^\d+$/.test(amount)) units = amount;
+  if (units === null) return null;
+  if (typeof divisibility !== 'number' || !Number.isInteger(divisibility)
+    || divisibility < 0 || divisibility > MAX_RUNE_DIVISIBILITY) return null;
+  return { amount: units, divisibility, symbol: typeof symbol === 'string' && symbol !== '' ? symbol : null };
+}
+
+/**
+ * Every readable balance of ord's `runes` map, keyed by the spaced rune name.
+ * An entry that cannot be read is left out, so its line says the amount is
+ * unknown rather than showing a wrong one.
+ */
+export function readRuneBalances(runes: { [runeName: string]: unknown } | null | undefined): Record<string, RuneBalance> | null {
+  if (runes == null) return null;
+  const out: Record<string, RuneBalance> = {};
+  for (const [name, value] of Object.entries(runes)) {
+    const balance = readRuneBalance(value);
+    if (balance) out[name] = balance;
+  }
+  return out;
+}
+
+/**
  * Render a rune balance complete with its symbol, exactly as ord's `Pile`
  * display does: the figure, a NON-BREAKING space, then the symbol, or `¤`
  * when the rune has none.

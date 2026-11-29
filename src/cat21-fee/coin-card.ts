@@ -11,7 +11,7 @@ import type { DroppedSelection } from '../cat21-core/select-funding.js';
 import { formatRunePile } from '../cat21-mint/rune-amount.js';
 import type { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
 import { ordpoolFamilyMember } from '../family/ordpool-family.js';
-import { formatSatAmount } from '../format/mempool-format.js';
+import { formatSatAmount, NBSP } from '../format/mempool-format.js';
 import { CandidateFeeRow, classifyCandidateFee, outpointKey } from './candidate-fees.js';
 import type { FundingRecommendationStatus } from './funding-safety.js';
 
@@ -39,7 +39,7 @@ export function shortenIdentifier(value: string, keep = 8): string {
  * decimals (the min relay fee is 0.1 sat/vB, so a fraction is a real rate).
  */
 export function formatFeeRateLabel(rate: number): string {
-  return `${Number(rate.toFixed(2))} sat/vB`;
+  return `${Number(rate.toFixed(2))}${NBSP}sat/vB`;
 }
 
 /** One line of what a coin carries. `href` null renders as plain text. */
@@ -57,15 +57,24 @@ export interface CoinCardView {
   /** `"21 000 sat"`. */
   amountLabel: string;
   badge: 'Recommended' | 'Best fit, not picked' | null;
-  /** `"Fee 954 sat · aaaaaaaa…aaaaaaaa:0"`; the outpoint alone while no fee is known. */
-  metaLine: string;
-  /** The full `<txid>:<vout>`, for the meta line's `title`. */
+  /**
+   * `"Fee 954 sat"`, or with the folded change named when the coin over-pays.
+   * Null while no fee is known. Rendered as its own muted line.
+   */
+  feeLine: string | null;
+  /** `"aaaaaaaa…aaaaaaaa:0"`, its own muted line under the fee. */
+  outpointLine: string;
+  /** The full `<txid>:<vout>`, for the outpoint line's `title`. */
   outpointTitle: string;
   /** "Plain bitcoin", one line per asset, or what is unknown about the coin. Empty while unscanned or scanning. */
   contentLines: CoinCardContentLine[];
   /** Why the radio is disabled, or null when the coin can be picked. */
   disabledReason: string | null;
-  /** `"Unconfirmed"`, `"Not scanned"`, `"Checking…"`, in that order, each only when it applies. */
+  /**
+   * `"Unconfirmed"`, `"Not scanned"`, `"Checking…"`, in that order, each only
+   * when it applies. Separate entries: a page renders each as its own line or
+   * with space between, never joined by a glyph.
+   */
   statusNotes: string[];
   /** Whether this is the coin the action will spend (the checked radio). */
   picked: boolean;
@@ -93,8 +102,6 @@ export interface CoinCardOptions {
   pickedOutpoint: string | null;
   /** This coin's row of the flow's `candidateFees`. Absent or null: no fee shown. */
   fee?: CandidateFeeRow | null;
-  /** Rune name to ord's balance object (`UtxoContent.runes`), so a rune line carries its amount. */
-  runeBalances?: Readonly<Record<string, unknown>> | null;
   /** The etching txid of a rune when the page has resolved it, for the rune line's link. */
   runeEtchingTxid?: (runeName: string) => string | null;
   /**
@@ -140,33 +147,12 @@ export function defaultCoinLink(
   }
 }
 
-/**
- * A rune balance as ord renders it (`formatRunePile`), or null when the value
- * is not a readable pile. ord serialises the amount as a JSON number; a string
- * or bigint is accepted too. A value that cannot be read leaves the line with
- * the bare name instead of failing the card.
- */
-function runePileText(value: unknown): string | null {
-  if (typeof value !== 'object' || value === null) return null;
-  const { amount, divisibility, symbol } = value as { amount?: unknown; divisibility?: unknown; symbol?: unknown };
-  const units = typeof amount === 'number' && Number.isInteger(amount) && amount >= 0
-    ? BigInt(amount)
-    : typeof amount === 'string' || typeof amount === 'bigint' ? amount : null;
-  if (units === null || typeof divisibility !== 'number') return null;
-  const sym = typeof symbol === 'string' || symbol === null ? symbol : undefined;
-  try {
-    return formatRunePile({ amount: units, divisibility, symbol: sym });
-  } catch {
-    return null;
-  }
-}
-
 function catLine(cat: CatOnOutpoint, catSat: number | null, link: CoinLinkFor): CoinCardContentLine {
   if (cat.number !== null) {
-    return { text: `Cat #${cat.number}`, title: cat.id, href: link('cat', String(cat.number)) };
+    return { text: `Cat${NBSP}#${cat.number}`, title: cat.id, href: link('cat', String(cat.number)) };
   }
   return {
-    text: `Cat ${shortenIdentifier(cat.id)}`,
+    text: `Cat${NBSP}${shortenIdentifier(cat.id)}`,
     title: cat.id,
     href: catSat !== null ? link('sat', String(catSat)) : link('inscription', cat.id),
   };
@@ -175,18 +161,20 @@ function catLine(cat: CatOnOutpoint, catSat: number | null, link: CoinLinkFor): 
 /** One line per named asset, in the order the notice names them: inscriptions, runes, cats, the rare sat. */
 export function coinAssetLines(
   assets: UtxoAssetDetail,
-  options: Pick<CoinCardOptions, 'runeBalances' | 'runeEtchingTxid' | 'linkFor'> = {},
+  options: Pick<CoinCardOptions, 'runeEtchingTxid' | 'linkFor'> = {},
 ): CoinCardContentLine[] {
   const link: CoinLinkFor = options.linkFor
     ?? ((kind, ref) => defaultCoinLink(kind, ref, options.runeEtchingTxid));
   const lines: CoinCardContentLine[] = assets.inscriptionIds.map((id) => ({
-    text: `Inscription ${shortenIdentifier(id)}`,
+    text: `Inscription${NBSP}${shortenIdentifier(id)}`,
     title: id,
     href: link('inscription', id),
   }));
   for (const name of assets.runeNames) {
-    const pile = runePileText(options.runeBalances?.[name]);
-    const text = pile === null ? `Rune ${name}` : `Rune ${name} ${pile}`;
+    const balance = assets.runeBalances?.[name] ?? null;
+    const text = balance === null
+      ? `Rune ${name}, amount unknown`
+      : `Rune ${name}${NBSP}${formatRunePile(balance)}`;
     lines.push({
       text,
       title: text,
@@ -197,9 +185,10 @@ export function coinAssetLines(
   for (const cat of cats) lines.push(catLine(cat, assets.catSat, link));
   if (assets.rareSat) {
     const { rarity, sat, block } = assets.rareSat;
+    const kind = rarity.charAt(0).toUpperCase() + rarity.slice(1);
     lines.push({
-      text: `Rare sat · ${rarity} · block ${block}`,
-      title: `${rarity} · sat ${sat} · block ${block}`,
+      text: `${kind} sat from block${NBSP}${block}`,
+      title: `${kind} sat${NBSP}${sat}${NBSP}from block${NBSP}${block}`,
       href: link('sat', sat),
     });
   }
@@ -246,23 +235,22 @@ function badgeOf(key: string, options: CoinCardOptions): CoinCardView['badge'] {
  */
 export function coinCardView(candidate: CoinCardCandidate, options: CoinCardOptions): CoinCardView {
   const key = outpointKey(candidate);
-  const shortOutpoint = `${shortenIdentifier(candidate.txid)}:${candidate.vout}`;
+  const outpointLine = `${shortenIdentifier(candidate.txid)}:${candidate.vout}`;
   const fee = options.fee ?? null;
   const feeState = fee ? classifyCandidateFee(fee) : null;
 
-  let metaLine = shortOutpoint;
+  let feeLine: string | null = null;
   if (fee && fee.finalFeeSats != null) {
-    const feeText = feeState === 'overpay'
-      ? `Fee ${formatSatAmount(fee.finalFeeSats)}, including ${formatSatAmount(fee.absorbedSubDustSats ?? 0)} of change too small to send back`
-      : `Fee ${formatSatAmount(fee.finalFeeSats)}`;
-    metaLine = `${feeText} · ${shortOutpoint}`;
+    feeLine = feeState === 'overpay'
+      ? `Fee${NBSP}${formatSatAmount(fee.finalFeeSats)}, including${NBSP}${formatSatAmount(fee.absorbedSubDustSats ?? 0)} of change too small to send back`
+      : `Fee${NBSP}${formatSatAmount(fee.finalFeeSats)}`;
   }
 
   let disabledReason: string | null = null;
   if (feeState === 'unavailable') {
     const builderReason = fee?.unavailableReason ?? null;
     const rate = options.feeRate === null ? 'this fee rate' : formatFeeRateLabel(options.feeRate);
-    disabledReason = COIN_CANNOT_BE_PICKED_PREFIX + (builderReason ?? `too small at ${rate}.`);
+    disabledReason = COIN_CANNOT_BE_PICKED_PREFIX + (builderReason ?? `too small at${NBSP}${rate}.`);
   }
 
   const statusNotes: string[] = [];
@@ -274,7 +262,8 @@ export function coinCardView(candidate: CoinCardCandidate, options: CoinCardOpti
     outpoint: key,
     amountLabel: formatSatAmount(candidate.value),
     badge: badgeOf(key, options),
-    metaLine,
+    feeLine,
+    outpointLine,
     outpointTitle: key,
     contentLines: contentLinesOf(candidate, options),
     disabledReason,
