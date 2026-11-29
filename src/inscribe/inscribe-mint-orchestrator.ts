@@ -13,6 +13,8 @@ import {
   resolveFundingTopology,
 } from '../cat21-fee/funding-safety.js';
 import { FundingBlockedError } from '../cat21-fee/funding-blocked-error.js';
+import type { CandidateFeeRow } from '../cat21-fee/candidate-fees.js';
+import { builderRefusal, candidateFeesOf } from './inscribe-candidate-fees.js';
 import { assertPinnedFundingResolved } from '../cat21-fee/funding-selection-changed-error.js';
 import { sameWallet } from '../wallet/wallet-identity.js';
 import { Network } from '../network.js';
@@ -178,6 +180,8 @@ export interface InscribeUtxoSimulation {
   insufficient: boolean;
   /** What this coin would cost and produce; `null` when it cannot fund the inscription. */
   preview: InscribePreview | null;
+  /** Why the builder refused this coin, worded for the person; absent when it was simply priced. */
+  unavailableReason?: string;
 }
 
 /**
@@ -339,6 +343,14 @@ export interface InscribeSnapshot extends PreviewSnapshotFields {
   /** The batch being inscribed, when `setBatch` was used instead of `setContent`. */
   batch: InscribeBatchContent | null;
   simulations: InscribeUtxoSimulation[];
+  /**
+   * What each coin would cost, one row per entry of `simulations`, in the
+   * shape the mint uses: `finalFeeSats` is commit plus reveal fee (folded
+   * change included), `vsize` the two together, `absorbedSubDustSats` the
+   * commit's folded change. Derived from the same simulation that decides
+   * whether the coin covers, so the card shows the fee that gets signed.
+   */
+  candidateFees: CandidateFeeRow[];
   fundingRecommendation: FundingRecommendation<TxnOutput & AnnotatedFundingUtxo>;
   /**
    * What the inscribe WOULD actually spend, after the explicit pick is
@@ -554,6 +566,7 @@ export class InscribeMintOrchestrator {
     content: null,
     batch: null,
     simulations: [],
+    candidateFees: [],
     fundingRecommendation: EMPTY_RECOMMENDATION,
     resolvedFundingUtxo: null,
     previewUpToDate: false,
@@ -1041,8 +1054,8 @@ export class InscribeMintOrchestrator {
           insufficient,
           preview: insufficient ? null : previewOf(simulation, ready, walletPromptsFor(ready)),
         };
-      } catch {
-        return { utxo, simulation: null, insufficient: true, preview: null };
+      } catch (err) {
+        return { utxo, simulation: null, insufficient: true, preview: null, ...builderRefusal(err) };
       }
     });
 
@@ -1151,8 +1164,8 @@ export class InscribeMintOrchestrator {
           insufficient,
           preview: insufficient ? null : previewOf(simulation, { tip: ready.tip } as InscribeContent, prompts),
         };
-      } catch {
-        return { utxo, simulation: null, insufficient: true, preview: null };
+      } catch (err) {
+        return { utxo, simulation: null, insufficient: true, preview: null, ...builderRefusal(err) };
       }
     });
 
@@ -1499,9 +1512,13 @@ export class InscribeMintOrchestrator {
     this.patch(next);
   }
 
-  /** Every write goes through here; a failure written without a code clears the previous one. */
+  /**
+   * Every write goes through here; a failure written without a code clears
+   * the previous one, and new `simulations` bring their `candidateFees`.
+   */
   private patch(next: Partial<InscribeSnapshot>): void {
-    this.store.patch('errorMessage' in next && !('failureCode' in next) ? { ...next, failureCode: null } : next);
+    const withFees = next.simulations ? { ...next, candidateFees: candidateFeesOf(next.simulations) } : next;
+    this.store.patch('errorMessage' in withFees && !('failureCode' in withFees) ? { ...withFees, failureCode: null } : withFees);
   }
 }
 

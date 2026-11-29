@@ -12,6 +12,7 @@ import { buildInscriptionEnvelope, type OrdEnvelopeField } from './inscription-e
 import { buildInscribeRevealTx, deriveRevealPubkeyXonly } from './inscription-reveal.helper.js';
 import { vsizeWithMaxSignatures } from '../cat21-fee/compute-psbt-vsize.helper.js';
 import { RevealBreakdown, revealBreakdown } from './reveal-breakdown.js';
+import { failInscribe } from './inscribe-errors.js';
 
 /**
  * Layer-3 fee simulation for the inscribe commit + reveal pair.
@@ -304,9 +305,14 @@ export function simulateInscribeFees(args: SimulateInscribeFeesArgs): SimulateIn
     },
   });
   if (!resolvedCommit) {
-    throw new Error(
+    // Typed, so a caller pricing many coins tells "too small at this rate"
+    // apart from a coin the builder refuses for another reason.
+    failInscribe(
+      'insufficient-funds',
       `Funding insufficient for inscribe commit: input=${args.fundingInput.value} < ` +
       `${commitOutputValueSats} (commit output) + fee`,
+      `This coin (${args.fundingInput.value} sats) does not cover the inscription and its fees.`,
+      { availableSats: args.fundingInput.value },
     );
   }
   const commitFeeSats = resolvedCommit.finalFeeSats;
