@@ -18,6 +18,7 @@ describe('LEDGER_LABELS', () => {
       reveal: LEDGER_LABELS.reveal,
       newAsset: (['cat', 'inscription', 'cube'] as const).map(LEDGER_LABELS.newAsset),
       change: LEDGER_LABELS.change,
+      leftoverToMiners: LEDGER_LABELS.leftoverToMiners,
       paidFrom: LEDGER_LABELS.paidFrom,
     }).toEqual({
       networkFee: 'Network fee',
@@ -25,6 +26,7 @@ describe('LEDGER_LABELS', () => {
       reveal: 'Reveal',
       newAsset: ['Your new cat', 'Your new inscription', 'Your new cube'],
       change: 'Change back to you',
+      leftoverToMiners: 'Leftover to the miners',
       paidFrom: 'Paid from',
     });
   });

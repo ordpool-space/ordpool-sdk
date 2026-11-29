@@ -19,6 +19,8 @@ export const LEDGER_LABELS = {
   newAsset: (kind: LedgerAssetKind): string => `Your new ${kind}`,
   /** The change output back to the person's payment address. */
   change: 'Change back to you',
+  /** Change below the address's dust floor, counted in the fee: the miners keep it instead of an output. */
+  leftoverToMiners: 'Leftover to the miners',
   /** The funding coin the action spends. */
   paidFrom: 'Paid from',
 } as const;
