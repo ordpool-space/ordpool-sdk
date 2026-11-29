@@ -32,9 +32,13 @@ export interface CatTxFeeSimulation {
   /** Realised miner fee for this build = requested fee + any absorbed sub-dust change. */
   finalFeeSats: number;
   /**
-   * Of that fee, how many sats were would-be CHANGE folded in because they fell
-   * below the dust floor. `0` means a change output was emitted and the coin
-   * pays the rate. Omitted by a flow that does not report it.
+   * What the fee pays beyond the requested rate at the size actually built:
+   * `finalFeeSats - feeSatsAtRate(vsize, rate)`. It is the leftover that could
+   * not come back as change because it fell below the dust floor (or because
+   * the change output it needs would cost more than it carries), so the miners
+   * get it. `0` means the coin pays the rate: a change output carries the rest,
+   * or the coin had nothing left over. `resolveCatTxFee` sets it on every
+   * result; a `simulate` does not report it.
    *
    * Carried because the two situations a coin can be in are different and a
    * user can act on only one: a coin that cannot fund the spend is unavailable,
@@ -55,8 +59,14 @@ export interface ResolveCatTxFeeArgs<T extends CatTxFeeSimulation> {
 
 export function resolveCatTxFee<T extends CatTxFeeSimulation>(
   args: ResolveCatTxFeeArgs<T>,
-): T | null {
+): (T & { absorbedSubDustSats: number }) | null {
   const { simulate, feeRatePerVbyte: rate, feeBudgetSats: budget } = args;
+  // Measured against the built size, not against the fee the build was asked
+  // for: a no-change build is asked for the whole budget, and a folded build
+  // was asked for the with-change fee of a larger transaction. Either way the
+  // request hides what the fee pays above the rate.
+  const priced = (sim: T): T & { absorbedSubDustSats: number } =>
+    ({ ...sim, absorbedSubDustSats: sim.finalFeeSats - feeSatsAtRate(sim.vsize, rate) });
   if (!(rate > 0)) throw new Error('feeRatePerVbyte must be positive');
   if (budget < 0) return null;
 
@@ -68,13 +78,13 @@ export function resolveCatTxFee<T extends CatTxFeeSimulation>(
     // Affordable. Settle at that fee; if the leftover now falls below dust the
     // builder drops the change output and folds it into `finalFeeSats`.
     const settled = simulate(withChangeFee);
-    if (feeSatsAtRate(settled.vsize, rate) <= budget) return settled;
+    if (feeSatsAtRate(settled.vsize, rate) <= budget) return priced(settled);
   }
 
   // With-change doesn't fit the budget. Spend the whole budget as fee (no change
   // output; always a valid build for a covered coin) and accept iff that clears
   // the requested rate for the no-change size.
   const noChange = simulate(budget);
-  if (budget >= feeSatsAtRate(noChange.vsize, rate)) return noChange;
+  if (budget >= feeSatsAtRate(noChange.vsize, rate)) return priced(noChange);
   return null;
 }

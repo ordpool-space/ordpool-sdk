@@ -257,12 +257,7 @@ async function planOffer(
   const candidateFees = resolveCandidateFees(recommendation.candidates, {
     simulate: (candidate, feeSats) => {
       const built = buildOffer(params, candidate, feeSats, true);
-      const finalFeeSats = feeBudget(candidate.value) - built.changeSats;
-      return {
-        vsize: offerVsize(built),
-        finalFeeSats,
-        absorbedSubDustSats: finalFeeSats - feeSats,
-      };
+      return { vsize: offerVsize(built), finalFeeSats: feeBudget(candidate.value) - built.changeSats };
     },
     feeBudgetFor: (candidate) => feeBudget(candidate.value),
     feeRatePerVbyte: params.feeRatePerVbyte,

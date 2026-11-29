@@ -14,8 +14,8 @@ const NO_CHANGE_VSIZE = 110;
 function simulate(candidate: { value: number }, feeSats: number) {
   const leftover = candidate.value - FIXED_OUTPUTS - feeSats;
   return leftover >= DUST_FLOOR
-    ? { vsize: WITH_CHANGE_VSIZE, finalFeeSats: feeSats, absorbedSubDustSats: 0 }
-    : { vsize: NO_CHANGE_VSIZE, finalFeeSats: feeSats + leftover, absorbedSubDustSats: leftover };
+    ? { vsize: WITH_CHANGE_VSIZE, finalFeeSats: feeSats }
+    : { vsize: NO_CHANGE_VSIZE, finalFeeSats: feeSats + leftover };
 }
 
 const utxo = (value: number, vout = 0) => ({ txid: 'a'.repeat(64), vout, value });
@@ -89,9 +89,32 @@ describe('resolveCandidateFees', () => {
     const [roomy, cliff, broke] = feesFor([100_000, 1_200, 600]);
 
     expect(roomy.absorbedSubDustSats).toBe(0);
-    expect(cliff.absorbedSubDustSats).toBe(1_200 - FIXED_OUTPUTS - WITH_CHANGE_VSIZE);
+    // The whole budget goes to the miners on the 110 vB no-change build; at
+    // 1 sat/vB that size pays 110, so 544 of it is over the rate.
+    expect(cliff.absorbedSubDustSats).toBe(1_200 - FIXED_OUTPUTS - NO_CHANGE_VSIZE);
     expect(broke.absorbedSubDustSats).toBeNull();
     expect(broke.finalFeeSats).toBeNull();
+  });
+
+  it('reports what goes to the miners over the rate, measured at the built size', () => {
+    // A coin under the with-change fee, one whose change is one sat under the
+    // dust floor, one whose change is exactly the floor, and one that pays the
+    // no-change rate with nothing left over. This model's floor (546) is above
+    // its with-change fee (150), so the first coin is folded too; the branch
+    // that spends the whole budget on a no-change build is pinned on the real
+    // builder in mint.core.spec.ts, where the floor (294) is below that fee.
+    const noRoomForChange = FIXED_OUTPUTS + WITH_CHANGE_VSIZE - 1; // budget 149
+    const oneUnderDust = FIXED_OUTPUTS + WITH_CHANGE_VSIZE + DUST_FLOOR - 1;
+    const atDust = FIXED_OUTPUTS + WITH_CHANGE_VSIZE + DUST_FLOOR;
+    const noChangeFloor = FIXED_OUTPUTS + NO_CHANGE_VSIZE;
+    const rows = feesFor([noRoomForChange, oneUnderDust, atDust, noChangeFloor]);
+    expect(rows.map((r) => ({ fee: r.finalFeeSats, vsize: r.vsize, overRate: r.absorbedSubDustSats }))).toEqual([
+      { fee: 149, vsize: NO_CHANGE_VSIZE, overRate: 39 },
+      { fee: 695, vsize: NO_CHANGE_VSIZE, overRate: 585 },
+      { fee: 150, vsize: WITH_CHANGE_VSIZE, overRate: 0 },
+      { fee: 110, vsize: NO_CHANGE_VSIZE, overRate: 0 },
+    ]);
+    expect(rows.map(classifyCandidateFee)).toEqual(['overpay', 'overpay', 'normal', 'normal']);
   });
 
   it('prices a no-change coin at its whole budget', () => {

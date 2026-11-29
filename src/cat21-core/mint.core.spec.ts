@@ -9,6 +9,7 @@ import { Network } from '../network.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { BroadcastPort, ContentScanPort, CoreFundingUtxo, SignPort, UtxoClassification, UtxosPort } from './ports.js';
 import { MintCoreParams, executeMint, simulateMint } from './mint.core.js';
+import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 
 // Plain NODE unit test — no jsdom.
 
@@ -72,7 +73,7 @@ describe('mint.core — simulateMint', () => {
       const row = sim.candidateFees[0];
       const fee = row.finalFeeSats;
       if (fee === null) throw new Error(`coin ${value} did not price on ${paymentAddress}`);
-      return { fee, absorbed: row.absorbedSubDustSats };
+      return { fee, absorbed: row.absorbedSubDustSats, vsize: row.vsize };
     };
 
     const segwitProbe = await probeRow(PAYMENT_ADDR, 100_000);
@@ -88,9 +89,40 @@ describe('mint.core — simulateMint', () => {
     const legacyProbe = await probeRow(LEGACY_PAYMENT_ADDR, 100_000);
     const legacyBandCoin = legacyProbe.fee + CAT21_MINT_POSTAGE_SATS + LEFTOVER;
     const legacyBand = await probeRow(LEGACY_PAYMENT_ADDR, legacyBandCoin);
-    expect(legacyBand.absorbed).toBe(LEFTOVER);
+    // Folded: no change output, so the fee is over the rate by the leftover
+    // plus what the missing change output would have cost at the rate.
+    expect(legacyBand.absorbed).toBe(LEFTOVER + legacyProbe.fee - feeSatsAtRate(legacyBand.vsize ?? 0, 10));
+    expect((legacyBand.absorbed ?? 0) > LEFTOVER).toBe(true);
     expect(changeDustFloor(LEGACY_PAYMENT_ADDR)).toBe(546);
     expect(changeDustFloor(PAYMENT_ADDR)).toBe(294);
+  });
+
+  it('reports what a coin pays over the rate when it gets no change output (real builder, 2 sat/vB)', async () => {
+    // Sizes measured from the builder: the with-change fee from a roomy coin,
+    // the no-change size from a coin with nothing left over.
+    const rate = 2;
+    const row = async (value: number) =>
+      (await simulateMint(params({ feeRatePerVbyte: rate }), { utxos: utxosPort([coin('c', value)]), scan: scanPort() })).candidateFees[0];
+    const roomy = await row(100_000);
+    const withChangeFee = roomy.finalFeeSats ?? 0;
+    const floor = changeDustFloor(PAYMENT_ADDR);
+
+    // Change 0: the with-change fee does not fit, so the whole budget is the fee.
+    const noRoom = await row(CAT21_MINT_POSTAGE_SATS + withChangeFee - 1);
+    // Change one sat under the dust floor: folded into the fee.
+    const underDust = await row(CAT21_MINT_POSTAGE_SATS + withChangeFee + floor - 1);
+    // Change at the dust floor: it comes back.
+    const atDust = await row(CAT21_MINT_POSTAGE_SATS + withChangeFee + floor);
+
+    const shape = (r: typeof roomy) => ({ fee: r.finalFeeSats, vsize: r.vsize, overRate: r.absorbedSubDustSats });
+    expect([shape(noRoom), shape(underDust), shape(atDust)]).toEqual([
+      { fee: withChangeFee - 1, vsize: noRoom.vsize, overRate: withChangeFee - 1 - feeSatsAtRate(noRoom.vsize ?? 0, rate) },
+      { fee: withChangeFee + floor - 1, vsize: noRoom.vsize, overRate: withChangeFee + floor - 1 - feeSatsAtRate(noRoom.vsize ?? 0, rate) },
+      { fee: withChangeFee, vsize: roomy.vsize, overRate: 0 },
+    ]);
+    // The measured numbers, so a builder change shows up here as a diff.
+    expect({ withChangeFee, noChangeVsize: noRoom.vsize, overRate: [noRoom.absorbedSubDustSats, underDust.absorbedSubDustSats] })
+      .toEqual({ withChangeFee: 306, noChangeVsize: 122, overRate: [61, 355] });
   });
 
   it('AUTO: a clean covering coin => ready with a positive fee', async () => {

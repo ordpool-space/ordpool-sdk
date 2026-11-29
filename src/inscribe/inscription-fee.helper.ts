@@ -144,7 +144,7 @@ export interface SimulateInscribeFeesResult {
   /**
    * The commit's change output in sats, 0 when the leftover is below the
    * payment address's dust floor and goes to the miners instead
-   * (`commitAbsorbedSubDustSats` then says how much).
+   * (`commitAbsorbedSubDustSats` then says how much the commit pays over the rate).
    */
   commitChangeSats: number;
   /** commitVsize + revealVsize. Useful for package-feerate math. */
@@ -298,10 +298,7 @@ export function simulateInscribeFees(args: SimulateInscribeFeesArgs): SimulateIn
         tx.updateInput(commit.satSourceInputIndex, { tapKeySig: new Uint8Array(64) }, true);
       }
       tx.finalize();
-      const realisedFee = commitFeeBudget - commit.changeSats;
-      // Whatever the realised fee exceeds the requested one by is change that
-      // fell below the dust floor and was folded in rather than emitted.
-      return { vsize: vsizeWithMaxSignatures(tx), finalFeeSats: realisedFee, absorbedSubDustSats: realisedFee - feeSats, changeSats: commit.changeSats };
+      return { vsize: vsizeWithMaxSignatures(tx), finalFeeSats: commitFeeBudget - commit.changeSats, changeSats: commit.changeSats };
     },
   });
   if (!resolvedCommit) {
@@ -317,7 +314,7 @@ export function simulateInscribeFees(args: SimulateInscribeFeesArgs): SimulateIn
   }
   const commitFeeSats = resolvedCommit.finalFeeSats;
   const commitVsize = resolvedCommit.vsize;
-  const commitAbsorbedSubDustSats = resolvedCommit.absorbedSubDustSats ?? 0;
+  const commitAbsorbedSubDustSats = resolvedCommit.absorbedSubDustSats;
   return {
     commitFeeSats,
     revealFeeSats,

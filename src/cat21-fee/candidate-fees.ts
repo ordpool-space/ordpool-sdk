@@ -37,10 +37,11 @@ export interface CandidateFeeRow {
   /** Measured vsize of that build; `null` alongside an unfundable fee. */
   vsize: number | null;
   /**
-   * Of `finalFeeSats`, how many sats were would-be change folded into the miner
-   * fee because they fell below the dust floor. `0` means the coin emits change
-   * and pays the requested rate. `null` means the coin cannot fund the action,
-   * or the flow does not report it.
+   * Of `finalFeeSats`, what goes to the miners beyond the requested rate at
+   * the size actually built: the leftover that cannot come back as change,
+   * because it is below the dust floor or because the change output would cost
+   * more than it carries. `0` means the coin pays the rate. `null` means the
+   * coin cannot fund the action, or the flow does not report it.
    *
    * A coin with a positive value here is USABLE and over-paying, which is a
    * different thing from an unavailable coin and the user can act on only one
@@ -128,7 +129,7 @@ export function resolveCandidateFees<C extends FundingUtxo>(
     // around the whole computation then shows a disabled control with nothing
     // to explain it. The CHOSEN coin's build is a separate call and still
     // throws, so a defect on the coin actually being spent still surfaces.
-    let resolved: CatTxFeeSimulation | null = null;
+    let resolved: (CatTxFeeSimulation & { absorbedSubDustSats: number }) | null = null;
     let unavailableReason: string | null = null;
     try {
       resolved = resolveCatTxFee({
@@ -151,7 +152,7 @@ export function resolveCandidateFees<C extends FundingUtxo>(
       vout: candidate.vout,
       finalFeeSats: resolved ? resolved.finalFeeSats : null,
       vsize: resolved ? resolved.vsize : null,
-      absorbedSubDustSats: resolved ? resolved.absorbedSubDustSats ?? null : null,
+      absorbedSubDustSats: resolved ? resolved.absorbedSubDustSats : null,
       unavailableReason,
     };
   });

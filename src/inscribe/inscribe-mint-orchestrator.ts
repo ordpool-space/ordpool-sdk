@@ -346,8 +346,8 @@ export interface InscribeSnapshot extends PreviewSnapshotFields {
   /**
    * What each coin would cost, one row per entry of `simulations`, in the
    * shape the mint uses: `finalFeeSats` is commit plus reveal fee (folded
-   * change included), `vsize` the two together, `absorbedSubDustSats` the
-   * commit's folded change. Derived from the same simulation that decides
+   * change included), `vsize` the two together, `absorbedSubDustSats` what the
+   * commit pays beyond the rate for want of a change output. Derived from the same simulation that decides
    * whether the coin covers, so the card shows the fee that gets signed.
    */
   candidateFees: CandidateFeeRow[];

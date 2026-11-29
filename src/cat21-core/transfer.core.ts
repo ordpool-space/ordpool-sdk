@@ -254,11 +254,7 @@ async function planTransfer(
   const candidateFees = resolveCandidateFees(recommendation.candidates, {
     simulate: (candidate, feeSats) => {
       const built = buildTransfer(params, candidate, feeSats, true);
-      return {
-        vsize: measureVsize(built),
-        finalFeeSats: built.finalFeeSats,
-        absorbedSubDustSats: built.finalFeeSats - feeSats,
-      };
+      return { vsize: measureVsize(built), finalFeeSats: built.finalFeeSats };
     },
     feeBudgetFor: (candidate) => feeBudget(candidate.value),
     feeRatePerVbyte: params.feeRatePerVbyte,
