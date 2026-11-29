@@ -1,11 +1,13 @@
 /**
  * @test-kind unit
- * Real:   dismissXversePromo and the visibility probe it uses, describeXverseExtensionState
- * Faked:  the "Not now" control (click/waitFor), the page (url/evaluate) and context (serviceWorkers), shapes: @playwright/test types
+ * Real:   dismissXversePromo and the visibility probe it uses, describeXverseExtensionState, xversePopupSettled
+ * Faked:  the "Not now" control (click/waitFor), the page (url/evaluate) and context (serviceWorkers), shapes: @playwright/test types;
+ *         the popup's `document` (body.innerText, querySelector), the two members xversePopupSettled reads
  * Proves: a shown promo is clicked away and must disappear; an absent one is left alone; the state probe names
- *         the page text and each worker's answer, and reports a hung page or worker instead of hanging
+ *         the page text and each worker's answer, and reports a hung page or worker instead of hanging; the
+ *         popup counts as settled on its home screen, a promo and its lock screen, and not on a blank shell
  */
-import { describeXverseExtensionState, dismissXversePromo } from './onboard-xverse';
+import { describeXverseExtensionState, dismissXversePromo, xversePopupSettled } from './onboard-xverse';
 
 function notNow(shown: boolean, goesAway = true) {
   const calls: string[] = [];
@@ -60,5 +62,24 @@ describe('describeXverseExtensionState', () => {
   it('reports a failed evaluate and a context with no worker', async () => {
     await expect(describeXverseExtensionState(page(Promise.reject(new Error('Execution context was destroyed\nstack'))), context([]), 50))
       .resolves.toBe('page chrome-extension://x/popup.html text threw: Execution context was destroyed; service workers (0): none');
+  });
+});
+
+describe('xversePopupSettled', () => {
+  const withDocument = (innerText: string, hasPassword: boolean): boolean => {
+    const g = globalThis as { document?: unknown };
+    const before = g.document;
+    g.document = { body: { innerText }, querySelector: (sel: string) => (hasPassword && sel === 'input[type="password"]' ? {} : null) };
+    try { return xversePopupSettled(); } finally { g.document = before; }
+  };
+
+  it('settles on the home screen, a promo and the lock screen, and not on a blank shell', () => {
+    expect([
+      withDocument('Account 1 Private Send Receive Buy', false),
+      withDocument('Introducing Spark Not now', false),
+      withDocument('Zest Earn yield', false),
+      withDocument('Welcome back Enter your password Unlock', true),
+      withDocument('', false),
+    ]).toEqual([true, true, true, true, false]);
   });
 });

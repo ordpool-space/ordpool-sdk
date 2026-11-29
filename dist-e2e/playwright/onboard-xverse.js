@@ -4,10 +4,12 @@ exports.xverseRestorePickerWallet1 = xverseRestorePickerWallet1;
 exports.describeXverseExtensionState = describeXverseExtensionState;
 exports.onboardXverse = onboardXverse;
 exports.dismissXversePromo = dismissXversePromo;
+exports.xversePopupSettled = xversePopupSettled;
 exports.primeAndSwitchToRegtest = primeAndSwitchToRegtest;
 exports.overrideRegtestElectrsUrl = overrideRegtestElectrsUrl;
 const e2e_expect_1 = require("./e2e-expect");
 const is_visible_within_1 = require("./is-visible-within");
+const xverse_popup_1 = require("./xverse-popup");
 const wallet_test_vectors_1 = require("./wallet-test-vectors");
 /**
  * Probe: how long the screen gets to move on after one click on Confirm or
@@ -229,16 +231,40 @@ async function dismissXversePromo(notNow) {
     await notNow.waitFor({ state: 'hidden' });
     return true;
 }
+/**
+ * Whether Xverse's popup has settled on a screen: the home screen ("Account 1"),
+ * a feature promo over it ("Not now", the Zest card), or the lock screen (its
+ * password field). Runs in the page, so it reads only `document`.
+ *
+ * The lock screen counts. A context that onboarded in this run can still open
+ * its popup locked, and a locked wallet loads nothing and never shows the home
+ * screen, so a check that waits for home alone watches it until it gives up.
+ */
+function xversePopupSettled() {
+    const t = (document.body.innerText || '').toLowerCase();
+    return t.includes('account 1') || t.includes('not now') || t.includes('zest')
+        || document.querySelector('input[type="password"]') !== null;
+}
 /** Switch a just-onboarded Xverse to Bitcoin Regtest (Testnet mode + Regtest). */
 async function primeAndSwitchToRegtest(context, extensionId) {
     (0, e2e_expect_1.boundByE2eTimeout)(context);
     const primer = await context.newPage();
     await primer.setViewportSize({ width: 400, height: 800 });
-    await gotoAndHydrate(primer, `chrome-extension://${extensionId}/popup.html`, () => {
-        const t = (document.body.innerText || '').toLowerCase();
-        return t.includes('account 1') || t.includes('not now') || t.includes('zest');
-    }, { what: 'popup' });
-    await dismissXversePromo(primer.getByText('Not now', { exact: true }).first());
+    await gotoAndHydrate(primer, `chrome-extension://${extensionId}/popup.html`, xversePopupSettled, { what: 'popup' });
+    // Unlock if the popup settled on the lock screen. Home is "Account 1" or a
+    // promo over it, the other screens xversePopupSettled accepts.
+    const password = primer.locator('input[type="password"]').first();
+    const notNow = primer.getByText('Not now', { exact: true }).first();
+    const home = primer.getByText('Account 1', { exact: true }).first()
+        .or(notNow)
+        .or(primer.getByText(/zest/i).first());
+    await (0, xverse_popup_1.unlockXverseControls)({
+        password,
+        unlock: primer.getByRole('button', { name: /^unlock$/i }).first(),
+        home,
+        settled: password.or(home),
+    }, wallet_test_vectors_1.PASSWORD_BY_WALLET.xverse);
+    await dismissXversePromo(notNow);
     await primer.goto(`chrome-extension://${extensionId}/popup.html#/settings/change-network`, { waitUntil: 'domcontentloaded' });
     await primer.waitForFunction(() => /testnet mode/i.test(document.body.innerText || ''));
     // Toggle Testnet mode via a DOM-relative locator (no coordinate clicks —

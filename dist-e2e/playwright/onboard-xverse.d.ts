@@ -27,6 +27,16 @@ export declare function onboardXverse(context: BrowserContext, extensionId: stri
  * it was there. Clicked like a person would, then required to go away.
  */
 export declare function dismissXversePromo(notNow: Pick<Locator, 'waitFor' | 'click'>): Promise<boolean>;
+/**
+ * Whether Xverse's popup has settled on a screen: the home screen ("Account 1"),
+ * a feature promo over it ("Not now", the Zest card), or the lock screen (its
+ * password field). Runs in the page, so it reads only `document`.
+ *
+ * The lock screen counts. A context that onboarded in this run can still open
+ * its popup locked, and a locked wallet loads nothing and never shows the home
+ * screen, so a check that waits for home alone watches it until it gives up.
+ */
+export declare function xversePopupSettled(): boolean;
 /** Switch a just-onboarded Xverse to Bitcoin Regtest (Testnet mode + Regtest). */
 export declare function primeAndSwitchToRegtest(context: BrowserContext, extensionId: string): Promise<void>;
 /**
