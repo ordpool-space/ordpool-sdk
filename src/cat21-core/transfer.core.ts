@@ -105,6 +105,8 @@ export interface TransferSimulationResult {
   vsize: number | null;
   /** Realised miner fee (incl. absorbed sub-dust change). */
   feeSats: number | null;
+  /** Of `feeSats`, what the transfer pays over the rate (`CandidateFeeRow.absorbedSubDustSats`, same figure as its row); null with no coin picked. */
+  absorbedSubDustSats: number | null;
   changeSats: number | null;
   /** Output-0 size actually emitted (the recipient's cat UTXO). */
   catOutputSats: number | null;
@@ -135,6 +137,7 @@ interface TransferPlan {
   built: BuildCat21TransferResult | null;
   vsize: number | null;
   buildFeeSats: number | null;
+  absorbedSubDustSats: number | null;
   requirementSats: number;
   preferredSats: number;
   candidateFees: CandidateFeeRow[];
@@ -204,7 +207,7 @@ async function planTransfer(
   const empty = recommendFunding<CoreFundingUtxo & AnnotatedFundingUtxo>([], 0);
   if (!params.feeRatePerVbyte || params.feeRatePerVbyte <= 0) {
     return {
-      status: 'insufficient', droppedSelection: null, recommendation: empty, pick: null, built: null, vsize: null, buildFeeSats: null,
+      status: 'insufficient', droppedSelection: null, recommendation: empty, pick: null, absorbedSubDustSats: null, built: null, vsize: null, buildFeeSats: null,
       // Not measurable on this path: the targets come from a real build, and
       // there is either no fee rate or no coin to build against. 0 says
       // "unknown" honestly rather than implying a floor nobody computed.
@@ -226,7 +229,7 @@ async function planTransfer(
   const largest = utxos.reduce<CoreFundingUtxo | null>((a, b) => (a && a.value >= b.value ? a : b), null);
   if (!largest) {
     return {
-      status: 'insufficient', droppedSelection: null, recommendation: empty, pick: null, built: null, vsize: null, buildFeeSats: null,
+      status: 'insufficient', droppedSelection: null, recommendation: empty, pick: null, absorbedSubDustSats: null, built: null, vsize: null, buildFeeSats: null,
       // Not measurable on this path: the targets come from a real build, and
       // there is either no fee rate or no coin to build against. 0 says
       // "unknown" honestly rather than implying a floor nobody computed.
@@ -265,7 +268,7 @@ async function planTransfer(
       status: recommendation.status === 'insufficient' ? 'insufficient' : 'expert-required',
       droppedSelection,
       recommendation,
-      pick: null,
+      pick: null, absorbedSubDustSats: null,
       built: null,
       vsize: null,
       buildFeeSats: null,
@@ -285,7 +288,7 @@ async function planTransfer(
   });
   if (!resolved) {
     return {
-      status: 'insufficient', droppedSelection, recommendation, pick: null, built: null, vsize: null, buildFeeSats: null,
+      status: 'insufficient', droppedSelection, recommendation, pick: null, absorbedSubDustSats: null, built: null, vsize: null, buildFeeSats: null,
       requirementSats: target, preferredSats: preferredTarget, candidateFees,
     };
   }
@@ -301,6 +304,7 @@ async function planTransfer(
     built: resolved.built,
     vsize: resolved.vsize,
     buildFeeSats: resolved.finalFeeSats,
+    absorbedSubDustSats: resolved.absorbedSubDustSats,
     requirementSats: target,
     preferredSats: preferredTarget,
     candidateFees,
@@ -325,6 +329,7 @@ export async function simulateTransfer(
     fundingUtxo: plan.pick,
     vsize: plan.vsize,
     feeSats: plan.built ? plan.built.finalFeeSats : null,
+    absorbedSubDustSats: plan.absorbedSubDustSats,
     changeSats: plan.built ? plan.built.changeSats : null,
     catOutputSats: plan.built ? plan.built.catOutputSats : null,
     fundingRequirementSats: plan.requirementSats,

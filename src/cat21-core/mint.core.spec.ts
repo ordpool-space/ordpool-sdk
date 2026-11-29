@@ -538,3 +538,27 @@ describe('the asset verdict is about the COIN, not the wallet topology', () => {
     expect(sim.status).toBe('ready');
   });
 });
+
+describe('simulateMint: the spent coin carries what it pays over the rate', () => {
+  it('the result, the coin\'s candidateFees row and the definition agree, for a coin with change and one that folds it', async () => {
+    // Seam: a consumer reads the figure off the result for the coin it spends,
+    // and the picker reads it off that coin's row. Both must be the one
+    // definition, or the card and the summary disagree about the same coin.
+    const run = (value: number) => simulateMint(params(), { utxos: utxosPort([coin('c', value)]), scan: scanPort() });
+    const roomy = await run(100_000);
+    // Sized so the change would be one sat under the payment address's floor.
+    const folds = await run(100_000 - (roomy.changeSats ?? 0) + changeDustFloor(PAYMENT_ADDR) - 1);
+    const view = (r: typeof roomy) => ({
+      result: r.absorbedSubDustSats,
+      row: r.candidateFees[0]?.absorbedSubDustSats,
+      definition: (r.feeSats ?? 0) - feeSatsAtRate(r.vsize ?? 0, 10),
+    });
+    const folded = view(folds).result ?? 0;
+    expect({ roomy: view(roomy), folds: view(folds), foldPositive: folded > 0, changeBack: folds.changeSats }).toEqual({
+      roomy: { result: 0, row: 0, definition: 0 },
+      folds: { result: folded, row: folded, definition: folded },
+      foldPositive: true,
+      changeBack: 0,
+    });
+  });
+});

@@ -98,6 +98,8 @@ export interface CreateOfferSimulationResult {
   buyerFundingUtxo: (CoreFundingUtxo & AnnotatedFundingUtxo) | null;
   vsize: number | null;
   feeSats: number | null;
+  /** Of `feeSats`, what the buyer's offer funding pays over the rate (`CandidateFeeRow.absorbedSubDustSats`, same figure as its row); null with no coin picked. */
+  absorbedSubDustSats: number | null;
   changeSats: number | null;
   /**
    * The two targets selection actually uses. `fundingRequirementSats` is the
@@ -139,6 +141,7 @@ interface OfferPlan {
   vsize: number | null;
   /** Two-pass miner fee (fed to the real build). */
   feeSats: number | null;
+  absorbedSubDustSats: number | null;
   changeSats: number | null;
   requirementSats: number;
   preferredSats: number;
@@ -202,7 +205,7 @@ async function planOffer(
   const empty = recommendFunding<CoreFundingUtxo & AnnotatedFundingUtxo>([], 0);
   if (!params.feeRatePerVbyte || params.feeRatePerVbyte <= 0 || !params.priceSats || params.priceSats <= 0) {
     return {
-      status: 'insufficient', droppedSelection: null, recommendation: empty, pick: null, vsize: null, feeSats: null, changeSats: null,
+      status: 'insufficient', droppedSelection: null, recommendation: empty, pick: null, absorbedSubDustSats: null, vsize: null, feeSats: null, changeSats: null,
       // Not measurable on this path: the targets come from a real build, and
       // there is either no fee rate or no coin to build against. 0 says
       // "unknown" honestly rather than implying a floor nobody computed.
@@ -226,7 +229,7 @@ async function planOffer(
   const largest = utxos.reduce<CoreFundingUtxo | null>((a, b) => (a && a.value >= b.value ? a : b), null);
   if (!largest || feeBudget(largest.value) < 0) {
     return {
-      status: 'insufficient', droppedSelection: null, recommendation: empty, pick: null, vsize: null, feeSats: null, changeSats: null,
+      status: 'insufficient', droppedSelection: null, recommendation: empty, pick: null, absorbedSubDustSats: null, vsize: null, feeSats: null, changeSats: null,
       // Not measurable on this path: the targets come from a real build, and
       // there is either no fee rate or no coin to build against. 0 says
       // "unknown" honestly rather than implying a floor nobody computed.
@@ -268,7 +271,7 @@ async function planOffer(
       status: recommendation.status === 'insufficient' ? 'insufficient' : 'expert-required',
       droppedSelection,
       recommendation,
-      pick: null,
+      pick: null, absorbedSubDustSats: null,
       vsize: null,
       feeSats: null,
       changeSats: null,
@@ -289,7 +292,7 @@ async function planOffer(
   });
   if (!resolved) {
     return {
-      status: 'insufficient', droppedSelection, recommendation, pick: null, vsize: null, feeSats: null, changeSats: null,
+      status: 'insufficient', droppedSelection, recommendation, pick: null, absorbedSubDustSats: null, vsize: null, feeSats: null, changeSats: null,
       requirementSats: target, preferredSats: preferredTarget, candidateFees,
     };
   }
@@ -304,6 +307,7 @@ async function planOffer(
     pick,
     vsize: resolved.vsize,
     feeSats: resolved.finalFeeSats,
+    absorbedSubDustSats: resolved.absorbedSubDustSats,
     changeSats: resolved.built.changeSats,
     requirementSats: target,
     preferredSats: preferredTarget,
@@ -329,6 +333,7 @@ export async function simulateCreateOffer(
     buyerFundingUtxo: plan.pick,
     vsize: plan.vsize,
     feeSats: plan.feeSats,
+    absorbedSubDustSats: plan.absorbedSubDustSats,
     changeSats: plan.changeSats,
     fundingRequirementSats: plan.requirementSats,
     fundingPreferredSats: plan.preferredSats,

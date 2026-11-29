@@ -101,6 +101,8 @@ export interface MintSimulationResult {
   vsize: number | null;
   /** Realised miner fee (incl. absorbed sub-dust change). */
   feeSats: number | null;
+  /** Of `feeSats`, what the mint pays over the rate (`CandidateFeeRow.absorbedSubDustSats`, same figure as its row); null with no coin picked. */
+  absorbedSubDustSats: number | null;
   changeSats: number | null;
   /**
    * The two targets selection actually uses, exposed because a caller sizing a
@@ -137,6 +139,7 @@ interface MintPlan {
   built: BuildCat21MintResult | null;
   vsize: number | null;
   buildFeeSats: number | null;
+  absorbedSubDustSats: number | null;
   /** What each candidate coin would cost as the funding input. */
   candidateFees: CandidateFeeRow[];
 }
@@ -192,7 +195,7 @@ async function planMint(
       // there is either no fee rate or no coin to build against. 0 says
       // "unknown" honestly rather than implying a floor nobody computed.
       requirementSats: 0, preferredSats: 0,
-      pick: null, built: null, vsize: null, buildFeeSats: null, candidateFees: [],
+      pick: null, absorbedSubDustSats: null, built: null, vsize: null, buildFeeSats: null, candidateFees: [],
     };
   }
   const utxos = await ports.utxos.spendableUtxos(params.paymentAddress);
@@ -214,7 +217,7 @@ async function planMint(
       // there is either no fee rate or no coin to build against. 0 says
       // "unknown" honestly rather than implying a floor nobody computed.
       requirementSats: 0, preferredSats: 0,
-      pick: null, built: null, vsize: null, buildFeeSats: null, candidateFees: [],
+      pick: null, absorbedSubDustSats: null, built: null, vsize: null, buildFeeSats: null, candidateFees: [],
     };
   }
   const noChangeVsize = measureVsize(buildMint(params, largest, largest.value - fixedOutputs, true));
@@ -258,7 +261,7 @@ async function planMint(
       recommendation,
       requirementSats: target,
       preferredSats: preferredTarget,
-      pick: null,
+      pick: null, absorbedSubDustSats: null,
       built: null,
       vsize: null,
       buildFeeSats: null,
@@ -283,7 +286,7 @@ async function planMint(
       droppedSelection,
       status: 'insufficient', recommendation,
       requirementSats: target, preferredSats: preferredTarget,
-      pick: null, built: null, vsize: null, buildFeeSats: null, candidateFees,
+      pick: null, absorbedSubDustSats: null, built: null, vsize: null, buildFeeSats: null, candidateFees,
     };
   }
   // Reads the PICK's content bucket, not the recommendation's topology-shaped
@@ -300,6 +303,7 @@ async function planMint(
     built: resolved.built,
     vsize: resolved.vsize,
     buildFeeSats: resolved.finalFeeSats,
+    absorbedSubDustSats: resolved.absorbedSubDustSats,
     candidateFees,
   };
 }
@@ -321,6 +325,7 @@ export async function simulateMint(
     fundingUtxo: plan.pick,
     vsize: plan.vsize,
     feeSats: plan.built ? plan.built.finalFeeSats : null,
+    absorbedSubDustSats: plan.absorbedSubDustSats,
     changeSats: plan.built ? plan.built.changeSats : null,
     fundingRequirementSats: plan.requirementSats,
     fundingPreferredSats: plan.preferredSats,

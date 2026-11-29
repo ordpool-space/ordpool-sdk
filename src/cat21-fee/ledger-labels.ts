@@ -29,8 +29,8 @@ export const LEDGER_LABELS = {
   /** What a buy offer or a sale pays the seller. */
   price: 'Price',
   /**
-   * The seller's row when an offer is accepted: the value of the coin the cat sat on,
-   * which the seller gets back together with the price.
+   * The seller's row on every sale of a cat, a listing or an accepted offer: the value of
+   * the coin the cat sat on, which the seller gets back together with the price.
    */
   catSatsBack: 'Cat\u2019s sats back to you',
   /** A tip paid as its own output, the address shortened to its first and last eight characters. */
