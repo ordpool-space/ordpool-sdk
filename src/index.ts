@@ -88,6 +88,7 @@ export * from './cat21-fee/funding-notice-view.js';
 export * from './wallet/wallet-identity.js';
 export * from './cat21-fee/funding-recommendation.service.js';
 export * from './cat21-fee/ledger-labels.js';
+export * from './cat21-fee/fee-tier-labels.js';
 export * from './cat21-fee/fee-sats.js';
 export * from './cat21-fee/replacement-fee.js';
 
