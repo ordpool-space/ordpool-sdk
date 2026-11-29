@@ -1,17 +1,19 @@
 /**
  * @test-kind unit
- * Real:   e2e/regtest/fees-electrs-stub.mjs, started as a consumer starts it (node, PORT set), and its
- *         captured prices fixture
+ * Real:   e2e/regtest/fees-electrs-stub.mjs, started as a consumer starts it (node, PORT set), reading
+ *         ordpoolPricesFixture from dist-e2e; ordpoolPricesFixture through the compiled ordpool-sdk/e2e barrel
  * Faked:  nothing; electrs is not reached, the paths under test never proxy
  * Proves: /api/v1/prices answers the captured ordpool.space rates; /admin/prices merges a partial body over
- *         that default and /admin/prices/reset restores it; a body that is not a JSON object is refused
+ *         that default and /admin/prices/reset restores it; a body that is not a JSON object is refused; the
+ *         barrel exports the fixture with its source and date, a fresh copy per call
  */
 import { ChildProcess, spawn } from 'node:child_process';
 import { createServer } from 'node:net';
-import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-const capture = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'fixtures/ordpool-prices.json'), 'utf8')) as { source: string; capturedAt: string; body: unknown };
+import { ordpoolPricesFixture } from './ordpool-prices-fixture';
+
+const capture = ordpoolPricesFixture();
 
 const STUB = path.resolve(__dirname, 'fees-electrs-stub.mjs');
 
@@ -72,5 +74,23 @@ describe('fees-electrs-stub /api/v1/prices', () => {
   it('rejects a body that is not a JSON object and keeps the rates', async () => {
     const statuses = [await post('/admin/prices', 'not json'), await post('/admin/prices', '"60000"'), await post('/admin/prices', '[1]')];
     expect({ statuses, rates: await prices() }).toEqual({ statuses: [400, 400, 400], rates: capture.body });
+  });
+});
+
+describe('ordpoolPricesFixture through the ordpool-sdk/e2e barrel', () => {
+  it('exports the captured answer with its source and date, a fresh copy per call', () => {
+    // The compiled barrel is what a consumer imports, and what the stub reads.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const barrel = require(path.resolve(__dirname, '../../dist-e2e/index.js')) as { ordpoolPricesFixture: typeof ordpoolPricesFixture };
+    const first = barrel.ordpoolPricesFixture();
+    first.body.USD = 1;
+    expect({ fresh: barrel.ordpoolPricesFixture(), sameAsSource: barrel.ordpoolPricesFixture() }).toEqual({
+      fresh: {
+        source: 'GET https://api.ordpool.space/api/v1/prices',
+        capturedAt: '2026-11-29T18:14:03Z',
+        body: { time: 1795975204, USD: 60002, EUR: 54891, GBP: 45877, CAD: 85551, CHF: 50140, AUD: 90000, JPY: 9569030 },
+      },
+      sameAsSource: ordpoolPricesFixture(),
+    });
   });
 });

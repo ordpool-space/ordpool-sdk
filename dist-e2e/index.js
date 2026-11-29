@@ -60,6 +60,7 @@ __exportStar(require("./playwright/radix-checkbox"), exports);
 __exportStar(require("./playwright/cat21wallet-sign-popup"), exports);
 __exportStar(require("./regtest/dirty-coin-placement"), exports);
 __exportStar(require("./regtest/regtest-helpers"), exports);
+__exportStar(require("./regtest/ordpool-prices-fixture"), exports);
 __exportStar(require("./stack"), exports);
 __exportStar(require("./stack-slots"), exports);
 __exportStar(require("./playwright/workaround-wait-for-timeout"), exports);

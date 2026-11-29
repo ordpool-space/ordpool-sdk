@@ -1,5 +1,0 @@
-{
-  "source": "GET https://api.ordpool.space/api/v1/prices",
-  "capturedAt": "2026-11-29T18:14:03Z",
-  "body": {"time":1795975204,"USD":60002,"EUR":54891,"GBP":45877,"CAD":85551,"CHF":50140,"AUD":90000,"JPY":9569030}
-}

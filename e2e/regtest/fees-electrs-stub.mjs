@@ -13,7 +13,7 @@
  *
  *   1. /api/v1/fees/recommended  → static low-fee body.
  *      /api/v1/prices            → BTC exchange rates, the captured answer
- *                                  of our own endpoint (fixtures/ordpool-prices.json),
+ *                                  of our own endpoint (ordpoolPricesFixture),
  *                                  so a fiat column renders on regtest.
  *
  *   2. /api/status               → cat21-indexer-shape status (totalCats=0,
@@ -65,11 +65,11 @@ const DEFAULT_FEES = {
 };
 
 // The rates /api/v1/prices answers with by default: ordpool.space's own
-// endpoint, captured once (source and date in the file). A lane that needs a
-// different rate sets it with POST /admin/prices; the default stays the
-// captured answer.
-const PRICES_CAPTURE = createRequire(import.meta.url)('./fixtures/ordpool-prices.json');
-const DEFAULT_PRICES = PRICES_CAPTURE.body;
+// endpoint, captured once (`ordpoolPricesFixture`, the same function the
+// ordpool-sdk/e2e barrel exports). A lane that needs a different rate sets it
+// with POST /admin/prices; the default stays the captured answer.
+const { ordpoolPricesFixture } = createRequire(import.meta.url)('../../dist-e2e/regtest/ordpool-prices-fixture.js');
+const DEFAULT_PRICES = ordpoolPricesFixture().body;
 let currentPrices = { ...DEFAULT_PRICES };
 
 // Live state — mutable so a test can POST /admin/fees with a "hot
