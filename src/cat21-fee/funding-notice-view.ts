@@ -21,7 +21,7 @@ export interface FundingNoticeView {
   /** Where whatever is on the coin goes. One sentence, never per asset. */
   sentence: string;
   /** The muted line about the wallet's address layout, when the caller passed the topology. */
-  layoutLine?: 'Your wallet pays from a separate payment address.' | 'Your wallet keeps coins and cats at one address.';
+  layoutLine?: 'Your wallet pays from a separate payment address.' | 'Your wallet keeps bitcoin and assets at one address.';
 }
 
 /** The coin the notice is about: the resolved funding coin, with its scan answer. */
@@ -75,7 +75,7 @@ export function fundingNoticeView(
   if (options.topology === 'separate-payment-address') {
     view.layoutLine = 'Your wallet pays from a separate payment address.';
   } else if (options.topology === 'one-address-for-everything') {
-    view.layoutLine = 'Your wallet keeps coins and cats at one address.';
+    view.layoutLine = 'Your wallet keeps bitcoin and assets at one address.';
   }
   return view;
 }

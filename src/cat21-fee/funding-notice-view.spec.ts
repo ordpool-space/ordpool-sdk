@@ -79,7 +79,7 @@ describe('fundingNoticeView', () => {
 
   it.each([
     ['separate-payment-address', 'Your wallet pays from a separate payment address.'],
-    ['one-address-for-everything', 'Your wallet keeps coins and cats at one address.'],
+    ['one-address-for-everything', 'Your wallet keeps bitcoin and assets at one address.'],
   ] as const)('layout line for %s', (topology, line) => {
     expect(fundingNoticeView({ bucket: 'failed' }, { topology })?.layoutLine).toBe(line);
   });
