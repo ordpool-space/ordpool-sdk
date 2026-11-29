@@ -271,7 +271,17 @@ describe('psbt-export signer OFFER roundtrips on regtest (external offline walle
     const buyerP2wpkh = btc.p2wpkh(buyerPub, regtestNetwork);
     const buyerAddress = buyerP2wpkh.address!;
     const buyerReceive = btc.p2tr(buyerPub.subarray(1, 33), undefined, regtestNetwork, true);
-    rpc('-rpcwallet=' + PSBT_WALLET, 'sendtoaddress', buyerAddress, '0.01');
+    // The cat sits at an address of the same wallet that funds the buyer, and
+    // `sendtoaddress` picks its inputs by Core's own coin selection over that
+    // wallet. It may pick the cat, which spends it, and the accept below then
+    // fails with `bad-txns-inputs-missingorspent`. Lock the cat for the send.
+    const catOutpoint = JSON.stringify([{ txid: catUtxo.txid, vout: catUtxo.vout }]);
+    rpc('-rpcwallet=' + PSBT_WALLET, 'lockunspent', 'false', catOutpoint);
+    try {
+      rpc('-rpcwallet=' + PSBT_WALLET, 'sendtoaddress', buyerAddress, '0.01');
+    } finally {
+      rpc('-rpcwallet=' + PSBT_WALLET, 'lockunspent', 'true', catOutpoint);
+    }
     await waitForElectrsSync(mineBlocks(1));
     const buyerFunding = await waitForUtxoAt(buyerAddress, 1_000_000);
 
