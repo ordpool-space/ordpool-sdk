@@ -79,7 +79,10 @@ export interface CoinCardView {
   statusNotes: string[];
   /** Whether this is the coin the action will spend (the checked radio). */
   picked: boolean;
-  /** The card's scan button: "Check" while unscanned, "Check again" after a failed scan. Null otherwise. */
+  /**
+   * The card's scan button: "Check" while unscanned, "Check again" after a failed scan. Null otherwise,
+   * and null for a coin that cannot be picked (`disabledReason` set): a scan does not change that.
+   */
   scanAction: { label: 'Check' | 'Check again' } | null;
 }
 
@@ -270,8 +273,8 @@ export function coinCardView(candidate: CoinCardCandidate, options: CoinCardOpti
     disabledReason,
     statusNotes,
     picked: options.pickedOutpoint === key,
-    scanAction: candidate.bucket === 'unscanned'
-      ? { label: 'Check' }
+    scanAction: disabledReason !== null ? null
+      : candidate.bucket === 'unscanned' ? { label: 'Check' }
       : candidate.bucket === 'failed' ? { label: 'Check again' } : null,
   };
 }

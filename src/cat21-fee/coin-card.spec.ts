@@ -338,6 +338,12 @@ describe('scanAction', () => {
   ] as const)('%s: %p', (bucket, action) => {
     expect(coinCardView(coin({ bucket }), opts()).scanAction).toEqual(action);
   });
+
+  it.each(['unscanned', 'failed'] as const)('%s but unavailable at the rate: no scan action, the reason stays', (bucket) => {
+    const view = coinCardView(coin({ bucket }), opts({ fee: feeRow({ finalFeeSats: null, vsize: null, absorbedSubDustSats: null }) }));
+    expect({ scanAction: view.scanAction, disabledReason: view.disabledReason })
+      .toEqual({ scanAction: null, disabledReason: `Can\u2019t be picked: too small at${'\u00a0'}5${'\u00a0'}sat/vB.` });
+  });
 });
 
 describe('expertRequiredListLine', () => {
