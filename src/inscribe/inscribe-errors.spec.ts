@@ -59,14 +59,14 @@ describe('InscribeInputError', () => {
     const e = caught(() => build({ satOffset: 100 }));
     expect(e.code).toBe('sat-offset-needs-padding');
     expect(e.details).toEqual({ satOffset: 100, dustLimit: 330, neededPaddingSats: 230 });
-    expect(e.userMessage).toContain('Add a second coin of at least 230 sats');
+    expect(e.userMessage).toContain('Add a second coin of at least\u00a0230\u00a0sats');
   });
 
   it('a coin that cannot pay names what it holds', () => {
     const e = caught(() => build({ paymentOutput: { txid: 'd'.repeat(64), vout: 0, value: 700, status: { confirmed: true } } }));
     expect(e.code).toBe('insufficient-funds');
     expect(e.details).toEqual({ availableSats: 700 });
-    expect(e.userMessage).toBe('This coin (700 sats) does not cover the inscription and its fees.');
+    expect(e.userMessage).toBe('This coin (700\u00a0sats) does not cover the inscription and its fees.');
   });
 
   it('neither a file nor a delegate', () => {

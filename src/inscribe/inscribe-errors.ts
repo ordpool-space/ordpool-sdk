@@ -8,6 +8,8 @@
  * error handling are unchanged.
  */
 
+import { keepNumbersOnOneLine } from '../format/mempool-format.js';
+
 /** What went wrong, stable across releases. */
 export type InscribeErrorCode =
   | 'insufficient-funds'
@@ -63,7 +65,7 @@ export class InscribeInputError extends Error {
     super(message);
     this.name = 'InscribeInputError';
     this.code = code;
-    this.userMessage = userMessage;
+    this.userMessage = keepNumbersOnOneLine(userMessage);
     this.details = details;
   }
 }

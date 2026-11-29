@@ -216,7 +216,7 @@ describe('InscribeMintOrchestrator — a batch too heavy to relay', () => {
       simulations: s.simulations.length,
       resolvedFundingUtxo: s.resolvedFundingUtxo,
     }).toEqual({
-      userMessage: 'This inscription is too large for Bitcoin nodes to pass on (over 400,000 weight units). Use a smaller file, or compress it.',
+      userMessage: 'This inscription is too large for Bitcoin nodes to pass on (over\u00a0400\u00a0000\u00a0weight units). Use a smaller file, or compress it.',
       simulations: 0,
       resolvedFundingUtxo: null,
     });
@@ -261,7 +261,7 @@ describe('InscribeMintOrchestrator — a single inscription too heavy to relay',
     expect({ limit: s.revealWeight?.limit, tooHeavy: s.revealWeight?.tooHeavy, over: (s.revealWeight?.revealWeight ?? 0) > 400_000 })
       .toEqual({ limit: 400_000, tooHeavy: true, over: true });
     expect({ userMessage: s.userMessage, simulations: s.simulations.length, resolvedFundingUtxo: s.resolvedFundingUtxo }).toEqual({
-      userMessage: 'This inscription is too large for Bitcoin nodes to pass on (over 400,000 weight units). Use a smaller file, or compress it.',
+      userMessage: 'This inscription is too large for Bitcoin nodes to pass on (over\u00a0400\u00a0000\u00a0weight units). Use a smaller file, or compress it.',
       simulations: 0,
       resolvedFundingUtxo: null,
     });

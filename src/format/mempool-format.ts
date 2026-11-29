@@ -9,10 +9,27 @@
  *
  * Where upstream is itself inconsistent, that is documented per function
  * rather than quietly resolved.
+ *
+ * Every number grouping and every space between a number and its unit is
+ * U+00A0 ({@link NBSP}) rather than upstream's ordinary space. It looks the
+ * same and keeps a number on one line; the grouping positions are upstream's.
  */
 
-/** Upstream groups Bitcoin amounts with a space, never a locale separator. */
-const GROUP = ' ';
+/**
+ * U+00A0, NO-BREAK SPACE. Every space that touches a number in a display
+ * string is this one, so a line never breaks inside a number or between a
+ * number and its word ("block" / "6" on a phone reads as a verb).
+ */
+export const NBSP = '\u00a0';
+
+/**
+ * Upstream groups Bitcoin amounts with a space, never a locale separator. The
+ * space is {@link NBSP}, so a grouped number never wraps between its groups.
+ */
+const GROUP = NBSP;
+
+/** The gap between the four-character blocks of an address: an ordinary space, so a long address can wrap. */
+const ADDRESS_GAP = ' ';
 
 /**
  * A BTC amount, grouped exactly as mempool's `bitcoinsatoshis` pipe does:
@@ -49,26 +66,15 @@ export function formatBitcoinAmount(btc: number | string): string {
  * upstream's choice for the other Bitcoin amount, so it is the one grouping
  * that is both faithful and unambiguous.
  *
- * **Not for ordpool.space.** The fork already renders sats through Angular's
- * `number` pipe, which IS mempool's convention there, and it builds
- * single-locale English, so the locale ambiguity this guards against cannot
- * arise. Swapping would buy nothing and would move the fork away from
- * upstream, which is the opposite of why these helpers exist. The test is not
- * "do we own this screen" but "does an upstream equivalent already render
- * here": if one does, use it.
+ * Every family surface, ordpool.space included, writes sat amounts with this
+ * formatter (through {@link formatSatAmount}), so the same amount reads the
+ * same on every site.
  */
 export function formatSats(sats: number | bigint): string {
   const negative = sats < 0;
   const digits = (negative ? -sats : sats).toString();
   return (negative ? '-' : '') + digits.replace(/\B(?=(\d{3})+(?!\d))/g, GROUP);
 }
-
-/**
- * U+00A0, NO-BREAK SPACE. Every space that touches a number in a display
- * string is this one, so a line never breaks inside a number or between a
- * number and its word ("block" / "6" on a phone reads as a verb).
- */
-export const NBSP = '\u00a0';
 
 /**
  * A sat amount as every family surface writes it: groups of three, then the
@@ -78,7 +84,7 @@ export const NBSP = '\u00a0';
  *   formatSatAmount(21000)  ->  "21 000 sat" (both spaces U+00A0)
  */
 export function formatSatAmount(sats: number | bigint): string {
-  return `${formatSats(sats).split(GROUP).join(NBSP)}${NBSP}sat`;
+  return `${formatSats(sats)}${NBSP}sat`;
 }
 
 /**
@@ -145,7 +151,7 @@ export function formatSatsWithFiat(
   ratePerBtc: number | null,
   options: FiatDisplayOptions,
 ): string {
-  const satStr = `${formatSats(sats)} sat`;
+  const satStr = formatSatAmount(sats);
   if (ratePerBtc == null) return satStr;
 
   const locale = options.locale ?? 'en-US';
@@ -220,7 +226,7 @@ export function shortenId(value: string, length = 12): string {
  * their wallet will reject.
  */
 export function groupAddressForVerification(address: string): string {
-  return (address.match(/.{1,4}/g) ?? []).join(GROUP);
+  return (address.match(/.{1,4}/g) ?? []).join(ADDRESS_GAP);
 }
 
 /**
@@ -255,4 +261,13 @@ export function groupAddressForVerification(address: string): string {
  */
 export function addressVerificationChunks(address: string): string[] {
   return address.match(/.{1,4}/g) ?? [];
+}
+
+/**
+ * The same sentence with every space next to a digit made {@link NBSP}, so a
+ * number stays on one line with its neighbouring word ("400 000 weight units",
+ * "Inscription 2 has"). Applied to every user message the SDK writes.
+ */
+export function keepNumbersOnOneLine(text: string): string {
+  return text.replace(/(?<=\d) | (?=\d)/g, NBSP);
 }

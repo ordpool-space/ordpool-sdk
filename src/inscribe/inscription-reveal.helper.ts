@@ -6,6 +6,7 @@ import { CAT21_LOCK_TIME, assertCat21LockTime } from '../cat21-protocol/cat21-lo
 import { Network, toScureNetwork } from '../network.js';
 
 import { resolveInscribePostage } from './inscription-commit.helper.js';
+import { formatSats } from '../format/mempool-format.js';
 import { failInscribe } from './inscribe-errors.js';
 
 /**
@@ -296,7 +297,7 @@ export function assertRevealWithinStandardWeight(revealWeight: number, noLimit: 
     failInscribe(
       'reveal-too-heavy',
       `reveal transaction weight greater than ${MAX_STANDARD_TX_WEIGHT} (MAX_STANDARD_TX_WEIGHT): ${revealWeight}`,
-      'This inscription is too large for Bitcoin nodes to pass on (over 400,000 weight units). Use a smaller file, or compress it.',
+      `This inscription is too large for Bitcoin nodes to pass on (over ${formatSats(MAX_STANDARD_TX_WEIGHT)} weight units). Use a smaller file, or compress it.`,
       { revealWeight, limit: MAX_STANDARD_TX_WEIGHT },
     );
   }
