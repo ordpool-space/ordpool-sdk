@@ -34,9 +34,8 @@ export interface CatTxFeeSimulation {
   /**
    * What the fee pays beyond the requested rate at the size actually built:
    * `finalFeeSats - feeSatsAtRate(vsize, rate)`. It is the leftover that could
-   * not come back as change because it fell below the dust floor (or because
-   * the change output it needs would cost more than it carries), so the miners
-   * get it. `0` means the coin pays the rate: a change output carries the rest,
+   * not come back as change: after paying for its own change output it would be
+   * below the dust floor, so the miners get it. `0` means the coin pays the rate: a change output carries the rest,
    * or the coin had nothing left over. `resolveCatTxFee` sets it on every
    * result; a `simulate` does not report it.
    *

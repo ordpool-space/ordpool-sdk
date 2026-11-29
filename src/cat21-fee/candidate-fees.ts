@@ -39,8 +39,8 @@ export interface CandidateFeeRow {
   /**
    * Of `finalFeeSats`, what goes to the miners beyond the requested rate at
    * the size actually built: the leftover that cannot come back as change,
-   * because it is below the dust floor or because the change output would cost
-   * more than it carries. `0` means the coin pays the rate. `null` means the
+   * because after paying for its own change output it would be below the dust
+   * floor. `0` means the coin pays the rate. `null` means the
    * coin cannot fund the action, or the flow does not report it.
    *
    * A coin with a positive value here is USABLE and over-paying, which is a

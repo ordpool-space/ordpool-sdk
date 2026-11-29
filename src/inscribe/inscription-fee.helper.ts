@@ -158,9 +158,10 @@ export interface SimulateInscribeFeesResult {
   /** Total sats the funding UTXO must cover: commitOutputValueSats + commitFeeSats. */
   fundingRequirementSats: number;
   /**
-   * Of `commitFeeSats`, how many sats were would-be commit CHANGE folded into
-   * the miner fee because they fell below the dust floor. `0` means the commit
-   * emits change and pays the requested rate.
+   * Of `commitFeeSats`, what the commit pays beyond the requested rate: the
+   * leftover that cannot come back as change, because after paying for its own
+   * change output it would be below the dust floor. `0` means the commit pays
+   * the rate.
    *
    * Present because a coin in the dust-cliff band is USABLE and over-paying,
    * which is a different situation from one that cannot fund the inscription

@@ -21,7 +21,10 @@ export const LEDGER_LABELS = {
   newAsset: (kind: LedgerAssetKind): string => `Your new ${kind}`,
   /** The change output back to the person's payment address. */
   change: 'Change back to you',
-  /** Change below the address's dust floor, counted in the fee: the miners keep it instead of an output. */
+  /**
+   * What goes to the miners beyond the chosen rate because the leftover cannot come back:
+   * after paying for its own change output it would be below the address's dust floor.
+   */
   leftoverToMiners: 'Leftover to the miners',
   /** What a buy offer or a sale pays the seller. */
   price: 'Price',
