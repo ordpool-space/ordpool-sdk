@@ -112,6 +112,10 @@ async function approveSignPopup(ctx: BrowserContext, knownPages: Set<Page>, tag:
     onScreenshot: (page) => shot(page, tag),
   });
   knownPages.add(approval);
+  // DIAGNOSTIC: every page the context holds once this popup closed, so a page
+  // the 'page' event never announced still shows up by URL.
+  // eslint-disable-next-line no-console
+  console.log(`[pages] after ${tag}: ${ctx.pages().map((p) => p.url()).join(' | ')}`);
 }
 
 /** Fund the wallet's payment address with a fresh UTXO and return it. */
@@ -145,6 +149,21 @@ test.beforeAll(async () => {
   let [worker] = context.serviceWorkers();
   if (!worker) worker = await context.waitForEvent('serviceworker');
   extensionId = worker.url().split('/')[2];
+
+  // DIAGNOSTIC: every page's open and close, with the URL it last showed and
+  // how long it lived. A run where Wizz rejected the reveal request 49 ms
+  // after it was sent also closed a page 14 ms after the commit popup closed,
+  // and its trace never showed that page open; this names it.
+  const started = Date.now();
+  context.on('page', (page) => {
+    const opened = Date.now();
+    // eslint-disable-next-line no-console
+    console.log(`[pages] +${opened - started}ms open ${page.url()}`);
+    page.on('close', () => {
+      // eslint-disable-next-line no-console
+      console.log(`[pages] +${Date.now() - started}ms close ${page.url()} after ${Date.now() - opened}ms`);
+    });
+  });
 
   const onboardPage = await context.newPage();
   await onboardWizz(onboardPage, extensionId, { addressTypeRowLabel: 'Taproot (P2TR)' });
