@@ -8,7 +8,8 @@
  *         signed commit plus reveal pay when that coin is the one spent, for a coin that gets
  *         change back and for one whose leftover is folded into the fee; a coin too small is
  *         unavailable at the rate. The card reads `candidateFees`, so this is the only place that
- *         ties the shown number to the signed bytes.
+ *         ties the shown number to the signed bytes. The snapshot's figure for the resolved coin
+ *         (`resolvedAbsorbedSubDustSats`) is the same over-rate figure as its row.
  */
 import { describe, expect, it } from '@jest/globals';
 import { secp256k1 } from '@noble/curves/secp256k1';
@@ -97,12 +98,13 @@ describe('inscribe candidateFees: the card fee is the signed fee', () => {
     const folds = coin('c', requirement + 100); // 100 sat leftover is under P2WPKH's dust floor
     const tooSmall = coin('d', 1_000);
 
-    const results: Record<string, { card: string | null; row: unknown; signed: number | null; vsizeOver: number }> = {};
+    const results: Record<string, { card: string | null; row: unknown; signed: number | null; vsizeOver: number; preview: { snapshot: number | null; row: number | null } }> = {};
     for (const picked of [withChange, folds]) {
       const { o, transport, snap } = await orchestratorWith([withChange, folds, tooSmall]);
       const row = snap.candidateFees.find((f) => outpointKey(f) === outpointKey(picked));
       o.setSelectedUtxo(picked);
-      await settled(o, (s) => s.previewUpToDate === true && s.resolvedFundingUtxo?.txid === picked.txid);
+      const resolved = await settled(o, (s) => s.previewUpToDate === true && s.resolvedFundingUtxo?.txid === picked.txid);
+      const preview = { snapshot: resolved.resolvedAbsorbedSubDustSats, row: row?.absorbedSubDustSats ?? null };
       await o.mint(signWithTestKey);
       const [commitHex, revealHex] = transport.submitted;
       const card = coinCardView({ ...picked, bucket: 'clean' }, {
@@ -114,6 +116,7 @@ describe('inscribe candidateFees: the card fee is the signed fee', () => {
         row: { final: row?.finalFeeSats, folded: (row?.absorbedSubDustSats ?? 0) > 0 },
         signed: signedFee(picked.value, commitHex, revealHex),
         vsizeOver: (row?.vsize ?? 0) - signedVsize,
+        preview,
       };
     }
 
@@ -123,6 +126,9 @@ describe('inscribe candidateFees: the card fee is the signed fee', () => {
       changeCoin: { matches: (b.row as { final: number }).final === b.signed, folded: (b.row as { folded: boolean }).folded },
       foldCoin: { matches: (c.row as { final: number }).final === c.signed, folded: (c.row as { folded: boolean }).folded },
     }).toEqual({ changeCoin: { matches: true, folded: false }, foldCoin: { matches: true, folded: true } });
+    // The snapshot's figure for the resolved coin is the row's figure.
+    expect({ b: b.preview.snapshot === b.preview.row, c: c.preview.snapshot === c.preview.row, cPositive: (c.preview.snapshot ?? 0) > 0 })
+      .toEqual({ b: true, c: true, cPositive: true });
     // The row's vsize is both transactions measured with the longest signature:
     // never below the signed pair, and at most the one vbyte a shorter ECDSA
     // signature on the commit saves.

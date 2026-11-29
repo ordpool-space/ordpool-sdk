@@ -147,6 +147,12 @@ export interface MintSnapshot extends TxFailureSnapshotFields, PreviewSnapshotFi
   resolvedFundingUtxo: (CoreFundingUtxo & AnnotatedFundingUtxo) | null;
   resolvedFundingStatus: MintStatus | null;
   /**
+   * What `resolvedFundingUtxo`'s fee pays over the rate, from `simulateMint`:
+   * the same figure as that coin's row in `candidateFees`. `null` while no coin
+   * resolves.
+   */
+  resolvedAbsorbedSubDustSats: number | null;
+  /**
    * Set when the coin the user PICKED is not the coin that will be spent,
    * with the reason: `gone` (no longer among the candidates) or
    * `below-requirement` (still there, no longer covers at this rate).
@@ -194,6 +200,7 @@ export class Cat21MintOrchestrator {
     fundingRequirementSats: 0,
     fundingPreferredSats: 0,
     resolvedFundingUtxo: null,
+    resolvedAbsorbedSubDustSats: null,
     previewUpToDate: false,
     resolvedFundingStatus: 'scanning',
     droppedSelection: null,
@@ -298,7 +305,7 @@ export class Cat21MintOrchestrator {
       this.utxosRead = false;
       this.patch({
         state: 'idle', simulations: [], fundingRecommendation: EMPTY_RECOMMENDATION, candidateFees: [], fundingRequirementSats: 0, fundingPreferredSats: 0,
-        resolvedFundingUtxo: null, resolvedFundingStatus: 'scanning',
+        resolvedFundingUtxo: null, resolvedAbsorbedSubDustSats: null, resolvedFundingStatus: 'scanning',
       });
       return;
     }
@@ -447,6 +454,7 @@ export class Cat21MintOrchestrator {
       fundingRequirementSats: 0,
       fundingPreferredSats: 0,
       resolvedFundingUtxo: null,
+      resolvedAbsorbedSubDustSats: null,
       resolvedFundingStatus: 'scanning',
       droppedSelection: null,
       ...NO_TX_FAILURE,
@@ -493,6 +501,7 @@ export class Cat21MintOrchestrator {
         simulations: [], candidateFees: [], fundingRequirementSats: 0, fundingPreferredSats: 0,
         fundingRecommendation: measuredEmpty ? INSUFFICIENT_RECOMMENDATION : EMPTY_RECOMMENDATION,
         resolvedFundingUtxo: null,
+        resolvedAbsorbedSubDustSats: null,
         resolvedFundingStatus: measuredEmpty ? 'insufficient' : 'scanning',
         droppedSelection: null,
         ...this.settle(seq),
@@ -514,6 +523,7 @@ export class Cat21MintOrchestrator {
     let fundingRequirementSats = 0;
     let fundingPreferredSats = 0;
     let resolvedFundingUtxo: (CoreFundingUtxo & AnnotatedFundingUtxo) | null = null;
+    let resolvedAbsorbedSubDustSats: number | null = null;
     let resolvedFundingStatus: MintStatus | null = null;
     let droppedSelection: DroppedSelection | null = null;
     try {
@@ -526,6 +536,7 @@ export class Cat21MintOrchestrator {
       fundingRequirementSats = mintSim.fundingRequirementSats;
       fundingPreferredSats = mintSim.fundingPreferredSats;
       resolvedFundingUtxo = mintSim.fundingUtxo;
+      resolvedAbsorbedSubDustSats = mintSim.absorbedSubDustSats;
       resolvedFundingStatus = mintSim.status;
       droppedSelection = mintSim.droppedSelection;
     } catch (err) {
@@ -545,7 +556,7 @@ export class Cat21MintOrchestrator {
       simulations: recomputeError ? [] : this.rowsFrom(candidateFees),
       fundingRecommendation, candidateFees,
       fundingRequirementSats, fundingPreferredSats,
-      resolvedFundingUtxo, resolvedFundingStatus, droppedSelection,
+      resolvedFundingUtxo, resolvedAbsorbedSubDustSats, resolvedFundingStatus, droppedSelection,
       ...this.settle(seq),
       // Keeping the reason is not enough on its own: every consumer gates its
       // banner on `state === 'error'`, so a message written while the state

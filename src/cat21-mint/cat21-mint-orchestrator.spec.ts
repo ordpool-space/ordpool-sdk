@@ -12,6 +12,7 @@ import {
 import { TxnOutput } from './cat21.service.types.js';
 import { simulateMintTransaction } from './cat21.service.helper.js';
 import { outpointKey } from '../cat21-fee/candidate-fees.js';
+import { changeDustFloor } from '../cat21-script/address-format.js';
 
 // Node unit test — no browser. Real keys so simulateMintTransaction
 // actually builds a PSBT. Pins the framework-agnostic orchestration: the state
@@ -622,5 +623,24 @@ describe('Cat21MintOrchestrator: the fee rate survives a wallet connect', () => 
     await flush();
     expect(o.getSnapshot().feeRate).toBe(10);
     expect(o.getSnapshot().fundingRecommendation.status).toBe('auto');
+  });
+});
+
+describe('Cat21MintOrchestrator snapshot: what the resolved coin pays over the rate', () => {
+  it('carries the same figure as that coin\'s candidateFees row, for a coin with change and one that folds it', async () => {
+    // Seam: a page reads the leftover off the snapshot for the coin it spends,
+    // the picker reads it off the row. One definition, or the two disagree.
+    const run = async (value: number) => {
+      const c = coin('c', value);
+      const o = new Cat21MintOrchestrator(deps({ getUtxos: async () => [c] }));
+      await o.setWallet(wallet);
+      o.setFeeRate(10);
+      const s = await waitFor(o, (x) => x.previewUpToDate === true && x.candidateFees.length === 1);
+      return { snapshot: s.resolvedAbsorbedSubDustSats, row: s.candidateFees[0].absorbedSubDustSats, change: s.simulations[0].simulation?.changeAmount };
+    };
+    const roomy = await run(100_000);
+    const folds = await run(100_000 - Number(roomy.change ?? 0n) + changeDustFloor(PAYMENT_ADDR) - 1);
+    expect({ roomy, foldMatches: folds.snapshot === folds.row, foldPositive: (folds.snapshot ?? 0) > 0 })
+      .toEqual({ roomy: { snapshot: 0, row: 0, change: roomy.change }, foldMatches: true, foldPositive: true });
   });
 });

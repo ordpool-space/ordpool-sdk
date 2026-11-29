@@ -83,6 +83,8 @@ export interface TransferSimulationView {
   /** The transfer's vsize, measured from the build the fee is priced on. */
   vsize: number;
   feeSats: number;
+  /** What the fee pays over the rate, the same figure as `fundingUtxo`'s row in `candidateFees`. */
+  absorbedSubDustSats: number;
   changeSats: number;
   fundingUtxo: CoreFundingUtxo;
   /** Output-0 size the build will emit (= the incoming cat value under PRESERVE, or the explicit targetPostageSats). */
@@ -499,8 +501,8 @@ export class Cat21TransferOrchestrator {
       // explaining it. `ready` and `asset-notice` both carry a plan; only
       // `expert-required` and `insufficient` do not.
       simulation:
-        (sim.status === 'ready' || sim.status === 'asset-notice') && sim.fundingUtxo && sim.feeSats != null && sim.vsize != null
-          ? { vsize: sim.vsize, feeSats: sim.feeSats, changeSats: sim.changeSats ?? 0, fundingUtxo: sim.fundingUtxo, catOutputSats: sim.catOutputSats ?? this.snap.catUtxo!.value }
+        (sim.status === 'ready' || sim.status === 'asset-notice') && sim.fundingUtxo && sim.feeSats != null && sim.vsize != null && sim.absorbedSubDustSats != null
+          ? { vsize: sim.vsize, feeSats: sim.feeSats, absorbedSubDustSats: sim.absorbedSubDustSats, changeSats: sim.changeSats ?? 0, fundingUtxo: sim.fundingUtxo, catOutputSats: sim.catOutputSats ?? this.snap.catUtxo!.value }
           : null,
     });
   }

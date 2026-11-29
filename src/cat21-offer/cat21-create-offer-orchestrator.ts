@@ -73,6 +73,8 @@ export interface CreateOfferSimulationView {
   /** The buyer's offer transaction vsize, measured from the build the fee is priced on. */
   vsize: number;
   feeSats: number;
+  /** What the fee pays over the rate, the same figure as `buyerFundingUtxo`'s row in `candidateFees`. */
+  absorbedSubDustSats: number;
   changeSats: number;
   buyerFundingUtxo: CoreFundingUtxo;
 }
@@ -450,8 +452,8 @@ export class Cat21CreateOfferOrchestrator {
         // explaining it. `ready` and `asset-notice` both carry a plan; only
         // `expert-required` and `insufficient` do not.
         simulation:
-          (sim.status === 'ready' || sim.status === 'asset-notice') && sim.buyerFundingUtxo && sim.feeSats != null && sim.vsize != null
-            ? { vsize: sim.vsize, feeSats: sim.feeSats, changeSats: sim.changeSats ?? 0, buyerFundingUtxo: sim.buyerFundingUtxo }
+          (sim.status === 'ready' || sim.status === 'asset-notice') && sim.buyerFundingUtxo && sim.feeSats != null && sim.vsize != null && sim.absorbedSubDustSats != null
+            ? { vsize: sim.vsize, feeSats: sim.feeSats, absorbedSubDustSats: sim.absorbedSubDustSats, changeSats: sim.changeSats ?? 0, buyerFundingUtxo: sim.buyerFundingUtxo }
             : null,
       });
     } catch (err) {

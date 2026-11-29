@@ -210,7 +210,7 @@ export interface InscribePreview {
    * leftover is below that address's dust floor and goes to the miners.
    */
   changeSats: number | null;
-  /** The leftover that went to the miners instead of coming back as change; 0 when change is emitted. */
+  /** What the commit pays over the rate for want of a change output, the same figure as this coin's row in `candidateFees`; 0 when it pays the rate. */
   absorbedSubDustSats: number;
   /** The tip output, or `null` when there is none. */
   tipSats: number | null;
@@ -365,6 +365,12 @@ export interface InscribeSnapshot extends PreviewSnapshotFields {
    */
   resolvedFundingUtxo: (TxnOutput & AnnotatedFundingUtxo) | null;
   resolvedFundingStatus: InscribeFundingStatus | null;
+  /**
+   * What `resolvedFundingUtxo`'s commit pays over the rate: its preview's
+   * `absorbedSubDustSats`, the same figure as its row in `candidateFees`.
+   * `null` while no coin resolves or it has no preview.
+   */
+  resolvedAbsorbedSubDustSats: number | null;
   /**
    * Set when the coin the user PICKED is not the coin that will be spent,
    * with the reason: `gone` (no longer among the candidates) or
@@ -569,6 +575,7 @@ export class InscribeMintOrchestrator {
     candidateFees: [],
     fundingRecommendation: EMPTY_RECOMMENDATION,
     resolvedFundingUtxo: null,
+    resolvedAbsorbedSubDustSats: null,
     previewUpToDate: false,
     resolvedFundingStatus: 'scanning',
     droppedSelection: null,
@@ -1518,8 +1525,21 @@ export class InscribeMintOrchestrator {
    */
   private patch(next: Partial<InscribeSnapshot>): void {
     const withFees = next.simulations ? { ...next, candidateFees: candidateFeesOf(next.simulations) } : next;
-    this.store.patch('errorMessage' in withFees && !('failureCode' in withFees) ? { ...withFees, failureCode: null } : withFees);
+    // The resolved coin's figure follows from the coin and its row, so it is
+    // derived with every write of the coin. A coin is written together with
+    // the `simulations` it was resolved from; a write without them sets null.
+    const withResolved = 'resolvedFundingUtxo' in next
+      ? { ...withFees, resolvedAbsorbedSubDustSats: resolvedAbsorbedOf(next.resolvedFundingUtxo ?? null, next.simulations ?? []) }
+      : withFees;
+    this.store.patch('errorMessage' in withResolved && !('failureCode' in withResolved) ? { ...withResolved, failureCode: null } : withResolved);
   }
+}
+
+/** The resolved coin's preview figure, or null when no coin resolves or its row has no preview. */
+function resolvedAbsorbedOf(resolved: { txid: string; vout: number } | null, simulations: InscribeUtxoSimulation[]): number | null {
+  if (resolved === null) return null;
+  const row = simulations.find((r) => r.utxo.txid === resolved.txid && r.utxo.vout === resolved.vout);
+  return row?.preview?.absorbedSubDustSats ?? null;
 }
 
 /**

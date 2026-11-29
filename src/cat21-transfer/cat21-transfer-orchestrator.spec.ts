@@ -11,6 +11,8 @@ import {
   TransferWalletContext,
 } from './cat21-transfer-orchestrator.js';
 import { Cat21Holding } from './cat21-transfer.types.js';
+import { changeDustFloor } from '../cat21-script/address-format.js';
+import { outpointKey } from '../cat21-fee/candidate-fees.js';
 
 // Node unit test. Real keys so buildTransfer actually builds a
 // PSBT. Pins the framework-agnostic transfer orchestration: state machine,
@@ -390,5 +392,25 @@ describe('Cat21TransferOrchestrator: the fee rate survives a wallet connect', ()
     o.setFeeRate(10);
     await o.setWallet(wallet);
     expect(o.getSnapshot().feeRate).toBe(10);
+  });
+});
+
+describe('Cat21TransferOrchestrator snapshot: what the spent coin pays over the rate', () => {
+  it('carries the same figure as that coin\'s candidateFees row, for a coin with change and one that folds it', async () => {
+    const run = async (value: number) => {
+      const c = coin('c', value);
+      const o = new Cat21TransferOrchestrator(deps({ getUtxos: async () => [c] }));
+      await o.setWallet(wallet);
+      o.setCatUtxo(cat);
+      o.setRecipientAddress(ORDINALS_ADDR);
+      o.setFeeRate(10);
+      const s = await waitFor(o, (x) => x.simulation !== null);
+      const row = s.candidateFees.find((f) => outpointKey(f) === outpointKey(c));
+      return { snapshot: s.simulation?.absorbedSubDustSats, row: row?.absorbedSubDustSats, change: s.simulation?.changeSats };
+    };
+    const roomy = await run(100_000);
+    const folds = await run(100_000 - (roomy.change ?? 0) + changeDustFloor(PAYMENT_ADDR) - 1);
+    expect({ roomy, foldMatches: folds.snapshot === folds.row, foldPositive: (folds.snapshot ?? 0) > 0, foldChange: folds.change })
+      .toEqual({ roomy: { snapshot: 0, row: 0, change: roomy.change }, foldMatches: true, foldPositive: true, foldChange: 0 });
   });
 });
