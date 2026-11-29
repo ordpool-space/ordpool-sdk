@@ -1,10 +1,11 @@
 /**
  * @test-kind unit
- * Real:   dismissXversePromo and the visibility probe it uses
- * Faked:  the "Not now" control (click/waitFor, shapes: @playwright/test Locator)
- * Proves: a shown promo is clicked away and must disappear; an absent one is left alone
+ * Real:   dismissXversePromo and the visibility probe it uses, describeXverseExtensionState
+ * Faked:  the "Not now" control (click/waitFor), the page (url/evaluate) and context (serviceWorkers), shapes: @playwright/test types
+ * Proves: a shown promo is clicked away and must disappear; an absent one is left alone; the state probe names
+ *         the page text and each worker's answer, and reports a hung page or worker instead of hanging
  */
-import { dismissXversePromo } from './onboard-xverse';
+import { describeXverseExtensionState, dismissXversePromo } from './onboard-xverse';
 
 function notNow(shown: boolean, goesAway = true) {
   const calls: string[] = [];
@@ -37,5 +38,27 @@ describe('dismissXversePromo', () => {
   it('fails when the promo stays after the click', async () => {
     const { control } = notNow(true, false);
     await expect(dismissXversePromo(control)).rejects.toThrow('Not now still visible');
+  });
+});
+
+describe('describeXverseExtensionState', () => {
+  const page = (text: Promise<string>) => ({ url: () => 'chrome-extension://x/popup.html', evaluate: () => text }) as never;
+  const worker = (answer: Promise<number>) => ({ url: () => 'chrome-extension://x/background.js', evaluate: () => answer });
+  const context = (workers: ReturnType<typeof worker>[]) => ({ serviceWorkers: () => workers }) as never;
+  const never = <T>() => new Promise<T>(() => {});
+
+  it('names the page text and a worker that answers', async () => {
+    await expect(describeXverseExtensionState(page(Promise.resolve('  Unlock\n your   wallet ')), context([worker(Promise.resolve(1))]), 50))
+      .resolves.toBe('page chrome-extension://x/popup.html text "Unlock your wallet"; service workers (1): chrome-extension://x/background.js answers');
+  });
+
+  it('reports a hung page and a hung worker instead of hanging with them', async () => {
+    await expect(describeXverseExtensionState(page(never()), context([worker(never())]), 50))
+      .resolves.toBe('page chrome-extension://x/popup.html text no answer in 50 ms; service workers (1): chrome-extension://x/background.js no answer in 50 ms');
+  });
+
+  it('reports a failed evaluate and a context with no worker', async () => {
+    await expect(describeXverseExtensionState(page(Promise.reject(new Error('Execution context was destroyed\nstack'))), context([]), 50))
+      .resolves.toBe('page chrome-extension://x/popup.html text threw: Execution context was destroyed; service workers (0): none');
   });
 });

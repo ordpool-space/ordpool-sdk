@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.xverseRestorePickerWallet1 = xverseRestorePickerWallet1;
+exports.describeXverseExtensionState = describeXverseExtensionState;
 exports.onboardXverse = onboardXverse;
 exports.dismissXversePromo = dismissXversePromo;
 exports.primeAndSwitchToRegtest = primeAndSwitchToRegtest;
@@ -88,6 +89,48 @@ async function clickAndAwaitTransition(page, buttonText, sentinelGoneRegex, atte
     throw new Error(`"${buttonText}" did not transition past "${sentinelGoneRegex}" after ${attempts} attempts`);
 }
 /**
+ * Probe: how long the state probe waits for the page or the service worker to
+ * answer one evaluate. A hung page or worker never answers, and the probe must
+ * still report that rather than hang with it.
+ */
+const XVERSE_STATE_PROBE_MS = 5_000;
+/** A value, or the name of why there is none: it did not answer in time, or it threw. */
+async function answerWithin(work, ms) {
+    let timer;
+    const timeout = new Promise((resolve) => {
+        timer = setTimeout(() => resolve({ missing: `no answer in ${ms} ms` }), ms);
+    });
+    try {
+        return await Promise.race([
+            work().then((value) => ({ value }), (err) => ({ missing: `threw: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}` })),
+            timeout,
+        ]);
+    }
+    finally {
+        if (timer !== undefined)
+            clearTimeout(timer);
+    }
+}
+/**
+ * One line on what an Xverse extension page and the extension's service
+ * worker are doing: the page's URL and the start of its text, and for each
+ * service worker whether it answers an evaluate. It tells a page that rendered
+ * something the readiness check does not expect apart from an extension whose
+ * worker no longer answers, which the readiness check alone cannot.
+ */
+async function describeXverseExtensionState(page, context, probeMs = XVERSE_STATE_PROBE_MS) {
+    const text = await answerWithin(() => page.evaluate(() => document.body?.innerText ?? ''), probeMs);
+    const shown = 'value' in text
+        ? JSON.stringify(text.value.replace(/\s+/g, ' ').trim().slice(0, 160))
+        : text.missing;
+    const workers = context.serviceWorkers();
+    const workerStates = await Promise.all(workers.map(async (w) => {
+        const ping = await answerWithin(() => w.evaluate(() => 1), probeMs);
+        return `${w.url()} ${'value' in ping ? 'answers' : ping.missing}`;
+    }));
+    return `page ${page.url()} text ${shown}; service workers (${workers.length}): ${workerStates.join(', ') || 'none'}`;
+}
+/**
  * Open an Xverse extension page and wait for it to hydrate, re-navigating
  * between attempts.
  *
@@ -105,19 +148,26 @@ async function clickAndAwaitTransition(page, buttonText, sentinelGoneRegex, atte
 async function gotoAndHydrate(page, url, ready, opts) {
     const attempts = opts.attempts ?? 4;
     const perAttemptMs = XVERSE_HYDRATE_PROBE_MS;
+    let lastState = '';
     for (let attempt = 1; attempt <= attempts; attempt++) {
         await page.goto(url, { waitUntil: 'domcontentloaded' });
         const hydrated = await page
             .waitForFunction(ready, undefined, { timeout: perAttemptMs, polling: 250 })
             .then(() => true)
             .catch(() => false);
-        if (hydrated)
+        // Logged on success too, so a green run shows what a healthy state looks
+        // like next to the one a red run records.
+        lastState = await describeXverseExtensionState(page, page.context());
+        if (hydrated) {
+            // eslint-disable-next-line no-console
+            console.log(`[xverse] ${opts.what} hydrated (attempt ${attempt}/${attempts}); ${lastState}`);
             return;
+        }
         // eslint-disable-next-line no-console
-        console.log(`[xverse] ${opts.what} did not hydrate in ${perAttemptMs} ms (attempt ${attempt}/${attempts}); re-navigating`);
+        console.log(`[xverse] ${opts.what} did not hydrate in ${perAttemptMs} ms (attempt ${attempt}/${attempts}); ${lastState}; re-navigating`);
     }
     throw new Error(`Xverse ${opts.what} never hydrated after ${attempts} navigations of ${perAttemptMs} ms each (${url}). ` +
-        `The extension's service worker is not answering; this is load or install related, not a selector change.`);
+        `Last state: ${lastState}`);
 }
 /** Drive Xverse onboarding from the BIP-39 test seed to a restored wallet. */
 async function onboardXverse(context, extensionId, opts = {}) {

@@ -7,6 +7,14 @@ import { BrowserContext, Locator, Page } from '@playwright/test';
  * restore the same first account, and the Confirm that follows is the same.
  */
 export declare function xverseRestorePickerWallet1(page: Page): Locator;
+/**
+ * One line on what an Xverse extension page and the extension's service
+ * worker are doing: the page's URL and the start of its text, and for each
+ * service worker whether it answers an evaluate. It tells a page that rendered
+ * something the readiness check does not expect apart from an extension whose
+ * worker no longer answers, which the readiness check alone cannot.
+ */
+export declare function describeXverseExtensionState(page: Pick<Page, 'url' | 'evaluate'>, context: Pick<BrowserContext, 'serviceWorkers'>, probeMs?: number): Promise<string>;
 /** Drive Xverse onboarding from the BIP-39 test seed to a restored wallet. */
 export declare function onboardXverse(context: BrowserContext, extensionId: string, opts?: {
     password?: string;
