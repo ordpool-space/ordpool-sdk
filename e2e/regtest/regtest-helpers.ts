@@ -1113,7 +1113,8 @@ export async function seedRuneCoin(
     valueSats?: number;
     /**
      * How much of the rune to send to `address`, in ord's decimal notation
-     * ("1000", "1000.5"; the rune has divisibility 2 and a premine of 1000.00).
+     * ("1000", "999.5"); the rune has divisibility 2 and a premine of 1000.00, so
+     * at most "1000".
      * Default: the whole premine. The returned amount is read from the sent
      * coin, so a fractional send proves the decimal part end to end.
      */
