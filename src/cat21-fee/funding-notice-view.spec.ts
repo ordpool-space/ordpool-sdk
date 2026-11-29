@@ -42,6 +42,14 @@ describe('fundingNoticeView', () => {
     expect(view?.assetLines.map(l => l.text)).toEqual(['Rune UNCOMMON•GOODS 1\u00a0⧉']);
   });
 
+  it('uses a custom linkFor for the asset lines', () => {
+    const view = fundingNoticeView(
+      { bucket: 'assets', assets: detail({ inscriptionIds: [INSCRIPTION] }) },
+      { linkFor: (kind, ref) => `https://signet.example/${kind}/${ref}` },
+    );
+    expect(view?.assetLines[0].href).toBe(`https://signet.example/inscription/${INSCRIPTION}`);
+  });
+
   it.each(['failed', 'unscanned', 'scanning'] as const)('content not known (%s): "could not be checked", no asset lines', (bucket) => {
     expect(fundingNoticeView({ bucket })).toEqual({
       heading: 'This payment uses a coin whose contents could not be checked',

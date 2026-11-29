@@ -263,6 +263,61 @@ describe('coinCardView', () => {
   });
 });
 
+describe('linkFor', () => {
+  const allKinds = detail({
+    inscriptionIds: [INSCRIPTION],
+    runeNames: ['UNCOMMON•GOODS'],
+    catIds: [CAT_ID, `${'d'.repeat(64)}i0`],
+    cats: [{ id: CAT_ID, number: 1385 }, { id: `${'d'.repeat(64)}i0`, number: null }],
+    catSat: 42,
+    rareSat: { sat: '1234567', block: 73, rarity: 'uncommon' },
+  });
+
+  it('a custom linkFor is asked for every kind, with its ref, and its answer is the href', () => {
+    const calls: string[] = [];
+    const lines = coinAssetLines(allKinds, {
+      linkFor: (kind, ref) => { calls.push(`${kind}:${ref}`); return `https://test.example/${kind}/${ref}`; },
+    });
+    expect({ calls, hrefs: lines.map((l) => l.href) }).toEqual({
+      calls: [`inscription:${INSCRIPTION}`, 'rune:UNCOMMON•GOODS', 'cat:1385', 'sat:42', 'sat:1234567'],
+      hrefs: [
+        `https://test.example/inscription/${INSCRIPTION}`,
+        'https://test.example/rune/UNCOMMON•GOODS',
+        'https://test.example/cat/1385',
+        'https://test.example/sat/42',
+        'https://test.example/sat/1234567',
+      ],
+    });
+  });
+
+  it('null from linkFor means no link', () => {
+    expect(coinAssetLines(allKinds, { linkFor: () => null }).map((l) => l.href)).toEqual([null, null, null, null, null]);
+  });
+
+  it('an unnumbered cat without a sat asks for its inscription', () => {
+    const calls: string[] = [];
+    coinAssetLines(detail({ catIds: [CAT_ID], cats: [{ id: CAT_ID, number: null }] }), {
+      linkFor: (kind, ref) => { calls.push(`${kind}:${ref}`); return null; },
+    });
+    expect(calls).toEqual([`inscription:${CAT_ID}`]);
+  });
+
+  it('coinCardView passes it through', () => {
+    const view = coinCardView(coin({ bucket: 'assets', assets: detail({ inscriptionIds: [INSCRIPTION] }) }), opts({ linkFor: () => 'https://x.example' }));
+    expect(view.contentLines[0].href).toBe('https://x.example');
+  });
+
+  it('without linkFor the mainnet links stay as they are', () => {
+    expect(coinAssetLines(allKinds, { runeEtchingTxid: () => OTHER }).map((l) => l.href)).toEqual([
+      `https://ordpool.space/tx/6fb976ab49dcec017f1e201e84395983204ae1a7c2abf7ced0a85d692e442799?artifact=${INSCRIPTION}`,
+      `https://ordpool.space/tx/${OTHER}?artifact=UNCOMMON%E2%80%A2GOODS`,
+      'https://cat21.space/cat/1385',
+      'https://cat21.space/sat/42',
+      'https://cat21.space/sat/1234567',
+    ]);
+  });
+});
+
 describe('scanAction', () => {
   it.each([
     ['unscanned', { label: 'Check' }],

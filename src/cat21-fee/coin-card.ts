@@ -97,14 +97,47 @@ export interface CoinCardOptions {
   runeBalances?: Readonly<Record<string, unknown>> | null;
   /** The etching txid of a rune when the page has resolved it, for the rune line's link. */
   runeEtchingTxid?: (runeName: string) => string | null;
+  /**
+   * Where an asset line links. Omitted: the mainnet family pages
+   * ({@link defaultCoinLink}). A consumer on testnet or signet passes its own;
+   * null means no link.
+   */
+  linkFor?: CoinLinkFor;
 }
+
+/**
+ * What an asset line links to. `ref` is the inscription id, the cat number,
+ * the sat number, or the rune name, by `kind`.
+ */
+export type CoinLinkKind = 'inscription' | 'cat' | 'sat' | 'rune';
+export type CoinLinkFor = (kind: CoinLinkKind, ref: string) => string | null;
 
 const ORDPOOL_URL = ordpoolFamilyMember('ordpool').url;
 const CAT21_URL = ordpoolFamilyMember('cat21').url;
 
-/** An inscription, linked to the transaction that created it, with the id as the artifact to open. */
-function inscriptionHref(inscriptionId: string): string {
-  return `${ORDPOOL_URL}/tx/${inscriptionId.split('i')[0]}?artifact=${inscriptionId}`;
+/**
+ * The mainnet links: an inscription to the transaction that created it with
+ * the id as the artifact to open, a cat to its cat21.space page, a sat to its
+ * cat21.space sat page, a rune to its etching transaction when
+ * `runeEtchingTxid` resolves it (null otherwise).
+ */
+export function defaultCoinLink(
+  kind: CoinLinkKind,
+  ref: string,
+  runeEtchingTxid?: (runeName: string) => string | null,
+): string | null {
+  switch (kind) {
+    case 'inscription':
+      return `${ORDPOOL_URL}/tx/${ref.split('i')[0]}?artifact=${ref}`;
+    case 'cat':
+      return `${CAT21_URL}/cat/${ref}`;
+    case 'sat':
+      return `${CAT21_URL}/sat/${ref}`;
+    case 'rune': {
+      const etching = runeEtchingTxid?.(ref) ?? null;
+      return etching ? `${ORDPOOL_URL}/tx/${etching}?artifact=${encodeURIComponent(ref)}` : null;
+    }
+  }
 }
 
 /**
@@ -128,45 +161,46 @@ function runePileText(value: unknown): string | null {
   }
 }
 
-function catLine(cat: CatOnOutpoint, catSat: number | null): CoinCardContentLine {
+function catLine(cat: CatOnOutpoint, catSat: number | null, link: CoinLinkFor): CoinCardContentLine {
   if (cat.number !== null) {
-    return { text: `Cat #${cat.number}`, title: cat.id, href: `${CAT21_URL}/cat/${cat.number}` };
+    return { text: `Cat #${cat.number}`, title: cat.id, href: link('cat', String(cat.number)) };
   }
   return {
     text: `Cat ${shortenIdentifier(cat.id)}`,
     title: cat.id,
-    href: catSat !== null ? `${CAT21_URL}/sat/${catSat}` : inscriptionHref(cat.id),
+    href: catSat !== null ? link('sat', String(catSat)) : link('inscription', cat.id),
   };
 }
 
 /** One line per named asset, in the order the notice names them: inscriptions, runes, cats, the rare sat. */
 export function coinAssetLines(
   assets: UtxoAssetDetail,
-  options: Pick<CoinCardOptions, 'runeBalances' | 'runeEtchingTxid'> = {},
+  options: Pick<CoinCardOptions, 'runeBalances' | 'runeEtchingTxid' | 'linkFor'> = {},
 ): CoinCardContentLine[] {
+  const link: CoinLinkFor = options.linkFor
+    ?? ((kind, ref) => defaultCoinLink(kind, ref, options.runeEtchingTxid));
   const lines: CoinCardContentLine[] = assets.inscriptionIds.map((id) => ({
     text: `Inscription ${shortenIdentifier(id)}`,
     title: id,
-    href: inscriptionHref(id),
+    href: link('inscription', id),
   }));
   for (const name of assets.runeNames) {
     const pile = runePileText(options.runeBalances?.[name]);
     const text = pile === null ? `Rune ${name}` : `Rune ${name} ${pile}`;
-    const etching = options.runeEtchingTxid?.(name) ?? null;
     lines.push({
       text,
       title: text,
-      href: etching ? `${ORDPOOL_URL}/tx/${etching}?artifact=${encodeURIComponent(name)}` : null,
+      href: link('rune', name),
     });
   }
   const cats = assets.cats.length > 0 ? assets.cats : assets.catIds.map((id) => ({ id, number: null }));
-  for (const cat of cats) lines.push(catLine(cat, assets.catSat));
+  for (const cat of cats) lines.push(catLine(cat, assets.catSat, link));
   if (assets.rareSat) {
     const { rarity, sat, block } = assets.rareSat;
     lines.push({
       text: `Rare sat · ${rarity} · block ${block}`,
       title: `${rarity} · sat ${sat} · block ${block}`,
-      href: `${CAT21_URL}/sat/${sat}`,
+      href: link('sat', sat),
     });
   }
   return lines;
