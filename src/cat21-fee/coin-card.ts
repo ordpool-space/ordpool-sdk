@@ -156,7 +156,7 @@ function catLine(cat: CatOnOutpoint, catSat: number | null, link: CoinLinkFor): 
     return { text: `Cat${NBSP}#${cat.number}`, title: cat.id, href: link('cat', String(cat.number)) };
   }
   return {
-    text: `Cat${NBSP}${shortenIdentifier(cat.id)}`,
+    text: `Cat ${shortenIdentifier(cat.id)}`,
     title: cat.id,
     href: catSat !== null ? link('sat', String(catSat)) : link('inscription', cat.id),
   };
@@ -170,15 +170,15 @@ export function coinAssetLines(
   const link: CoinLinkFor = options.linkFor
     ?? ((kind, ref) => defaultCoinLink(kind, ref, options.runeEtchingTxid));
   const lines: CoinCardContentLine[] = assets.inscriptionIds.map((id) => ({
-    text: `Inscription${NBSP}${shortenIdentifier(id)}`,
+    text: `Inscription ${shortenIdentifier(id)}`,
     title: id,
     href: link('inscription', id),
   }));
   for (const name of assets.runeNames) {
     const balance = assets.runeBalances?.[name] ?? null;
     const text = balance === null
-      ? `Rune${NBSP}${name}, amount unknown`
-      : `Rune${NBSP}${name}${NBSP}${formatRunePile(balance)}`;
+      ? `Rune ${name}, amount unknown`
+      : `Rune ${name} ${formatRunePile(balance)}`;
     lines.push({
       text,
       title: text,

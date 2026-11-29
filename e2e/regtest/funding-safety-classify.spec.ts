@@ -159,7 +159,7 @@ describe('funding-safety classification vs real ord (regtest)', () => {
     expect(coin.amount).toBe(99_950);
     const assets = assetDetailOfClassification(c);
     expect(assets.runeBalances?.[coin.runeName]).toEqual({ amount: '99950', divisibility: 2, symbol: '@' });
-    const line = `Rune\u00a0${coin.runeName}\u00a0999.5\u00a0@`;
+    const line = `Rune ${coin.runeName} 999.5\u00a0@`;
     expect(coinAssetLines(assets)[0].text).toBe(line);
     expect(fundingNoticeView({ bucket: 'assets', assets })?.assetLines[0].text).toBe(line);
   });

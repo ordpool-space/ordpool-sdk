@@ -26,7 +26,7 @@ describe('fundingNoticeView', () => {
     expect(fundingNoticeView({ bucket: 'assets', assets: detail({ inscriptionIds: [INSCRIPTION] }) })).toEqual({
       heading: 'This payment uses a coin that carries assets',
       assetLines: [{
-        text: 'Inscription\u00a06fb976ab…442799i0',
+        text: 'Inscription 6fb976ab…442799i0',
         title: INSCRIPTION,
         href: `https://ordpool.space/tx/6fb976ab49dcec017f1e201e84395983204ae1a7c2abf7ced0a85d692e442799?artifact=${INSCRIPTION}`,
       }],
@@ -40,8 +40,8 @@ describe('fundingNoticeView', () => {
       runeBalances: { 'UNCOMMON•GOODS': { amount: '1', divisibility: 0, symbol: '⧉' } },
     }) });
     expect(view?.assetLines.map(l => l.text)).toEqual([
-      'Rune\u00a0UNCOMMON•GOODS\u00a01\u00a0⧉',
-      'Rune\u00a0DOG•GO•TO•THE•MOON, amount unknown',
+      'Rune UNCOMMON•GOODS 1\u00a0⧉',
+      'Rune DOG•GO•TO•THE•MOON, amount unknown',
     ]);
   });
 

@@ -4,11 +4,14 @@
  *         formatSatAmount, formatFeeRateLabel, walletPickerView
  * Faked:  nothing
  * Proves: every string these display functions produce, across their states,
- *         keeps a number on one line (no ordinary space next to a digit, only
- *         U+00A0) and contains neither a middle dot (U+00B7) nor an em dash.
- *         Rune names and wallet product names are names, not a number and
- *         its word, so they are taken out of the space check; the glyph
- *         check still reads the wallet names.
+ *         keeps a number on one line with its unit or word (U+00A0, never an
+ *         ordinary space next to a digit) and contains neither a middle dot
+ *         (U+00B7) nor an em dash. A name or an identifier is not a number:
+ *         an asset word and its shortened id or rune name, and a rune name
+ *         and its amount, sit apart on an ordinary space so a narrow card can
+ *         break there. Rune names, shortened ids and wallet product names are
+ *         taken out of the digit check; the glyph check still reads the
+ *         wallet names.
  */
 import { describe, expect, it } from '@jest/globals';
 
@@ -82,8 +85,11 @@ function allStrings(): { strings: string[]; walletNames: string[] } {
     out.push(...(v.noWalletLine ? [v.noWalletLine] : []), ...(v.otherPlatform ? [v.otherPlatform.heading] : []));
     for (const r of [...v.here, ...(v.otherPlatform?.rows ?? [])]) { walletNames.push(r.label); out.push(r.actionLabel); }
   }
-  // Rune names are data; their own spacer is not ours to judge.
-  const strings = out.filter((s) => s !== '').map((s) => RUNES.reduce((acc, name) => acc.split(name).join('RUNE'), s));
+  // Rune names are data; their own spacer is not ours to judge. A shortened
+  // id is one unbreakable piece of hex that may start with a digit.
+  const strings = out.filter((s) => s !== '')
+    .map((s) => RUNES.reduce((acc, name) => acc.split(name).join('RUNE'), s))
+    .map((s) => s.replace(/[0-9a-z]{8}\u2026[0-9a-z]{8}/g, 'ID'));
   return { strings, walletNames };
 }
 
@@ -94,14 +100,21 @@ describe('SDK display strings', () => {
     expect(strings.length).toBeGreaterThan(1_000);
   });
 
-  it('never put an ordinary space next to a digit', () => {
-    expect(strings.filter((s) => /\d | \d/.test(s))).toEqual([]);
+  it('never put an ordinary space next to a digit, except a rune amount after its name', () => {
+    expect(strings.filter((s) => /\d |(?<!RUNE) \d/.test(s))).toEqual([]);
   });
 
-  it('join an asset word to its identifier with U+00A0 (Inscription, Rune, Cat)', () => {
+  it('set an asset line in one of its shapes: a number on U+00A0, a name or an id on an ordinary space', () => {
     const assetLines = strings.filter((x) => /^(Inscription|Rune|Cat)\b/.test(x));
-    expect(assetLines.length).toBeGreaterThan(0);
-    expect(assetLines.filter((x) => !/^(Inscription|Rune|Cat)\u00a0/.test(x))).toEqual([]);
+    const shapes = [
+      /^Inscription ID$/,
+      /^Cat ID$/,
+      /^Cat\u00a0#\d+$/,
+      /^Rune RUNE, amount unknown$/,
+      /^Rune RUNE [\d.\u00a0]+\u00a0\S+$/,
+    ];
+    expect(shapes.map((shape) => assetLines.some((x) => shape.test(x)))).toEqual(shapes.map(() => true));
+    expect(assetLines.filter((x) => !shapes.some((shape) => shape.test(x)))).toEqual([]);
   });
 
   it('never use a middle dot or an em dash', () => {

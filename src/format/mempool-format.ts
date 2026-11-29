@@ -16,9 +16,11 @@
  */
 
 /**
- * U+00A0, NO-BREAK SPACE. Every space that touches a number in a display
- * string is this one, so a line never breaks inside a number or between a
- * number and its word ("block" / "6" on a phone reads as a verb).
+ * U+00A0, NO-BREAK SPACE. It joins a number to its unit or word in a display
+ * string, so a line never breaks inside a number or between a number and its
+ * word ("block" / "6" on a phone reads as a verb). A name or an identifier
+ * (a shortened inscription id, a rune name) is not a number: it sits on an
+ * ordinary space, so a narrow card can break before it.
  */
 export const NBSP = '\u00a0';
 
