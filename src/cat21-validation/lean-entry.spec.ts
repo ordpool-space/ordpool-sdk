@@ -56,6 +56,7 @@ const built = fs.existsSync(path.join(DIST, 'cat21-validation/index.js'));
     expect([m.coinCardView, m.coinAssetLines, m.droppedPickLine, m.fundingNoticeView, m.formatSatAmount, m.shortenIdentifier, m.classifyCandidateFee, m.outpointKey]
       .map((f) => typeof f)).toEqual(Array(8).fill('function'));
     expect([m.COIN_LIST_TITLE, m.COIN_LIST_ARIA_LABEL, m.COIN_CANNOT_BE_PICKED_PREFIX]).toEqual(['Pay from', 'Funding coin', 'Can’t be picked: ']);
+    expect([m.LEDGER_LABELS.paidFrom, m.LEDGER_LABELS.newAsset('cube')]).toEqual(['Paid from', 'Your new cube']);
   });
 
   it('funding-view loads through require, as its exports map promises, without sats-connect or axios', () => {
