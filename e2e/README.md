@@ -188,11 +188,12 @@ answers come from a real ord synced to the regtest chain:
    `seedListedCat`, `seedRareSatCoin`, `seedDirtyCoin`). A plain funding coin
    from `fundCommonSats` classifies `clean` against the two real ords.
 
-### `backend-log-errors.sh`: the backend's error lines at the end of a lane
+### `backend-log-errors.sh`: the backend's error lines after the tests
 
 A lane that starts the `ordpool-backend` profile runs
-`bash node_modules/ordpool-sdk/e2e/backend-log-errors.sh` as its last step
-with `if: always()`. It prints how many lines the backend logged at priority
+`bash node_modules/ordpool-sdk/e2e/backend-log-errors.sh` with `if: always()`
+after the tests, before the step that removes the stack: once the container is
+gone the logs cannot be read and the script exits 1. It prints how many lines the backend logged at priority
 `err` (`<timestamp> [<pid>] ERR: …`) and the lines themselves. It reports only;
 it fails only when it cannot read the container's logs. The container defaults
 to `${E2E_PREFIX:-ordpool-e2e}-ordpool-backend`.

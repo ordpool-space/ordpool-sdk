@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Prints how many error lines the ordpool backend logged in this lane, and the
-# lines themselves. Run it at the end of every lane that starts the backend,
-# whether the lane passed or failed (GitHub Actions: `if: always()`):
+# lines themselves. Run it in every lane that starts the backend, after the
+# tests and before the step that removes the stack (a removed container has no
+# logs to read), whether the lane passed or failed (GitHub Actions:
+# `if: always()`):
 #
 #   - name: Backend error lines
 #     if: always()
