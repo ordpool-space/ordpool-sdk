@@ -13,11 +13,17 @@ import type { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
 import { ordpoolFamilyMember } from '../family/ordpool-family.js';
 import { formatSatAmount, NBSP } from '../format/mempool-format.js';
 import { CandidateFeeRow, classifyCandidateFee, outpointKey } from './candidate-fees.js';
+import { COST_LINE_LABELS } from './cost-line-labels.js';
 import { expertRequiredCause } from './funding-safety.js';
 import type { FundingRecommendationStatus } from './funding-safety.js';
 
-/** The coin list's visible title. */
-export const COIN_LIST_TITLE = 'Pay from';
+/**
+ * The coin list's visible title.
+ *
+ * @deprecated Use `COST_LINE_LABELS.payFromHeading`, the same string; this name stays for
+ * the consumers that still import it (cat21-wallet's cat21-funding-picker.tsx).
+ */
+export const COIN_LIST_TITLE = COST_LINE_LABELS.payFromHeading;
 
 /** The coin list's accessible group label (`aria-label` of the radiogroup). */
 export const COIN_LIST_ARIA_LABEL = 'Funding coin';

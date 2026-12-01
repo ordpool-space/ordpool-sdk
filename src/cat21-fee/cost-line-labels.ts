@@ -25,6 +25,6 @@ export const COST_LINE_LABELS = {
    * `LEDGER_LABELS.change` ("Change back to you"), the row of the change output.
    */
   changeCoin: 'Change',
-  /** The heading of the coin list that link opens. */
+  /** The heading of the coin list that link opens. `COIN_LIST_TITLE` is a deprecated name for it. */
   payFromHeading: 'Pay from',
 } as const;

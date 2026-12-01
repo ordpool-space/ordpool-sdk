@@ -10,6 +10,7 @@ import { describe, expect, it } from '@jest/globals';
 import * as core from '../core.js';
 import * as fundingView from '../funding-view/index.js';
 import * as main from '../index.js';
+import { COIN_LIST_TITLE } from './coin-card.js';
 import { COST_LINE_LABELS } from './cost-line-labels.js';
 
 describe('COST_LINE_LABELS', () => {
@@ -23,6 +24,10 @@ describe('COST_LINE_LABELS', () => {
       changeCoin: 'Change',
       payFromHeading: 'Pay from',
     });
+  });
+
+  it('is the source of COIN_LIST_TITLE, the deprecated name of the coin list heading', () => {
+    expect([COIN_LIST_TITLE, core.COIN_LIST_TITLE]).toEqual([COST_LINE_LABELS.payFromHeading, 'Pay from']);
   });
 
   it('reaches the wallet through /core, the sites through the main entry and /funding-view', () => {
