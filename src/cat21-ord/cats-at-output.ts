@@ -53,6 +53,16 @@ export function cat21OrdFetchReader(
   };
 }
 
+/**
+ * How many `/inscription/<id>` requests one call keeps in flight. cat21-ord's
+ * `/output` names the cats only by inscription id, so each cat costs one
+ * request; an output carrying many cats would otherwise open one request per
+ * cat at once against the single cat21-ord that the listing, bid and pruner
+ * checks share. Four keeps such an output's lookups from crowding that instance
+ * out, and leaves the common output, with one cat, at one request.
+ */
+export const CATS_AT_OUTPUT_CONCURRENCY = 4;
+
 /** An inscription id as cat21-ord spells it: 64 hex txid, `i`, index. */
 const INSCRIPTION_ID = /^[0-9a-f]{64}i\d+$/;
 
@@ -84,10 +94,14 @@ export async function getCatsAtOutput(reader: Cat21OrdReader, txid: string, vout
   }
   if (!Array.isArray(cats)) throw new Error(`getCatsAtOutput: cat21-ord /output/${outpoint} has no cats list`);
 
-  const numbers = await Promise.all(cats.map(async (id: unknown) => {
+  const ids: string[] = [];
+  for (const id of cats) {
     if (typeof id !== 'string' || !INSCRIPTION_ID.test(id)) {
       throw new Error(`getCatsAtOutput: /output/${outpoint} lists ${JSON.stringify(id)}, not an inscription id`);
     }
+    ids.push(id);
+  }
+  const catNumberOf = async (id: string): Promise<number> => {
     const inscription = await reader.getJson(`/inscription/${id}`);
     if (inscription === null) throw new Error(`getCatsAtOutput: /output/${outpoint} lists ${id}, which /inscription does not know`);
     const number = (inscription as { number?: unknown }).number;
@@ -95,6 +109,25 @@ export async function getCatsAtOutput(reader: Cat21OrdReader, txid: string, vout
       throw new Error(`getCatsAtOutput: /inscription/${id} has number ${JSON.stringify(number)}, not a cat number`);
     }
     return number;
-  }));
+  };
+
+  // A pool of at most CATS_AT_OUTPUT_CONCURRENCY workers, each taking the next
+  // id when its request is answered. After the first failure no worker starts
+  // another request, and the call rejects with that failure.
+  const numbers: number[] = new Array(ids.length);
+  let next = 0;
+  let failed = false;
+  const worker = async (): Promise<void> => {
+    while (!failed && next < ids.length) {
+      const i = next++;
+      try {
+        numbers[i] = await catNumberOf(ids[i]);
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(CATS_AT_OUTPUT_CONCURRENCY, ids.length) }, worker));
   return [...new Set(numbers)].sort((a, b) => a - b);
 }

@@ -6,7 +6,9 @@
  *         and variations of those bodies named per case
  * Proves: a cat's output reads as its cat number from /inscription, never the id's index; an output without
  *         cats reads as []; a 404 and a spent output (200, spent:true) as null; every other shape throws
- *         instead of shrinking the list
+ *         instead of shrinking the list; an output with many cats keeps at most CATS_AT_OUTPUT_CONCURRENCY
+ *         /inscription requests open (a Cat21OrdReader at the IO boundary counts them) and starts none after
+ *         a failure
  *
  * @jest-environment node
  */
@@ -17,7 +19,7 @@ import {
   cat21OrdOutputWithoutCatsFixture,
   cat21OrdSpentOutputFixture,
 } from './cats-at-output.fixtures';
-import { cat21OrdFetchReader, getCatsAtOutput } from './cats-at-output';
+import { cat21OrdFetchReader, CATS_AT_OUTPUT_CONCURRENCY, type Cat21OrdReader, getCatsAtOutput } from './cats-at-output';
 
 const BASE = 'http://cat21-ord.test';
 const CAT_TXID = '1b93c1483cce1bca58d4dee25404865ec54f2a394f63e50f90a6155aac469d37';
@@ -130,5 +132,48 @@ describe('getCatsAtOutput', () => {
       await expect(getCatsAtOutput(cat21OrdFetchReader(BASE, { fetch: f.impl }), txid, vout)).rejects.toThrow('getCatsAtOutput:');
       expect(f.calls).toEqual([]);
     });
+  });
+});
+
+describe('getCatsAtOutput on an output with many cats', () => {
+  const ids = Array.from({ length: 10 }, (_, i) => `${CAT_TXID}i${i}`);
+
+  /**
+   * A reader at the IO boundary: /output lists the ten ids, each /inscription is answered
+   * a few event-loop turns later (cat number 100 + index, or a 404 for `missingId`),
+   * recording how many requests are open at once.
+   */
+  function slowReader(missingId?: string) {
+    const seen = { open: 0, maxOpen: 0, inscriptionCalls: 0 };
+    const reader: Cat21OrdReader = {
+      async getJson(path: string): Promise<unknown> {
+        if (path.startsWith('/output/')) return { ...cat21OrdOutputWithCatFixture, cats: ids };
+        seen.inscriptionCalls++;
+        seen.open++;
+        seen.maxOpen = Math.max(seen.maxOpen, seen.open);
+        for (let turn = 0; turn < 3; turn++) await new Promise((resolve) => setImmediate(resolve));
+        seen.open--;
+        const id = path.slice('/inscription/'.length);
+        if (id === missingId) return null;
+        return { ...cat21OrdCatInscriptionFixture, id, number: 100 + ids.indexOf(id) };
+      },
+    };
+    return { reader, seen };
+  }
+
+  it('keeps CATS_AT_OUTPUT_CONCURRENCY (4) /inscription requests open at most, and resolves all ten', async () => {
+    const { reader, seen } = slowReader();
+    const numbers = await getCatsAtOutput(reader, CAT_TXID, 0);
+    expect([CATS_AT_OUTPUT_CONCURRENCY, seen.maxOpen, seen.inscriptionCalls]).toEqual([4, 4, 10]);
+    expect(numbers).toEqual([100, 101, 102, 103, 104, 105, 106, 107, 108, 109]);
+  });
+
+  it('starts no further request once one id does not resolve, and rejects with that id', async () => {
+    const { reader, seen } = slowReader(ids[0]);
+    await expect(getCatsAtOutput(reader, CAT_TXID, 0)).rejects.toThrow(`lists ${ids[0]}, which /inscription does not know`);
+    // The rejection arrives while the other three requests are still open. Let the event loop
+    // run until they are answered and a worker would have taken the next id, then count.
+    for (let turn = 0; turn < 40; turn++) await new Promise((resolve) => setImmediate(resolve));
+    expect([seen.open, seen.inscriptionCalls]).toEqual([0, 4]);
   });
 });
