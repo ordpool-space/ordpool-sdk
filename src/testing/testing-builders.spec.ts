@@ -45,7 +45,7 @@ describe('buildSignedTestBuyOffer', () => {
         expectedBuyerChangeAddress: toPaymentAddress(TEST_OFFER_BUYER_PAYMENT_ADDRESS),
         expectedExactPrice: 21_000,
       }),
-    ).toEqual({ ok: true, pricePaidSats: 21_000, postageSats: 9_000, buyerAddresses: BUYER_ADDRESSES });
+    ).toEqual({ ok: true, pricePaidSats: 21_000, postageSats: 9_000, sellerInputValueSats: 9_000, buyerAddresses: BUYER_ADDRESSES });
   });
 
   it('returns the same PSBT as base64 and as bytes', () => {
@@ -83,7 +83,7 @@ describe('buildSignedTestBuyOffer', () => {
     const tx = btc.Transaction.fromPSBT(bytes);
     expect(tx.inputsLength).toBe(3);
     expect([1, 2].map((i) => tx.getInput(i).partialSig?.length)).toEqual([1, 1]);
-    expect(validate(bytes)).toEqual({ ok: true, pricePaidSats: 21_000, postageSats: 9_000, buyerAddresses: BUYER_ADDRESSES });
+    expect(validate(bytes)).toEqual({ ok: true, pricePaidSats: 21_000, postageSats: 9_000, sellerInputValueSats: 9_000, buyerAddresses: BUYER_ADDRESSES });
   });
 
   it('spends a consumer test wallet script at input 0 when given one', () => {
@@ -92,7 +92,7 @@ describe('buildSignedTestBuyOffer', () => {
     const input0 = btc.Transaction.fromPSBT(bytes).getInput(0);
     expect(input0.witnessUtxo?.script).toEqual(consumerScript);
     expect(input0.tapInternalKey).toBeUndefined();
-    expect(validate(bytes)).toEqual({ ok: true, pricePaidSats: 21_000, postageSats: 9_000, buyerAddresses: BUYER_ADDRESSES });
+    expect(validate(bytes)).toEqual({ ok: true, pricePaidSats: 21_000, postageSats: 9_000, sellerInputValueSats: 9_000, buyerAddresses: BUYER_ADDRESSES });
   });
 
   it('defaults input 0 to the test seller, whose key is exported', () => {
@@ -126,7 +126,7 @@ describe('buildSignedTestBuyOffer', () => {
     const { bytes } = buildSignedTestBuyOffer({ sellerUtxo: CAT, sellerPaymentAddress: TEST_OFFER_STRANGER_ADDRESS });
     expect(
       validate(bytes, { expectedSellerPaymentAddress: toPaymentAddress(TEST_OFFER_STRANGER_ADDRESS) }),
-    ).toEqual({ ok: true, pricePaidSats: 21_000, postageSats: 9_000, buyerAddresses: BUYER_ADDRESSES });
+    ).toEqual({ ok: true, pricePaidSats: 21_000, postageSats: 9_000, sellerInputValueSats: 9_000, buyerAddresses: BUYER_ADDRESSES });
   });
 });
 

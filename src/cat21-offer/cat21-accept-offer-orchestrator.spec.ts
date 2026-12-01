@@ -35,7 +35,8 @@ const BUYER_RECEIVE = btc.p2tr(BUYER_PUB.slice(1, 33), undefined, btc.NETWORK).a
 const CAT = { txid: 'a'.repeat(64), vout: 0, value: 546 };
 const PRICE = 21_000;
 
-function buildOfferBase64(): string {
+/** `catLandingSats` sizes output 0 apart from the seller's coin, as a buyer may (the rest goes to the fee). */
+function buildOfferBase64(catLandingSats?: number): string {
   const buyerInput = prepareBuyOfferBuyerInput({
     utxo: { txid: 'b'.repeat(64), vout: 0, value: 100_000, status: { confirmed: true } },
     paymentPublicKey: BUYER_PUB,
@@ -57,6 +58,7 @@ function buildOfferBase64(): string {
     feeSats: 1_000,
   });
   const tx = btc.Transaction.fromPSBT(built.psbt);
+  if (catLandingSats !== undefined) tx.updateOutput(0, { amount: BigInt(catLandingSats) });
   tx.signIdx(BUYER_PRIV, 1);
   return base64.encode(tx.toPSBT());
 }
@@ -130,6 +132,16 @@ describe('Cat21AcceptOfferOrchestrator (framework-agnostic)', () => {
     expect(s.state).toBe('parsed');
     expect(s.preview?.pricePaidSats).toBe(PRICE);
     expect(s.preview?.catUtxo.txid).toBe(CAT.txid);
+    // The builder preserves the seller's coin at output 0, so both read the cat's 546.
+    expect([s.preview?.postageSats, s.preview?.sellerInputValueSats]).toEqual([546, 546]);
+  });
+
+  it('previews the seller input value apart from output 0 when the buyer lands the cat on 400 sats', () => {
+    const o = new Cat21AcceptOfferOrchestrator(deps());
+    fillIntent(o);
+    o.setPastedOffer(buildOfferBase64(400));
+    const s = o.getSnapshot();
+    expect([s.state, s.preview?.pricePaidSats, s.preview?.postageSats, s.preview?.sellerInputValueSats]).toEqual(['parsed', PRICE, 400, 546]);
   });
 
   it('floor above the offer price => invalid (wrong-price)', () => {

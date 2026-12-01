@@ -101,8 +101,21 @@ export type Cat21OfferRejectionReason =
 
 export interface Cat21OfferValidationResult {
   ok: true;
+  /** What the seller earns: output 1 less the seller input's value. */
   pricePaidSats: number;
+  /**
+   * The value of output 0, where the cat lands for the buyer. It only has to
+   * clear the buyer address's dust floor, so it can differ from the seller
+   * input's value; ord and the SDK builder set it equal.
+   */
   postageSats: number;
+  /**
+   * The value of the seller's input 0, the coin the cat sits on, committed by
+   * the seller's signature. Output 1 pays it back to the seller with the price,
+   * so it is the "Cat's sats back to you" row of the seller's ledger, whatever
+   * output 0 holds.
+   */
+  sellerInputValueSats: number;
   /**
    * The BUYER, as the seller's agent-policy allowlist takes it
    * (`AgentActionContext.counterpartyAddresses`): the address of every

@@ -380,6 +380,42 @@ describe('validateCat21BuyOfferPsbt', () => {
     }
   });
 
+  it('reports the seller input value apart from output 0 when a buyer sizes the cat output differently', () => {
+    // Output 0 only has to clear the buyer's dust floor, so a buyer can land the
+    // cat on 600 sats while the seller's coin holds 9000. Output 1 still pays
+    // the seller price + 9000: the 9000 is what comes back, not output 0's 600.
+    const sellerCoinSats = 9_000;
+    const catLandingSats = 600;
+    const price = 21_000;
+    const args = makeBaseArgs();
+    const tx = new btc.Transaction({ allowUnknownInputs: true, lockTime: 21 });
+    tx.addInput({
+      txid: args.sellerInput.txid,
+      index: args.sellerInput.vout,
+      sequence: 0xfffffffd,
+      witnessUtxo: { script: p2wpkhTestnet.script, amount: BigInt(sellerCoinSats) },
+      sighashType: btc.SigHash.ALL,
+    });
+    tx.addInput({
+      txid: 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210',
+      index: 1,
+      sequence: 0xfffffffd,
+      witnessUtxo: { script: p2wpkhTestnet.script, amount: BigInt(50_000) },
+      sighashType: btc.SigHash.ALL,
+    });
+    tx.addOutputAddress(p2wpkhTestnet.address!, BigInt(catLandingSats), btc.TEST_NETWORK);
+    tx.addOutputAddress(p2wpkhTestnet.address!, BigInt(price + sellerCoinSats), btc.TEST_NETWORK);
+    tx.updateInput(1, { partialSig: [[publicKey, new Uint8Array(71).fill(1)]] });
+    const result = validateCat21BuyOfferPsbt({
+      psbt: tx.toPSBT(),
+      expectedSellerUtxo: { txid: args.sellerInput.txid, vout: args.sellerInput.vout },
+      floorPriceSats: price,
+      expectedSellerPaymentAddress: toPaymentAddress(p2wpkhTestnet.address!),
+      network: Network.Testnet3,
+    });
+    expect(result.ok && [result.pricePaidSats, result.postageSats, result.sellerInputValueSats]).toEqual([21_000, 600, 9_000]);
+  });
+
   it('rejects a legacy seller input (no witnessUtxo) whose value the sighash does not commit', () => {
     // A cat on a legacy P2PKH UTXO carries its value only in nonWitnessUtxo,
     // and the pre-BIP143 sighash does NOT commit the input amount. If the

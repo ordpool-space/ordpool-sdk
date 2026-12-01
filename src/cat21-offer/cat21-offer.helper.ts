@@ -605,7 +605,7 @@ export function validateCat21BuyOfferPsbt(
     if (!buyerAddresses.includes(party)) buyerAddresses.push(party);
   }
 
-  return { ok: true, pricePaidSats, postageSats, buyerAddresses };
+  return { ok: true, pricePaidSats, postageSats, sellerInputValueSats, buyerAddresses };
 }
 
 

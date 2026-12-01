@@ -46,8 +46,10 @@ export interface AcceptOfferPreview {
   catUtxo: CatOutpoint;
   /** Buyer's payout — sats arriving at the seller's address. */
   pricePaidSats: number;
-  /** Cat-postage that returns to the seller's payout output. */
+  /** The value of output 0, where the cat lands for the buyer (`Cat21OfferValidationResult.postageSats`). */
   postageSats: number;
+  /** The seller input's value, which output 1 pays back to the seller with the price. */
+  sellerInputValueSats: number;
 }
 
 export interface AcceptOfferSnapshot extends TxFailureSnapshotFields {
@@ -284,7 +286,7 @@ export class Cat21AcceptOfferOrchestrator {
       this.patch({
         validationResult: validation,
         ...NO_TX_FAILURE,
-        preview: { psbtBytes, catUtxo: expectedCat, pricePaidSats: validation.pricePaidSats, postageSats: validation.postageSats },
+        preview: { psbtBytes, catUtxo: expectedCat, pricePaidSats: validation.pricePaidSats, postageSats: validation.postageSats, sellerInputValueSats: validation.sellerInputValueSats },
         state: 'parsed',
       });
     } else {

@@ -13,4 +13,5 @@ export * from '../cat21-fee/funding-notice-view.js';
 export * from '../cat21-fee/ledger-labels.js';
 export * from '../cat21-fee/fee-tier-labels.js';
 export * from '../cat21-fee/cost-line-labels.js';
+export * from '../cat21-fee/proceeds-ledger.js';
 export { formatSatAmount } from '../format/mempool-format.js';
