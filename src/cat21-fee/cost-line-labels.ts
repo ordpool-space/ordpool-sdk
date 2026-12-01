@@ -1,7 +1,8 @@
 /**
  * The words of the cost line, the one-line total above the ledger that a mint,
  * inscribe, transfer, offer or sale form shows: its lead, the toggle that opens
- * the ledger, and that toggle's accessible name.
+ * the ledger, that toggle's accessible name, and the link and heading of the
+ * coin list a person opens from the ledger to pick the funding coin.
  *
  * Every surface takes them from here (ordpool.space, cat21.space, cubes and
  * cat21-wallet), so a person reads the same words on each. The ledger's own row
@@ -18,4 +19,12 @@ export const COST_LINE_LABELS = {
   payDetailsAria: 'Cost details',
   /** The toggle's accessible name on a line led by `receive`. */
   receiveDetailsAria: 'Proceeds details',
+  /**
+   * The link in the ledger's `LEDGER_LABELS.paidFrom` row that opens the coin list to pick
+   * another funding coin. It keeps this label while the list is open. A verb, unrelated to
+   * `LEDGER_LABELS.change` ("Change back to you"), the row of the change output.
+   */
+  changeCoin: 'Change',
+  /** The heading of the coin list that link opens. */
+  payFromHeading: 'Pay from',
 } as const;

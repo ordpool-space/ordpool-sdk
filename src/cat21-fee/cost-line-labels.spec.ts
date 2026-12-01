@@ -13,13 +13,15 @@ import * as main from '../index.js';
 import { COST_LINE_LABELS } from './cost-line-labels.js';
 
 describe('COST_LINE_LABELS', () => {
-  it('names the lead, the toggle and its accessible name for paying and for receiving', () => {
+  it('names the lead, the toggle and its accessible name for paying and for receiving, and the coin list\'s link and heading', () => {
     expect(COST_LINE_LABELS).toEqual({
       pay: 'You pay',
       receive: 'You receive',
       details: 'Details',
       payDetailsAria: 'Cost details',
       receiveDetailsAria: 'Proceeds details',
+      changeCoin: 'Change',
+      payFromHeading: 'Pay from',
     });
   });
 
