@@ -105,3 +105,107 @@ describe('wizzSigner.signSingleFundingInput', () => {
     await expect(firstValueFrom(result$)).rejects.toThrow('txn-mempool-conflict');
   });
 });
+
+// Wizz can close its own approval window for the second of two back-to-back
+// requests and report "User rejected the request." 49 to 58 ms after the
+// request (wallet lane runs 46294749373, 46607983591). The adapter sends a
+// refusal that fast once more; the clock below is what the adapter reads.
+describe('wizzSigner: a refusal faster than a person can react is sent once more', () => {
+  let clockMs: number;
+  let signPsbtMock: jest.Mock;
+  let warnSpy: jest.SpiedFunction<typeof console.warn>;
+  const broadcastSignedPsbtMock = broadcastSignedPsbt as unknown as jest.Mock;
+  const rejection = { code: 4001, message: 'User rejected the request.' };
+
+  /** A provider answer that arrives `afterMs` after the request. */
+  const answerAfter = (afterMs: number, answer: { resolve: string } | { reject: unknown }) => () => {
+    clockMs += afterMs;
+    return 'resolve' in answer ? Promise.resolve(answer.resolve) : Promise.reject(answer.reject);
+  };
+
+  const sign = () => firstValueFrom(wizzSigner.signSingleFundingInput({
+    psbtBytes: new Uint8Array(8),
+    paymentAddress: 'bc1qpayment',
+    network: Network.Mainnet,
+    broadcast: () => of('UNUSED'),
+  }));
+
+  beforeEach(() => {
+    clockMs = 1_000_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => clockMs);
+    warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    signPsbtMock = jest.fn();
+    (window as unknown as { wizz: { signPsbt: jest.Mock } }).wizz = { signPsbt: signPsbtMock };
+    broadcastSignedPsbtMock.mockReset();
+    broadcastSignedPsbtMock.mockReturnValue(of({ txId: 'TXID-FROM-BROADCAST' }));
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    delete (window as unknown as { wizz?: unknown }).wizz;
+  });
+
+  it('a refusal after 58 ms sends the same request again, and its signature is what gets broadcast', async () => {
+    signPsbtMock
+      .mockImplementationOnce(answerAfter(58, { reject: rejection }))
+      .mockImplementationOnce(answerAfter(1_900, { resolve: '70736274ff02' }));
+
+    const result = await sign();
+
+    expect({
+      result,
+      calls: signPsbtMock.mock.calls.length,
+      sameRequest: JSON.stringify(signPsbtMock.mock.calls[1]) === JSON.stringify(signPsbtMock.mock.calls[0]),
+      broadcastBytes: broadcastSignedPsbtMock.mock.calls.map((c) => hex.encode(c[1] as Uint8Array)),
+      log: warnSpy.mock.calls.map((c) => c[0]),
+    }).toEqual({
+      result: { txId: 'TXID-FROM-BROADCAST' },
+      calls: 2,
+      sameRequest: true,
+      broadcastBytes: ['70736274ff02'],
+      log: ['[wizz.signer] request refused after 58 ms, faster than a person can react (limit 500 ms); sending it once more'],
+    });
+  });
+
+  it('a refusal after 500 ms is a decision: one request, the error reaches the caller', async () => {
+    signPsbtMock.mockImplementationOnce(answerAfter(500, { reject: rejection }));
+
+    const err = await sign().then(() => null, (e: unknown) => e);
+
+    expect({
+      message: (err as Error).message,
+      code: (err as WalletRequestError).code,
+      calls: signPsbtMock.mock.calls.length,
+      log: warnSpy.mock.calls.length,
+    }).toEqual({ message: 'User rejected the request.', code: 4001, calls: 1, log: 0 });
+  });
+
+  it('two fast refusals in a row: exactly two requests, the second refusal reaches the caller', async () => {
+    signPsbtMock
+      .mockImplementationOnce(answerAfter(49, { reject: rejection }))
+      .mockImplementationOnce(answerAfter(49, { reject: { code: 4001, message: 'second refusal' } }))
+      .mockImplementationOnce(answerAfter(1_900, { resolve: '70736274ff03' }));
+
+    const err = await sign().then(() => null, (e: unknown) => e);
+
+    expect({
+      message: (err as Error).message,
+      calls: signPsbtMock.mock.calls.length,
+      broadcasts: broadcastSignedPsbtMock.mock.calls.length,
+      log: warnSpy.mock.calls.length,
+    }).toEqual({ message: 'second refusal', calls: 2, broadcasts: 0, log: 1 });
+  });
+
+  it('a signature on the first request passes straight through: one request, no log line', async () => {
+    signPsbtMock.mockImplementationOnce(answerAfter(10, { resolve: '70736274ff04' }));
+
+    const result = await sign();
+
+    expect({
+      result,
+      calls: signPsbtMock.mock.calls.length,
+      broadcastBytes: broadcastSignedPsbtMock.mock.calls.map((c) => hex.encode(c[1] as Uint8Array)),
+      log: warnSpy.mock.calls.length,
+    }).toEqual({ result: { txId: 'TXID-FROM-BROADCAST' }, calls: 1, broadcastBytes: ['70736274ff04'], log: 0 });
+  });
+});

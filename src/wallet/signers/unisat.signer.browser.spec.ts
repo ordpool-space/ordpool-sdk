@@ -121,6 +121,24 @@ describe('unisatSigner.signSingleFundingInput', () => {
     expect(broadcastSignedPsbtMock).toHaveBeenCalledTimes(0);
   });
 
+  // The one resend of a refusal faster than a person can react belongs to the
+  // Wizz adapter alone (wizz.signer.browser.spec.ts). On UniSat a refusal at
+  // once is UniSat's answer, so it reaches the caller after a single request.
+  it('a refusal that arrives at once is not sent again: one request, the refusal reaches the caller', async () => {
+    signPsbtMock
+      .mockImplementationOnce(() => Promise.reject({ code: 4001, message: 'User rejected the request.' }))
+      .mockImplementationOnce(() => Promise.resolve('70736274ff01'));
+
+    const err = await firstValueFrom(unisatSigner.signSingleFundingInput({
+      psbtBytes: new Uint8Array(8),
+      paymentAddress: 'bc1qpayment',
+      network: Network.Mainnet,
+      broadcast: () => of('UNUSED'),
+    })).then(() => null, (e: unknown) => e);
+
+    expect([(err as Error).message, signPsbtMock.mock.calls.length]).toEqual(['User rejected the request.', 1]);
+  });
+
   it('when broadcastSignedPsbt errors (mempool rejected), the adapter propagates the error', async () => {
     signPsbtMock.mockResolvedValue('70736274ff01' as never);
     broadcastSignedPsbtMock.mockReturnValue(throwError(() => new Error('txn-mempool-conflict')));
