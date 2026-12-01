@@ -20,8 +20,7 @@ import type { FundingRecommendationStatus } from './funding-safety.js';
 /**
  * The coin list's visible title.
  *
- * @deprecated Use `COST_LINE_LABELS.payFromHeading`, the same string; this name stays for
- * the consumers that still import it (cat21-wallet's cat21-funding-picker.tsx).
+ * @deprecated Use `COST_LINE_LABELS.payFromHeading`, the same string.
  */
 export const COIN_LIST_TITLE = COST_LINE_LABELS.payFromHeading;
 
@@ -55,7 +54,17 @@ export interface CoinCardContentLine {
   /** The full value behind a shortened `text`, for the `title` attribute. Null when `text` hides nothing. */
   title: string | null;
   href: string | null;
+  /**
+   * Present exactly on a line that names an asset, and absent on the others
+   * ("Plain bitcoin", the could-not-check lines). `text` is `label`, a space
+   * and `short` joined, or `label` alone when `short` is null, so a surface
+   * can set the identifier in its own face without parsing `text`.
+   */
+  parts?: CoinAssetLineParts;
 }
+
+/** The words and the identifier of an asset line, as `CoinAssetPart` has them. */
+export type CoinAssetLineParts = Pick<CoinAssetPart, 'label' | 'id' | 'short'>;
 
 /** Every string of one coin card. */
 export interface CoinCardView {
@@ -219,7 +228,10 @@ export function coinAssetParts(
   return parts;
 }
 
-/** One line per named asset, in the order the notice names them: inscriptions, runes, cats, the rare sat. */
+/**
+ * One line per named asset, in the order the notice names them: inscriptions,
+ * runes, cats, the rare sat. Each line carries its `parts`.
+ */
 export function coinAssetLines(
   assets: UtxoAssetDetail,
   options: Pick<CoinCardOptions, 'runeEtchingTxid' | 'linkFor'> = {},
@@ -228,6 +240,7 @@ export function coinAssetLines(
     text: part.short === null ? part.label : `${part.label} ${part.short}`,
     title: part.title,
     href: part.href,
+    parts: { label: part.label, id: part.id, short: part.short },
   }));
 }
 

@@ -29,6 +29,7 @@ describe('fundingNoticeView', () => {
         text: 'Inscription 6fb976ab…442799i0',
         title: INSCRIPTION,
         href: `https://ordpool.space/tx/6fb976ab49dcec017f1e201e84395983204ae1a7c2abf7ced0a85d692e442799?artifact=${INSCRIPTION}`,
+        parts: { label: 'Inscription', id: INSCRIPTION, short: '6fb976ab…442799i0' },
       }],
       sentence: 'They leave the coin and go to whoever this transaction pays, back to you as change, or to the miners.',
     });

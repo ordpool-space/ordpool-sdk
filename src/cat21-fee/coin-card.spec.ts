@@ -36,6 +36,7 @@ const KEY = `${TXID}:0`;
 const SHORT = 'aaaaaaaa…aaaaaaaa:0';
 const INSCRIPTION = '6fb976ab49dcec017f1e201e84395983204ae1a7c2abf7ced0a85d692e442799i0';
 const CAT_ID = `${'c'.repeat(64)}i0`;
+const UNNUMBERED_CAT_PARTS = { label: 'Cat', id: CAT_ID, short: 'cccccccc…cccccci0' };
 
 const coin = (over: Partial<CoinCardCandidate> = {}): CoinCardCandidate => ({
   txid: TXID, vout: 0, value: 21_000, bucket: 'clean', status: { confirmed: true }, ...over,
@@ -225,17 +226,23 @@ describe('coinCardView', () => {
         text: 'Inscription 6fb976ab…442799i0',
         title: INSCRIPTION,
         href: `https://ordpool.space/tx/6fb976ab49dcec017f1e201e84395983204ae1a7c2abf7ced0a85d692e442799?artifact=${INSCRIPTION}`,
+        parts: { label: 'Inscription', id: INSCRIPTION, short: '6fb976ab…442799i0' },
       },
       {
         text: 'Rune UNCOMMON•GOODS 1\u00a0⧉',
         title: 'Rune UNCOMMON•GOODS 1\u00a0⧉',
         href: `https://ordpool.space/tx/${OTHER}?artifact=UNCOMMON%E2%80%A2GOODS`,
+        parts: { label: 'Rune UNCOMMON•GOODS 1\u00a0⧉', id: null, short: null },
       },
-      { text: 'Cat\u00a0#1385', title: CAT_ID, href: 'https://cat21.space/cat/1385' },
+      {
+        text: 'Cat\u00a0#1385', title: CAT_ID, href: 'https://cat21.space/cat/1385',
+        parts: { label: 'Cat\u00a0#1385', id: null, short: null },
+      },
       {
         text: 'Uncommon sat from block\u00a073',
         title: 'Uncommon sat\u00a01234567\u00a0from block\u00a073',
         href: 'https://cat21.space/sat/1234567',
+        parts: { label: 'Uncommon sat from block\u00a073', id: null, short: null },
       },
     ]);
   });
@@ -245,7 +252,10 @@ describe('coinCardView', () => {
     ['no entry for this rune', { 'OTHER•RUNE': { amount: '5', divisibility: 0, symbol: null } }],
   ])('a rune whose amount is not known (%s) says so, unlinked without an etching', (_name, runeBalances) => {
     expect(coinAssetLines(detail({ runeNames: ['DOG•GO•TO•THE•MOON'], runeBalances }))).toEqual([
-      { text: 'Rune DOG•GO•TO•THE•MOON, amount unknown', title: 'Rune DOG•GO•TO•THE•MOON, amount unknown', href: null },
+      {
+        text: 'Rune DOG•GO•TO•THE•MOON, amount unknown', title: 'Rune DOG•GO•TO•THE•MOON, amount unknown', href: null,
+        parts: { label: 'Rune DOG•GO•TO•THE•MOON, amount unknown', id: null, short: null },
+      },
     ]);
   });
 
@@ -260,17 +270,37 @@ describe('coinCardView', () => {
   it('a cat without a number: "Cat" and the short id, linked to its sat when known, else to its inscription', () => {
     const unnumbered = { catIds: [CAT_ID], cats: [{ id: CAT_ID, number: null }] };
     expect(coinAssetLines(detail({ ...unnumbered, catSat: 42 }))).toEqual([
-      { text: 'Cat cccccccc…cccccci0', title: CAT_ID, href: 'https://cat21.space/sat/42' },
+      { text: 'Cat cccccccc…cccccci0', title: CAT_ID, href: 'https://cat21.space/sat/42', parts: UNNUMBERED_CAT_PARTS },
     ]);
     expect(coinAssetLines(detail({ ...unnumbered, catSat: null }))).toEqual([
-      { text: 'Cat cccccccc…cccccci0', title: CAT_ID, href: `https://ordpool.space/tx/${'c'.repeat(64)}?artifact=${CAT_ID}` },
+      {
+        text: 'Cat cccccccc…cccccci0', title: CAT_ID, href: `https://ordpool.space/tx/${'c'.repeat(64)}?artifact=${CAT_ID}`,
+        parts: UNNUMBERED_CAT_PARTS,
+      },
     ]);
   });
 
   it('cat ids without the numbered list are read as unnumbered cats', () => {
     expect(coinAssetLines(detail({ catIds: [CAT_ID], cats: [], catSat: 7 }))).toEqual([
-      { text: 'Cat cccccccc…cccccci0', title: CAT_ID, href: 'https://cat21.space/sat/7' },
+      { text: 'Cat cccccccc…cccccci0', title: CAT_ID, href: 'https://cat21.space/sat/7', parts: UNNUMBERED_CAT_PARTS },
     ]);
+  });
+});
+
+// A surface tells an asset line from the others by `parts` alone, without
+// knowing which buckets name assets (`namesAssets` is internal to the SDK).
+describe('contentLines: parts mark exactly the asset lines', () => {
+  it.each([
+    ['a clean coin', coin({ bucket: 'clean' }), [['text', 'title', 'href']]],
+    ['a failed scan', coin({ bucket: 'failed' }), [['text', 'title', 'href']]],
+    ['assets that could not be named', coin({ bucket: 'assets', assets: detail() }), [['text', 'title', 'href']]],
+    [
+      'a coin with an inscription and a cat',
+      coin({ bucket: 'assets', assets: detail({ inscriptionIds: [INSCRIPTION], catIds: [CAT_ID], cats: [{ id: CAT_ID, number: 7 }] }) }),
+      [['text', 'title', 'href', 'parts'], ['text', 'title', 'href', 'parts']],
+    ],
+  ])('%s', (_name, candidate, keys) => {
+    expect(coinCardView(candidate, opts()).contentLines.map((line) => Object.keys(line))).toEqual(keys);
   });
 });
 
@@ -298,7 +328,10 @@ describe('coinAssetParts: each line with its identifier apart', () => {
   it('carries the same href and title as coinAssetLines, which joins label and short with a space', () => {
     const parts = coinAssetParts(allKinds);
     const lines = coinAssetLines(allKinds);
-    expect(parts.map((p) => ({ text: p.short === null ? p.label : `${p.label} ${p.short}`, title: p.title, href: p.href }))).toEqual(lines);
+    expect(parts.map((p) => ({
+      text: p.short === null ? p.label : `${p.label} ${p.short}`, title: p.title, href: p.href,
+      parts: { label: p.label, id: p.id, short: p.short },
+    }))).toEqual(lines);
     expect(lines.map((l) => l.text)).toEqual([
       'Inscription 6fb976ab…442799i0',
       'Rune UNCOMMON•GOODS, amount unknown',
