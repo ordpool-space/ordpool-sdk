@@ -1,6 +1,6 @@
 /**
  * @test-kind unit
- * Real:   coinCardView, coinAssetLines, droppedPickLine, formatSatAmount,
+ * Real:   coinCardView, coinAssetLines, coinAssetParts, droppedPickLine, formatSatAmount,
  *         shortenIdentifier, formatFeeRateLabel, the /core and main barrels
  * Faked:  nothing
  * Proves: every string of a funding coin card, per state, exactly as the sites
@@ -20,6 +20,7 @@ import {
   COIN_LIST_ARIA_LABEL,
   COIN_LIST_TITLE,
   coinAssetLines,
+  coinAssetParts,
   CoinCardCandidate,
   CoinCardOptions,
   coinCardView,
@@ -270,6 +271,45 @@ describe('coinCardView', () => {
     expect(coinAssetLines(detail({ catIds: [CAT_ID], cats: [], catSat: 7 }))).toEqual([
       { text: 'Cat cccccccc…cccccci0', title: CAT_ID, href: 'https://cat21.space/sat/7' },
     ]);
+  });
+});
+
+describe('coinAssetParts: each line with its identifier apart', () => {
+  const D_ID = `${'d'.repeat(64)}i0`;
+  const allKinds = detail({
+    inscriptionIds: [INSCRIPTION],
+    runeNames: ['UNCOMMON•GOODS'],
+    catIds: [CAT_ID, D_ID],
+    cats: [{ id: CAT_ID, number: 1385 }, { id: D_ID, number: null }],
+    catSat: 42,
+    rareSat: { sat: '1234567', block: 73, rarity: 'uncommon' },
+  });
+
+  it('splits an inscription and an unnumbered cat into label, full id and short id; the other lines carry none', () => {
+    expect(coinAssetParts(allKinds).map(({ label, id, short }) => ({ label, id, short }))).toEqual([
+      { label: 'Inscription', id: INSCRIPTION, short: '6fb976ab…442799i0' },
+      { label: 'Rune UNCOMMON•GOODS, amount unknown', id: null, short: null },
+      { label: 'Cat\u00A0#1385', id: null, short: null },
+      { label: 'Cat', id: D_ID, short: 'dddddddd…ddddddi0' },
+      { label: 'Uncommon sat from block\u00A073', id: null, short: null },
+    ]);
+  });
+
+  it('carries the same href and title as coinAssetLines, which joins label and short with a space', () => {
+    const parts = coinAssetParts(allKinds);
+    const lines = coinAssetLines(allKinds);
+    expect(parts.map((p) => ({ text: p.short === null ? p.label : `${p.label} ${p.short}`, title: p.title, href: p.href }))).toEqual(lines);
+    expect(lines.map((l) => l.text)).toEqual([
+      'Inscription 6fb976ab…442799i0',
+      'Rune UNCOMMON•GOODS, amount unknown',
+      'Cat\u00A0#1385',
+      'Cat dddddddd…ddddddi0',
+      'Uncommon sat from block\u00A073',
+    ]);
+  });
+
+  it('reaches the wallet through /core and the sites through the main entry', () => {
+    expect([core.coinAssetParts, main.coinAssetParts]).toEqual([coinAssetParts, coinAssetParts]);
   });
 });
 

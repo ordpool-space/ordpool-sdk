@@ -157,15 +157,66 @@ export function defaultCoinLink(
   }
 }
 
-function catLine(cat: CatOnOutpoint, catSat: number | null, link: CoinLinkFor): CoinCardContentLine {
+/**
+ * One asset line in parts, so a surface can set the identifier apart from the
+ * words around it (FORM-CONCEPT: identifiers in monospace, labels in the text
+ * face). `coinAssetLines` joins the same parts into `text`.
+ */
+export interface CoinAssetPart {
+  /** The words: "Inscription", "Cat"; the whole line when it carries no identifier ("Cat #7", a rune, a rare sat). */
+  label: string;
+  /** The full inscription id the line shortens, or null for a line without one. */
+  id: string | null;
+  /** `id` as the line shows it (`shortenIdentifier`), or null with `id`. */
+  short: string | null;
+  href: string | null;
+  /** As `CoinCardContentLine.title`. */
+  title: string | null;
+}
+
+function idPart(label: string, id: string, href: string | null): CoinAssetPart {
+  return { label, id, short: shortenIdentifier(id), href, title: id };
+}
+
+function catPart(cat: CatOnOutpoint, catSat: number | null, link: CoinLinkFor): CoinAssetPart {
   if (cat.number !== null) {
-    return { text: `Cat${NBSP}#${cat.number}`, title: cat.id, href: link('cat', String(cat.number)) };
+    return { label: `Cat${NBSP}#${cat.number}`, id: null, short: null, href: link('cat', String(cat.number)), title: cat.id };
   }
-  return {
-    text: `Cat ${shortenIdentifier(cat.id)}`,
-    title: cat.id,
-    href: catSat !== null ? link('sat', String(catSat)) : link('inscription', cat.id),
-  };
+  return idPart('Cat', cat.id, catSat !== null ? link('sat', String(catSat)) : link('inscription', cat.id));
+}
+
+/**
+ * The asset lines of {@link coinAssetLines} in parts, same order and links:
+ * inscriptions, runes, cats, the rare sat.
+ */
+export function coinAssetParts(
+  assets: UtxoAssetDetail,
+  options: Pick<CoinCardOptions, 'runeEtchingTxid' | 'linkFor'> = {},
+): CoinAssetPart[] {
+  const link: CoinLinkFor = options.linkFor
+    ?? ((kind, ref) => defaultCoinLink(kind, ref, options.runeEtchingTxid));
+  const parts: CoinAssetPart[] = assets.inscriptionIds.map((id) => idPart('Inscription', id, link('inscription', id)));
+  for (const name of assets.runeNames) {
+    const balance = assets.runeBalances?.[name] ?? null;
+    const text = balance === null
+      ? `Rune ${name}, amount unknown`
+      : `Rune ${name} ${formatRunePile(balance)}`;
+    parts.push({ label: text, id: null, short: null, href: link('rune', name), title: text });
+  }
+  const cats = assets.cats.length > 0 ? assets.cats : assets.catIds.map((id) => ({ id, number: null }));
+  for (const cat of cats) parts.push(catPart(cat, assets.catSat, link));
+  if (assets.rareSat) {
+    const { rarity, sat, block } = assets.rareSat;
+    const kind = rarity.charAt(0).toUpperCase() + rarity.slice(1);
+    parts.push({
+      label: `${kind} sat from block${NBSP}${block}`,
+      id: null,
+      short: null,
+      href: link('sat', sat),
+      title: `${kind} sat${NBSP}${sat}${NBSP}from block${NBSP}${block}`,
+    });
+  }
+  return parts;
 }
 
 /** One line per named asset, in the order the notice names them: inscriptions, runes, cats, the rare sat. */
@@ -173,36 +224,11 @@ export function coinAssetLines(
   assets: UtxoAssetDetail,
   options: Pick<CoinCardOptions, 'runeEtchingTxid' | 'linkFor'> = {},
 ): CoinCardContentLine[] {
-  const link: CoinLinkFor = options.linkFor
-    ?? ((kind, ref) => defaultCoinLink(kind, ref, options.runeEtchingTxid));
-  const lines: CoinCardContentLine[] = assets.inscriptionIds.map((id) => ({
-    text: `Inscription ${shortenIdentifier(id)}`,
-    title: id,
-    href: link('inscription', id),
+  return coinAssetParts(assets, options).map((part) => ({
+    text: part.short === null ? part.label : `${part.label} ${part.short}`,
+    title: part.title,
+    href: part.href,
   }));
-  for (const name of assets.runeNames) {
-    const balance = assets.runeBalances?.[name] ?? null;
-    const text = balance === null
-      ? `Rune ${name}, amount unknown`
-      : `Rune ${name} ${formatRunePile(balance)}`;
-    lines.push({
-      text,
-      title: text,
-      href: link('rune', name),
-    });
-  }
-  const cats = assets.cats.length > 0 ? assets.cats : assets.catIds.map((id) => ({ id, number: null }));
-  for (const cat of cats) lines.push(catLine(cat, assets.catSat, link));
-  if (assets.rareSat) {
-    const { rarity, sat, block } = assets.rareSat;
-    const kind = rarity.charAt(0).toUpperCase() + rarity.slice(1);
-    lines.push({
-      text: `${kind} sat from block${NBSP}${block}`,
-      title: `${kind} sat${NBSP}${sat}${NBSP}from block${NBSP}${block}`,
-      href: link('sat', sat),
-    });
-  }
-  return lines;
 }
 
 function contentLinesOf(candidate: CoinCardCandidate, options: CoinCardOptions): CoinCardContentLine[] {
