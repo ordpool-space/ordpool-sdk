@@ -106,6 +106,7 @@ exports.seedListedCat = seedListedCat;
 exports.seedDirtyCoin = seedDirtyCoin;
 const node_child_process_1 = require("node:child_process");
 const e2e_timeout_1 = require("../e2e-timeout");
+const electrs_synced_1 = require("./electrs-synced");
 const regtest_wallet_1 = require("../regtest-wallet");
 const stack_ports_1 = require("../stack-ports");
 const node_crypto_1 = require("node:crypto");
@@ -244,23 +245,24 @@ function mineBlockWithRawTxs(rawTxHexes) {
     rpc('generateblock', address, JSON.stringify(rawTxHexes));
     return Number(rpc('getblockcount'));
 }
-/** Wait until electrs has indexed up to (at least) the given height. */
+/**
+ * Wait until electrs serves the block at `targetHeight`: the height and that
+ * block's transactions (`waitForElectrsBlock` says why the height alone is
+ * not enough). Address history comes later still; `waitForUtxoMatching`
+ * waits for that.
+ */
 async function waitForElectrsSync(targetHeight) {
-    const timeoutMs = (0, e2e_timeout_1.e2eTimeoutMs)();
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-        const tipText = await fetch(`${exports.ELECTRS_URL}/blocks/tip/height`).then(r => r.text()).catch(() => '0');
-        if (Number(tipText) >= targetHeight)
-            return;
-        await new Promise(r => setTimeout(r, 200));
-    }
-    throw new Error(`electrs didn't reach height ${targetHeight} within ${timeoutMs}ms`);
+    await (0, electrs_synced_1.waitForElectrsBlock)({
+        electrsUrl: exports.ELECTRS_URL,
+        height: targetHeight,
+        blockHash: rpc('getblockhash', String(targetHeight)),
+        timeoutMs: (0, e2e_timeout_1.e2eTimeoutMs)(),
+    });
 }
 /**
  * Wait for a UTXO matching `predicate` to appear at `address`.
- * `waitForElectrsSync` only guarantees the block tip is at the
- * target height — electrs still needs additional time to index
- * that block's transactions into per-address UTXO sets. Any
+ * `waitForElectrsSync` guarantees the block and its transactions;
+ * electrs indexes them into per-address UTXO sets only after that. Any
  * spec that calls `getUtxos(addr)` immediately after
  * `mineBlocks(1)` + `waitForElectrsSync(tip)` is racing the
  * address-history pass.
@@ -377,17 +379,12 @@ async function getTxStatus(txid) {
  * Wait until electrs has CONFIRMED `txid` — i.e. the per-tx status
  * endpoint returns `confirmed: true` AND a non-empty `block_hash`.
  *
- * Why this exists separately from `waitForElectrsSync`:
- * `waitForElectrsSync` only checks the chain-tip height endpoint
- * (`/blocks/tip/height`). electrs serves that endpoint the moment
- * it sees the new block header, but the per-tx status (`/tx/:id/
- * status`) needs an extra pass to map the tx into its containing
- * block. That gap is hundreds of ms to a few seconds on a cold
- * runner. Without this helper a mint roundtrip's subsequent
- * `getTx(txid)` call intermittently returns `block_hash: undefined`
- * (iter 114 — `block_hash=undefined` race, observed flaking on
- * xverse-mint, leather-mint, and any other mint spec that
- * inspects the confirmation status).
+ * It waits for one transaction by id, without the caller knowing
+ * which block it landed in. `waitForElectrsSync` waits for a block
+ * by height; a spec that has the txid rather than the height uses
+ * this. Without such a wait a mint roundtrip's `getTx(txid)` call
+ * intermittently returned `block_hash: undefined` (observed on
+ * xverse-mint and leather-mint).
  *
  * Polls every 200ms by default. Returns the EsploraTx once the
  * confirmation is observable; throws if the deadline is reached.

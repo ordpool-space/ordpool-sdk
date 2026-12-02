@@ -93,12 +93,10 @@ if [ "$($RPC -rpcwallet="$WALLET" getbalance | tr -d '.0')" = "" ]; then
   exit 1
 fi
 
-# --- wait for electrs to catch up to bitcoind's tip ---
+# --- wait for electrs to serve bitcoind's tip block, header and transactions ---
 TIP=$($RPC getblockcount)
-for _ in $(seq 1 30); do
-  if [ "$(curl -s "http://localhost:${E2E_ELECTRS_HOST_PORT}/blocks/tip/height" || echo 0)" -ge "$TIP" ]; then break; fi
-  sleep 1
-done
+. "$(dirname "$0")/electrs-tip.sh"
+wait_for_electrs_tip "http://localhost:${E2E_ELECTRS_HOST_PORT}" "$TIP" "$($RPC getblockhash "$TIP")"
 
 # --- emit the credentials and the slot as JSON ---
 BALANCE=$($RPC -rpcwallet="$WALLET" getbalance)

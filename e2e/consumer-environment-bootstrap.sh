@@ -173,12 +173,10 @@ if [ "$($RPC -rpcwallet="$WALLET" getbalance | tr -d '.0')" = "" ]; then
   exit 1
 fi
 
-# --- wait for electrs to catch up to bitcoind's tip ---
+# --- wait for electrs to serve bitcoind's tip block, header and transactions ---
 TIP=$($RPC getblockcount)
-for _ in $(seq 1 30); do
-  if [ "$(curl -s "${ELECTRS_HTTP_URL}/blocks/tip/height" || echo 0)" -ge "$TIP" ]; then break; fi
-  sleep 1
-done
+. "$HERE/electrs-tip.sh"
+wait_for_electrs_tip "${ELECTRS_HTTP_URL}" "$TIP" "$($RPC getblockhash "$TIP")"
 
 # --- wait for mariadb to serve both consumer users over TCP ---
 # Logging in as each consumer user over 127.0.0.1 proves the init scripts ran
