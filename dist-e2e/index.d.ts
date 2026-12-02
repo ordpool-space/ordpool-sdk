@@ -30,6 +30,7 @@ export * from './playwright/radix-checkbox';
 export * from './playwright/cat21wallet-sign-popup';
 export * from './regtest/dirty-coin-placement';
 export * from './regtest/regtest-helpers';
+export * from './regtest/electrs-synced';
 export * from './regtest/ordpool-prices-fixture';
 export * from './stack';
 export * from './stack-slots';

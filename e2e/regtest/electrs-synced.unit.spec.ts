@@ -4,8 +4,11 @@
  * Faked:  electrs, as a FetchLike answering by URL in the order ordpool-electrs
  *         Indexer::update serves them (header first, then the block's transactions)
  * Proves: the wait returns only once the block's txids answer 200, not when the
- *         height alone stands; a timeout names what was missing last
+ *         height alone stands; a timeout names what was missing last; the compiled
+ *         ordpool-sdk/e2e barrel exports it with explicit parameters
  */
+import * as path from 'node:path';
+
 import { FetchLike, waitForElectrsBlock } from './electrs-synced';
 
 const URL_BASE = 'http://electrs.test';
@@ -67,5 +70,21 @@ describe('waitForElectrsBlock', () => {
       electrsUrl: URL_BASE, height: 1, blockHash: HASH, timeoutMs: 0, pollMs: 1, fetchFn,
     }).then(() => null, (e: Error) => e.message);
     expect(err).toBe(`electrs didn't serve block 1 (${HASH}) within 0ms; last: connect ECONNREFUSED 127.0.0.1:3002`);
+  });
+});
+
+describe('waitForElectrsBlock through the ordpool-sdk/e2e barrel', () => {
+  it('is exported compiled and runs with the caller\'s own electrs URL', async () => {
+    // The compiled barrel is what a consumer imports (cat21-wallet's chain harness).
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const barrel = require(path.resolve(__dirname, '../../dist-e2e/index.js')) as { waitForElectrsBlock: typeof waitForElectrsBlock };
+    const { fetchFn, asked } = electrs(105, 1);
+    const target = { electrsUrl: URL_BASE, height: 105, blockHash: HASH, pollMs: 1, fetchFn };
+    const err = await barrel.waitForElectrsBlock({ ...target, timeoutMs: 0 }).then(() => null, (e: Error) => e.message);
+    await barrel.waitForElectrsBlock({ ...target, timeoutMs: 5_000 });
+    expect([err, asked]).toEqual([
+      `electrs didn't serve block 105 (${HASH}) within 0ms; last: GET /block/${HASH}/txids -> HTTP 404`,
+      ['/blocks/tip/height', `/block/${HASH}/txids`, '/blocks/tip/height', `/block/${HASH}/txids`],
+    ]);
   });
 });
