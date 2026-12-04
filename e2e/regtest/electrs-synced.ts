@@ -37,8 +37,14 @@ export async function waitForElectrsBlock(target: ElectrsBlockTarget): Promise<v
   let lastFailure = 'no answer yet';
   for (;;) {
     try {
-      const tipText = await (await fetchFn(`${target.electrsUrl}/blocks/tip/height`)).text();
-      if (Number(tipText) < target.height) {
+      const tip = await fetchFn(`${target.electrsUrl}/blocks/tip/height`);
+      const tipText = await tip.text();
+      const tipHeight = Number(tipText);
+      // Only an ok answer holding a number is a height; an error body or an
+      // empty one is Number NaN, and NaN compares false against any height.
+      if (!tip.ok) {
+        lastFailure = `GET /blocks/tip/height -> HTTP ${tip.status}`;
+      } else if (tipText.trim() === '' || !Number.isFinite(tipHeight) || tipHeight < target.height) {
         lastFailure = `tip height ${tipText}`;
       } else {
         const txids = await fetchFn(`${target.electrsUrl}/block/${target.blockHash}/txids`);

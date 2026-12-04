@@ -73,6 +73,36 @@ describe('waitForElectrsBlock', () => {
   });
 });
 
+describe('waitForElectrsBlock: a tip answer that is not a height', () => {
+  /** electrs whose tip endpoint answers `tip`, while the block's txids already answer 200. */
+  const tipAnswer = (tip: { ok: boolean; status: number; body: string }): { fetchFn: FetchLike; asked: string[] } => {
+    const asked: string[] = [];
+    const fetchFn: FetchLike = async (url) => {
+      asked.push(url.slice(URL_BASE.length));
+      return url.endsWith('/blocks/tip/height')
+        ? { ok: tip.ok, status: tip.status, text: async () => tip.body }
+        : { ok: true, status: 200, text: async () => '[]' };
+    };
+    return { fetchFn, asked };
+  };
+
+  it.each([
+    ['HTTP 500 with an error body', { ok: false, status: 500, body: 'Internal Server Error' }, 'GET /blocks/tip/height -> HTTP 500'],
+    ['HTTP 404', { ok: false, status: 404, body: 'Not Found' }, 'GET /blocks/tip/height -> HTTP 404'],
+    ['200 with a body that is no number', { ok: true, status: 200, body: 'starting' }, 'tip height starting'],
+    ['200 with an empty body', { ok: true, status: 200, body: '' }, 'tip height '],
+  ])('%s keeps waiting, never asks for the block, and the timeout names the tip', async (_name, tip, last) => {
+    const { fetchFn, asked } = tipAnswer(tip);
+    const err = await waitForElectrsBlock({
+      electrsUrl: URL_BASE, height: 105, blockHash: HASH, timeoutMs: 20, pollMs: 1, fetchFn,
+    }).then(() => null, (e: Error) => e.message);
+    expect([err, [...new Set(asked)]]).toEqual([
+      `electrs didn't serve block 105 (${HASH}) within 20ms; last: ${last}`,
+      ['/blocks/tip/height'],
+    ]);
+  });
+});
+
 describe('waitForElectrsBlock through the ordpool-sdk/e2e barrel', () => {
   it('is exported compiled and runs with the caller\'s own electrs URL', async () => {
     // The compiled barrel is what a consumer imports (cat21-wallet's chain harness).
