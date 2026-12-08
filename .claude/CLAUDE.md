@@ -17,9 +17,11 @@ file is what is local to the SDK.
 |---|---|---|---|
 | `ordpool-sdk` | `src/index.ts` | `dist/index.js` + `dist/index.d.ts` | cat21.space, cubes, ordpool frontends |
 | `ordpool-sdk/core` | `src/core.ts` | `dist/core.js` + `dist/core.d.ts` | cat21-wallet |
-| `/cat21-validation`, `/cat21-session`, `/network` | per-domain barrels | `dist/**` ESM + `dist-cjs/**` behind `require` | cat21-indexer's backend, any server |
+| `/cat21-validation`, `/cat21-session`, `/network`, `/funding-view`, `/testing` | per-domain barrels | `dist/**` ESM + `dist-cjs/**` behind `require` | cat21-indexer's backend, any server, CommonJS test runners |
+| `/cat21-fee`, `/cat21-protocol`, `/cat21-script`, `/cat21-share`, `/family`, `/format`, `/inscribe-fee`, `/inscribe-validation`, `/rune` | per-domain barrels | `dist/**` ESM only | bundler consumers |
+| `/e2e`, `/e2e/stack` | `e2e/` barrels | committed `dist-e2e/**` | consumers' Playwright suites |
 
-One build (`tsconfig.lib.json`, `src/**/*.ts`); the barrels alone decide what each entry exposes, so a compiled file that is not re-exported is unreachable there.
+One ESM build (`tsconfig.lib.json`, `src/**/*.ts`), plus a CommonJS emit for the `require` subpaths (`tsconfig.server-cjs.json`) and the committed `dist-e2e/` (`tsconfig.e2e.json`). The `exports` map in `package.json` is the full list. The barrels alone decide what each entry exposes, so a compiled file that is not re-exported is unreachable there.
 
 ```ts
 import { Cat21Service, buildCat21TransferPsbt } from 'ordpool-sdk';   // bundler
@@ -35,15 +37,15 @@ flows.
 
 ## RULE: `/core` is not a server entry
 
-- `/core` reaches the wallet connectors, so it drags `sats-connect`, axios, base58-js, bowser, roughly 955 kB bundled. `sats-connect` is a PEER dep, so a backend that never installs it fails to RESOLVE, and the error names sats-connect rather than the mistake.
-- Server-facing code takes `/cat21-validation`, `/cat21-session` or `/network`. Those carry no connector graph (a spec walks the BUILT graph and reds if one creeps in) and ship a CommonJS emit behind their `require` condition, because a jest CJS runtime with `node_modules` untransformed cannot load ESM even where Node can.
+- `/core` reaches the wallet connectors, so it drags `sats-connect`, axios, base58-js and bowser. `sats-connect` is a PEER dep, so a backend that never installs it fails to RESOLVE, and the error names sats-connect rather than the mistake.
+- Server-facing code takes `/cat21-validation`, `/cat21-session` or `/network` (`/funding-view` and `/testing` follow the same pattern for test runners). Those carry no connector graph (a spec walks the BUILT graph and reds if one creeps in) and ship a CommonJS emit behind their `require` condition, because a jest CJS runtime with `node_modules` untransformed cannot load ESM even where Node can.
 - Never widen those barrels with anything reaching `src/wallet/`'s connectors. `verifyBip322Signature` lives under `src/wallet/` and is fine: it imports only `@scure` and `@noble`.
 
 ## RULE: ESM, and every relative specifier carries an explicit `.js`
 
 - tsc does not rewrite specifiers, so an extensionless `./foo` stays `./foo` in the emit and Node rejects it. A new import without the extension breaks Node resolution while every test still passes.
 - A CommonJS consumer is fine and this trap must not be re-derived: Node 22.12+ requires ESM with no top-level await, this package has none, `cat21-indexer`'s backend declares `node >= 24`. Verified by requiring `/core` and `/inscribe-fee` from a package with no `type` field.
-- A whole-package CommonJS build was measured and reverted: cat21.space 1.38 MB to 1.91 MB, cubes 1.46 to 1.86, and ordpool's production build hard-failed its budget. ESM returns all three.
+- Never build the whole package as CommonJS: it grows every frontend bundle and breaks ordpool's production budget. The CommonJS emit covers only the `require` subpaths.
 
 ## RULE: `signingMap` is banned, every Bitcoin operation ships as a typed triple
 
@@ -66,7 +68,7 @@ unreachable for the same reason. Adding an operation
 means builder, sibling signer method, orchestrator, then per-signer specs
 pinning the wire-tx bytes plus an orchestrator spec for build to broadcast.
 
-Why: a caller could pass an array missing an input index, the wallet signed what was listed, auto-finalizing wallets emitted a partially-finalized PSBT, and broadcast failed at electrs with `mandatory-script-verify-flag-failed` AFTER the user clicked Sign.
+Why: a caller-supplied signing list can omit an input; the wallet signs only what is listed, an auto-finalizing wallet emits a partially finalized PSBT, and broadcast fails at electrs with `mandatory-script-verify-flag-failed` AFTER the user clicked Sign.
 
 ## RULE: An inscribe sends its commit and reveal only as a validated pair
 
@@ -102,8 +104,8 @@ Code: `cat21-mint/cat21-mint.helper.ts`, `cat21-transfer/cat21-transfer.helper.t
 - A set target must clear the recipient's dust floor (the builder throws). PRESERVE is exempt, so a sub-dust cat can be preserved for a later grow.
 - GROW rescues a sub-dust cat mined out-of-band (direct-to-miner, bypassing relay's dust rule) and lets a cold wallet self-provision. Bitcoin has no dust rule on INPUTS, only on relayed outputs.
 - SHRINK self-funds the fee from the cat's own surplus, so funding may be empty when `catUtxo.value - target >= fee`. Structural parity with `ord wallet send --postage`; a byte-compare is a follow-up.
-- ord's `wallet send` preserves up to `MAX_POSTAGE` 20,000 and trims larger ones to `TARGET_POSTAGE` 10,000, erroring `NotEnoughCardinalUtxos` on a normal send (`cat21-ord/src/wallet/transaction_builder.rs`, `Target::Postage`, `strip_excess_postage`). We preserve above 20k too, which is stricter.
-- Not done: thread `targetPostageSats` through `Cat21TransferOrchestrator` and its coin selection so cat21.space's UI can offer grow/shrink.
+- ord's `wallet send` preserves up to `MAX_POSTAGE` 20,000 and trims larger ones to `TARGET_POSTAGE` 10,000, erroring `NotEnoughCardinalUtxos` on a normal send (`cat21-ord/src/wallet/transaction_builder.rs`, `Target::Postage`, `strip_value`; `TARGET_POSTAGE` in `cat21-ord/src/lib.rs`). We preserve above 20k too, which is stricter.
+- `Cat21TransferOrchestrator` takes `targetPostageSats` (setter on the snapshot) and passes it to the build. Not done: cat21.space's UI offers no grow/shrink control.
 
 ## RULE: Adopt ord's coin selection, do not invent one
 
@@ -111,15 +113,15 @@ Code: `cat21-mint/cat21-mint.helper.ts`, `cat21-transfer/cat21-transfer.helper.t
 - Transfer and create-offer auto-pick the SMALLEST covering UTXO. `pickLargestFundingUtxoThatCovers` is an opt-in preserve-largest-balance strategy.
 - Fee estimation in production stays `computePsbtVsize` (accurate per input type). ord's taproot-only model is for the byte-parity proofs, not a blanket change for non-taproot wallets.
 - Byte-parity proven against live ord except `nLockTime=21` and the change address: `e2e/regtest/transfer-ord-parity.spec.ts` (vs `ord wallet send --dry-run --postage <target>`, same inputs, sequences, output 0 and the exact change value) and `e2e/regtest/inscribe-ord-parity-roundtrip.spec.ts` (vs `ord wallet inscribe`, plain and metaprotocol, and stock ord blesses our inscription).
-- Not applicable: mint has no ord equivalent (`findAutoPickCandidate` selects for content-safety, not value); offer create uses Core's `fundrawtransaction`, so it keeps a structural test.
+- Not applicable: mint has no ord equivalent (`selectFunding` in `cat21-core/select-funding.ts` selects for content-safety, not value); offer create uses Core's `fundrawtransaction`, so it keeps a structural test.
 - Remaining: wire the multi-input `selectOrdParityFunding` for the rare case where no single UTXO covers.
 
 ## RULE: CAT-21 mint sequence is per-wallet
 
 | Wallet | Sequence | RBF |
 |---|---|---|
-| `cat21wallet` | `0xfffffffd` | YES. Our wallet preserves `nLockTime=21` on any replacement (its HARD RULE #1, `CAT21_MINT_INPUT_SEQUENCE`), so a fee bump is safe and useful. |
-| everyone else | `0xfffffffe` | NO. A third-party "accelerate" UI rebuilds the tx without `nLockTime=21`, so the replacement is not a mint and no cat is ever produced. |
+| `cat21wallet` | `0xfffffffd` (`CAT21_WALLET_INPUT_SEQUENCE`) | YES. Our wallet preserves `nLockTime=21` on any replacement (cat21-wallet HARD RULE #1), so a fee bump is safe and useful. |
+| everyone else | `0xfffffffe` (`CAT21_OTHER_WALLET_MINT_INPUT_SEQUENCE`) | NO. A third-party "accelerate" UI rebuilds the tx without `nLockTime=21`, so the replacement is not a mint and no cat is ever produced. |
 
 - Anchored at PSBT-build time, not signer time: the sequence is part of the bytes the wallet signs over.
 - `21` is data, not a time-lock. Block 21 was mined in 2009, so `0xfffffffe` and `0xffffffff` mint identically. We pin `0xfffffffe` because it is the only non-RBF value that is behaviourally well-formed.
@@ -156,25 +158,25 @@ Ref: `/Work/ordpool/WALLETS.md` holds the definitions, iteration ladder and boot
 
 ## RULE: CI is the test, no manual smoke
 
-- The maintainer will not install wallets and fund them with real BTC per release. CI runs the whole flow against regtest (`e2e/docker-compose.regtest.yml`: bitcoind + electrs, headed Chromium with the real `.crx` under xvfb).
+- The maintainer will not install wallets and fund them with real BTC per release. CI runs the whole flow against regtest (`e2e/docker-compose.regtest.yml`: bitcoind, electrs, cat21-ord, stock ord and the ordpool backend; headed Chromium with the real `.crx` under xvfb).
 - CI is a verification tool, not a release gate. Pipeline B evidence shapes documentation and skip-comments; it does not decide what ships in the public API.
 
 ## RULE: Rebuild and commit `dist-e2e/` when its source changes
 
 - `dist/` is gitignored and built by the `prepare` hook from the pinned sha at consumer-install time. A normal source change has no build step: edit `src/`, `npm test`, commit, push to `main`.
 - `dist-e2e/` IS committed, because its barrel imports the Playwright onboarding helpers and `@playwright/test` is an OPTIONAL peer dep, so a prepare-time build would fail for consumers without Playwright. Change anything the `/e2e` barrel emits, run `npm run build:e2e`, commit the regenerated output in the SAME commit. CI runs the build plus `git diff --exit-code dist-e2e/`.
-- Shipping to a consumer: bump the sha, run `npm install --package-lock-only ordpool-sdk@github:ordpool-space/ordpool-sdk#<sha>`, commit `package.json` and `package-lock.json` together. CI caches by lockfile hash, so a stale lockfile masks the bump.
+- Shipping to a consumer: pin the FULL 40-character sha, change it and any `@scure/btc-signer` peer range in the same commit, re-resolve (`npm install --package-lock-only ordpool-sdk@github:ordpool-space/ordpool-sdk#<full-sha>`, or the pnpm equivalent in cat21-wallet), verify with `npm ls`, commit `package.json` and the lockfile together. CI caches by lockfile hash, so a stale lockfile masks the bump. Root rule: "Pinning a sha pins neither what it runs against nor, sometimes, itself".
 
 ## RULE: There is NO staleness guard for a linked consumer
 
 - cat21-wallet imports the COMPILED bytes. Editing SDK source without rebuilding makes a linked wallet run stale bytes, silently, and nothing catches it.
 - A sha-pinned consumer cannot hit this (`prepare` builds from that sha). It bites `npm link` development. The whole mitigation is `npm run build:main` between iterations.
-- Do not write a guard into this file that does not exist. This section once described `apps/extension/scripts/check-sdk-fresh.cjs` and a `pnpm sdk:watch`; neither has ever existed. A doc inventing a safety net is worse than one admitting the gap.
+- Do not write a guard into this file that does not exist. A doc inventing a safety net is worse than one admitting the gap.
 
 ## RULE: A spec never asserts against the constant the code under test builds from
 
 - `CAT21_POSTAGE_SATS` stays a hardcoded `546` in assertions. The SDK builds that output from its own constant, so importing it compares the value against itself and a postage change leaves the specs green.
-- A value the spec merely USES (a path, a URL, a fixture input) should be one imported constant: `TEST_MNEMONIC` / `TEST_PASSWORD` (`e2e/playwright/wallet-test-vectors.ts`), `RESULTS_DIR` (must equal `outputDir` in `playwright.config.ts`), `HARNESS_URL`, and `EXT_PATH` via a `requireUnpackedExtension(wallet)` helper.
+- A value the spec merely USES (a path, a URL, a fixture input) should be one imported constant: `TEST_MNEMONIC` and `PASSWORD_BY_WALLET` (`e2e/playwright/wallet-test-vectors.ts`), `HARNESS_URL` (`e2e/regtest/regtest-helpers.ts`). Open: `RESULTS_DIR` (must equal `outputDir` in `e2e/playwright/playwright.config.ts`) and `EXT_PATH` are still declared per spec; extract them into a shared helper.
 - A shared constant owned by a TEST module is not the thing this forbids; the helper is not the code under test.
 - The Leather-family password split is deliberate: leather and cat21wallet need the strong one for a zxcvbn meter.
 
@@ -203,8 +205,8 @@ shorthand the org uses. Never copy parser code into the SDK.
 - Pure functions preferred; compose side effects at the entry point.
 - One directory per domain area under `src/`, service-named files where a module is a service (`wallet.service.ts`, `wallet.service.helper.ts`, `utxo-content-scanner.service.ts`), and specs co-located beside the code they test.
 - `src/index.ts` is the single export point for the main entry. Anything not re-exported is internal.
-- Tests: jest in `node` and `jsdom`, real mainnet responses over synthetic fixtures, exact assertions (`toBe(9925)`, not `toBeGreaterThan(0)`).
-- Two wallet pipelines: A pins OUR adapter against a mocked wallet API (`src/wallet/signers/*.signer.ts`, `*.signer.angular.spec.ts`, `src/wallet/connectors/`, runs in `npm test`); B pins the REAL wallet's contract using the published `.crx` headed under xvfb (`e2e/playwright/specs/<wallet>-*.spec.ts`, CI only, never on a dev machine). Playwright rules: `~/Work/ordpool/E2E_BEST_PRACTICES.md`.
+- Tests: jest in `node` and `jsdom`. Regtest first; where regtest cannot produce the data, a captured real response with source and date, never a synthetic fixture. Exact assertions (`toBe(9925)`, not `toBeGreaterThan(0)`).
+- Two wallet pipelines: A pins OUR adapter against a mocked wallet API (`src/wallet/signers/*.signer.ts`, `*.signer.browser.spec.ts`, `src/wallet/connectors/`, runs in `npm test`); B pins the REAL wallet's contract using the published `.crx` headed under xvfb (`e2e/playwright/specs/<wallet>-*.spec.ts`, CI only, never on a dev machine). Playwright rules: `~/Work/ordpool/E2E_BEST_PRACTICES.md`.
 
 ## Commands
 
