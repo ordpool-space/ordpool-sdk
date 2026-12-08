@@ -11,7 +11,7 @@
  *
  * Three responsibilities:
  *
- *   1. /api/v1/fees/recommended  → static low-fee body.
+ *   1. /api/v1/fees/precise and /api/v1/fees/recommended → static low-fee body.
  *      /api/v1/prices            → BTC exchange rates, the captured answer
  *                                  of our own endpoint (ordpoolPricesFixture),
  *                                  so a fiat column renders on regtest.
@@ -52,7 +52,7 @@ const ELECTRS_URL = process.env.ELECTRS_URL ?? stackUrl('electrs');
 // StateService.recommendedFees$ is fed by mempool's WebSocket
 // pipeline, not by the SDK's REST poll. The cat21-indexer workflow
 // leaves WS_ENABLED unset — its fee picker reads
-// SDK.recommendedFees$ which polls /api/v1/fees/recommended directly,
+// SDK.recommendedFees$ which polls /api/v1/fees/precise directly,
 // so it doesn't need a fake WS at all.
 const WS_ENABLED = process.env.WS_ENABLED === '1';
 
@@ -215,7 +215,9 @@ const server = http.createServer((req, res) => {
     res.end('ok');
     return;
   }
-  if (req.method === 'GET' && pathname === '/api/v1/fees/recommended') {
+  // Both fee routes the mempool backend has: `/precise` is what the SDK's
+  // recommendedFees$ polls, `/recommended` is what third-party callers use.
+  if (req.method === 'GET' && (pathname === '/api/v1/fees/precise' || pathname === '/api/v1/fees/recommended')) {
     jsonResponse(res, JSON.stringify(currentFees));
     return;
   }

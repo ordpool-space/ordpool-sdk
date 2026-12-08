@@ -67,6 +67,7 @@ export * from './cat21-mint/utxo-content.types.js';
 // that need them are separate repos.
 export * from './cat21-mint/utxo-content.fixtures.js';
 export * from './cat21-mint/recommended-fees.fixtures.js';
+export * from './cat21-mint/precise-fees.fixtures.js';
 export * from './cat21-mint/rune-etching.js';
 export * from './cat21-mint/rune-amount.js';
 export * from './cat21-mint/recommended-funding.helper.js';
@@ -91,6 +92,7 @@ export * from './wallet/wallet-identity.js';
 export * from './cat21-fee/funding-recommendation.service.js';
 export * from './cat21-fee/ledger-labels.js';
 export * from './cat21-fee/fee-tier-labels.js';
+export * from './cat21-fee/fee-rate-display.js';
 export * from './cat21-fee/cost-line-labels.js';
 export * from './cat21-fee/proceeds-ledger.js';
 export * from './cat21-fee/fee-sats.js';

@@ -113,8 +113,9 @@ export interface PendingMint {
 }
 
 /**
- * Shape of the mempool-framework `/api/v1/fees/recommended` response
- * (api.ordpool.space proxies/serves it). Five tiers in sat/vB —
+ * Shape of the mempool-framework `/api/v1/fees/precise` response
+ * (api.ordpool.space serves it; `/api/v1/fees/recommended` has the same
+ * shape with every tier rounded up to a whole sat/vB). Five tiers in sat/vB —
  * fastest within ~10 minutes, halfHour, hour, economy, and the
  * mempool minimum that would be accepted at all. The fee picker in
  * both consumers renders the three middle tiers as quick-pick

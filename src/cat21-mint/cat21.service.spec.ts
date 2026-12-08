@@ -320,7 +320,7 @@ describe('Cat21Service.recommendedFees$', () => {
     ...overrides,
   });
 
-  it('hits /api/v1/fees/recommended on the configured mempoolApiUrl and emits the full tier set', async () => {
+  it('hits /api/v1/fees/precise on the configured mempoolApiUrl and emits the full tier set', async () => {
     const { service, fetchMock } = buildService();
     fetchMock.mockResolvedValue(jsonOk(fees()));
 
@@ -328,7 +328,7 @@ describe('Cat21Service.recommendedFees$', () => {
     await jest.advanceTimersByTimeAsync(0);
     const value = await promise;
 
-    expect(calledUrls(fetchMock)).toContain(`${mempoolApiUrl}/api/v1/fees/recommended`);
+    expect(calledUrls(fetchMock)).toContain(`${mempoolApiUrl}/api/v1/fees/precise`);
     expect(value).toEqual({
       fastestFee: 12,
       halfHourFee: 8,
@@ -336,6 +336,17 @@ describe('Cat21Service.recommendedFees$', () => {
       economyFee: 2,
       minimumFee: 1,
     });
+  });
+
+  it('rounds each precise tier to the two decimals every family page shows', async () => {
+    const { service, fetchMock } = buildService();
+    // api.ordpool.space/api/v1/fees/precise, 2026-12-08T14:13:21Z
+    fetchMock.mockResolvedValue(jsonOk({ fastestFee: 3.012, halfHourFee: 1.812, hourFee: 0.861, economyFee: 0.2, minimumFee: 0.1 }));
+
+    const promise = firstValueFrom(service.recommendedFees$);
+    await jest.advanceTimersByTimeAsync(0);
+
+    expect(await promise).toEqual({ fastestFee: 3.01, halfHourFee: 1.81, hourFee: 0.86, economyFee: 0.2, minimumFee: 0.1 });
   });
 
   it('re-polls every 30 seconds and emits each fresh response (fee rates change while user lingers on the form)', async () => {

@@ -6,6 +6,10 @@ import { RecommendedFees } from './cat21.service.types.js';
  * the endpoint actually answered at one moment, so the numbers do not drift
  * and do not need to.
  *
+ * This is the endpoint third-party wallets call on mempool.space (Leather,
+ * Wizz). `Cat21Service.recommendedFees$` polls `/api/v1/fees/precise`, whose
+ * stand-in is `preciseFeesFixture`.
+ *
  * Exists so no consumer hand-writes a body to stand in for this endpoint. A
  * hand-written body is an assumption about a contract, and an assumption
  * written by whoever also wrote the consuming code agrees with that code while

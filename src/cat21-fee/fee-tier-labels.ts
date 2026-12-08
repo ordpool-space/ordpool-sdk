@@ -8,7 +8,7 @@ export interface FeeTierLabel {
 
 /**
  * The fee strip's tiers, slowest first, as every page shows them. Each label
- * names the mempool recommendation (`/api/v1/fees/recommended`) under `key`.
+ * names the mempool recommendation (`/api/v1/fees/precise`) under `key`.
  * `minimumFee` has no tier: it is the floor a typed rate is checked against.
  */
 export const FEE_TIER_LABELS: readonly FeeTierLabel[] = [

@@ -200,7 +200,7 @@ to `${E2E_PREFIX:-ordpool-e2e}-ordpool-backend`.
 
 ### `regtest/fees-electrs-stub.mjs` is not an ord
 
-The stub on `E2E_FEES_STUB_PORT` (slot 0: 8998) serves fees (`/api/v1/fees/recommended`, `/admin/fees`,
+The stub on `E2E_FEES_STUB_PORT` (slot 0: 8998) serves fees (`/api/v1/fees/precise` and `/api/v1/fees/recommended`, `/admin/fees`,
 `/admin/fees/reset`, and the mempool WebSocket on `/api/v1/ws` with
 `WS_ENABLED=1`), BTC exchange rates (`/api/v1/prices`, by default the captured
 answer of `api.ordpool.space`, `ordpoolPricesFixture()` from `ordpool-sdk/e2e`;

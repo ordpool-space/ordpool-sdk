@@ -1,0 +1,29 @@
+import { describe, expect, it } from '@jest/globals';
+
+import { roundFeeRate, roundRecommendedFees } from './fee-rate-display.js';
+
+describe('roundFeeRate', () => {
+  it('keeps at most two decimals, rounding half up', () => {
+    expect(roundFeeRate(2.793)).toBe(2.79);
+    expect(roundFeeRate(2.795)).toBe(2.8);
+    expect(roundFeeRate(0.698)).toBe(0.7);
+    expect(roundFeeRate(0.2)).toBe(0.2);
+    expect(roundFeeRate(3)).toBe(3);
+  });
+
+  it('rounds 1.005 up, where binary rate * 100 would round it down', () => {
+    expect(roundFeeRate(1.005)).toBe(1.01);
+  });
+
+  it('keeps the 0.1 sat/vB min relay fee exact', () => {
+    expect(roundFeeRate(0.1)).toBe(0.1);
+  });
+});
+
+describe('roundRecommendedFees', () => {
+  it('rounds every tier of a captured /api/v1/fees/precise answer', () => {
+    // api.ordpool.space/api/v1/fees/precise, 2026-12-08T14:13:21Z
+    expect(roundRecommendedFees({ fastestFee: 3.012, halfHourFee: 1.812, hourFee: 0.861, economyFee: 0.2, minimumFee: 0.1 }))
+      .toEqual({ fastestFee: 3.01, halfHourFee: 1.81, hourFee: 0.86, economyFee: 0.2, minimumFee: 0.1 });
+  });
+});

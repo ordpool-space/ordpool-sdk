@@ -22,6 +22,7 @@ import {
 import { Network, toScureNetwork } from '../network.js';
 import { findSignerOrThrow } from '../wallet/signers/index.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
+import { roundRecommendedFees } from '../cat21-fee/fee-rate-display.js';
 import { Cat21SdkConfig } from './cat21-sdk-config.js';
 import { fetchJson, fetchText, postText } from './http-fetch.helper.js';
 import {
@@ -54,6 +55,13 @@ const PENDING_MINTS_POLL_MS = 30_000;
  * How often `recommendedFees$` polls the mempool fees endpoint. Same
  * 30s cadence — the user picks a fee once per mint, the value only
  * needs to be reasonably fresh.
+ *
+ * The endpoint is `/api/v1/fees/precise`, the same numbers mempool's
+ * websocket pushes to ordpool.space's fee bar (`getPreciseRecommendedFee`).
+ * `/api/v1/fees/recommended` rounds every tier up to a whole sat/vB with a
+ * floor of 1, so a page on it shows "1 1 1 3" where ordpool.space shows
+ * "0.2 0.68 1.44 2.72" for the same mempool. Each tier then goes through
+ * `roundFeeRate`, the family's two-decimal display rule.
  */
 const RECOMMENDED_FEES_POLL_MS = 30_000;
 
@@ -81,7 +89,8 @@ export class Cat21Service {
     // first — field initializers would run before the constructor sets it.
     this.recommendedFees$ = interval(RECOMMENDED_FEES_POLL_MS).pipe(
       startWith(0),
-      switchMap(() => fetchJson<RecommendedFees>(`${this.mempoolApiUrl}/api/v1/fees/recommended`)),
+      switchMap(() => fetchJson<RecommendedFees>(`${this.mempoolApiUrl}/api/v1/fees/precise`)),
+      map(roundRecommendedFees),
       shareReplay({ bufferSize: 1, refCount: true }),
     );
   }
