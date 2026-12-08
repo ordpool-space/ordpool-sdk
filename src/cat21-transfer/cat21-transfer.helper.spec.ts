@@ -256,13 +256,19 @@ describe('buildCat21TransferPsbt', () => {
       expect(result.changeSats).toBe(48_900); // funding − fee, independent of cat size
     });
 
-    it('PRESERVE is exempt from the dust guard: a sub-dust cat can be preserved (no throw)', () => {
-      // No target: preserve a 100-sat cat. output 0 = 100 (sub-dust); the caller
-      // knows it needs out-of-band broadcast (or a GROW) to relay — no throw.
-      const result = buildCat21TransferPsbt(makeBaseArgs({
+    it('PRESERVE of a sub-dust cat throws and names GROW (Core IsDust: a 100-sat output to P2WPKH does not relay)', () => {
+      // No target: preserving a 100-sat cat would put a dust output 0 on a tx
+      // Core refuses. The default refuses it; GROW is the explicit way out.
+      expect(() => buildCat21TransferPsbt(makeBaseArgs({
         catUtxo: { ...makeBaseArgs().catUtxo, value: 100 },
+      }))).toThrow('cat UTXO value 100 is below the recipient dust floor 294; preserving it would not relay, pass targetPostageSats >= 294 to grow it');
+    });
+
+    it('PRESERVE at exactly the recipient dust floor builds (the threshold relays)', () => {
+      const result = buildCat21TransferPsbt(makeBaseArgs({
+        catUtxo: { ...makeBaseArgs().catUtxo, value: 294 },
       }));
-      expect(btc.Transaction.fromPSBT(result.psbt).getOutput(0).amount).toBe(BigInt(100));
+      expect(btc.Transaction.fromPSBT(result.psbt).getOutput(0).amount).toBe(294n);
     });
 
     it('rejects an explicit resize below the recipient dust floor (P2WPKH = 294)', () => {

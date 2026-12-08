@@ -101,7 +101,7 @@ Code: `cat21-mint/cat21-mint.helper.ts`, `cat21-transfer/cat21-transfer.helper.t
 ## RULE: Transfer preserves by default, GROW and SHRINK are opt-ins
 
 - `buildCat21TransferPsbt` takes an optional `targetPostageSats`. Omitted means preserve. Set means output 0 = target: GROW above, SHRINK below. Conservation: `change = catUtxo.value + funding - catOutputSats - fee`.
-- A set target must clear the recipient's dust floor (the builder throws). PRESERVE is exempt, so a sub-dust cat can be preserved for a later grow.
+- Output 0 must clear the recipient's dust floor (the builder throws), PRESERVE included: a sub-dust cat is moved only with a GROW target.
 - GROW rescues a sub-dust cat mined out-of-band (direct-to-miner, bypassing relay's dust rule) and lets a cold wallet self-provision. Bitcoin has no dust rule on INPUTS, only on relayed outputs.
 - SHRINK self-funds the fee from the cat's own surplus, so funding may be empty when `catUtxo.value - target >= fee`. Structural parity with `ord wallet send --postage`; a byte-compare is a follow-up.
 - ord's `wallet send` preserves up to `MAX_POSTAGE` 20,000 and trims larger ones to `TARGET_POSTAGE` 10,000, erroring `NotEnoughCardinalUtxos` on a normal send (`cat21-ord/src/wallet/transaction_builder.rs`, `Target::Postage`, `strip_value`; `TARGET_POSTAGE` in `cat21-ord/src/lib.rs`). We preserve above 20k too, which is stricter.

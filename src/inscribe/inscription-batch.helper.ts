@@ -9,7 +9,7 @@ import type { InscribeCommitResult } from './inscription-commit.helper.js';
 import { buildChildInscribeRevealTx } from './inscription-child-reveal.helper.js';
 import type { ChildRevealParent } from './inscription-child-reveal.helper.js';
 import type { InscriptionPropertiesInput } from './inscription-properties.js';
-import { assertRevealWithinStandardWeight, deriveRevealPubkeyXonly } from './inscription-reveal.helper.js';
+import { assertRevealOutputsClearDust, assertRevealWithinStandardWeight, deriveRevealPubkeyXonly } from './inscription-reveal.helper.js';
 import { simulateInscribeFees, type SimulateInscribeFeesArgs, type SimulateInscribeFeesResult } from './inscription-fee.helper.js';
 import {
   assembleInscribeTransactions,
@@ -227,15 +227,7 @@ function layOutBatch(
     ? locations.map((l, i) => ({ address: l.destination, value: postages[i] }))
     : [{ address: args.recipientAddress, value: mode === 'shared-output' ? before(inscriptions.length) : postages[0] }];
 
-  for (const output of inscriptionOutputs) {
-    const dust = getMinimumUtxoSize(output.address);
-    if (output.value < dust) {
-      failInscribe('output-below-dust',
-        `reveal output of ${output.value} sats to ${output.address} is below its ${dust}-sat dust limit`,
-        `A postage of ${output.value} sats is below the ${dust}-sat minimum an output needs at this address.`,
-        { value: output.value, dustLimit: dust });
-    }
-  }
+  assertRevealOutputsClearDust(inscriptionOutputs);
 
   const parentIds = parents.map(p => p.id);
   const envelopes: BatchEnvelope[] = inscriptions.map((entry, i) => ({

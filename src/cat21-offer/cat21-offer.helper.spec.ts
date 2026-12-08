@@ -55,6 +55,16 @@ describe('buildCat21BuyOfferPsbt', () => {
     expect(Array.from(result.psbt.slice(0, 5))).toEqual(psbtMagic);
   });
 
+  it('refuses a seller UTXO below the buyer receive address\'s dust floor and builds at the floor (Core IsDust, P2WPKH 294)', () => {
+    expect(() => buildCat21BuyOfferPsbt(makeBaseArgs({
+      sellerInput: { ...makeBaseArgs().sellerInput, value: 293 },
+    }))).toThrow("seller UTXO value 293 is below the buyer receive address's dust floor 294");
+    const atFloor = buildCat21BuyOfferPsbt(makeBaseArgs({
+      sellerInput: { ...makeBaseArgs().sellerInput, value: 294 },
+    }));
+    expect(btc.Transaction.fromPSBT(atFloor.psbt).getOutput(0).amount).toBe(294n);
+  });
+
   it('sets lockTime=21 (the offer tx is also a CAT-21 mint)', () => {
     const tx = btc.Transaction.fromPSBT(buildCat21BuyOfferPsbt(makeBaseArgs()).psbt);
     expect(tx.lockTime).toBe(21);

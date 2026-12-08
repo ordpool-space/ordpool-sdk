@@ -8,6 +8,7 @@ import { Network, toScureNetwork } from '../network.js';
 import { resolveInscribePostage } from './inscription-commit.helper.js';
 import { formatSats } from '../format/mempool-format.js';
 import { failInscribe } from './inscribe-errors.js';
+import { getMinimumUtxoSize } from '../cat21-script/address-format.js';
 
 /**
  * Layer-1 builder for the **reveal** transaction.
@@ -103,6 +104,24 @@ export interface InscribeRevealArgs {
   network: Network;
 }
 
+/**
+ * Refuses a reveal output below its address's dust floor. Core v30.2 treats
+ * such an output as dust (`IsDust`, `policy.cpp:65-68`) and does not relay
+ * the reveal; ord refuses it too ("commit transaction output would be dust").
+ * Applies to every reveal shape: single, child, batch.
+ */
+export function assertRevealOutputsClearDust(outputs: ReadonlyArray<{ address: string; value: number }>): void {
+  for (const output of outputs) {
+    const dust = getMinimumUtxoSize(output.address);
+    if (output.value < dust) {
+      failInscribe('output-below-dust',
+        `reveal output of ${output.value} sats to ${output.address} is below its ${dust}-sat dust limit`,
+        `A postage of ${output.value} sats is below the ${dust}-sat minimum an output needs at this address.`,
+        { value: output.value, dustLimit: dust });
+    }
+  }
+}
+
 function resolveInscriptionOutputs(args: InscribeRevealArgs): ReadonlyArray<{ address: string; value: number }> {
   if (args.inscriptionOutputs !== undefined) {
     if (args.inscriptionOutputs.length === 0) {
@@ -113,12 +132,15 @@ function resolveInscriptionOutputs(args: InscribeRevealArgs): ReadonlyArray<{ ad
         throw new Error(`inscription output value must be a positive integer; got ${output.value}`);
       }
     }
+    assertRevealOutputsClearDust(args.inscriptionOutputs);
     return args.inscriptionOutputs;
   }
   if (args.recipientAddress === undefined) {
     throw new Error('recipientAddress is required unless inscriptionOutputs is given');
   }
-  return [{ address: args.recipientAddress, value: resolveInscribePostage(args.postageSats) }];
+  const outputs = [{ address: args.recipientAddress, value: resolveInscribePostage(args.postageSats) }];
+  assertRevealOutputsClearDust(outputs);
+  return outputs;
 }
 
 /**

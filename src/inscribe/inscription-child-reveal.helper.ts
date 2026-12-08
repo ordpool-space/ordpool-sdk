@@ -11,6 +11,7 @@ import { schnorr } from '@noble/curves/secp256k1';
 import { CAT21_LOCK_TIME, assertCat21LockTime } from '../cat21-protocol/cat21-lock-time.js';
 import { getMinimumUtxoSize } from '../cat21-script/address-format.js';
 import { resolveInscribePostage } from './inscription-commit.helper.js';
+import { assertRevealOutputsClearDust } from './inscription-reveal.helper.js';
 import { Network, toScureNetwork } from '../network.js';
 
 /**
@@ -192,6 +193,7 @@ export function buildChildInscribeRevealTx(args: ChildInscribeRevealArgs): Child
     }
     outputs = [{ address: args.recipientAddress, value: resolveInscribePostage(args.postageSats) }];
   }
+  assertRevealOutputsClearDust(outputs);
   const postageSats = outputs.reduce((sum, o) => sum + o.value, 0);
   for (const parent of parents) {
     // The parent returns with exactly its value, as its own reveal output,

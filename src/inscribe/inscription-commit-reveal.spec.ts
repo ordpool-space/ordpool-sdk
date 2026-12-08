@@ -176,6 +176,46 @@ describe('buildInscribeCommitPsbt + buildInscribeRevealTx — round-trip', () =>
     expect(decoded.getOutput(0).script).toEqual(recipient.script);
   });
 
+  // Core v30.2 `IsDust` (`policy.cpp:65-68`): 330 is the P2TR floor, 329 is dust.
+  it('reveal refuses a postage below the recipient\'s dust floor and builds at the floor (default output and inscriptionOutputs)', () => {
+    const ephemeralPriv = new Uint8Array(32).fill(0x55);
+    const ephemeralPubkey = deriveRevealPubkeyXonly(ephemeralPriv);
+    const recipient = makeRecipientP2tr();
+    const envelope = buildInscriptionEnvelope({
+      revealPubkeyXonly: ephemeralPubkey,
+      contentType: 'text/plain',
+      body: new TextEncoder().encode('dust'),
+    });
+    const { fundingInput, fundingAddress } = makeFundingUtxo(scureNetwork, 100_000);
+    const commit = buildInscribeCommitPsbt({
+      fundingInput,
+      senderChangeAddress: fundingAddress,
+      envelopeScript: envelope,
+      ephemeralPubkeyXonly: ephemeralPubkey,
+      commitFeeSats: 1_000,
+      revealFeeReserveSats: 2_000,
+      network: NETWORK,
+    });
+    const reveal = (extra: { postageSats?: number; inscriptionOutputs?: { address: string; value: number }[] }) =>
+      buildInscribeRevealTx({
+        commitTxid: 'b'.repeat(64),
+        commitVout: 0,
+        commitOutputValueSats: commit.commitOutputValueSats,
+        commitOutputScript: commit.commitOutputScript,
+        taproot: { internalKey: commit.taproot.internalKey, tapLeafScript: commit.taproot.tapLeafScript },
+        ephemeralPrivKey: ephemeralPriv,
+        recipientAddress: recipient.address!,
+        network: NETWORK,
+        ...extra,
+      });
+
+    expect(() => reveal({ postageSats: 329 })).toThrow('below its 330-sat dust limit');
+    expect(() => reveal({ inscriptionOutputs: [{ address: recipient.address!, value: 329 }] }))
+      .toThrow('below its 330-sat dust limit');
+    const atFloor = btc.Transaction.fromRaw(hex.decode(reveal({ postageSats: 330 }).revealHex));
+    expect(atFloor.getOutput(0).amount).toBe(330n);
+  });
+
   it('reveal witness script equals the BARE envelope (no trailing leaf-version byte) — regression pin for the 2026-06-22 consensus-reject bug', () => {
     // Failing input that previously made the reveal `script-verify-flag-failed`
     // (witness program hash mismatch) at live Bitcoin Core consensus

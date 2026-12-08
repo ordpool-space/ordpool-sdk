@@ -123,22 +123,27 @@ export function buildCat21TransferPsbt(args: BuildCat21TransferArgs): BuildCat21
   if (args.feeSats < 0) throw new Error('feeSats must be non-negative');
   const catOutputSats = args.targetPostageSats ?? args.catUtxo.value;
   if (catOutputSats <= 0) throw new Error('targetPostageSats must be positive');
-  // A resized output (explicit targetPostageSats) must clear the recipient's
-  // dust floor or the tx won't relay. PRESERVE (omitted) is exempt: a caller
-  // preserving a sub-dust cat knows it needs out-of-band broadcast (or a GROW).
-  if (args.targetPostageSats !== undefined) {
-    let recipientDust: number;
-    try {
-      recipientDust = getMinimumUtxoSize(args.destinations.recipientAddress);
-    } catch {
-      recipientDust = CAT21_TRANSFER_CHANGE_DUST_LIMIT_SATS;
-    }
-    if (catOutputSats < recipientDust) {
+  // Output 0 must clear the recipient's dust floor or Core refuses the tx
+  // (`IsDust`, `policy.cpp:65-68`). That holds for PRESERVE too: a cat minted
+  // below dust out-of-band cannot be preserved, only grown with
+  // `targetPostageSats` (GROW). The default never builds a tx that won't relay.
+  let recipientDust: number;
+  try {
+    recipientDust = getMinimumUtxoSize(args.destinations.recipientAddress);
+  } catch {
+    recipientDust = CAT21_TRANSFER_CHANGE_DUST_LIMIT_SATS;
+  }
+  if (catOutputSats < recipientDust) {
+    if (args.targetPostageSats !== undefined) {
       throw new Error(
         `targetPostageSats ${catOutputSats} is below the recipient dust floor ${recipientDust}; ` +
         `a resized output below dust would not relay`
       );
     }
+    throw new Error(
+      `cat UTXO value ${catOutputSats} is below the recipient dust floor ${recipientDust}; ` +
+      `preserving it would not relay, pass targetPostageSats >= ${recipientDust} to grow it`
+    );
   }
 
   const scureNetwork = toScureNetwork(args.network);

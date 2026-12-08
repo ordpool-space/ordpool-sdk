@@ -79,6 +79,16 @@ describe('buildCat21MintPsbt', () => {
     expect(tx.getOutput(2).amount).toBe(BigInt(47_704));
   });
 
+  it('throws on a tip below the tip address\'s dust floor and builds one at the floor (Core IsDust)', () => {
+    const p2tr = btc.p2tr(new Uint8Array(32).fill(2), undefined, btc.NETWORK).address!;
+    const withTip = (address: string, valueSats: number) =>
+      makeBaseArgs({ destinations: { recipientAddress: RECIPIENT_ADDR, senderChangeAddress: CHANGE_ADDR, tip: { address, valueSats } } });
+    expect(() => buildCat21MintPsbt(withTip(RECIPIENT_ADDR, 293))).toThrow("below the tip address's dust floor 294");
+    expect(() => buildCat21MintPsbt(withTip(p2tr, 329))).toThrow("below the tip address's dust floor 330");
+    expect(btc.Transaction.fromPSBT(buildCat21MintPsbt(withTip(RECIPIENT_ADDR, 294)).psbt).getOutput(1).amount).toBe(294n);
+    expect(btc.Transaction.fromPSBT(buildCat21MintPsbt(withTip(p2tr, 330)).psbt).getOutput(1).amount).toBe(330n);
+  });
+
   it('skips the tip output when value is 0', () => {
     const result = buildCat21MintPsbt(
       makeBaseArgs({

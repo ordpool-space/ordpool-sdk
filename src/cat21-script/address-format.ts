@@ -14,40 +14,66 @@ import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
 /**
- * Conservative dust-floor (in sats) per address type. P2SH could
- * be Nested SegWit (540) or full-witness-script wrap; we return 546
- * uniformly — the 6-sat slack is negligible. P2PK is not supported.
+ * Dust floor (in sats) per address type: the smallest output value Bitcoin
+ * Core v30.2 relays to that address.
  *
- *   P2PKH               → 546
- *   P2SH (any wrap)     → 546
- *   P2WPKH              → 294
- *   P2TR                → 330
+ * Core's `GetDustThreshold` (`src/policy/policy.cpp:26-63`) is
+ * `(serialized output size + spend size) * DUST_RELAY_TX_FEE / 1000`, with
+ * `DUST_RELAY_TX_FEE = 3000` sat/kvB (`src/policy/policy.h:64`), a spend size
+ * of 148 bytes for non-witness outputs and 67 bytes for any witness program.
+ * `IsDust` is a strict `value < threshold`, so the threshold itself relays.
  *
- * References:
- *   https://help.magiceden.io/en/articles/8665399-navigating-bitcoin-dust-understanding-limits-and-safeguarding-your-transactions-on-magic-eden
- *   https://en.bitcoin.it/wiki/List_of_address_prefixes
- *   https://unchained.com/blog/bitcoin-address-types-compared/
+ *   P2PKH   (25-byte script)          → (34 + 148) * 3 = 546
+ *   P2SH    (23-byte script)          → (32 + 148) * 3 = 540, we return 546
+ *   P2WPKH  (v0, 20-byte program)     → (31 + 67) * 3  = 294
+ *   P2WSH   (v0, 32-byte program)     → (43 + 67) * 3  = 330
+ *   P2TR    (v1, 32-byte program)     → (43 + 67) * 3  = 330
  *
- * @throws if the address prefix isn't recognised.
+ * P2SH returns 546 on purpose (deviation D-11 in
+ * `docs/core-policy-mapping.md`): conservative by 6 sats, so a 540..545 sat
+ * change to a P2SH address is absorbed into the fee instead of emitted.
+ *
+ * `bc1q` / `tb1q` / `bcrt1q` cover both v0 shapes, so the witness program
+ * length decides between P2WPKH and P2WSH. P2PK has no address form.
+ *
+ * @throws if the address prefix isn't recognised, or a v0 bech32 address
+ *   does not decode to a 20- or 32-byte program.
  */
 export function getMinimumUtxoSize(address: string): number {
   // Mainnet addresses
   if (address.startsWith('1')) return 546; // P2PKH
-  if (address.startsWith('3')) return 546; // P2SH??? (including Nested SegWit, conservatively treated)
-  if (address.startsWith('bc1q')) return 294; // P2WPKH
+  if (address.startsWith('3')) return 546; // P2SH, conservative (Core: 540)
+  if (address.startsWith('bc1q')) return witnessV0DustFloor(address);
   if (address.startsWith('bc1p')) return 330; // P2TR
 
   // Testnet addresses
   if (address.startsWith('m') || address.startsWith('n')) return 546; // P2PKH testnet
-  if (address.startsWith('2')) return 546; // P2SH??? (including Nested SegWit, conservatively treated) testnet
-  if (address.startsWith('tb1q')) return 294; // P2WPKH testnet
+  if (address.startsWith('2')) return 546; // P2SH testnet, conservative (Core: 540)
+  if (address.startsWith('tb1q')) return witnessV0DustFloor(address);
   if (address.startsWith('tb1p')) return 330; // P2TR testnet
 
   // Regtest addresses (same key/script prefixes as testnet, but
   // bech32 HRP is `bcrt`)
-  if (address.startsWith('bcrt1q')) return 294; // P2WPKH regtest
+  if (address.startsWith('bcrt1q')) return witnessV0DustFloor(address);
   if (address.startsWith('bcrt1p')) return 330; // P2TR regtest
 
+  throw new Error('Unsupported address type');
+}
+
+/**
+ * Dust floor of a segwit v0 address: 294 for a 20-byte program (P2WPKH),
+ * 330 for a 32-byte program (P2WSH).
+ *
+ * The program length follows from the length of the bech32 data part
+ * (BIP173): 1 witness-version char, the program in 5-bit chars (32 for 20
+ * bytes, 52 for 32 bytes) and a 6-char checksum, so 39 or 59 chars after
+ * the `1` separator. Checksum validity is the decoder's job at output
+ * encoding time, not this floor's.
+ */
+function witnessV0DustFloor(address: string): number {
+  const dataPartLength = address.length - address.lastIndexOf('1') - 1;
+  if (dataPartLength === 39) return 294; // P2WPKH
+  if (dataPartLength === 59) return 330; // P2WSH
   throw new Error('Unsupported address type');
 }
 

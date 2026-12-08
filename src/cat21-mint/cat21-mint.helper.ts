@@ -3,7 +3,7 @@ import * as btc from '@scure/btc-signer';
 import { CAT21_LOCK_TIME, assertCat21LockTime } from '../cat21-protocol/cat21-lock-time.js';
 import { CAT21_POSTAGE_SATS } from '../cat21-protocol/cat21-postage.js';
 import { Cat21PreparedInput, addCat21Input } from '../cat21-script/prepare-cat21-input.js';
-import { getMinimumUtxoSize } from '../cat21-script/address-format.js';
+import { changeDustFloor, getMinimumUtxoSize } from '../cat21-script/address-format.js';
 import { Network, toScureNetwork } from '../network.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { resolveCat21MintInputSequence } from '../cat21-protocol/cat21-sequence.js';
@@ -141,8 +141,13 @@ export function buildCat21MintPsbt(args: BuildCat21MintArgs): BuildCat21MintResu
   // Output 0: recipient (cat lands here).
   tx.addOutputAddress(args.destinations.recipientAddress, BigInt(postageSats), scureNetwork);
 
-  // Output 1: optional tip.
+  // Output 1: optional tip. A positive tip below the tip address's dust
+  // floor would make the mint non-standard (Core `IsDust`), so it throws.
   if (tipValueSats > 0 && args.destinations.tip) {
+    const tipDust = changeDustFloor(args.destinations.tip.address);
+    if (tipValueSats < tipDust) {
+      throw new Error(`tip.valueSats ${tipValueSats} is below the tip address's dust floor ${tipDust}`);
+    }
     tx.addOutputAddress(args.destinations.tip.address, BigInt(tipValueSats), scureNetwork);
   }
 

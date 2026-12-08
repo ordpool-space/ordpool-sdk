@@ -292,6 +292,24 @@ describe('validateCat21Operation — mint tip rejections', () => {
     expect(result).toMatchObject({ ok: false, reason: 'tip-value-negative' });
   });
 
+  // Core v30.2 `IsDust` (`policy.cpp:65-68`): a value below the address's
+  // threshold is non-standard, the threshold itself relays.
+  it.each([
+    ['P2WPKH', MAINNET_ADDR, 294],
+    ['P2TR', MAINNET_TAPROOT, 330],
+  ])('mint tip to %s: rejects one sat below the dust floor %#, accepts the floor', (_type, address, floor) => {
+    const below = validateCat21Operation({
+      config: mainnetConfig,
+      operation: { kind: 'mint', intent: mintIntent({ tip: { address, value: (floor as number) - 1 } }) },
+    });
+    expect(below).toMatchObject({ ok: false, reason: 'tip-value-below-dust' });
+    const at = validateCat21Operation({
+      config: mainnetConfig,
+      operation: { kind: 'mint', intent: mintIntent({ tip: { address, value: floor as number } }) },
+    });
+    expect(at).toMatchObject({ ok: true });
+  });
+
   it('rejects tip.value above maxTipValueSats', () => {
     const result = validateCat21Operation({
       config: { ...mainnetConfig, maxTipValueSats: 5000 },

@@ -238,6 +238,7 @@ export type Cat21GateRejectReason =
   | 'tip-value-not-finite-number'
   | 'tip-value-not-integer'
   | 'tip-value-negative'
+  | 'tip-value-below-dust'
   | 'tip-value-above-cap'
 
   // Cat id (transfer, create_offer)

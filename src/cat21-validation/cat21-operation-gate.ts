@@ -15,7 +15,7 @@
 import { base64, hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
-import { addressesEquivalent, allowlistContainsAddress } from '../cat21-script/address-format.js';
+import { addressesEquivalent, allowlistContainsAddress, changeDustFloor } from '../cat21-script/address-format.js';
 import { BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE } from '../cat21-fee/min-relay-fee.js';
 import { Network, toScureNetwork } from '../network.js';
 
@@ -381,6 +381,12 @@ function validateTip(
   }
   const tipAddr = validateAddress(tip.address, config, 'tip-address');
   if (!tipAddr.ok) return tipAddr;
+  // A positive tip below the tip address's dust floor makes the whole mint
+  // non-standard (Core `IsDust`, `policy.cpp:65-68`): refuse it here.
+  const tipDust = changeDustFloor(tip.address as string);
+  if (tip.value < tipDust) {
+    return { ok: false, result: reject('tip-value-below-dust', `value=${tip.value} dust=${tipDust}`) };
+  }
   return { ok: true, script: tipAddr.script };
 }
 

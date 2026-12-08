@@ -105,6 +105,22 @@ export function buildCat21BuyOfferPsbt(args: BuildCat21BuyOfferArgs): BuildCat21
   const catOutputSats = args.sellerInput.value;
   if (args.buyerInputs.length === 0) throw new Error('buyerInputs must be non-empty');
   if (args.feeSats < 0) throw new Error('feeSats must be non-negative');
+  // Output 0 must clear the buyer's receive-address dust floor, or Core
+  // refuses the settle (`IsDust`, `policy.cpp:65-68`) and the seller's
+  // validator refuses to sign it ('wrong-postage'). A cat minted below dust
+  // out-of-band is moved with a GROW transfer first.
+  let catOutputDust: number;
+  try {
+    catOutputDust = getMinimumUtxoSize(args.destinations.buyerReceiveAddress);
+  } catch {
+    catOutputDust = CAT21_POSTAGE_SATS;
+  }
+  if (catOutputSats < catOutputDust) {
+    throw new Error(
+      `seller UTXO value ${catOutputSats} is below the buyer receive address's dust floor ${catOutputDust}; ` +
+      `the settle would not relay`
+    );
+  }
 
   const scureNetwork = toScureNetwork(args.network);
   // RBF-on (0xfffffffd) for every wallet on offers, the same as transfer. The mint-only

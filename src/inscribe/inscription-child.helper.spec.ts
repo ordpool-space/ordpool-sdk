@@ -234,6 +234,23 @@ describe('buildChildInscribeRevealTx — guards', () => {
     })).toThrow(/parent\.utxo\.value/);
   });
 
+  it('refuses a child postage below the recipient\'s dust floor (P2TR 330) and builds at the floor', () => {
+    const c = commitStub();
+    const child = (postageSats: number) => buildChildInscribeRevealTx({
+      commitTxid: '0'.repeat(64), commitVout: 0,
+      commitOutputValueSats: 5000,
+      commitOutputScript: c.commitOutputScript,
+      taproot: c.taproot,
+      ephemeralPrivKey: new Uint8Array(32).fill(0x11),
+      parent: parentUtxo(),
+      recipientAddress: recipientAddress(),
+      postageSats,
+      network: NETWORK,
+    });
+    expect(() => child(329)).toThrow('below its 330-sat dust limit');
+    expect(() => child(330)).not.toThrow();
+  });
+
   it('rejects a bad ephemeral key length', () => {
     const c = commitStub();
     expect(() => buildChildInscribeRevealTx({
