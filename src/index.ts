@@ -93,6 +93,7 @@ export * from './cat21-fee/funding-recommendation.service.js';
 export * from './cat21-fee/ledger-labels.js';
 export * from './cat21-fee/fee-tier-labels.js';
 export * from './cat21-fee/fee-rate-display.js';
+export * from './cat21-fee/fee-rate-input.js';
 export * from './cat21-fee/cost-line-labels.js';
 export * from './cat21-fee/proceeds-ledger.js';
 export * from './cat21-fee/fee-sats.js';
