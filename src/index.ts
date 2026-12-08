@@ -106,6 +106,7 @@ export * from './cat21-core/dedupe-utxos.js';
 export * from './cat21-core/transfer.core.js';
 export * from './cat21-core/mint.core.js';
 export * from './cat21-core/create-offer.core.js';
+export * from './cat21-core/cat-pre-connect-estimates.js';
 export * from './cat21-core/inscribe.core.js';
 export * from './cat21-core/accept-offer.core.js';
 

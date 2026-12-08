@@ -2,7 +2,8 @@
  * @test-kind unit
  * Real:   COST_LINE_LABELS, the /core, main and /funding-view barrels
  * Faked:  nothing
- * Proves: the cost line's lead, toggle and accessible names, word for word, and that
+ * Proves: the cost line's lead, toggle and accessible names, and the estimate and
+ *         unchecked-claim wording before a wallet connects, word for word, and that
  *         the wallet (/core), the sites (main) and component tests (/funding-view) reach them.
  */
 import { describe, expect, it } from '@jest/globals';
@@ -23,6 +24,10 @@ describe('COST_LINE_LABELS', () => {
       receiveDetailsAria: 'Proceeds details',
       changeCoin: 'Change',
       payFromHeading: 'Pay from',
+      payEstimate: 'You pay about',
+      estimateNote: 'Estimate for a typical coin. The exact price shows once your wallet is connected.',
+      receiveClaimed: 'The offer pays',
+      claimedNote: 'What the offer says. It is checked against your cat once your wallet is connected.',
     });
   });
 

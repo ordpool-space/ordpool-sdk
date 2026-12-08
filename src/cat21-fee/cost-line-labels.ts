@@ -27,4 +27,19 @@ export const COST_LINE_LABELS = {
   changeCoin: 'Change',
   /** The heading of the coin list that link opens. `COIN_LIST_TITLE` is a deprecated name for it. */
   payFromHeading: 'Pay from',
+  /**
+   * The lead in place of `pay` while no wallet is connected, on a line showing a
+   * pre-connect estimate (`estimateMintBeforeConnect` and its siblings).
+   */
+  payEstimate: 'You pay about',
+  /**
+   * The note under an estimated line. "A typical coin" is any coin that leaves
+   * change: the estimate holds for all of them, and the connected wallet's
+   * address types and coins make it exact.
+   */
+  estimateNote: 'Estimate for a typical coin. The exact price shows once your wallet is connected.',
+  /** The lead on accept-offer while the price is the offer's unchecked claim (`unverifiedPreview`). */
+  receiveClaimed: 'The offer pays',
+  /** The note under a line led by `receiveClaimed`. */
+  claimedNote: 'What the offer says. It is checked against your cat once your wallet is connected.',
 } as const;
