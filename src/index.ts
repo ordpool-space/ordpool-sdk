@@ -70,6 +70,8 @@ export * from './cat21-mint/recommended-fees.fixtures.js';
 export * from './cat21-mint/rune-etching.js';
 export * from './cat21-mint/rune-amount.js';
 export * from './cat21-mint/recommended-funding.helper.js';
+export * from './cat21-mint/mint-pre-connect-estimate.js';
+export * from './cat21-fee/pre-connect-funding.js';
 export * from './cat21-mint/utxo-content-scanner.service.js';
 export * from './cat21-mint/sat-rarity.helper.js';
 
@@ -150,6 +152,7 @@ export * from './inscribe/reveal-breakdown.js';
 export * from './inscribe/inscription-child-reveal.helper.js';
 export * from './inscribe/inscription-input-adapter.js';
 export * from './inscribe/inscription-fee.helper.js';
+export * from './inscribe/inscribe-pre-connect-estimate.js';
 export * from './inscribe/inscription.service.helper.js';
 export * from './inscribe/inscribe-broadcast.helper.js';
 export * from './inscribe/inscribe-package-broadcast.js';

@@ -17,6 +17,8 @@ export {
   type SimulateInscribeFeesArgs,
   type SimulateInscribeFeesResult,
 } from '../inscribe/inscription-fee.helper.js';
+export * from '../inscribe/inscribe-pre-connect-estimate.js';
+export { PRE_CONNECT_FUNDING_SATS } from '../cat21-fee/pre-connect-funding.js';
 export { simulateBatchInscribeFees } from '../inscribe/inscription-batch.helper.js';
 export * from '../inscribe/reveal-breakdown.js';
 export { MAX_STANDARD_TX_WEIGHT, revealWeightVerdict, type RevealWeightVerdict } from '../inscribe/inscription-reveal.helper.js';
