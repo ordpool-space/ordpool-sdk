@@ -23,6 +23,7 @@ import { Network } from '../network.js';
 import { findSignerOrThrow } from '../wallet/signers/index.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { createTransaction } from './cat21.service.helper.js';
+import { MintBeforeConnectEstimate, estimateMintBeforeConnect } from './mint-pre-connect-estimate.js';
 import { TxnOutput } from './cat21.service.types.js';
 import { dedupeUtxosByOutpoint } from '../cat21-core/dedupe-utxos.js';
 import { errorMessage } from '../wallet/wallet-error.js';
@@ -166,6 +167,12 @@ export interface MintSnapshot extends TxFailureSnapshotFields, PreviewSnapshotFi
    */
   droppedSelection: DroppedSelection | null;
   successTxId: string | null;
+  /**
+   * The price while no wallet is connected, at the snapshot's fee rate:
+   * `estimateMintBeforeConnect`, the shared pre-connect wallet. `null` once a
+   * wallet is set (the coin rows carry the exact price) and without a fee rate.
+   */
+  preConnectEstimate: MintBeforeConnectEstimate | null;
 }
 
 const EMPTY_RECOMMENDATION = emptyRecommendation<TxnOutput & AnnotatedFundingUtxo>();
@@ -208,6 +215,7 @@ export class Cat21MintOrchestrator {
     userMessage: null,
     failureCode: null,
     successTxId: null,
+    preConnectEstimate: null,
   });
   /** Current snapshot; writes go only through `patch`. */
   private get snap(): MintSnapshot {
@@ -307,8 +315,11 @@ export class Cat21MintOrchestrator {
         state: 'idle', simulations: [], fundingRecommendation: EMPTY_RECOMMENDATION, candidateFees: [], fundingRequirementSats: 0, fundingPreferredSats: 0,
         resolvedFundingUtxo: null, resolvedAbsorbedSubDustSats: null, resolvedFundingStatus: 'scanning',
       });
+      // Back to the pre-connect price.
+      await this.recompute();
       return;
     }
+    this.patch({ preConnectEstimate: null });
     await this.loadUtxos(wallet);
   }
 
@@ -459,6 +470,7 @@ export class Cat21MintOrchestrator {
       droppedSelection: null,
       ...NO_TX_FAILURE,
       successTxId: null,
+      preConnectEstimate: null,
       state: this.wallet ? 'ready' : 'idle',
     });
   }
@@ -504,6 +516,7 @@ export class Cat21MintOrchestrator {
         resolvedAbsorbedSubDustSats: null,
         resolvedFundingStatus: measuredEmpty ? 'insufficient' : 'scanning',
         droppedSelection: null,
+        preConnectEstimate: !wallet && feeRate ? estimateMintBeforeConnect({ feeRatePerVbyte: feeRate, network: this.deps.network }) : null,
         ...this.settle(seq),
       });
       return;

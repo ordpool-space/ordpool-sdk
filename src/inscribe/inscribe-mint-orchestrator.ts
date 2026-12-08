@@ -42,6 +42,8 @@ import { TxFailureCode, coinsUnavailableFailure } from '../cat21-broadcast/tx-fa
 import type { InscriptionPropertiesInput } from './inscription-properties.js';
 import { synthesizeEnvelopeFields, type CreateInscribeTransactionsArgs } from './inscription.service.helper.js';
 import { prepareInscribeFundingInput } from './inscription-input-adapter.js';
+import { preConnectWallet } from '../cat21-fee/pre-connect-funding.js';
+import type { InscribeBeforeConnectEstimate } from './inscribe-pre-connect-estimate.js';
 import type { InscribeBroadcastTransport } from './inscribe-package-broadcast.js';
 import { dedupeUtxosByOutpoint } from '../cat21-core/dedupe-utxos.js';
 import { assertPinnedContentFresh, sameSelection, SnapshotStore, withShownContent } from '../cat21-core/orchestrator-support.js';
@@ -424,6 +426,19 @@ export interface InscribeSnapshot extends PreviewSnapshotFields {
    * until there is something to measure.
    */
   revealWeight: RevealWeightVerdict | null;
+  /**
+   * The price while no wallet is connected: the held content or batch, its
+   * compression included, simulated for the shared pre-connect wallet
+   * (`preConnectWallet`) at the fee rate, as `estimateInscribeBeforeConnect`
+   * does. `null` once a wallet is set (the coin rows carry the exact price),
+   * without a fee rate or content, and for content that cannot be built,
+   * where `userMessage` says why.
+   *
+   * A sat target or padding coin is left out, because both are wallet coins.
+   * A batch naming parents or in `satpoints` mode spends wallet coins in its
+   * reveal and has no estimate.
+   */
+  preConnectEstimate: InscribeBeforeConnectEstimate | null;
 }
 
 /** Shown when the failure is a defect rather than something the person entered. */
@@ -588,6 +603,7 @@ export class InscribeMintOrchestrator {
     padding: null,
     parents: null,
     revealWeight: null,
+    preConnectEstimate: null,
   });
   /** Current snapshot; writes go only through `patch`. */
   private get snap(): InscribeSnapshot {
@@ -656,7 +672,7 @@ export class InscribeMintOrchestrator {
     this.patch({ previewUpToDate: false });
     {
       const content = this.snap.content && withoutWalletCoins(this.snap.content);
-      this.patch({ selectedUtxo: null, droppedSelection: null, content, batch: null, errorMessage: null, userMessage: null, successResult: null, compression: null, padding: null, parents: null });
+      this.patch({ selectedUtxo: null, droppedSelection: null, content, batch: null, errorMessage: null, userMessage: null, successResult: null, compression: null, padding: null, parents: null, preConnectEstimate: null });
     }
     if (!wallet) {
       this.utxos = [];
@@ -665,6 +681,8 @@ export class InscribeMintOrchestrator {
         state: 'idle', simulations: [], fundingRecommendation: EMPTY_RECOMMENDATION,
         resolvedFundingUtxo: null, resolvedFundingStatus: 'scanning', revealWeight: null,
       });
+      // Back to the pre-connect price for the content still held.
+      await this.recompute();
       return;
     }
     await this.loadUtxos(wallet);
@@ -921,6 +939,7 @@ export class InscribeMintOrchestrator {
       padding: null,
       parents: null,
       revealWeight: null,
+      preConnectEstimate: null,
       state: this.wallet ? 'ready' : 'idle',
     });
   }
@@ -965,7 +984,11 @@ export class InscribeMintOrchestrator {
     const feeRate = this.snap.feeRate;
     const content = this.snap.content;
     const batch = this.snap.batch;
-    if (wallet && feeRate && batch && this.utxos.length > 0) {
+    if (!wallet) {
+      await this.computePreConnectEstimate(seq, feeRate, content, batch);
+      return;
+    }
+    if (feeRate && batch && this.utxos.length > 0) {
       await this.recomputeBatch(seq, wallet, feeRate, batch);
       return;
     }
@@ -1266,6 +1289,77 @@ export class InscribeMintOrchestrator {
   private async ensureBatchBrotli(batch: InscribeBatchContent): Promise<void> {
     if (!batch.inscriptions.some(e => e.compressProperties)) return;
     await this.ensureBrotli({ compressProperties: true } as InscribeContent);
+  }
+
+  /**
+   * The no-wallet preview: `preConnectEstimate` for the held content or batch,
+   * through the same compression, envelope synthesis and simulation the
+   * connected rows use, with the pre-connect wallet in place of the person's.
+   */
+  private async computePreConnectEstimate(
+    seq: number,
+    feeRate: number | null,
+    content: InscribeContent | null,
+    batch: InscribeBatchContent | null,
+  ): Promise<void> {
+    const idle = {
+      simulations: [], fundingRecommendation: EMPTY_RECOMMENDATION, resolvedFundingUtxo: null,
+      resolvedFundingStatus: 'scanning' as const, droppedSelection: null,
+    };
+    const pre = preConnectWallet(this.deps.network);
+    const wallet: InscribeWalletContext = {
+      // The wallet type picks only input sequences, which have the same size for every wallet.
+      type: KnownOrdinalWalletType.xverse,
+      ordinalsAddress: pre.recipientAddress,
+      paymentAddress: pre.paymentAddress,
+      paymentPublicKey: hex.encode(pre.paymentPublicKey),
+    };
+    const fundingInput = prepareInscribeFundingInput({
+      utxo: pre.fundingUtxo, paymentPublicKey: pre.paymentPublicKey, paymentAddress: pre.paymentAddress,
+      isSimulation: true, network: this.deps.network,
+    });
+    let simulation: SimulateInscribeFeesResult | null = null;
+    try {
+      if (content) {
+        await this.ensureBrotli(content);
+        const ready = withoutWalletCoins(await this.resolveCompression(content, seq));
+        simulation = simulateInscribeFees(this.simulationArgs(ready, wallet, ready.recipient ?? wallet.ordinalsAddress, feeRate ?? 1, fundingInput));
+      } else if (batch) {
+        await this.ensureBatchBrotli(batch);
+        const ready = await this.resolveBatchCompression(batch, seq);
+        const spendsWalletCoins = (ready.parents?.length ?? ready.parentIds?.length ?? 0) > 0 || ready.mode === 'satpoints';
+        if (!spendsWalletCoins) {
+          simulation = simulateBatchInscribeFees({ ...batchArgs(ready, wallet, feeRate ?? 1, this.deps.network, pre.fundingUtxo), noLimit: true }, {
+            fundingInput,
+            senderChangeAddress: wallet.paymentAddress,
+            ephemeralPubkeyXonly: DUMMY_PUBKEY_XONLY,
+            changeDustLimitSats: changeDustFloor(wallet.paymentAddress),
+          });
+        }
+      } else if (this.snap.compression !== null) {
+        this.patch({ compression: null });
+      }
+    } catch (err) {
+      this.reportRecomputeFailure(seq, err);
+      this.patchIfCurrent(seq, { preConnectEstimate: null });
+      return;
+    }
+    if (seq !== this.recomputeSeq) return;
+    const revealWeight = simulation === null ? null : revealWeightVerdict(simulation.revealWeight);
+    if (revealWeight?.tooHeavy) {
+      this.reportTooHeavy(seq, revealWeight);
+      this.patchIfCurrent(seq, { preConnectEstimate: null });
+      return;
+    }
+    if (simulation !== null && this.snap.errorMessage !== null && this.snap.state !== 'error') {
+      this.patch({ errorMessage: null, userMessage: null });
+    }
+    // Without a fee rate the content is still checked above (at 1 sat/vB), but
+    // there is no price to show.
+    const preConnectEstimate: InscribeBeforeConnectEstimate | null = simulation === null || !feeRate
+      ? null
+      : { isEstimate: true, totalSats: simulation.fundingRequirementSats, simulation };
+    this.patch({ ...idle, revealWeight: feeRate ? revealWeight : null, preConnectEstimate, ...this.settle(seq) });
   }
 
   /**

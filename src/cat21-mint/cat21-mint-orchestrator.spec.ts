@@ -13,6 +13,8 @@ import { TxnOutput } from './cat21.service.types.js';
 import { simulateMintTransaction } from './cat21.service.helper.js';
 import { outpointKey } from '../cat21-fee/candidate-fees.js';
 import { changeDustFloor } from '../cat21-script/address-format.js';
+import { preConnectWallet } from '../cat21-fee/pre-connect-funding.js';
+import { estimateMintBeforeConnect } from './mint-pre-connect-estimate.js';
 
 // Node unit test — no browser. Real keys so simulateMintTransaction
 // actually builds a PSBT. Pins the framework-agnostic orchestration: the state
@@ -642,5 +644,54 @@ describe('Cat21MintOrchestrator snapshot: what the resolved coin pays over the r
     const folds = await run(100_000 - Number(roomy.change ?? 0n) + changeDustFloor(PAYMENT_ADDR) - 1);
     expect({ roomy, foldMatches: folds.snapshot === folds.row, foldPositive: (folds.snapshot ?? 0) > 0 })
       .toEqual({ roomy: { snapshot: 0, row: 0, change: roomy.change }, foldMatches: true, foldPositive: true });
+  });
+});
+
+describe('Cat21MintOrchestrator: the price before a wallet connects', () => {
+  const pre = preConnectWallet(Network.Mainnet);
+  /** The pre-connect wallet itself, connected: its row prices exactly what the estimate assumed. */
+  const preWallet: MintWalletContext = {
+    type: KnownOrdinalWalletType.unisat,
+    ordinalsAddress: pre.recipientAddress,
+    paymentAddress: pre.paymentAddress,
+    paymentPublicKey: hex.encode(pre.paymentPublicKey),
+  };
+  const preDeps = () => deps({ getUtxos: async () => [pre.fundingUtxo] });
+
+  it('a fee rate without a wallet gives the estimate the connected row confirms', async () => {
+    const before = new Cat21MintOrchestrator(preDeps());
+    before.setFeeRate(10);
+    const estimate = (await waitFor(before, (s) => s.previewUpToDate)).preConnectEstimate;
+
+    const after = new Cat21MintOrchestrator(preDeps());
+    await after.setWallet(preWallet);
+    after.setFeeRate(10);
+    const row = (await waitFor(after, (s) => s.previewUpToDate && s.candidateFees.length > 0)).candidateFees[0];
+
+    expect(estimate).toEqual(estimateMintBeforeConnect({ feeRatePerVbyte: 10, network: Network.Mainnet }));
+    expect([estimate?.networkFeeSats, estimate?.vsize]).toEqual([row.finalFeeSats, row.vsize]);
+  });
+
+  it('a connected wallet without coins gets the verdict, not an estimate', async () => {
+    const o = new Cat21MintOrchestrator(deps({ getUtxos: async () => [] }));
+    await o.setWallet(preWallet);
+    o.setFeeRate(10);
+    const s = await waitFor(o, (x) => x.previewUpToDate);
+    expect([s.preConnectEstimate, s.resolvedFundingStatus]).toEqual([null, 'insufficient']);
+  });
+
+  it('no fee rate, no price', () => {
+    expect(new Cat21MintOrchestrator(preDeps()).getSnapshot().preConnectEstimate).toBeNull();
+  });
+
+  it('connecting clears the estimate, disconnecting brings it back at the held rate', async () => {
+    const o = new Cat21MintOrchestrator(preDeps());
+    o.setFeeRate(10);
+    const before = await waitFor(o, (s) => s.preConnectEstimate !== null);
+    await o.setWallet(preWallet);
+    const connected = await waitFor(o, (s) => s.previewUpToDate && s.candidateFees.length > 0);
+    await o.setWallet(null);
+    const after = await waitFor(o, (s) => s.previewUpToDate);
+    expect([connected.preConnectEstimate, after.preConnectEstimate]).toEqual([null, before.preConnectEstimate]);
   });
 });
