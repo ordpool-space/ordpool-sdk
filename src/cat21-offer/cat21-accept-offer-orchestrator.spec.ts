@@ -5,7 +5,7 @@ import * as btc from '@scure/btc-signer';
 import { Network } from '../network.js';
 import { toPaymentAddress } from '../wallet/address-types.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
-import { buildCat21BuyOfferPsbt } from './cat21-offer.helper.js';
+import { buildCat21BuyOfferPsbt, previewCat21BuyOffer, validateCat21BuyOfferPsbt } from './cat21-offer.helper.js';
 import { prepareBuyOfferBuyerInput } from './cat21-offer-input-adapter.js';
 import {
   AcceptOfferOrchestratorDeps,
@@ -32,11 +32,15 @@ const BUYER_PUB = secp256k1.getPublicKey(BUYER_PRIV, true);
 const BUYER_PAYMENT = btc.p2wpkh(BUYER_PUB, btc.NETWORK).address!;
 const BUYER_RECEIVE = btc.p2tr(BUYER_PUB.slice(1, 33), undefined, btc.NETWORK).address!;
 
-const CAT = { txid: 'a'.repeat(64), vout: 0, value: 546 };
+const CAT = { txid: 'a'.repeat(64), vout: 2, value: 546 };
 const PRICE = 21_000;
 
-/** `catLandingSats` sizes output 0 apart from the seller's coin, as a buyer may (the rest goes to the fee). */
-function buildOfferBase64(catLandingSats?: number): string {
+/**
+ * `catLandingSats` sizes output 0 apart from the seller's coin, as a buyer may
+ * (the rest goes to the fee). `output1Sats` rewrites the seller's payment
+ * before the buyer signs.
+ */
+function buildOfferBase64(catLandingSats?: number, output1Sats?: number): string {
   const buyerInput = prepareBuyOfferBuyerInput({
     utxo: { txid: 'b'.repeat(64), vout: 0, value: 100_000, status: { confirmed: true } },
     paymentPublicKey: BUYER_PUB,
@@ -59,6 +63,7 @@ function buildOfferBase64(catLandingSats?: number): string {
   });
   const tx = btc.Transaction.fromPSBT(built.psbt);
   if (catLandingSats !== undefined) tx.updateOutput(0, { amount: BigInt(catLandingSats) });
+  if (output1Sats !== undefined) tx.updateOutput(1, { amount: BigInt(output1Sats) });
   tx.signIdx(BUYER_PRIV, 1);
   return base64.encode(tx.toPSBT());
 }
@@ -261,5 +266,84 @@ describe('setWallet identity is the full context, not one address', () => {
     fillIntent(o);
     o.setWallet({ ...xverse });
     expect(o.getSnapshot().expectedCatUtxo).not.toBeNull();
+  });
+});
+
+/** A real offer whose output 1 pays `sats`. */
+const offerPayingOutput1 = (sats: number): Uint8Array => base64.decode(buildOfferBase64(undefined, sats));
+
+describe('previewCat21BuyOffer: the offer\'s price without a wallet', () => {
+  it('reads price, cat and both values off a real offer', () => {
+    expect(previewCat21BuyOffer({ psbt: base64.decode(buildOfferBase64()) })).toEqual({
+      ok: true, pricePaidSats: 21_000, catOutpoint: { txid: 'a'.repeat(64), vout: 2 },
+      sellerInputValueSats: 546, postageSats: 546,
+    });
+  });
+
+  it.each([546, 3_000])('computes the price exactly as the validator does (cat lands on %i sats)', (landing) => {
+    const psbt = base64.decode(buildOfferBase64(landing));
+    const validated = validateCat21BuyOfferPsbt({
+      psbt, expectedSellerUtxo: { txid: CAT.txid, vout: CAT.vout }, floorPriceSats: 0,
+      expectedSellerPaymentAddress: toPaymentAddress(SELLER_PAYMENT), network: Network.Mainnet,
+    });
+    if (!validated.ok) throw new Error(`the validator refused the fixture: ${validated.reason}`);
+    const preview = previewCat21BuyOffer({ psbt });
+    if (!preview.ok) throw new Error(`the preview refused the fixture: ${preview.reason}`);
+    expect([preview.pricePaidSats, preview.sellerInputValueSats, preview.postageSats])
+      .toEqual([validated.pricePaidSats, validated.sellerInputValueSats, validated.postageSats]);
+    expect(preview.postageSats).toBe(landing);
+  });
+
+  it('an output 1 of 546 + 5 000 is a price of 5 000', () => {
+    const preview = previewCat21BuyOffer({ psbt: offerPayingOutput1(546 + 5_000) });
+    expect(preview.ok && preview.pricePaidSats).toBe(5_000);
+  });
+
+  it('an output 1 below the seller\'s own coin is no price', () => {
+    expect(previewCat21BuyOffer({ psbt: offerPayingOutput1(500) })).toEqual({
+      ok: false, reason: 'wrong-price', detail: 'output 1 pays -46 sats less than the seller input\'s value',
+    });
+  });
+
+  it('bytes that are no PSBT get the validator\'s reason', () => {
+    expect(previewCat21BuyOffer({ psbt: new Uint8Array([1, 2, 3, 4, 5]) })).toEqual({
+      ok: false, reason: 'malformed-offer-psbt', detail: 'not a PSBT (magic bytes mismatch)',
+    });
+  });
+});
+
+describe('Cat21AcceptOfferOrchestrator: the price before the seller connects', () => {
+  const prices = (s: AcceptOfferSnapshot) => ({
+    state: s.state,
+    claimed: s.unverifiedPreview?.pricePaidSats ?? null,
+    validated: s.preview?.pricePaidSats ?? null,
+  });
+
+  it('idle shows what the offer claims, parsed shows the validated price, never both', () => {
+    const o = new Cat21AcceptOfferOrchestrator(deps());
+    o.setPastedOffer(buildOfferBase64());
+    const beforeConnect = prices(o.getSnapshot());
+    fillIntent(o);
+    const connected = prices(o.getSnapshot());
+    o.setExpectedSellerPaymentAddress(null);
+    const disconnected = prices(o.getSnapshot());
+    expect([beforeConnect, connected, disconnected]).toEqual([
+      { state: 'idle', claimed: 21_000, validated: null },
+      { state: 'parsed', claimed: null, validated: 21_000 },
+      { state: 'idle', claimed: 21_000, validated: null },
+    ]);
+  });
+
+  it('an unreadable paste has no claimed price', () => {
+    const o = new Cat21AcceptOfferOrchestrator(deps());
+    o.setPastedOffer(base64.encode(new Uint8Array([0x70, 0x73, 0x62, 0x74, 0xff, 0])));
+    expect(prices(o.getSnapshot())).toEqual({ state: 'idle', claimed: null, validated: null });
+  });
+
+  it('clearing the paste clears the claimed price', () => {
+    const o = new Cat21AcceptOfferOrchestrator(deps());
+    o.setPastedOffer(buildOfferBase64());
+    o.setPastedOffer(null);
+    expect(o.getSnapshot().unverifiedPreview).toBeNull();
   });
 });

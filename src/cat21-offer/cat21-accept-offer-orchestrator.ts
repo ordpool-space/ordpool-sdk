@@ -5,7 +5,7 @@ import { Network } from '../network.js';
 import { PaymentAddress } from '../wallet/address-types.js';
 import { walletIdentity } from '../wallet/wallet-identity.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
-import { validateCat21BuyOfferPsbt } from './cat21-offer.helper.js';
+import { Cat21BuyOfferPreview, previewCat21BuyOffer, validateCat21BuyOfferPsbt } from './cat21-offer.helper.js';
 import { Cat21OfferValidation } from './cat21-offer.types.js';
 import { decodePastedPsbt } from './decode-pasted-psbt.js';
 import { errorMessage } from '../wallet/wallet-error.js';
@@ -59,6 +59,14 @@ export interface AcceptOfferSnapshot extends TxFailureSnapshotFields {
   expectedCatUtxo: CatOutpoint | null;
   expectedSellerPaymentAddress: PaymentAddress | null;
   preview: AcceptOfferPreview | null;
+  /**
+   * What the pasted offer says, read without a wallet (`previewCat21BuyOffer`):
+   * the price to show before the seller connects. Set only while `state` is
+   * `idle` because the cat, payment address or floor is still missing; once
+   * those are set the validator decides and `preview` carries the price.
+   * UNVERIFIED: a page labels it as the offer's claim, never as a checked one.
+   */
+  unverifiedPreview: Cat21BuyOfferPreview | null;
   validationResult: Cat21OfferValidation | null;
   successTxId: string | null;
   channel: BroadcastOutcome['channel'] | null;
@@ -85,6 +93,7 @@ export class Cat21AcceptOfferOrchestrator {
     expectedCatUtxo: null,
     expectedSellerPaymentAddress: null,
     preview: null,
+    unverifiedPreview: null,
     validationResult: null,
     errorMessage: null,
     userMessage: null,
@@ -142,13 +151,13 @@ export class Cat21AcceptOfferOrchestrator {
     const trimmed = paste && paste.trim() ? paste.trim() : null;
     if (trimmed === this.snap.pastedOffer) return;
     if (!trimmed) {
-      this.patch({ pastedOffer: null, preview: null, validationResult: null, state: 'idle' });
+      this.patch({ pastedOffer: null, preview: null, unverifiedPreview: null, validationResult: null, state: 'idle' });
       return;
     }
     if (trimmed.length > MAX_PASTED_OFFER_BYTES) {
       const msg = `Pasted offer too large: ${trimmed.length} bytes > ${MAX_PASTED_OFFER_BYTES} cap`;
       this.patch({
-        pastedOffer: trimmed, ...offerUnreadableFailure(msg), preview: null, state: 'invalid',
+        pastedOffer: trimmed, ...offerUnreadableFailure(msg), preview: null, unverifiedPreview: null, state: 'invalid',
         validationResult: { ok: false, reason: 'malformed-offer-psbt', detail: msg },
       });
       return;
@@ -245,7 +254,7 @@ export class Cat21AcceptOfferOrchestrator {
   private revalidate(): void {
     const paste = this.snap.pastedOffer;
     if (!paste) {
-      this.patch({ preview: null, validationResult: null, state: 'idle' });
+      this.patch({ preview: null, unverifiedPreview: null, validationResult: null, state: 'idle' });
       return;
     }
     let psbtBytes: Uint8Array;
@@ -254,7 +263,7 @@ export class Cat21AcceptOfferOrchestrator {
     } catch (err) {
       const msg = errorMessage(err);
       this.patch({
-        ...offerUnreadableFailure(msg), preview: null, state: 'invalid',
+        ...offerUnreadableFailure(msg), preview: null, unverifiedPreview: null, state: 'invalid',
         validationResult: { ok: false, reason: 'malformed-offer-psbt', detail: msg },
       });
       return;
@@ -264,8 +273,10 @@ export class Cat21AcceptOfferOrchestrator {
     const expectedAddr = this.snap.expectedSellerPaymentAddress;
     const floor = this.snap.floorPriceSats;
     if (!expectedCat || !expectedAddr || floor === null) {
-      // Form incomplete — never run the validator (see setPastedOffer doc). Stay idle.
-      this.patch({ state: 'idle' });
+      // Form incomplete: never run the validator (see setPastedOffer doc). Stay
+      // idle, with what the offer claims for a page shown before connecting.
+      const claim = previewCat21BuyOffer({ psbt: psbtBytes });
+      this.patch({ state: 'idle', preview: null, unverifiedPreview: claim.ok ? claim : null });
       return;
     }
 
@@ -286,18 +297,19 @@ export class Cat21AcceptOfferOrchestrator {
       this.patch({
         validationResult: validation,
         ...NO_TX_FAILURE,
+        unverifiedPreview: null,
         preview: { psbtBytes, catUtxo: expectedCat, pricePaidSats: validation.pricePaidSats, postageSats: validation.postageSats, sellerInputValueSats: validation.sellerInputValueSats },
         state: 'parsed',
       });
     } else {
-      this.patch({ validationResult: validation, ...NO_TX_FAILURE, preview: null, state: 'invalid' });
+      this.patch({ validationResult: validation, ...NO_TX_FAILURE, preview: null, unverifiedPreview: null, state: 'invalid' });
     }
   }
 
   private resetFormFields(): void {
     this.patch({
       pastedOffer: null,
-      preview: null,
+      preview: null, unverifiedPreview: null,
       validationResult: null,
       // Reset floor to null so the "explicit floor required" gate fires again
       // on the next paste. Human-UI opt-out keeps 0 across resets.

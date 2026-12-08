@@ -17,7 +17,9 @@ import {
   Cat21OfferRejectionReason,
   Cat21OfferSellerInput,
   Cat21OfferValidation,
+  Cat21OfferValidationFailure,
 } from './cat21-offer.types.js';
+import { CatOutpoint } from '../cat21-share/cat-outpoint.js';
 import {
   OfferPrevouts,
   verifyOfferInputSignatures,
@@ -330,43 +332,9 @@ export interface ValidateCat21BuyOfferArgs {
 export function validateCat21BuyOfferPsbt(
   args: ValidateCat21BuyOfferArgs
 ): Cat21OfferValidation {
-  // 0a. Size cap. Mirrors Cat21OperationGate.MAX_OFFER_PSBT_BYTES so
-  //     direct callers (cat21-wallet, scripts) get the same DoS guard.
-  if (args.psbt.byteLength > MAX_BUY_OFFER_PSBT_BYTES) {
-    return fail(
-      'malformed-offer-psbt',
-      `psbt too large: ${args.psbt.byteLength} > ${MAX_BUY_OFFER_PSBT_BYTES}`,
-    );
-  }
-
-  // 0b. Magic bytes. PSBT magic is 0x70 0x73 0x62 0x74 0xff. Reject
-  //     anything else before scure tries to parse — keeps a cheap
-  //     adversarial blob from reaching the heavier parser.
-  if (
-    args.psbt.byteLength < 5
-    || args.psbt[0] !== 0x70
-    || args.psbt[1] !== 0x73
-    || args.psbt[2] !== 0x62
-    || args.psbt[3] !== 0x74
-    || args.psbt[4] !== 0xff
-  ) {
-    return fail('malformed-offer-psbt', 'not a PSBT (magic bytes mismatch)');
-  }
-
-  let tx: btc.Transaction;
-  try {
-    tx = btc.Transaction.fromPSBT(args.psbt);
-  } catch (err: unknown) {
-    const detail = err instanceof Error ? err.message : String(err);
-    return fail('malformed-offer-psbt', `PSBT parse failed: ${detail}`);
-  }
-
-  if (tx.inputsLength === 0) {
-    return fail('malformed-offer-psbt', 'tx has no inputs');
-  }
-  if (tx.outputsLength < 2) {
-    return fail('missing-seller-payment-output', 'tx has fewer than 2 outputs');
-  }
+  const read = readBuyOfferPsbt(args.psbt);
+  if (!read.ok) return read;
+  const { tx } = read;
 
   // DELIBERATELY NOT CHECKED: tx.lockTime !== 21.
   // The validator's job is to protect the SELLER. lockTime=21 is a
@@ -411,13 +379,9 @@ export function validateCat21BuyOfferPsbt(
   //     commit cannot be trusted for the net-price gate. (Legacy sellers must
   //     hold the cat on a segwit/taproot UTXO to sell here; deriving the value
   //     from `nonWitnessUtxo` for legacy inputs is a follow-up.)
-  if (sellerInput.witnessUtxo?.amount == null) {
-    return fail(
-      'wrong-seller-input-value',
-      'seller input 0 has no witnessUtxo (legacy P2PKH): its value is not committed by the sighash and cannot be safely valued'
-    );
-  }
-  const sellerInputValueSats = Number(sellerInput.witnessUtxo.amount);
+  const sellerValue = readSellerInputValue(tx);
+  if (!sellerValue.ok) return sellerValue;
+  const { sellerInputValueSats } = sellerValue;
 
   // 2a. PSBT field check: absent or SIGHASH_ALL. A weaker field would make the
   //     seller's wallet sign input 0 with it.
@@ -539,8 +503,7 @@ export function validateCat21BuyOfferPsbt(
   //    so the seller's net is `output1 - sellerInputValue` = priceSats,
   //    independent of the cat UTXO's size. Compare net-to-seller against the
   //    caller's floor.
-  const paymentOutputValue = Number(paymentOutput.amount ?? 0n);
-  const pricePaidSats = paymentOutputValue - sellerInputValueSats;
+  const pricePaidSats = offerPricePaidSats(tx, sellerInputValueSats);
   if (pricePaidSats < args.floorPriceSats) {
     return fail('wrong-price', `${pricePaidSats} < ${args.floorPriceSats}`);
   }
@@ -609,7 +572,123 @@ export function validateCat21BuyOfferPsbt(
 }
 
 
-function fail(reason: Cat21OfferRejectionReason, detail?: string): Cat21OfferValidation {
+/**
+ * Steps 0a and 0b of the validator, shared with `previewCat21BuyOffer`: the
+ * size cap, the PSBT magic bytes, the parse, and the input and output counts
+ * an offer needs (input 0 is the seller's cat, output 1 pays the seller).
+ */
+function readBuyOfferPsbt(psbt: Uint8Array): { ok: true; tx: btc.Transaction } | Cat21OfferValidationFailure {
+  // 0a. Size cap. Mirrors Cat21OperationGate.MAX_OFFER_PSBT_BYTES so
+  //     direct callers (cat21-wallet, scripts) get the same DoS guard.
+  if (psbt.byteLength > MAX_BUY_OFFER_PSBT_BYTES) {
+    return fail(
+      'malformed-offer-psbt',
+      `psbt too large: ${psbt.byteLength} > ${MAX_BUY_OFFER_PSBT_BYTES}`,
+    );
+  }
+
+  // 0b. Magic bytes. PSBT magic is 0x70 0x73 0x62 0x74 0xff. Reject
+  //     anything else before scure tries to parse, so a cheap
+  //     adversarial blob never reaches the heavier parser.
+  if (
+    psbt.byteLength < 5
+    || psbt[0] !== 0x70
+    || psbt[1] !== 0x73
+    || psbt[2] !== 0x62
+    || psbt[3] !== 0x74
+    || psbt[4] !== 0xff
+  ) {
+    return fail('malformed-offer-psbt', 'not a PSBT (magic bytes mismatch)');
+  }
+
+  let tx: btc.Transaction;
+  try {
+    tx = btc.Transaction.fromPSBT(psbt);
+  } catch (err: unknown) {
+    const detail = err instanceof Error ? err.message : String(err);
+    return fail('malformed-offer-psbt', `PSBT parse failed: ${detail}`);
+  }
+
+  if (tx.inputsLength === 0) {
+    return fail('malformed-offer-psbt', 'tx has no inputs');
+  }
+  if (tx.outputsLength < 2) {
+    return fail('missing-seller-payment-output', 'tx has fewer than 2 outputs');
+  }
+  return { ok: true, tx };
+}
+
+/**
+ * Step 1b of the validator, shared with `previewCat21BuyOffer`: the value of
+ * the seller's input 0. Only a `witnessUtxo` amount counts, because the
+ * segwit and taproot sighash commit it; see step 1b for why a legacy input is
+ * refused rather than valued at 0.
+ */
+function readSellerInputValue(tx: btc.Transaction): { ok: true; sellerInputValueSats: number } | Cat21OfferValidationFailure {
+  const amount = tx.getInput(0).witnessUtxo?.amount;
+  if (amount == null) {
+    return fail(
+      'wrong-seller-input-value',
+      'seller input 0 has no witnessUtxo (legacy P2PKH): its value is not committed by the sighash and cannot be safely valued'
+    );
+  }
+  return { ok: true, sellerInputValueSats: Number(amount) };
+}
+
+/**
+ * What the seller earns. Output 1 pays `price + sellerInputValue`, so the
+ * price is `output1 - sellerInputValue`, independent of the cat UTXO's size.
+ * The validator and the preview both read the price here.
+ */
+function offerPricePaidSats(tx: btc.Transaction, sellerInputValueSats: number): number {
+  return Number(tx.getOutput(1).amount ?? 0n) - sellerInputValueSats;
+}
+
+/** What a buy offer says, read without a wallet and without checking it. */
+export interface Cat21BuyOfferPreview {
+  ok: true;
+  /** What the seller earns, computed as `validateCat21BuyOfferPsbt` computes it. */
+  pricePaidSats: number;
+  /** Input 0's prevout: the cat the offer asks for. */
+  catOutpoint: CatOutpoint;
+  sellerInputValueSats: number;
+  /** The value of output 0, where the cat lands for the buyer. */
+  postageSats: number;
+}
+
+/**
+ * The price and the cat of a buy offer, for a page shown before the seller
+ * connects a wallet. UNVERIFIED: nothing here checks that the cat is the
+ * seller's, that output 1 pays the seller, or that the buyer's signatures are
+ * real. Only `validateCat21BuyOfferPsbt`, which needs the seller's payment
+ * address, says an offer can be accepted.
+ *
+ * Fails with the validator's own reasons for a PSBT it cannot read
+ * (`malformed-offer-psbt`, `missing-seller-payment-output`,
+ * `wrong-seller-input-value`), and with `wrong-price` when output 1 pays less
+ * than the seller's own coin is worth.
+ */
+export function previewCat21BuyOffer(args: { psbt: Uint8Array }): Cat21BuyOfferPreview | Cat21OfferValidationFailure {
+  const read = readBuyOfferPsbt(args.psbt);
+  if (!read.ok) return read;
+  const { tx } = read;
+  const sellerValue = readSellerInputValue(tx);
+  if (!sellerValue.ok) return sellerValue;
+  const pricePaidSats = offerPricePaidSats(tx, sellerValue.sellerInputValueSats);
+  if (pricePaidSats < 0) {
+    return fail('wrong-price', `output 1 pays ${pricePaidSats} sats less than the seller input's value`);
+  }
+  const catInput = tx.getInput(0);
+  return {
+    ok: true,
+    pricePaidSats,
+    catOutpoint: { txid: catInput.txid ? hex.encode(catInput.txid) : '', vout: catInput.index ?? 0 },
+    sellerInputValueSats: sellerValue.sellerInputValueSats,
+    postageSats: Number(tx.getOutput(0).amount ?? 0n),
+  };
+}
+
+function fail(reason: Cat21OfferRejectionReason, detail?: string): Cat21OfferValidationFailure {
   return { ok: false, reason, detail };
 }
 
