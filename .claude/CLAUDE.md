@@ -35,6 +35,15 @@ live at the MAIN entry only. `/core` is the same set minus those; the wallet
 composes the pure helpers plus the `executeMint` / `executeTransfer` functional
 flows.
 
+## RULE: The source-to-code mappings are binding
+
+- These mappings are binding. Code follows them. Deviations and changes only with the maintainer's explicit yes. Read the mapping before any change in its area.
+- [`docs/core-policy-mapping.md`](../docs/core-policy-mapping.md): Bitcoin Core v30.2 policy and fee rules (dust, relay fee, fee rounding, RBF, sequences).
+- [`docs/ord-wallet-parity-mapping.md`](../docs/ord-wallet-parity-mapping.md): ord's wallet (send, offer create and accept, inscribe, coin selection) against our builders.
+- [`docs/wallet-providers-mapping.md`](../docs/wallet-providers-mapping.md): each wallet's provider API against our connectors and signers.
+- [`docs/ord-envelope-mapping.md`](../docs/ord-envelope-mapping.md): ord's inscription envelope against our encoder.
+- Each doc has a code table under `src/mapping/<area>.mapping.ts`. `src/mapping/mapping-docs.spec.ts` fails CI when the doc and the table disagree or a referenced test is missing; the `*.contract.spec.ts` files push the rows through the production code. Change doc, table and test together.
+
 ## RULE: `/core` is not a server entry
 
 - `/core` reaches the wallet connectors, so it drags `sats-connect`, axios, base58-js and bowser. `sats-connect` is a PEER dep, so a backend that never installs it fails to RESOLVE, and the error names sats-connect rather than the mistake.
