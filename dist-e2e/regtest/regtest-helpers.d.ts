@@ -337,7 +337,7 @@ export interface OrdOfferCreateOutput {
     inscription: string;
     seller_address: string;
 }
-export declare function ordCreateOffer(inscriptionId: string, amountSats: number, feeRateSatPerVb: number, wallet?: string): OrdOfferCreateOutput;
+export declare function ordCreateOffer(inscriptionId: string, amountSats: number, feeRateSatPerVb: number, wallet: string): OrdOfferCreateOutput;
 /**
  * The seller side of a buy-offer: `ord wallet offer accept`. ord runs every
  * check it runs before signing (no input specifies a sighash type, exactly one
@@ -360,7 +360,7 @@ export interface OrdSendOutput {
  * transfer. `postageSats` maps to ord's `--postage` (default 10000 when
  * omitted). The wallet must OWN the inscription being sent.
  */
-export declare function ordWalletSend(recipientAddress: string, inscriptionId: string, feeRateSatPerVb: number, postageSats?: number, wallet?: string): OrdSendOutput;
+export declare function ordWalletSend(recipientAddress: string, inscriptionId: string, feeRateSatPerVb: number, postageSats: number | undefined, wallet: string): OrdSendOutput;
 /**
  * Block until ord's OWN wallet view shows a spendable cardinal of at least
  * `minSats`.
@@ -394,7 +394,15 @@ export interface OrdAddressResponse {
  * diagnostics to stderr, so `message` alone misses them.
  */
 export declare function ordCliErrorSays(e: unknown, ...needles: string[]): boolean;
-export declare function ordCreateWallet(name?: string): string;
+/**
+ * Create a cat-aware ord wallet and return its first receive address. Every
+ * caller passes a name unique to its run (`<base>-${Date.now().toString(36)}`):
+ * a create that answers "already exists" means another spec's wallet, with its
+ * coins and inscriptions, and is an error, never reused.
+ */
+export declare function ordCreateWallet(name: string): string;
+/** A further receive address of an existing cat-aware ord wallet. */
+export declare function ordWalletReceive(name: string): string;
 /**
  * Write arbitrary bytes to a file inside the cat21-ord container (via
  * base64 to survive any byte value / the shell). Used to feed `ord wallet
@@ -712,6 +720,11 @@ export declare function ordStockCli(...args: string[]): string;
 export declare function ordStockCliAsync(...args: string[]): Promise<string>;
 /** `ord wallet …` on the stock-ord container, for a subcommand no dedicated helper covers. */
 export declare function ordStockWalletCli(walletName: string, ...subcommandArgs: string[]): string;
+/**
+ * Create a stock-ord wallet and return its first receive address. The name is
+ * unique to the run (`uniqueSeedWalletName` or `<base>-${Date.now().toString(36)}`):
+ * "already exists" is another spec's wallet and an error, never reused.
+ */
 export declare function ordStockCreateWallet(name: string): string;
 /**
  * Write `content` to `containerPath` inside the ord-stock container. The

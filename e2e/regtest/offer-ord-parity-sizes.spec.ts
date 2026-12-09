@@ -58,6 +58,8 @@ import {
 
 const FEE_SATS = 1_000;
 const PRICE_SATS = 50_000;
+/** This spec's own ord wallet: a name no other spec in the run uses. */
+const ORD_WALLET = `offer-sizes-buyer-${Date.now().toString(36)}`;
 
 // The cat UTXO sizes to prove parity at. 546 is the SDK-mint default (the
 // only size the happy-path spec ever exercised); the rest are non-546 sizes
@@ -89,7 +91,7 @@ describe('cat UTXO size preservation at non-546 sizes (offer ord-parity + transf
     // The buyer-side ord wallet that produces the reference offers. Funded
     // so `ord wallet offer create` can add buyer inputs. Created in
     // cat-aware mode so its client decats the server JSON before serde.
-    const ordWalletAddress = ordCreateWallet('ord');
+    const ordWalletAddress = ordCreateWallet(ORD_WALLET);
     rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', ordWalletAddress, '1.0');
 
     tip = mineBlocks(1);
@@ -153,7 +155,7 @@ describe('cat UTXO size preservation at non-546 sizes (offer ord-parity + transf
       const cat = await mintCatOfSize(valueSats);
 
       // ── ord's reference offer (live `ord wallet offer create`) ──
-      const ordOffer = ordCreateOffer(cat.inscriptionId, PRICE_SATS, 1);
+      const ordOffer = ordCreateOffer(cat.inscriptionId, PRICE_SATS, 1, ORD_WALLET);
       expect(ordOffer.inscription).toBe(cat.inscriptionId);
       const ordTx = btc.Transaction.fromPSBT(base64.decode(ordOffer.psbt));
 

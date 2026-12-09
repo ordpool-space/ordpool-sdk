@@ -72,6 +72,7 @@ exports.ordWalletSend = ordWalletSend;
 exports.waitForOrdWalletCardinal = waitForOrdWalletCardinal;
 exports.ordCliErrorSays = ordCliErrorSays;
 exports.ordCreateWallet = ordCreateWallet;
+exports.ordWalletReceive = ordWalletReceive;
 exports.writeCat21OrdFile = writeCat21OrdFile;
 exports.ordWalletInscribe = ordWalletInscribe;
 exports.assertCatLandsAtRecipient = assertCatLandsAtRecipient;
@@ -564,7 +565,7 @@ function ordCli(...args) {
 function ordWalletCli(walletName, ...subcommandArgs) {
     return ordCli('wallet', '--no-sync', '--name', walletName, '--server-url', IN_CONTAINER_ORD_URL, ...subcommandArgs);
 }
-function ordCreateOffer(inscriptionId, amountSats, feeRateSatPerVb, wallet = 'ord') {
+function ordCreateOffer(inscriptionId, amountSats, feeRateSatPerVb, wallet) {
     const stdout = ordWalletCli(wallet, 'offer', 'create', '--inscription', inscriptionId, '--amount', `${amountSats}sat`, '--fee-rate', String(feeRateSatPerVb));
     return JSON.parse(stdout);
 }
@@ -586,7 +587,7 @@ function ordAcceptOffer(inscriptionId, amountSats, psbtBase64, wallet, mode) {
  * transfer. `postageSats` maps to ord's `--postage` (default 10000 when
  * omitted). The wallet must OWN the inscription being sent.
  */
-function ordWalletSend(recipientAddress, inscriptionId, feeRateSatPerVb, postageSats, wallet = 'ord') {
+function ordWalletSend(recipientAddress, inscriptionId, feeRateSatPerVb, postageSats, wallet) {
     const args = ['send', '--dry-run', '--fee-rate', String(feeRateSatPerVb)];
     if (postageSats !== undefined)
         args.push('--postage', `${postageSats}sat`);
@@ -660,21 +661,18 @@ function ordCliErrorSays(e, ...needles) {
         .join('\n');
     return needles.some(n => text.includes(n));
 }
-function ordCreateWallet(name = 'ord') {
-    // ord's `wallet create` is idempotent only on the wallet's existence;
-    // we ignore the "wallet already exists" error path so the helper can
-    // be called from a clean spec setup or a re-run.
-    try {
-        ordWalletCli(name, 'create');
-    }
-    catch (e) {
-        // The child's own text lands on `stderr`; `message` is a generic
-        // non-zero-exit string. Matching only `message` re-throws on a wallet that
-        // already exists, so this stops being idempotent across local re-runs. CI
-        // never sees it, because its stack is always fresh.
-        if (!ordCliErrorSays(e, 'already exists', 'already loaded'))
-            throw e;
-    }
+/**
+ * Create a cat-aware ord wallet and return its first receive address. Every
+ * caller passes a name unique to its run (`<base>-${Date.now().toString(36)}`):
+ * a create that answers "already exists" means another spec's wallet, with its
+ * coins and inscriptions, and is an error, never reused.
+ */
+function ordCreateWallet(name) {
+    ordWalletCli(name, 'create');
+    return ordWalletReceive(name);
+}
+/** A further receive address of an existing cat-aware ord wallet. */
+function ordWalletReceive(name) {
     const stdout = ordWalletCli(name, 'receive');
     const parsed = JSON.parse(stdout);
     if (parsed.address)
@@ -1014,8 +1012,10 @@ function uniqueRuneName() {
  */
 let seedWalletSeq = 0;
 function uniqueSeedWalletName(base) {
+    // The counter restarts in every spec file (a fresh module per file, the
+    // same pid), so the time keeps names apart across files in one run.
     seedWalletSeq += 1;
-    return `${base}-${process.pid}-${seedWalletSeq}`;
+    return `${base}-${process.pid}-${Date.now().toString(36)}-${seedWalletSeq}`;
 }
 /**
  * Seed a coin that really carries an inscription, for the spec that proves the
@@ -1344,18 +1344,13 @@ function ordStockWalletCli(walletName, ...subcommandArgs) {
 function ordStockWalletCliAsync(walletName, ...subcommandArgs) {
     return ordStockCliAsync(...ordStockWalletArgs(walletName, subcommandArgs));
 }
+/**
+ * Create a stock-ord wallet and return its first receive address. The name is
+ * unique to the run (`uniqueSeedWalletName` or `<base>-${Date.now().toString(36)}`):
+ * "already exists" is another spec's wallet and an error, never reused.
+ */
 function ordStockCreateWallet(name) {
-    try {
-        ordStockWalletCli(name, 'create');
-    }
-    catch (e) {
-        // The child's own text lands on `stderr`; `message` is a generic
-        // non-zero-exit string. Matching only `message` re-throws on a wallet that
-        // already exists, so this stops being idempotent across local re-runs. CI
-        // never sees it, because its stack is always fresh.
-        if (!ordCliErrorSays(e, 'already exists', 'already loaded'))
-            throw e;
-    }
+    ordStockWalletCli(name, 'create');
     const stdout = ordStockWalletCli(name, 'receive');
     const parsed = JSON.parse(stdout);
     if (parsed.address)

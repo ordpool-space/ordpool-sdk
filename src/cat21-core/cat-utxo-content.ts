@@ -50,10 +50,12 @@ export interface CatUtxoAsset {
   /** The cat number, or the ord inscription number; null when the lookup did not give one. */
   number: number | null;
   /**
-   * Where it sits, from `/inscription/<id>` `satpoint` (`<txid>:<vout>:<offset>`),
-   * always on this output. Two assets with the same satpoint sit on the same sat.
+   * Where it sits, from `/inscription/<id>` `satpoint` (`<txid>:<vout>:<offset>`).
+   * Two assets with the same satpoint sit on the same sat. Null when the index
+   * gave no satpoint, or one on another output: the asset cannot be placed, so
+   * the UTXO is refused as unknown content, with the asset named.
    */
-  satpoint: string;
+  satpoint: string | null;
   /** The sat number (`/inscription/<id>` `sat`), null when the index runs without `--index-sats`. Display only. */
   sat: number | null;
 }
@@ -83,7 +85,7 @@ export interface CatUtxoContentPort {
 }
 
 export type CatUtxoRefusalReason =
-  /** One of the two indexes has not indexed the output, or the read failed. */
+  /** One of the two indexes has not indexed the output, an asset has no satpoint on it, or the read failed. */
   | 'content-unknown'
   /** The output carries no cat at all. */
   | 'no-cat'
@@ -106,6 +108,7 @@ export interface CatUtxoRefusal {
  */
 export function catUtxoRefusal(content: CatUtxoContent): CatUtxoRefusal | null {
   if (!content.indexed) return { reason: 'content-unknown', content };
+  if (content.assets.some((a) => a.satpoint === null)) return { reason: 'content-unknown', content };
   const cats = content.assets.filter((a) => a.kind === 'cat');
   if (cats.length === 0) return { reason: 'no-cat', content };
   const satpoint = cats[0].satpoint;
@@ -146,8 +149,13 @@ function catUtxoRefusalMessage(outpoint: string, refusal: CatUtxoRefusal): strin
   const satpoint = c ? catUtxoSatpoint(c) : null;
   const elsewhere = (c?.assets ?? []).filter((a) => a.satpoint !== satpoint);
   switch (refusal.reason) {
-    case 'content-unknown':
+    case 'content-unknown': {
+      const unplaced = (c?.assets ?? []).filter((a) => a.satpoint === null);
+      if (unplaced.length > 0) {
+        return `${outpoint} carries ${unplaced.map(catUtxoAssetLabel).join(', ')}, and the index does not say where on the coin ${unplaced.length === 1 ? 'it sits' : 'they sit'}, so it cannot be moved safely.`;
+      }
       return `The content of ${outpoint} is not known yet, so it cannot be moved safely. Try again once the indexes have caught up.`;
+    }
     case 'no-cat':
       return `${outpoint} carries no cat.`;
     case 'multiple-cats':

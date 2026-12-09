@@ -33,6 +33,7 @@ import {
   ordAcceptOffer,
   ordCliErrorSays,
   ordCreateWallet,
+  ordWalletReceive,
   ORD_URL,
   postTx,
   rpc,
@@ -44,7 +45,7 @@ import {
   waitForUtxoAt,
 } from './regtest-helpers';
 
-const SELLER_WALLET = 'offer-accept-seller';
+const SELLER_WALLET = `offer-accept-seller-${Date.now().toString(36)}`;
 const FEE_SATS = 1_000;
 const PRICE_SATS = 50_000;
 /** 0.1 BTC, what each `sendtoaddress` below pays. */
@@ -100,7 +101,7 @@ describe('ord wallet offer accept takes an SDK-built offer', () => {
     await waitForOrdSync(tip);
 
     sellerCatAddress = ordCreateWallet(SELLER_WALLET);
-    sellerPaymentAddress = ordCreateWallet(SELLER_WALLET);
+    sellerPaymentAddress = ordWalletReceive(SELLER_WALLET);
 
     // One funding coin per mint and one buyer coin per size, each its own output.
     for (let i = 0; i < CAT_SIZES.length; i++) {

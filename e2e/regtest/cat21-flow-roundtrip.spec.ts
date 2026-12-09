@@ -64,6 +64,8 @@ import {
 
 const FEE_SATS = 1_000;
 const PRICE_SATS = 50_000;
+/** This spec's own ord wallet: a name no other spec in the run uses. */
+const ORD_WALLET = `flow-buyer-${Date.now().toString(36)}`;
 
 function wifToPrivateKey(wif: string): Uint8Array {
   return base58.decode(wif).slice(1, 33);
@@ -147,7 +149,7 @@ describe('cat21 full ownership flow on regtest: mint → transfer → offer → 
     // key, B holds B's). Here we collapse to one ord container for
     // test-rig simplicity; the BYTE-COMPARE doesn't care which party
     // built the reference PSBT as long as the inputs/outputs line up.
-    ordWalletAddress = ordCreateWallet('ord');
+    ordWalletAddress = ordCreateWallet(ORD_WALLET);
 
     // Pin every send to a specific mature coinbase so coin selection
     // can't reach for a UTXO we already earmarked elsewhere. The mint
@@ -424,7 +426,7 @@ describe('cat21 full ownership flow on regtest: mint → transfer → offer → 
     // A green run here IS the proof that offer create works on real Core:
     // ordCreateOffer throws on any non-zero exit, so a regressed fix
     // fails the test at the call below.
-    const ordOffer = ordCreateOffer(inscriptionId, PRICE_SATS, 1);
+    const ordOffer = ordCreateOffer(inscriptionId, PRICE_SATS, 1, ORD_WALLET);
     expect(ordOffer.inscription).toBe(inscriptionId);
 
     const ordTx = btc.Transaction.fromPSBT(base64.decode(ordOffer.psbt));
@@ -504,7 +506,7 @@ describe('cat21 full ownership flow on regtest: mint → transfer → offer → 
     // spends the same seller UTXO as step 4's SDK settlement, and only
     // one of the two may confirm; allowed:true from bitcoind is the
     // consensus + standardness proof without consuming the UTXO.
-    const ordOffer = ordCreateOffer(inscriptionId, PRICE_SATS, 1);
+    const ordOffer = ordCreateOffer(inscriptionId, PRICE_SATS, 1, ORD_WALLET);
 
     // 1. The SDK's seller-side validator accepts the stock-ord artifact.
     const validation = validateCat21BuyOfferPsbt({

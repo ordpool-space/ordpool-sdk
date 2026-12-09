@@ -9,10 +9,9 @@ import { cat21OrdFetchReader } from './cats-at-output.js';
  * /inscription/<id>` on the index that knows it (shapes
  * `cat21OrdCatInscriptionFixture`, `ordInscriptionFixture`). "Same sat" is the
  * same satpoint (`<txid>:<vout>:<offset>`), as ord's accept decides it; the sat
- * number is optional (null without `--index-sats`). Throws when
- * a satpoint is missing or names another output, which the caller treats as
- * unknown content: an asset not placed on this output cannot be placed on or
- * off the cat's sat.
+ * number is optional (null without `--index-sats`). An asset whose satpoint
+ * is missing or names another output comes back with `satpoint: null`, so the
+ * refusal can still name it. Throws when an `/inscription` read itself fails.
  */
 export async function inspectCatUtxoViaOrd(
   outpoint: string,
@@ -23,12 +22,13 @@ export async function inspectCatUtxoViaOrd(
   const ord = cat21OrdFetchReader(options.ordApiUrl, { signal: options.signal });
   const read = async (reader: typeof ord, kind: CatUtxoAsset['kind'], id: string): Promise<CatUtxoAsset> => {
     const body = await reader.getJson(`/inscription/${id}`) as { satpoint?: unknown; sat?: unknown; number?: unknown } | null;
-    const satpoint = typeof body?.satpoint === 'string' ? body.satpoint : '';
-    const cut = satpoint.lastIndexOf(':');
-    const offset = Number(satpoint.slice(cut + 1));
-    if (cut < 0 || satpoint.slice(0, cut) !== outpoint || !Number.isSafeInteger(offset) || offset < 0) {
-      throw new Error(`inspectCatUtxoViaOrd: /inscription/${id} has satpoint ${JSON.stringify(body?.satpoint)}, not on ${outpoint}`);
-    }
+    // A satpoint on this output places the asset; anything else (missing, or
+    // another output) leaves it unplaced, which `catUtxoRefusal` refuses as
+    // unknown content while still naming the asset.
+    const raw = typeof body?.satpoint === 'string' ? body.satpoint : '';
+    const cut = raw.lastIndexOf(':');
+    const offset = Number(raw.slice(cut + 1));
+    const satpoint = cut > 0 && raw.slice(0, cut) === outpoint && Number.isSafeInteger(offset) && offset >= 0 ? raw : null;
     const sat = typeof body?.sat === 'number' && Number.isSafeInteger(body.sat) ? body.sat : null;
     const number = typeof body?.number === 'number' && Number.isSafeInteger(body.number) ? body.number : null;
     return { kind, id, number, satpoint, sat };

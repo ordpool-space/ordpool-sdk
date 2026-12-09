@@ -38,7 +38,7 @@ import {
 } from './regtest-helpers';
 
 const scureRegtest = toScureNetwork(Network.Regtest);
-const ORD_WALLET = 'ordparity';
+const ORD_WALLET = `ordparity-${Date.now().toString(36)}`;
 const PSBT_WALLET = 'ordpool-e2e';
 const TXT_CONTENT_TYPE = 'text/plain;charset=utf-8'; // ord's inferred type for a .txt file
 const HTML_CONTENT_TYPE = 'text/html;charset=utf-8'; // ord's inferred type for a .html file

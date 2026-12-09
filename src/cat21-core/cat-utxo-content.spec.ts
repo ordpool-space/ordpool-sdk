@@ -100,6 +100,21 @@ describe('assertCatUtxoMovable', () => {
     });
   });
 
+  // Every refusal that has a list names what is on the coin: a refusal without
+  // names informs nobody (HQ rule on funding notices).
+  it('names every unplaced asset (no satpoint) in the refusal, by cat number and inscription id', async () => {
+    const content = oneCat({ assets: [
+      { kind: 'cat', id: CAT_A, number: 1, satpoint: null, sat: null },
+      { kind: 'inscription', id: INSCRIPTION, number: 7, satpoint: null, sat: null },
+    ] });
+    const err = await assertCatUtxoMovable(portAnswering(content), 'o:0').catch((e: unknown) => e);
+    expect((err as CatUtxoRefusedError).reason).toBe('content-unknown');
+    expect((err as CatUtxoRefusedError).content?.assets).toEqual(content.assets);
+    expect((err as Error).message).toBe(
+      `o:0 carries Cat #1, inscription ${INSCRIPTION}, and the index does not say where on the coin they sit, so it cannot be moved safely.`,
+    );
+  });
+
   it('names the inscription on another sat in the refusal', async () => {
     const err = await assertCatUtxoMovable(portAnswering(withAssets(insc(INSCRIPTION, SAT + 400))), 'o:0').catch((e: unknown) => e);
     expect((err as Error).message).toBe(`o:0 also carries inscription ${INSCRIPTION} on another sat than the cat. Moving it would move it too.`);
@@ -163,10 +178,15 @@ describe('inspectCatUtxoViaOrd', () => {
   it.each([
     ['without a satpoint', { ...onCatSat, satpoint: null }],
     ['with a satpoint on another output', ordInscriptionFixture],
-  ])('an ord inscription %s makes the read fail (unknown content)', async (_name, answer) => {
+  ])('an ord inscription %s stays in the list unplaced, and the UTXO is refused with it named', async (_name, answer) => {
     route(ordOutput({ inscriptions: [ordInscriptionFixture.id] }), answer);
-    await expect(inspectCatUtxoViaOrd(OUT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD }))
-      .rejects.toThrow(`/inscription/${ordInscriptionFixture.id} has satpoint`);
+    const content = await inspectCatUtxoViaOrd(OUT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD });
+    expect(content.assets[1]).toMatchObject({ kind: 'inscription', id: ordInscriptionFixture.id, satpoint: null });
+    const err = await assertCatUtxoMovable({ inspectCatUtxo: async () => content }, OUT).catch((e: unknown) => e);
+    expect((err as CatUtxoRefusedError).reason).toBe('content-unknown');
+    expect((err as Error).message).toBe(
+      `${OUT} carries inscription ${ordInscriptionFixture.id}, and the index does not say where on the coin it sits, so it cannot be moved safely.`,
+    );
   });
 
   it('an ord that has not indexed the output reads as not indexed', async () => {

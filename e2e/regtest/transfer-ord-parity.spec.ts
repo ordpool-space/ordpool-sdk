@@ -54,6 +54,8 @@ const CAT_SIZES = [546, 3_000, 9_000] as const;
 
 /** P2TR scriptPubKey length in bytes. */
 const P2TR_SCRIPT_LEN = 34;
+/** This spec's own ord wallet: a name no other spec in the run uses. */
+const ORD_WALLET = `ordsend-${Date.now().toString(36)}`;
 
 const bytesEqual = (a?: Uint8Array, b?: Uint8Array): boolean =>
   !!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]);
@@ -73,7 +75,7 @@ describe('transfer byte-parity vs live `ord wallet send`', () => {
     await waitForOrdSync(tip);
 
     // A fresh, cat-aware ord wallet whose UTXO set we fully control.
-    ordWalletAddress = ordCreateWallet('ordsend');
+    ordWalletAddress = ordCreateWallet(ORD_WALLET);
     expect(ordWalletAddress).toMatch(/^bcrt1p/); // ord wallets are taproot
 
     // Give it exactly ONE cardinal UTXO, from a freshly mined COINBASE rather
@@ -125,7 +127,7 @@ describe('transfer byte-parity vs live `ord wallet send`', () => {
     // 150 blocks, so the amount depends on how far the shared chain has run and
     // pinning it would make this spec fail on chain age rather than on
     // behaviour. Anything comfortably above the cats plus a fee proves the point.
-    await waitForOrdWalletCardinal('ordsend', 1_000_000);
+    await waitForOrdWalletCardinal(ORD_WALLET, 1_000_000);
 
     // Resolve the ord wallet's UTXOs: the cats and the coinbase cardinal.
     const utxos = await getUtxos(ordWalletAddress);
@@ -173,7 +175,7 @@ describe('transfer byte-parity vs live `ord wallet send`', () => {
     const recipientAddr = freshTaprootAddress();
     const ourChangeAddr = freshTaprootAddress();
 
-    const ordSend = ordWalletSend(recipientAddr, cat.inscriptionId, FEE_RATE, postageSats, 'ordsend');
+    const ordSend = ordWalletSend(recipientAddr, cat.inscriptionId, FEE_RATE, postageSats, ORD_WALLET);
     const ordTx = btc.Transaction.fromPSBT(base64.decode(ordSend.psbt));
 
     const funding = selectOrdParityFunding({
@@ -246,7 +248,7 @@ describe('transfer byte-parity vs live `ord wallet send`', () => {
 
   it('ord\'s default send (no --postage) pays the fee out of a 3000 cat\'s postage, so it does not preserve the size', () => {
     const cat = cats.get(3_000)!;
-    const ordSend = ordWalletSend(freshTaprootAddress(), cat.inscriptionId, FEE_RATE, undefined, 'ordsend');
+    const ordSend = ordWalletSend(freshTaprootAddress(), cat.inscriptionId, FEE_RATE, undefined, ORD_WALLET);
     const ordTx = btc.Transaction.fromPSBT(base64.decode(ordSend.psbt));
     const feeSats = ordSend.fee;
 
