@@ -53,9 +53,10 @@ const cleanScan: ContentScanPort = { classify: async () => 'clean' };
 const contentPort = (content: CatUtxoContent): CatUtxoContentPort => ({ inspectCatUtxo: async () => content });
 /** `oneCatUtxoPort`'s answer (cat-utxo-content.fixtures.ts): one cat, nothing else, both indexes caught up. */
 const ONE_CAT: CatUtxoContent = {
-  indexed: true, catIds: ['a'.repeat(64) + 'i0'], catSats: [1_000_000], inscriptionIds: [], runeNames: [],
+  indexed: true, assets: [{ kind: 'cat', id: 'a'.repeat(64) + 'i0', number: 1, sat: 1_000_000 }], runeNames: [],
 };
 const CAT_B = 'b'.repeat(64) + 'i0';
+const withAssets = (...assets: CatUtxoContent['assets']): CatUtxoContent => ({ ...ONE_CAT, assets: [...ONE_CAT.assets, ...assets] });
 
 const transferParams = (over: Partial<TransferCoreParams> = {}): TransferCoreParams => ({
   walletType: KnownOrdinalWalletType.cat21wallet,
@@ -145,9 +146,9 @@ describe('SEL-03: one funding coin, never two that only cover together', () => {
 // refuses before any coin is chosen.
 describe('SEND-02: the transfer core refuses a cat UTXO ord would not send', () => {
   it.each<[string, CatUtxoContent, string]>([
-    ['cats on two sats', { ...ONE_CAT, catIds: [...ONE_CAT.catIds, CAT_B], catSats: [1_000, 1_061] }, 'multiple-cats'],
-    ['an ord inscription besides the cat', { ...ONE_CAT, inscriptionIds: ['c'.repeat(64) + 'i0'] }, 'additional-inscriptions'],
-    ['no cat at all', { ...ONE_CAT, catIds: [], catSats: [] }, 'no-cat'],
+    ['cats on two sats', withAssets({ kind: 'cat', id: CAT_B, number: 2, sat: 1_000_061 }), 'multiple-cats'],
+    ['an ord inscription on another sat than the cat', withAssets({ kind: 'inscription', id: 'c'.repeat(64) + 'i0', number: 7, sat: 1_000_400 }), 'additional-inscriptions'],
+    ['no cat at all', { ...ONE_CAT, assets: [] }, 'no-cat'],
     ['an index that has not caught up', { ...ONE_CAT, indexed: false }, 'content-unknown'],
   ])('%s: simulateTransfer throws CatUtxoRefusedError', async (_name, content, reason) => {
     await expect(simulateTransfer(transferParams(), {
@@ -282,9 +283,9 @@ describe('OFA-04 / OFA-11: acceptOffer reads the seller cat UTXO before signing'
   const broadcast: BroadcastPort = { broadcast: async () => ({ txid: 'settle-txid', channel: 'mempool' }) };
 
   it.each<[string, CatUtxoContent, string]>([
-    ['cats on two sats', { ...ONE_CAT, catIds: [...ONE_CAT.catIds, CAT_B], catSats: [1_000, 1_061] }, 'multiple-cats'],
-    ['an ord inscription besides the cat', { ...ONE_CAT, inscriptionIds: ['c'.repeat(64) + 'i0'] }, 'additional-inscriptions'],
-    ['no cat at all', { ...ONE_CAT, catIds: [], catSats: [] }, 'no-cat'],
+    ['cats on two sats', withAssets({ kind: 'cat', id: CAT_B, number: 2, sat: 1_000_061 }), 'multiple-cats'],
+    ['an ord inscription on another sat than the cat', withAssets({ kind: 'inscription', id: 'c'.repeat(64) + 'i0', number: 7, sat: 1_000_400 }), 'additional-inscriptions'],
+    ['no cat at all', { ...ONE_CAT, assets: [] }, 'no-cat'],
   ])('%s: refused, the seller is never prompted', async (_name, content, reason) => {
     const prompt = jest.fn((u: { base64: string; hex: string }) => Promise.resolve(u.base64));
     await expect(acceptOffer(acceptParams(), { catUtxoContent: contentPort(content), broadcast, promptForSignedPsbt: prompt }))
@@ -294,7 +295,7 @@ describe('OFA-04 / OFA-11: acceptOffer reads the seller cat UTXO before signing'
 
   it('a cat and its bonus cat on the same sat: the seller is prompted', async () => {
     const prompt = jest.fn((u: { base64: string; hex: string }) => Promise.resolve(u.base64));
-    const sameSat: CatUtxoContent = { ...ONE_CAT, catIds: [...ONE_CAT.catIds, CAT_B], catSats: [1_000, 1_000] };
+    const sameSat: CatUtxoContent = withAssets({ kind: 'cat', id: CAT_B, number: 2, sat: 1_000_000 });
     await acceptOffer(acceptParams(), { catUtxoContent: contentPort(sameSat), broadcast, promptForSignedPsbt: prompt })
       .catch(() => undefined);
     expect(prompt).toHaveBeenCalledTimes(1);

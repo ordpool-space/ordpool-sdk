@@ -91,3 +91,37 @@ export const cat21OrdSpentOutputFixture = {
   transaction: '97b4ecfe7c015aa35f3a2e0299be09a0dc3d02c6dbcff31a23c80f806a19af9a',
   value: 634426,
 } as const;
+
+
+/**
+ * Stock ord `GET /inscription/<id>` for inscription #0, captured from our ord
+ * instance (ord.ordpool.space) on 2026-12-08 with `curl -H 'Accept:
+ * application/json'`. `sat` is the sat the inscription sits on.
+ */
+export const ordInscriptionFixture = {
+  address: 'bc1pd96xzyue7yvjf24cmu07xasezg3jpm5tyfem4txad5ke2jas4m7qkhe7dy',
+  charms: [],
+  child_count: 5,
+  children: [
+    '681b5373c03e3f819231afd9227f54101395299c9e58356bda278e2f32bef2cdi0',
+    'b1ef66c2d1a047cbaa6260b74daac43813924378fe08ef8545da4cb79e8fcf00i0',
+    '47c7260764af2ee17aa584d9c035f2e5429aefd96b8016cfe0e3f0bcf04869a3i0',
+    '1b07f02356aed6ddca37db8226c6292f2953d55ea741d7f58d44427976e7d4eei0',
+  ],
+  content_length: 793,
+  content_type: 'image/png',
+  effective_content_type: 'image/png',
+  fee: 322,
+  height: 767430,
+  id: '6fb976ab49dcec017f1e201e84395983204ae1a7c2abf7ced0a85d692e442799i0',
+  metaprotocol: null,
+  next: '26482871f33f1051f450f2da9af275794c0b5f1c61ebf35e4467fb42c2813403i0',
+  number: 0,
+  parents: [],
+  previous: null,
+  rune: null,
+  sat: 1252201400444387,
+  satpoint: '717d25914a1191c30f4c1d709e3ec0e1fab79cc7bf92cd12a93bed68db63416a:0:0',
+  timestamp: 1671049920,
+  value: 606,
+} as const;

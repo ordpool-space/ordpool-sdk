@@ -1,5 +1,5 @@
 import { firstValueFrom, from } from 'rxjs';
-import { catUtxoAwareFailure, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
+import { catUtxoAwareFailure, type CatUtxoContent, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import { base64, hex } from '@scure/base';
 
 import { buildOffer, CreateOfferCoreParams, CreateOfferStatus, simulateCreateOffer } from '../cat21-core/create-offer.core.js';
@@ -110,6 +110,13 @@ export interface CreateOfferSnapshot extends TxFailureSnapshotFields, PreviewSna
   fundingRecommendation: FundingRecommendation<TxnOutput & AnnotatedFundingUtxo>;
   simulation: CreateOfferSimulationView | null;
   /**
+   * Everything that moves with the cat: every cat and ord inscription on the
+   * cat's sat, from the last preview (`CatUtxoContent.assets`). Null until a
+   * preview has read it, and after a failed preview. A page shows it before
+   * the click; an agent reads the same field.
+   */
+  catUtxoContent: CatUtxoContent | null;
+  /**
    * What each candidate coin would cost as the funding input, on the same
    * outpoint key the recommendation uses (`outpointKey`). A picker binds to it
    * so every surface shows one figure, and `absorbedSubDustSats` tells a coin
@@ -183,7 +190,7 @@ export class Cat21CreateOfferOrchestrator {
     feeRate: null,
     selectedFundingUtxo: null,
     fundingRecommendation: EMPTY_RECOMMENDATION,
-    simulation: null,
+    simulation: null, catUtxoContent: null,
     candidateFees: [],
     fundingRequirementSats: 0,
     fundingPreferredSats: 0,
@@ -266,7 +273,7 @@ export class Cat21CreateOfferOrchestrator {
       this.utxos = [];
       this.utxosRead = false;
       this.patch({
-        state: 'idle', simulation: null, fundingRecommendation: EMPTY_RECOMMENDATION, candidateFees: [], fundingRequirementSats: 0, fundingPreferredSats: 0,
+        state: 'idle', simulation: null, catUtxoContent: null, fundingRecommendation: EMPTY_RECOMMENDATION, candidateFees: [], fundingRequirementSats: 0, fundingPreferredSats: 0,
         resolvedFundingUtxo: null, resolvedFundingStatus: 'scanning',
       });
       return;
@@ -389,7 +396,7 @@ export class Cat21CreateOfferOrchestrator {
     this.patch({
       targetCat: null, priceSats: null, sellerPaymentAddress: null,
       buyerReceiveAddress: this.wallet?.ordinalsAddress ?? null,
-      feeRate: null, selectedFundingUtxo: null, simulation: null, bid: null, ...NO_TX_FAILURE,
+      feeRate: null, selectedFundingUtxo: null, simulation: null, catUtxoContent: null, bid: null, ...NO_TX_FAILURE,
       resolvedFundingUtxo: null, resolvedFundingStatus: 'scanning', droppedSelection: null,
       state: this.wallet ? 'ready' : 'idle',
     });
@@ -429,7 +436,7 @@ export class Cat21CreateOfferOrchestrator {
       // Read-and-empty is a verdict whatever inputs are still missing.
       const measuredEmpty = this.utxosRead && this.utxos.length === 0;
       this.patch({
-        simulation: null, fundingRecommendation: measuredEmpty ? INSUFFICIENT_RECOMMENDATION : EMPTY_RECOMMENDATION, candidateFees: [], fundingRequirementSats: 0, fundingPreferredSats: 0,
+        simulation: null, catUtxoContent: null, fundingRecommendation: measuredEmpty ? INSUFFICIENT_RECOMMENDATION : EMPTY_RECOMMENDATION, candidateFees: [], fundingRequirementSats: 0, fundingPreferredSats: 0,
         resolvedFundingUtxo: null, resolvedFundingStatus: measuredEmpty ? 'insufficient' : 'scanning', droppedSelection: null,
         ...this.settle(seq),
       });
@@ -445,6 +452,7 @@ export class Cat21CreateOfferOrchestrator {
       if (seq !== this.recomputeSeq) return; // a newer input superseded this run
       this.patch({
         fundingRecommendation: liftRecommendationByOutpoint(sim.recommendation, this.utxos),
+        catUtxoContent: sim.catUtxoContent,
         candidateFees: sim.candidateFees,
         fundingRequirementSats: sim.fundingRequirementSats,
         fundingPreferredSats: sim.fundingPreferredSats,
@@ -470,7 +478,7 @@ export class Cat21CreateOfferOrchestrator {
       // funds" for what is a code or network fault, so the user tops up an
       // address that was never the problem. Consumers gate their banner on
       // `state === 'error'`, so the message has to travel with the state.
-      this.patch({ simulation: null,
+      this.patch({ simulation: null, catUtxoContent: null,
         fundingRecommendation: EMPTY_RECOMMENDATION, candidateFees: [],
         fundingRequirementSats: 0, fundingPreferredSats: 0,
         resolvedFundingUtxo: null, resolvedFundingStatus: null, droppedSelection: null,

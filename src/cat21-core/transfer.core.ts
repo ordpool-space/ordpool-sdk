@@ -29,7 +29,7 @@ import {
   SignPort,
   UtxosPort,
 } from './ports.js';
-import { assertCatUtxoMovable, type CatUtxoContentPort } from './cat-utxo-content.js';
+import { assertCatUtxoMovable, type CatUtxoContent, type CatUtxoContentPort } from './cat-utxo-content.js';
 import { DroppedSelection, describeFundingPick, FundingPinContent, selectFunding } from './select-funding.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 
@@ -88,6 +88,12 @@ export interface TransferCoreParams {
 export type TransferStatus = 'ready' | 'asset-notice' | 'expert-required' | 'scanning' | 'insufficient';
 
 export interface TransferSimulationResult {
+  /**
+   * Everything that moves with the cat: every cat and ord inscription on the
+   * cat's sat (`CatUtxoContent.assets`), read before anything is built. A page
+   * shows it before the click; an agent receives the same list.
+   */
+  catUtxoContent: CatUtxoContent;
   status: TransferStatus;
   /**
    * Set when an explicit pick was replaced: the coin the user chose is gone,
@@ -201,7 +207,19 @@ export function buildTransfer(
   });
 }
 
+/**
+ * Reads the cat UTXO first (`assertCatUtxoMovable`: refused when anything sits
+ * on another sat, or runes, or the content is unknown), then plans the funding.
+ */
 async function planTransfer(
+  params: TransferCoreParams,
+  ports: { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort },
+): Promise<TransferPlan & { catUtxoContent: CatUtxoContent }> {
+  const catUtxoContent = await assertCatUtxoMovable(ports.catUtxoContent, `${params.catUtxo.txid}:${params.catUtxo.vout}`);
+  return { ...await planTransferFunding(params, ports), catUtxoContent };
+}
+
+async function planTransferFunding(
   params: TransferCoreParams,
   ports: { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort },
 ): Promise<TransferPlan> {
@@ -215,9 +233,6 @@ async function planTransfer(
       requirementSats: 0, preferredSats: 0, candidateFees: [],
     };
   }
-  // ord refuses to move an output carrying more than the one cat
-  // (`cat-utxo-content.ts`); so do we, before any coin is chosen.
-  await assertCatUtxoMovable(ports.catUtxoContent, `${params.catUtxo.txid}:${params.catUtxo.vout}`);
   const utxos = await ports.utxos.spendableUtxos(params.paymentAddress);
   const measureVsize = (built: { psbt: Uint8Array }) =>
     computePsbtVsize({ psbt: built.psbt, network: toScureNetwork(params.network) });
@@ -339,6 +354,7 @@ export async function simulateTransfer(
     fundingRequirementSats: plan.requirementSats,
     fundingPreferredSats: plan.preferredSats,
     candidateFees: plan.candidateFees,
+    catUtxoContent: plan.catUtxoContent,
   };
 }
 
@@ -359,7 +375,7 @@ export async function executeTransfer(
   params: TransferCoreParams,
   ports: { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort; sign: SignPort; broadcast: BroadcastPort },
   options: ExecuteFundingOptions,
-): Promise<BroadcastOutcome & { feeSats: number }> {
+): Promise<BroadcastOutcome & { feeSats: number; catUtxoContent: CatUtxoContent }> {
   const plan = await planTransfer(params, ports);
   assertPinnedFundingHeld(params.selectedFundingUtxo, plan);
   // 'asset-notice' executes: a coin will be spent and it carries assets, which
@@ -381,5 +397,5 @@ export async function executeTransfer(
   const signed = await ports.sign.sign(built.psbt, 'all');
   const outcome = await ports.broadcast.broadcast(signed.hex);
   // Realised miner fee (incl. absorbed sub-dust change) for spend recording.
-  return { ...outcome, feeSats: built.finalFeeSats };
+  return { ...outcome, feeSats: built.finalFeeSats, catUtxoContent: plan.catUtxoContent };
 }

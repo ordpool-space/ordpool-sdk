@@ -51,6 +51,14 @@ const coin = (id: string, value: number): TxnOutput => ({
   value,
 });
 
+const SAME_SAT_SET = {
+  indexed: true,
+  assets: [
+    { kind: 'cat' as const, id: 'a'.repeat(64) + 'i0', number: 1, sat: 1_000_000 },
+    { kind: 'inscription' as const, id: 'c'.repeat(64) + 'i0', number: 7, sat: 1_000_000 },
+  ],
+  runeNames: [],
+};
 const deps = (over: Partial<CreateOfferOrchestratorDeps> = {}): CreateOfferOrchestratorDeps => ({
   catUtxoContent: oneCatUtxoPort,
   getUtxos: async () => [coin('c', 100_000)],
@@ -108,6 +116,14 @@ describe('Cat21CreateOfferOrchestrator (framework-agnostic)', () => {
     // The vsize the fee is priced on: change is emitted, so at 10 sat/vB the fee is exactly 10 x vsize.
     expect({ fee: s.simulation?.feeSats, tenTimesVsize: 10 * (s.simulation?.vsize ?? 0) })
       .toEqual({ fee: s.simulation?.feeSats, tenTimesVsize: s.simulation?.feeSats });
+  });
+
+  it('the snapshot names everything the buyer receives on the cat\'s sat (a cat and an ord inscription on the same sat)', async () => {
+    const o = new Cat21CreateOfferOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => SAME_SAT_SET } }));
+    await o.setWallet(wallet);
+    fillInputs(o);
+    const s = await waitFor(o, (x) => x.simulation !== null);
+    expect(s.catUtxoContent?.assets).toEqual(SAME_SAT_SET.assets);
   });
 
   it('recommendation candidates are lifted to TxnOutput — carry status + the scan bucket (picker-ready)', async () => {

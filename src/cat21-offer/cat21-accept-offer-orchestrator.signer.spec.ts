@@ -62,6 +62,14 @@ const wallet: AcceptOfferWalletContext = {
   ordinalsPublicKey: hex.encode(SELLER_KEY.slice(1, 33)),
 };
 
+const SAME_SAT_SET = {
+  indexed: true,
+  assets: [
+    { kind: 'cat' as const, id: 'a'.repeat(64) + 'i0', number: 1, sat: 1_000_000 },
+    { kind: 'inscription' as const, id: 'c'.repeat(64) + 'i0', number: 7, sat: 1_000_000 },
+  ],
+  runeNames: [],
+};
 const deps = (over: Partial<AcceptOfferOrchestratorDeps> = {}): AcceptOfferOrchestratorDeps => ({
   catUtxoContent: oneCatUtxoPort,
   broadcast: async () => ({ txid: 'settle-txid', channel: 'mempool' }),
@@ -101,7 +109,7 @@ describe('Cat21AcceptOfferOrchestrator — seller sign + broadcast (signer mocke
     parsed(o);
     expect(o.getSnapshot().state).toBe('parsed');
     const outcome = await o.acceptOffer();
-    expect(outcome).toEqual({ txid: 'settle-txid', channel: 'mempool' });
+    expect(outcome).toEqual({ txid: 'settle-txid', channel: 'mempool', catUtxoContent: await oneCatUtxoPort.inspectCatUtxo(`${CAT.txid}:${CAT.vout}`) });
     expect(o.getSnapshot().state).toBe('success');
     expect(o.getSnapshot().successTxId).toBe('settle-txid');
     expect(o.getSnapshot().channel).toBe('mempool');
@@ -110,7 +118,7 @@ describe('Cat21AcceptOfferOrchestrator — seller sign + broadcast (signer mocke
   it('acceptOffer() on a cat UTXO with cats on two sats: refused before the signer, the sentence names the cats', async () => {
     const ids = ['a'.repeat(64) + 'i0', 'b'.repeat(64) + 'i0'];
     const o = new Cat21AcceptOfferOrchestrator(deps({
-      catUtxoContent: { inspectCatUtxo: async () => ({ indexed: true, catIds: ids, catSats: [1, 2], inscriptionIds: [], runeNames: [] }) },
+      catUtxoContent: { inspectCatUtxo: async () => ({ indexed: true, assets: [{ kind: 'cat', id: ids[0], number: 1, sat: 1 }, { kind: 'cat', id: ids[1], number: 2, sat: 2 }], runeNames: [] }) },
     }));
     parsed(o);
     await expect(o.acceptOffer()).rejects.toMatchObject({ reason: 'multiple-cats' });
@@ -119,7 +127,27 @@ describe('Cat21AcceptOfferOrchestrator — seller sign + broadcast (signer mocke
     expect({ state: s.state, failureCode: s.failureCode, userMessage: s.userMessage }).toEqual({
       state: 'error',
       failureCode: 'cat-utxo-refused',
-      userMessage: `${CAT.txid}:${CAT.vout} carries cats on 2 different sats (${ids.join(', ')}). Moving it would move all of them.`,
+      userMessage: `${CAT.txid}:${CAT.vout} carries cats on 2 different sats (Cat #1, Cat #2). Moving it would move all of them.`,
+    });
+  });
+
+  it('a parsed offer reads the seller\'s cat UTXO: the snapshot names everything on the cat\'s sat before the seller signs', async () => {
+    const o = new Cat21AcceptOfferOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => SAME_SAT_SET } }));
+    parsed(o);
+    for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+    expect(o.getSnapshot().state).toBe('parsed');
+    expect(o.getSnapshot().catUtxoContent?.assets).toEqual(SAME_SAT_SET.assets);
+    expect(mockSignOfferAccept).not.toHaveBeenCalled();
+  });
+
+  it('a parsed offer on a cat UTXO with an inscription on another sat ends in cat-utxo-refused before any click', async () => {
+    const otherSat = { ...SAME_SAT_SET, assets: [SAME_SAT_SET.assets[0], { ...SAME_SAT_SET.assets[1], sat: 1_000_400 }] };
+    const o = new Cat21AcceptOfferOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => otherSat } }));
+    parsed(o);
+    for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+    const s = o.getSnapshot();
+    expect({ state: s.state, failureCode: s.failureCode, catUtxoContent: s.catUtxoContent }).toEqual({
+      state: 'error', failureCode: 'cat-utxo-refused', catUtxoContent: null,
     });
   });
 

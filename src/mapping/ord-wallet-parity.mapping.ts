@@ -225,13 +225,15 @@ export const ORD_WALLET_PARITY_MAPPING: readonly MappingRow[] = [
   {
     id: 'SEND-02',
     source: 'select_outgoing refuses an outgoing output with additional inscriptions (UtxoContainsAdditionalInscriptions, TB:214-225)',
-    code: 'planTransfer reads the cat UTXO before any coin is chosen (cat21-core/transfer.core.ts:220); catUtxoRefusal refuses cats on another sat, any ord inscription, no cat, unknown content (cat21-core/cat-utxo-content.ts:83-90, :130-139)',
-    variants: 'transfer; cats on two sats, an ord inscription, no cat, unindexed output',
+    code: 'planTransfer reads the cat UTXO before any coin is chosen (cat21-core/transfer.core.ts, assertCatUtxoMovable); catUtxoRefusal refuses a cat or ord inscription on another sat than the cat, runes, no cat and unknown content; everything on the cat\'s sat moves with it and is named in TransferSimulationResult.catUtxoContent (cat21-core/cat-utxo-content.ts)',
+    variants: 'transfer; cats on two sats, an ord inscription on another sat, an ord inscription on the cat\'s sat, no cat, unindexed output',
     status: 'match',
     tests: [
       { file: 'src/mapping/ord-wallet-parity.contract.spec.ts', title: 'simulateTransfer throws CatUtxoRefusedError' },
       { file: 'src/cat21-core/cat-utxo-content.spec.ts', title: 'cats on two different sats' },
-      { file: 'src/cat21-core/cat-utxo-content.spec.ts', title: 'an ord inscription besides the cat' },
+      { file: 'src/cat21-core/cat-utxo-content.spec.ts', title: 'an ord inscription on another sat than the cat' },
+      { file: 'src/cat21-core/cat-utxo-content.spec.ts', title: 'builds with a bonus cat and an ord inscription on the cat' },
+      { file: 'src/cat21-core/cat-utxo-content.spec.ts', title: 'refuses an ord inscription on another sat, before any coin is chosen' },
     ],
   },
   {
@@ -503,15 +505,21 @@ export const ORD_WALLET_PARITY_MAPPING: readonly MappingRow[] = [
   {
     id: 'OFA-04',
     source: 'accept refuses an outgoing input with more than one inscription; under --index-cat21 every cat counts, two cats on one sat are two (offer/accept.rs:66-75, wallet.rs:98-104)',
-    code: 'cats on more than one sat, or any ord inscription, refuse; cats on the SAME sat are one unit (cat21-core/cat-utxo-content.ts:86-87), read in acceptOffer and simulateCreateOffer (accept-offer.core.ts:74, create-offer.core.ts:218)',
-    variants: 'offer-accept, offer-create; same-sat cats, cats on two sats, an ord inscription',
+    code: 'a cat or ord inscription on another sat than the cat refuses; everything on the cat\'s SAT (bonus cats, an ord inscription on the same sat) is one unit that moves together (cat21-core/cat-utxo-content.ts, catUtxoRefusal), read in acceptOffer, readOfferCatUtxo and simulateCreateOffer and named in their results and in the orchestrator snapshots (catUtxoContent)',
+    variants: 'offer-accept, offer-create; same-sat cats, a same-sat ord inscription, cats on two sats, an ord inscription on another sat',
     status: 'deliberate',
-    note: 'Every move carries nLockTime=21 and mints a bonus cat onto the moved cat\'s sat, so a moved cat shares its sat with its bonus cat for good and no transaction can separate them; ord inscriptions count on top of cat21-ord, which ignores them. Approved by the maintainer on 2026-12-09',
+    note: 'An offer on a cat or an inscription is an offer on its sat: everything on that sat is inseparable and must stay tradable. Every move carries nLockTime=21 and mints a bonus cat onto the moved cat\'s sat, so a moved cat shares its sat with its bonus cat for good and no transaction can separate them. ord inscriptions count on top of cat21-ord, which ignores them. The result names every asset on the sat, so a page shows it before the click and an agent receives the same list. Approved by the maintainer on 2026-12-09',
     tests: [
       { file: 'src/mapping/ord-wallet-parity.contract.spec.ts', title: 'a cat and its bonus cat on the same sat: the seller is prompted' },
       { file: 'src/mapping/ord-wallet-parity.contract.spec.ts', title: 'refused, the seller is never prompted' },
       { file: 'src/cat21-core/cat-utxo-content.spec.ts', title: 'a cat and its bonus cat on the same sat (one unit)' },
+      { file: 'src/cat21-core/cat-utxo-content.spec.ts', title: 'a cat and an ord inscription on the same sat (one unit)' },
       { file: 'src/cat21-core/cat-utxo-content.spec.ts', title: 'refuses a seller UTXO with cats on two sats' },
+      { file: 'src/cat21-core/cat-utxo-content.spec.ts', title: 'names both to the buyer' },
+      { file: 'src/cat21-core/accept-offer.core.spec.ts', title: 'returns every asset on the cat' },
+      { file: 'src/cat21-core/accept-offer.core.spec.ts', title: 'refuses an ord inscription on another sat than the cat' },
+      { file: 'src/cat21-offer/cat21-accept-offer-orchestrator.signer.spec.ts', title: 'the snapshot names everything on the cat' },
+      { file: 'src/cat21-offer/cat21-accept-offer-orchestrator.signer.spec.ts', title: 'ends in cat-utxo-refused before any click' },
     ],
   },
   {

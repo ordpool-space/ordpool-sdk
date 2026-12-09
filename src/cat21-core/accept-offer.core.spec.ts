@@ -9,7 +9,7 @@ import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { buildCat21BuyOfferPsbt } from '../cat21-offer/cat21-offer.helper.js';
 import { prepareBuyOfferBuyerInput } from '../cat21-offer/cat21-offer-input-adapter.js';
 import { BroadcastPort } from './ports.js';
-import { AcceptOfferCoreParams, acceptOffer, assertSettleMatchesOffer, validateOffer } from './accept-offer.core.js';
+import { AcceptOfferCoreParams, acceptOffer, assertSettleMatchesOffer, readOfferCatUtxo, validateOffer } from './accept-offer.core.js';
 import { oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
 
 // Plain NODE unit test — no jsdom. Builds a REAL buyer-signed offer.
@@ -101,7 +101,7 @@ describe('accept-offer.core — acceptOffer', () => {
       catUtxoContent: {
         inspectCatUtxo: async (outpoint) => {
           asked.push(outpoint);
-          return { indexed: true, catIds: ['a'.repeat(64) + 'i0'], catSats: [1], inscriptionIds: [], runeNames: ['UNCOMMON•GOODS'] };
+          return { indexed: true, assets: [{ kind: 'cat', id: 'a'.repeat(64) + 'i0', number: 1, sat: 1 }], runeNames: ['UNCOMMON•GOODS'] };
         },
       },
       broadcast: broadcastPort(),
@@ -184,5 +184,25 @@ describe('assertSettleMatchesOffer: the checks ord runs after the seller signed 
       promptForSignedPsbt: async () => base64.encode(tampered.toPSBT()),
     })).rejects.toThrow('Settle refused: the buyer input 1 signature changed after signing');
     expect(broadcast).not.toHaveBeenCalled();
+  });
+});
+
+describe('readOfferCatUtxo: what the seller hands over with the cat', () => {
+  const assets = [
+    { kind: 'cat' as const, id: 'a'.repeat(64) + 'i0', number: 1, sat: 1_000_000 },
+    { kind: 'inscription' as const, id: 'c'.repeat(64) + 'i0', number: 7, sat: 1_000_000 },
+  ];
+
+  it('returns every asset on the cat\'s sat, a same-sat ord inscription included', async () => {
+    const asked: string[] = [];
+    const content = await readOfferCatUtxo(params(), { inspectCatUtxo: async (o) => { asked.push(o); return { indexed: true, assets, runeNames: [] }; } });
+    expect(asked).toEqual([`${CAT.txid}:${CAT.vout}`]);
+    expect(content.assets).toEqual(assets);
+  });
+
+  it('refuses an ord inscription on another sat than the cat', async () => {
+    const otherSat = [assets[0], { ...assets[1], sat: 1_000_400 }];
+    await expect(readOfferCatUtxo(params(), { inspectCatUtxo: async () => ({ indexed: true, assets: otherSat, runeNames: [] }) }))
+      .rejects.toMatchObject({ reason: 'additional-inscriptions' });
   });
 });

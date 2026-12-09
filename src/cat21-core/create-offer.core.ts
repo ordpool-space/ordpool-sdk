@@ -23,7 +23,7 @@ import {
   OfferCreateSignPort,
   UtxosPort,
 } from './ports.js';
-import { assertCatUtxoMovable, type CatUtxoContentPort } from './cat-utxo-content.js';
+import { assertCatUtxoMovable, type CatUtxoContent, type CatUtxoContentPort } from './cat-utxo-content.js';
 import { DroppedSelection, describeFundingPick, FundingPinContent, selectFunding } from './select-funding.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 
@@ -82,6 +82,12 @@ export interface CreateOfferCoreParams {
 export type CreateOfferStatus = 'ready' | 'asset-notice' | 'expert-required' | 'scanning' | 'insufficient';
 
 export interface CreateOfferSimulationResult {
+  /**
+   * Everything that moves with the cat: every cat and ord inscription on the
+   * cat's sat (`CatUtxoContent.assets`), read before anything is built. A page
+   * shows it before the click; an agent receives the same list.
+   */
+  catUtxoContent: CatUtxoContent;
   status: CreateOfferStatus;
   /**
    * Set when an explicit pick was replaced: the coin the user chose is gone,
@@ -132,6 +138,8 @@ export interface CreateOfferArtifact {
   buyerFundingUtxo: CoreFundingUtxo;
   feeSats: number;
   changeSats: number;
+  /** Everything the buyer receives with the cat: every asset on the cat's sat. */
+  catUtxoContent: CatUtxoContent;
 }
 
 interface OfferPlan {
@@ -199,7 +207,19 @@ export function buildOffer(
   return { psbt: built.psbt, changeSats: built.changeSats };
 }
 
+/**
+ * Reads the cat UTXO first (`assertCatUtxoMovable`: refused when anything sits
+ * on another sat, or runes, or the content is unknown), then plans the funding.
+ */
 async function planOffer(
+  params: CreateOfferCoreParams,
+  ports: { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort },
+): Promise<OfferPlan & { catUtxoContent: CatUtxoContent }> {
+  const catUtxoContent = await assertCatUtxoMovable(ports.catUtxoContent, `${params.targetCat.txid}:${params.targetCat.vout}`);
+  return { ...await planOfferFunding(params, ports), catUtxoContent };
+}
+
+async function planOfferFunding(
   params: CreateOfferCoreParams,
   ports: { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort },
 ): Promise<OfferPlan> {
@@ -213,9 +233,6 @@ async function planOffer(
       requirementSats: 0, preferredSats: 0, candidateFees: [],
     };
   }
-  // ord refuses to move an output carrying more than the one cat
-  // (`cat-utxo-content.ts`); so do we, before any coin is chosen.
-  await assertCatUtxoMovable(ports.catUtxoContent, `${params.targetCat.txid}:${params.targetCat.vout}`);
   const utxos = await ports.utxos.spendableUtxos(params.paymentAddress);
   // Buyer funds price + the cat's REAL UTXO value (output 0, ord parity) + fee.
   // `feeBudget(coinValue)` is the max fee once price + cat value are set aside.
@@ -342,6 +359,7 @@ export async function simulateCreateOffer(
     fundingRequirementSats: plan.requirementSats,
     fundingPreferredSats: plan.preferredSats,
     candidateFees: plan.candidateFees,
+    catUtxoContent: plan.catUtxoContent,
     counterpartyAddresses: createOfferCounterparties({
       sellerPaymentAddress: params.sellerPaymentAddress,
       targetCatScriptPubKey: params.targetCat.scriptPubKey,
@@ -385,5 +403,5 @@ export async function createOffer(
   const { psbt } = buildOffer(params, plan.pick, plan.feeSats, false);
   // Buyer inputs are 1..N (input 0 is the seller's cat). One funding coin => [1].
   const offerPsbt = finalizeOfferBuyerInputs(await ports.signOffer.signBuyerInputs(psbt, [1]));
-  return { offerPsbt, buyerFundingUtxo: plan.pick, feeSats: plan.feeSats, changeSats: plan.changeSats };
+  return { offerPsbt, buyerFundingUtxo: plan.pick, feeSats: plan.feeSats, changeSats: plan.changeSats, catUtxoContent: plan.catUtxoContent };
 }

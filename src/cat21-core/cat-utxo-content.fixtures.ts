@@ -9,9 +9,7 @@ import type { CatUtxoContent, CatUtxoContentPort } from './cat-utxo-content.js';
 export const oneCatUtxoPort: CatUtxoContentPort = {
   inspectCatUtxo: async (): Promise<CatUtxoContent> => ({
     indexed: true,
-    catIds: ['a'.repeat(64) + 'i0'],
-    catSats: [1_000_000],
-    inscriptionIds: [],
+    assets: [{ kind: 'cat', id: 'a'.repeat(64) + 'i0', number: 1, sat: 1_000_000 }],
     runeNames: [],
   }),
 };

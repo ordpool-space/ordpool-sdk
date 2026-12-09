@@ -9,7 +9,7 @@ import { findSignerOrThrow } from '../wallet/signers/index.js';
 import { validateCat21BuyOfferPsbt } from '../cat21-offer/cat21-offer.helper.js';
 import { Cat21OfferValidation } from '../cat21-offer/cat21-offer.types.js';
 import { BroadcastOutcome, BroadcastPort } from './ports.js';
-import { assertCatUtxoMovable, type CatUtxoContentPort } from './cat-utxo-content.js';
+import { assertCatUtxoMovable, type CatUtxoContent, type CatUtxoContentPort } from './cat-utxo-content.js';
 
 /**
  * Everything the accept-offer core needs. The SELLER accepts a buyer-built
@@ -96,6 +96,18 @@ function buyerSignature(input: ReturnType<btc.Transaction['getInput']>): Uint8Ar
 }
 
 /**
+ * What the seller hands over with the cat: every cat and ord inscription on
+ * the cat's sat, read from the seller's UTXO. Throws `CatUtxoRefusedError`
+ * when the UTXO must not move (something on another sat, runes, unknown
+ * content). The accept screen shows the list before the seller signs; an
+ * agent receives the same list.
+ */
+export function readOfferCatUtxo(params: Pick<AcceptOfferCoreParams, 'expectedSellerUtxo'>, port: CatUtxoContentPort): Promise<CatUtxoContent> {
+  const { txid, vout } = params.expectedSellerUtxo;
+  return assertCatUtxoMovable(port, `${txid}:${vout}`);
+}
+
+/**
  * Accept a buy-offer end-to-end: validate → sign the seller's cat input 0 →
  * broadcast the settled tx. Throws with the validator's reason when the PSBT
  * doesn't match the seller's intent (never signs a mismatched offer).
@@ -108,14 +120,13 @@ export async function acceptOffer(
     catUtxoContent: CatUtxoContentPort;
     promptForSignedPsbt?: (unsigned: { base64: string; hex: string }) => Promise<string>;
   },
-): Promise<BroadcastOutcome> {
+): Promise<BroadcastOutcome & { catUtxoContent: CatUtxoContent }> {
   const validation = validateOffer(params);
   if (validation.ok !== true) {
     const detail = validation.detail ? ` — ${validation.detail}` : '';
     throw new Error(`Offer rejected: ${validation.reason}${detail}`);
   }
-  const { txid, vout } = params.expectedSellerUtxo;
-  await assertCatUtxoMovable(ports.catUtxoContent, `${txid}:${vout}`);
+  const catUtxoContent = await readOfferCatUtxo(params, ports.catUtxoContent);
 
   const signer = findSignerOrThrow(params.walletType);
   const prompt = ports.promptForSignedPsbt;
@@ -137,5 +148,5 @@ export async function acceptOffer(
       promptForSignedPsbt: prompt ? (unsigned) => from(prompt(unsigned)) : undefined,
     }),
   );
-  return { txid: txId, channel };
+  return { txid: txId, channel, catUtxoContent };
 }

@@ -43,6 +43,14 @@ const coin = (id: string, value: number): TxnOutput => ({
   value,
 });
 
+const SAME_SAT_SET = {
+  indexed: true,
+  assets: [
+    { kind: 'cat' as const, id: 'a'.repeat(64) + 'i0', number: 1, sat: 1_000_000 },
+    { kind: 'inscription' as const, id: 'c'.repeat(64) + 'i0', number: 7, sat: 1_000_000 },
+  ],
+  runeNames: [],
+};
 const deps = (over: Partial<TransferOrchestratorDeps> = {}): TransferOrchestratorDeps => ({
   catUtxoContent: oneCatUtxoPort,
   getUtxos: async () => [coin('c', 100_000)],
@@ -217,10 +225,22 @@ describe('Cat21TransferOrchestrator (framework-agnostic)', () => {
     expect(s.simulation).toBeNull();
   });
 
+  it('the snapshot names everything on the cat\'s sat before the click (a cat and an ord inscription on the same sat)', async () => {
+    const o = new Cat21TransferOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => SAME_SAT_SET } }));
+    await o.setWallet(wallet);
+    o.setCatUtxo(cat);
+    o.setRecipientAddress(ORDINALS_ADDR);
+    o.setFeeRate(10);
+    for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 5));
+    const s = o.getSnapshot();
+    expect(s.simulation).not.toBeNull();
+    expect(s.catUtxoContent?.assets).toEqual(SAME_SAT_SET.assets);
+  });
+
   it('a cat UTXO that also carries runes ends the preview in state error, the sentence naming the runes', async () => {
     const o = new Cat21TransferOrchestrator(deps({
       catUtxoContent: {
-        inspectCatUtxo: async () => ({ indexed: true, catIds: ['a'.repeat(64) + 'i0'], catSats: [1], inscriptionIds: [], runeNames: ['UNCOMMON•GOODS'] }),
+        inspectCatUtxo: async () => ({ indexed: true, assets: [{ kind: 'cat', id: 'a'.repeat(64) + 'i0', number: 1, sat: 1 }], runeNames: ['UNCOMMON•GOODS'] }),
       },
     }));
     await o.setWallet(wallet);

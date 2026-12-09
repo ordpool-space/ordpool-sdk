@@ -1,5 +1,5 @@
-import { acceptOffer as acceptOfferCore, AcceptOfferCoreParams } from '../cat21-core/accept-offer.core.js';
-import { catUtxoAwareFailure, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
+import { acceptOffer as acceptOfferCore, AcceptOfferCoreParams, readOfferCatUtxo } from '../cat21-core/accept-offer.core.js';
+import { catUtxoAwareFailure, type CatUtxoContent, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import { BroadcastOutcome } from '../cat21-core/ports.js';
 import { CatOutpoint } from '../cat21-share/cat-outpoint.js';
 import { Network } from '../network.js';
@@ -75,6 +75,14 @@ export interface AcceptOfferSnapshot extends TxFailureSnapshotFields {
    */
   unverifiedPreview: Cat21BuyOfferPreview | null;
   validationResult: Cat21OfferValidation | null;
+  /**
+   * What the seller hands over with the cat: every cat and ord inscription on
+   * the cat's sat (`readOfferCatUtxo`). Read once the offer is `parsed`; null
+   * until the read lands. A refused UTXO (something on another sat, runes,
+   * unknown content) ends in `state: 'error'` with `failureCode:
+   * 'cat-utxo-refused'`. The page shows the list before the seller signs.
+   */
+  catUtxoContent: CatUtxoContent | null;
   successTxId: string | null;
   channel: BroadcastOutcome['channel'] | null;
 }
@@ -93,6 +101,8 @@ export class Cat21AcceptOfferOrchestrator {
   /** Full identity, not one address: see `walletIdentity`. */
   private lastWalletIdentity: string | null = null;
   private humanUiOptOut = false;
+  /** Increments per cat UTXO read; a read whose number is no longer current is dropped. */
+  private readSeq = 0;
   private snap: AcceptOfferSnapshot = {
     state: 'idle',
     pastedOffer: null,
@@ -102,6 +112,7 @@ export class Cat21AcceptOfferOrchestrator {
     preview: null,
     unverifiedPreview: null,
     validationResult: null,
+    catUtxoContent: null,
     errorMessage: null,
     userMessage: null,
     failureCode: null,
@@ -307,10 +318,25 @@ export class Cat21AcceptOfferOrchestrator {
         ...NO_TX_FAILURE,
         unverifiedPreview: null,
         preview: { psbtBytes, catUtxo: expectedCat, pricePaidSats: validation.pricePaidSats, postageSats: validation.postageSats, sellerInputValueSats: validation.sellerInputValueSats },
+        catUtxoContent: null,
         state: 'parsed',
       });
+      void this.readCatUtxo(expectedCat);
     } else {
-      this.patch({ validationResult: validation, ...NO_TX_FAILURE, preview: null, unverifiedPreview: null, state: 'invalid' });
+      this.patch({ validationResult: validation, ...NO_TX_FAILURE, preview: null, unverifiedPreview: null, catUtxoContent: null, state: 'invalid' });
+    }
+  }
+
+  /** Reads the seller's cat UTXO for the parsed offer; a newer revalidation supersedes it. */
+  private async readCatUtxo(cat: CatOutpoint): Promise<void> {
+    const seq = ++this.readSeq;
+    try {
+      const content = await readOfferCatUtxo({ expectedSellerUtxo: cat }, this.deps.catUtxoContent);
+      if (seq !== this.readSeq || this.snap.state !== 'parsed') return;
+      this.patch({ catUtxoContent: content });
+    } catch (err) {
+      if (seq !== this.readSeq || this.snap.state !== 'parsed') return;
+      this.patch({ catUtxoContent: null, state: 'error', ...catUtxoAwareFailure(err, sendFailure, errorMessage(err)) });
     }
   }
 
@@ -319,6 +345,7 @@ export class Cat21AcceptOfferOrchestrator {
       pastedOffer: null,
       preview: null, unverifiedPreview: null,
       validationResult: null,
+      catUtxoContent: null,
       // Reset floor to null so the "explicit floor required" gate fires again
       // on the next paste. Human-UI opt-out keeps 0 across resets.
       floorPriceSats: this.humanUiOptOut ? 0 : null,

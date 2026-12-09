@@ -12,20 +12,23 @@
  *   (`src/subcommand/wallet/offer/accept.rs:59-64`) or with more than one
  *   inscription (`:66-75`).
  *
- * Under cat21-ord a cat is the inscription being moved. A cat on another sat
- * of the same output, any ord inscription, or any rune is the "additional"
- * content: moving it anyway hands it to the recipient or buyer without anyone
- * having said so. A rare sat is not refused: ord does not refuse it either.
+ * An offer on a cat or an inscription is an offer on its SAT. Everything on
+ * the cat's sat (its bonus cats, an ord inscription on the same sat) is one
+ * unit: no transaction can separate it, so it moves together and is never
+ * refused. Every transfer and offer we build carries `nLockTime=21` and mints
+ * a bonus cat onto the sat the moved cat already sits on (output 0, offset
+ * 0), so a cat that has been moved once shares its sat with its bonus cat for
+ * good. cat21-ord's accept counts them as several inscriptions and refuses;
+ * we do not (deliberate deviation OFA-04 in `docs/ord-wallet-parity-mapping.md`).
  *
- * Cats on the SAME sat are one unit and never refused. Every transfer and
- * offer we build carries `nLockTime=21` and mints a bonus cat onto the sat
- * the moved cat already sits on (output 0, offset 0), so a cat that has been
- * moved once shares its sat with its bonus cat for good. cat21-ord's accept
- * counts them as two inscriptions and refuses; we do not, because no
- * transaction can separate them (deviation OFA-04 in
- * `docs/ord-wallet-parity-mapping.md`). ord inscriptions count on top of
- * cat21-ord, which ignores them: the HQ rule "refuse an output that carries
- * other inscriptions or runes" binds both indexes.
+ * Anything on ANOTHER sat of the same output is the "additional" content ord
+ * refuses: a cat or an ord inscription on another sat, and any rune. Moving it
+ * anyway hands it to the recipient or buyer without anyone having said so.
+ * A rare sat is not refused: ord does not refuse it either.
+ *
+ * Everything that moves is named in `CatUtxoContent.assets`, which the cores
+ * hand back with their result, so a page shows it before the click and an
+ * agent receives the same list.
  *
  * The answer must come from BOTH indexes having indexed the output, because
  * each answers an unindexed output with empty fields (see
@@ -35,18 +38,30 @@
 
 import { catUtxoRefusedFailure, type TxFailureFieldsSet } from '../cat21-broadcast/tx-failure-message.js';
 
+/** One cat or ord inscription on the cat UTXO, with the sat it sits on. */
+export interface CatUtxoAsset {
+  kind: 'cat' | 'inscription';
+  /** Inscription id (`<txid>i<n>`); a cat's id is its cat21-ord inscription id. */
+  id: string;
+  /** The cat number, or the ord inscription number; null when the lookup did not give one. */
+  number: number | null;
+  /** The sat it sits on (`/inscription/<id>` `sat`). */
+  sat: number;
+}
+
 /** The cat UTXO's content as both indexes report it. */
 export interface CatUtxoContent {
   /** True only when ord AND cat21-ord have indexed this output. */
   indexed: boolean;
-  /** CAT-21 cats on the output, from cat21-ord. */
-  catIds: string[];
-  /** The sat each cat in `catIds` sits on, in the same order (cat21-ord `/inscription/<id>` `sat`). */
-  catSats: number[];
-  /** ord inscriptions on the output. */
-  inscriptionIds: string[];
+  /** Every cat (cat21-ord) and every ord inscription (ord) on the output, with its sat. */
+  assets: CatUtxoAsset[];
   /** Rune names on the output, in ord's spelling. */
   runeNames: string[];
+}
+
+/** The sat the moved unit sits on: the cats' sat. Null when there is no cat. */
+export function catUtxoSat(content: CatUtxoContent): number | null {
+  return content.assets.find((a) => a.kind === 'cat')?.sat ?? null;
 }
 
 /**
@@ -65,7 +80,7 @@ export type CatUtxoRefusalReason =
   | 'no-cat'
   /** Cats on more than one sat of the output (ord: additional inscriptions). */
   | 'multiple-cats'
-  /** An ord inscription besides the cat (ord: additional inscriptions). */
+  /** An ord inscription on another sat than the cat (ord: additional inscriptions). */
   | 'additional-inscriptions'
   /** Runes on the output (ord: output contains runes). */
   | 'runes';
@@ -77,14 +92,18 @@ export interface CatUtxoRefusal {
 }
 
 /**
- * ord's rule applied to one cat UTXO. Null means it holds exactly one cat
- * and nothing ord would refuse to move with it.
+ * The rule applied to one cat UTXO. Null means everything on it sits on the
+ * cat's sat (one unit) and nothing ord would refuse to move with it.
  */
 export function catUtxoRefusal(content: CatUtxoContent): CatUtxoRefusal | null {
   if (!content.indexed) return { reason: 'content-unknown', content };
-  if (content.catIds.length === 0) return { reason: 'no-cat', content };
-  if (new Set(content.catSats).size > 1) return { reason: 'multiple-cats', content };
-  if (content.inscriptionIds.length > 0) return { reason: 'additional-inscriptions', content };
+  const cats = content.assets.filter((a) => a.kind === 'cat');
+  if (cats.length === 0) return { reason: 'no-cat', content };
+  const sat = cats[0].sat;
+  if (cats.some((c) => c.sat !== sat)) return { reason: 'multiple-cats', content };
+  if (content.assets.some((a) => a.kind === 'inscription' && a.sat !== sat)) {
+    return { reason: 'additional-inscriptions', content };
+  }
   if (content.runeNames.length > 0) return { reason: 'runes', content };
   return null;
 }
@@ -107,17 +126,25 @@ export class CatUtxoRefusedError extends Error {
   }
 }
 
+/** "Cat #12", "inscription <id>": how a line names one asset. */
+export function catUtxoAssetLabel(a: CatUtxoAsset): string {
+  if (a.kind === 'cat') return a.number !== null ? `Cat #${a.number}` : `cat ${a.id}`;
+  return `inscription ${a.id}`;
+}
+
 function catUtxoRefusalMessage(outpoint: string, refusal: CatUtxoRefusal): string {
   const c = refusal.content;
+  const sat = c ? catUtxoSat(c) : null;
+  const elsewhere = (c?.assets ?? []).filter((a) => a.sat !== sat);
   switch (refusal.reason) {
     case 'content-unknown':
       return `The content of ${outpoint} is not known yet, so it cannot be moved safely. Try again once the indexes have caught up.`;
     case 'no-cat':
       return `${outpoint} carries no cat.`;
     case 'multiple-cats':
-      return `${outpoint} carries cats on ${new Set(c?.catSats).size} different sats (${c?.catIds.join(', ')}). Moving it would move all of them.`;
+      return `${outpoint} carries cats on ${new Set(c?.assets.filter((a) => a.kind === 'cat').map((a) => a.sat)).size} different sats (${(c?.assets ?? []).filter((a) => a.kind === 'cat').map(catUtxoAssetLabel).join(', ')}). Moving it would move all of them.`;
     case 'additional-inscriptions':
-      return `${outpoint} also carries ${c?.inscriptionIds.length === 1 ? 'an inscription' : 'inscriptions'} (${c?.inscriptionIds.join(', ')}). Moving it would move ${c?.inscriptionIds.length === 1 ? 'it' : 'them'} too.`;
+      return `${outpoint} also carries ${elsewhere.map(catUtxoAssetLabel).join(', ')} on another sat than the cat. Moving it would move ${elsewhere.length === 1 ? 'it' : 'them'} too.`;
     case 'runes':
       return `${outpoint} also carries runes (${c?.runeNames.join(', ')}). Moving it would move them too.`;
   }
@@ -125,9 +152,10 @@ function catUtxoRefusalMessage(outpoint: string, refusal: CatUtxoRefusal): strin
 
 /**
  * Reads the cat UTXO through the port and throws `CatUtxoRefusedError` when
- * ord would refuse to move it. A rejected read is unknown content.
+ * it must not move. A rejected read is unknown content. Returns what was
+ * read: every asset on the cat's sat, which moves with it.
  */
-export async function assertCatUtxoMovable(port: CatUtxoContentPort, outpoint: string): Promise<void> {
+export async function assertCatUtxoMovable(port: CatUtxoContentPort, outpoint: string): Promise<CatUtxoContent> {
   let content: CatUtxoContent;
   try {
     content = await port.inspectCatUtxo(outpoint);
@@ -136,6 +164,7 @@ export async function assertCatUtxoMovable(port: CatUtxoContentPort, outpoint: s
   }
   const refusal = catUtxoRefusal(content);
   if (refusal) throw new CatUtxoRefusedError(outpoint, refusal);
+  return content;
 }
 
 /**
