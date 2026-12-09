@@ -13,6 +13,14 @@ on:
   push:
     branches: [main]
   pull_request:
+  # A run on any branch without a PR (captures, CI checks). `specs` narrows the
+  # run to the specs whose path matches; empty runs the whole suite.
+  workflow_dispatch:
+    inputs:
+      specs:
+        description: jest path pattern (empty = all specs)
+        required: false
+        default: ''
 
 # Harden installs against transient registry blips like ECONNRESET: retry more
 # times over a longer backoff window than npm's default of 2. npm and pnpm both
@@ -150,7 +158,9 @@ jobs:
 
       - name: Run E2E specs
         working-directory: ordpool-sdk
-        run: npm run test:e2e:regtest
+        env:
+          SPECS: ${{ inputs.specs }}
+        run: npm run test:e2e:regtest -- $SPECS
 
       - name: Container logs on failure
         if: failure()
