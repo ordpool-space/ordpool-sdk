@@ -111,8 +111,15 @@ beforeAll(async () => {
   // broadcast with `bad-txns-inputs-missingorspent`. It only happens when
   // selection lands on this coin, so it fails intermittently and for a reason
   // that points nowhere near the code under test.
+  //
+  // The sat coin is a wallet coin too (its address comes from `getnewaddress`
+  // on the same wallet), so the same selection can spend it, and the commit
+  // then fails with `missing-inputs` (run 48252912062). Lock both.
   rpc('-rpcwallet=ordpool-e2e', 'lockunspent', 'false',
-    JSON.stringify([{ txid: payment.utxo.txid, vout: payment.utxo.vout }]));
+    JSON.stringify([
+      { txid: payment.utxo.txid, vout: payment.utxo.vout },
+      { txid: satCoin.txid, vout: satCoin.vout },
+    ]));
 
   rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', payment.fundingAddr, (PADDING_COIN_SATS / 1e8).toFixed(8));
   tip = mineBlocks(1);
@@ -123,12 +130,16 @@ beforeAll(async () => {
 });
 
 afterAll(() => {
-  // Release the lock, so a locked coin cannot starve a later spec's selection.
-  if (payment === undefined) return;
-  try {
-    rpc('-rpcwallet=ordpool-e2e', 'lockunspent', 'true',
-      JSON.stringify([{ txid: payment.utxo.txid, vout: payment.utxo.vout }]));
-  } catch { /* the coin may already be spent by the test itself */ }
+  // Release each lock still held, so a locked coin cannot starve a later
+  // spec's selection. A coin the test spent is no longer listed as locked and
+  // is skipped.
+  for (const coin of [payment?.utxo, satCoin]) {
+    if (coin === undefined) continue;
+    const outpoint = JSON.stringify([{ txid: coin.txid, vout: coin.vout }]);
+    const locked = (JSON.parse(rpc('-rpcwallet=ordpool-e2e', 'listlockunspent')) as Array<{ txid: string; vout: number }>)
+      .some((l) => l.txid === coin.txid && l.vout === coin.vout);
+    if (locked) rpc('-rpcwallet=ordpool-e2e', 'lockunspent', 'true', outpoint);
+  }
 });
 
 describe('a sat below the dust floor of its coin, padded by a coin the SDK sources', () => {
