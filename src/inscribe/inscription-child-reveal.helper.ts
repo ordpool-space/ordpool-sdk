@@ -11,7 +11,7 @@ import { schnorr } from '@noble/curves/secp256k1';
 import { CAT21_LOCK_TIME, assertCat21LockTime } from '../cat21-protocol/cat21-lock-time.js';
 import { getMinimumUtxoSize } from '../cat21-script/address-format.js';
 import { resolveInscribePostage } from './inscription-commit.helper.js';
-import { assertRevealOutputsClearDust } from './inscription-reveal.helper.js';
+import { REVEAL_INPUT_SEQUENCE, assertRevealOutputsClearDust } from './inscription-reveal.helper.js';
 import { Network, toScureNetwork } from '../network.js';
 
 /**
@@ -248,6 +248,7 @@ export function buildChildInscribeRevealTx(args: ChildInscribeRevealArgs): Child
       t.addInput({
         txid: utxo.txid,
         index: utxo.vout,
+        sequence: REVEAL_INPUT_SEQUENCE,
         witnessUtxo: { script: utxo.scriptPubKey, amount: BigInt(utxo.value) },
         tapInternalKey: utxo.tapInternalKey,
       });
@@ -256,6 +257,7 @@ export function buildChildInscribeRevealTx(args: ChildInscribeRevealArgs): Child
     t.addInput({
       txid: args.commitTxid,
       index: args.commitVout,
+      sequence: REVEAL_INPUT_SEQUENCE,
       witnessUtxo: { script: args.commitOutputScript, amount: BigInt(args.commitOutputValueSats) },
       ...(bare ? {} : { tapInternalKey: args.taproot.internalKey, tapLeafScript: args.taproot.tapLeafScript }),
     });

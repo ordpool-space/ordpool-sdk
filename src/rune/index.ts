@@ -20,3 +20,6 @@ export {
   RUNE_SYMBOL_SEPARATOR,
   RUNE_SYMBOL_FALLBACK,
 } from '../cat21-mint/rune-amount.js';
+
+/** ord's JSON with u128 amounts kept exact (bigint), for `/rune/<id>` and `/output` answers. */
+export { parseOrdJson } from '../cat21-ord/parse-ord-json.js';

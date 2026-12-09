@@ -47,9 +47,17 @@ interface Cat21OrdAddressInfo {
 
 /**
  * The CAT-21 cat numbers currently held at `address`, per cat21-ord's
- * address index. Empty array when the address holds no cats (including a
- * `404` for an address cat21-ord has never seen). Throws on any other
- * non-2xx status or a malformed body.
+ * address index. Empty array when the address holds no cats: with both
+ * indexes on, an address cat21-ord has never seen answers 200 with empty
+ * lists (`server.rs:1669-1697`, no not-found branch).
+ *
+ * Throws, so a caller never reads "no cats" from a missing answer:
+ *   - `404`: cat21-ord's only 404 here is "this server has no address
+ *     index" (`server.rs:1638-1642`);
+ *   - `cat_numbers` null or absent: `cat_numbers` is
+ *     `inscriptions.map(...)` (`server.rs:1683-1686`), null only without the
+ *     inscription index;
+ *   - any other non-2xx status.
  */
 export async function catsAtAddress(
   address: string,
@@ -65,15 +73,19 @@ export async function catsAtAddress(
     signal: options.signal,
   });
 
-  // An address with no history is a legitimate "no cats", not an error.
-  if (response.status === 404) return [];
+  if (response.status === 404) {
+    throw new Error(`catsAtAddress: ${url} returned 404, cat21-ord has no address index`);
+  }
 
   if (!response.ok) {
     throw new Error(`catsAtAddress: ${url} returned ${response.status}`);
   }
 
   const info = (await response.json()) as Cat21OrdAddressInfo;
-  return info.cat_numbers ?? [];
+  if (!Array.isArray(info.cat_numbers)) {
+    throw new Error(`catsAtAddress: ${url} has no cat_numbers, cat21-ord has no inscription index`);
+  }
+  return info.cat_numbers;
 }
 
 /**

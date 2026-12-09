@@ -219,7 +219,8 @@ describe('UtxoContentScanner cache: a failed scan is not a verdict', () => {
     globalThis.fetch = (async () => {
       calls += 1;
       if (fail) throw new Error('ord unreachable');
-      return { ok: true, status: 200, json: async () => ({ sat_ranges: [[100, 200]], inscriptions: [], runes: {} }) };
+      // One body for both instances: ord reads inscriptions/runes, cat21-ord reads `cats`, which it always sends.
+      return { ok: true, status: 200, json: async () => ({ sat_ranges: [[100, 200]], inscriptions: [], runes: {}, cats: [] }) };
     }) as unknown as typeof globalThis.fetch;
     return { calls: () => calls };
   }

@@ -50,6 +50,7 @@ export * from './wallet/xpub/cats-at-address.js';
 export * from './cat21-ord/cats-at-output.js';
 export * from './wallet/xpub/classify-outpoint.js';
 export * from './cat21-ord/inspect-cat-utxo.js';
+export * from './cat21-ord/parse-ord-json.js';
 export * from './wallet/xpub/make-watch-only-probe.js';
 
 // --- cat21 mint pipeline (PSBT builder, simulator, broadcaster) ---

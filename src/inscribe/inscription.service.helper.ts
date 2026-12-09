@@ -401,6 +401,44 @@ export interface CreateInscribeTransactionsResult {
   };
 }
 
+/** Tags ord reads several values of: `parents` (an array) and the chunked metadata and properties (`tag.rs:26-28`). */
+const REPEATABLE_TAGS: ReadonlySet<number> = new Set([ORD_TAGS.parent, ORD_TAGS.metadata, ORD_TAGS.properties]);
+
+/**
+ * Refuses caller-supplied `envelopeFields` that would curse or unbind the
+ * inscription in ord (`envelope.rs:48-63`, `inscription_updater.rs:163-164,
+ * 222-225`):
+ *   - an even tag ord does not take (anything but `pointer`): ord flags
+ *     `unrecognized_even_field`, which curses the inscription AND leaves it
+ *     unbound;
+ *   - a second value for a tag ord reads only once (content type, pointer,
+ *     metaprotocol, content encoding, delegate, rune, note, property
+ *     encoding), whether the first came from the auto fields or the caller:
+ *     ord flags `duplicate_field` and reads only the first value.
+ */
+function assertEnvelopeFieldsBlessed(
+  presentTags: ReadonlyArray<number>,
+  callerFields: ReadonlyArray<OrdEnvelopeField>,
+): void {
+  const seen = new Set<number>(presentTags);
+  for (const field of callerFields) {
+    const tag = field.tag as number;
+    if (tag % 2 === 0 && tag !== ORD_TAGS.pointer) {
+      failInscribe('envelope-field-not-allowed',
+        `envelope field tag ${tag} is even and unknown to ord: the inscription would be cursed and unbound`,
+        `The extra field with tag ${tag} would make the inscription cursed and unbound.`,
+        { tag });
+    }
+    if (seen.has(tag) && !REPEATABLE_TAGS.has(tag)) {
+      failInscribe('envelope-field-not-allowed',
+        `envelope field tag ${tag} appears twice: ord reads only the first value and curses the inscription`,
+        `The extra field with tag ${tag} is set twice; ord reads only the first one.`,
+        { tag });
+    }
+    seen.add(tag);
+  }
+}
+
 /**
  * Synthesise the auto envelope fields, merge the caller's `envelopeFields` after
  * them, and build the inscription envelope. Shared by the single-inscribe and
@@ -418,6 +456,9 @@ function buildMergedInscriptionEnvelope(
   },
 ): Uint8Array {
   const autoFields = synthesizeEnvelopeFields(synthSource);
+  // The envelope builder writes `content_type` itself from `contentType`.
+  const builderTags = envelopeArgs.contentType !== undefined ? [ORD_TAGS.content_type] : [];
+  assertEnvelopeFieldsBlessed([...autoFields.map((f) => f.tag), ...builderTags], envelopeArgs.envelopeFields ?? []);
   const mergedFields: ReadonlyArray<OrdEnvelopeField> = autoFields.length === 0
     ? (envelopeArgs.envelopeFields ?? [])
     : [...autoFields, ...(envelopeArgs.envelopeFields ?? [])];
@@ -511,14 +552,11 @@ export function createInscribeTransactions(
   const ephemeralPrivKey = secp256k1.utils.randomPrivateKey();
   const ephemeralPubkeyXonly = deriveRevealPubkeyXonly(ephemeralPrivKey);
 
-  // Synthesise envelope fields from the convenience args and prepend
-  // to the caller-supplied envelopeFields. On duplicate tags (e.g.
-  // caller also supplies a parent entry) BOTH entries are emitted in
-  // order; ord's decoder handles multiple instances per tag according
-  // to that tag's semantics: `parent` / `delegate` accumulate,
-  // `content_type` / `content_encoding` first-wins (so caller-supplied
-  // values behind an auto-field are ignored by downstream indexers).
-  // Caller-side dedup is the consumer's responsibility.
+  // Synthesise envelope fields from the convenience args and prepend them
+  // to the caller-supplied envelopeFields. `assertEnvelopeFieldsBlessed`
+  // refuses a caller field ord would curse or unbind: an unknown even tag,
+  // or a second value for a tag ord reads once (`parent`, metadata and
+  // properties may repeat).
   const envelope = buildMergedInscriptionEnvelope(args, ephemeralPubkeyXonly, args);
 
   return assembleInscribeTransactions(args, {

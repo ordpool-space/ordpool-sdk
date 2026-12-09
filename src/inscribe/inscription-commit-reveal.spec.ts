@@ -177,6 +177,27 @@ describe('buildInscribeCommitPsbt + buildInscribeRevealTx — round-trip', () =>
   });
 
   // Core v30.2 `IsDust` (`policy.cpp:65-68`): 330 is the P2TR floor, 329 is dust.
+  // Deliberate deviation INS-06: ord's reveal uses 0xfffffffd; ours is final.
+  it('every reveal input is final (0xffffffff): a lockTime-21 reveal never signals RBF', () => {
+    const ephemeralPriv = new Uint8Array(32).fill(0x55);
+    const ephemeralPubkey = deriveRevealPubkeyXonly(ephemeralPriv);
+    const envelope = buildInscriptionEnvelope({ revealPubkeyXonly: ephemeralPubkey, contentType: 'text/plain', body: new TextEncoder().encode('seq') });
+    const { fundingInput, fundingAddress } = makeFundingUtxo(scureNetwork, 100_000);
+    const commit = buildInscribeCommitPsbt({
+      fundingInput, senderChangeAddress: fundingAddress, envelopeScript: envelope, ephemeralPubkeyXonly: ephemeralPubkey,
+      commitFeeSats: 1_000, revealFeeReserveSats: 2_000, network: NETWORK,
+    });
+    const reveal = buildInscribeRevealTx({
+      commitTxid: 'b'.repeat(64), commitVout: 0,
+      commitOutputValueSats: commit.commitOutputValueSats, commitOutputScript: commit.commitOutputScript,
+      taproot: { internalKey: commit.taproot.internalKey, tapLeafScript: commit.taproot.tapLeafScript },
+      ephemeralPrivKey: ephemeralPriv, recipientAddress: makeRecipientP2tr().address!, network: NETWORK,
+    });
+    const tx = btc.Transaction.fromRaw(hex.decode(reveal.revealHex));
+    expect(tx.lockTime).toBe(21);
+    expect(Array.from({ length: tx.inputsLength }, (_, i) => tx.getInput(i).sequence)).toEqual([0xffffffff]);
+  });
+
   it('reveal refuses a postage below the recipient\'s dust floor and builds at the floor (default output and inscriptionOutputs)', () => {
     const ephemeralPriv = new Uint8Array(32).fill(0x55);
     const ephemeralPubkey = deriveRevealPubkeyXonly(ephemeralPriv);

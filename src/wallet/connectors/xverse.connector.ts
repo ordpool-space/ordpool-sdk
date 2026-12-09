@@ -14,13 +14,16 @@ import { captureXverseFailure } from '../xverse-legacy-failure.js';
 /**
  * Xverse — sats-connect v1 transport.
  *
- * Namespace: `window.XverseProviders.BitcoinProvider`. We invoke
- * indirectly via the `getAddress` helper from `sats-connect`, which
- * walks `window.btc_providers[]` (v3 registry) but falls back to
- * `window.XverseProviders.BitcoinProvider` for the v1 era.
+ * Namespace: `window.XverseProviders.BitcoinProvider`. We invoke it
+ * through sats-connect's `getAddress`, which resolves the provider as
+ * `getProvider?.() || window.XverseProviders?.BitcoinProvider ||
+ * window.BitcoinProvider` (`@sats-connect/core` 0.10.0
+ * `getProviderOrThrow`); it never reads `window.btc_providers[]`.
+ * `captureXverseFailure` hands it the same provider.
  *
- * The v3 RPC bump (`provider.request(method, params)`) lands in
- * Phase 2 of the wallet-roster plan; today's code is callback-style.
+ * sats-connect marks `getAddress` `@deprecated Use request() instead`;
+ * connect still uses it, the signer uses `request` for every operation
+ * except the single-funding-input mint.
  */
 export const xverseConnector: WalletConnector = {
   providerId: KnownOrdinalWalletType.xverse,
@@ -70,9 +73,9 @@ export const xverseConnector: WalletConnector = {
    * WalletInfo is no longer authoritative" — fan into one callback.
    *
    * `addListener` returns an unsubscribe `() => void` directly per
-   * sats-connect's API. If the wallet provider is older than v4 and
-   * doesn't expose the listener API, sats-connect throws — we catch
-   * and return a no-op so the consumer's lifecycle code stays clean.
+   * sats-connect's API. For a provider without the listener API it logs
+   * and returns a no-op itself; it throws only when no provider is
+   * present at all, which the catch below turns into a no-op.
    */
   onAccountChange(handler: () => void): () => void {
     const unsubscribes: Array<() => void> = [];

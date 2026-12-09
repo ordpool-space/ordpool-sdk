@@ -31,11 +31,12 @@ interface PhantomBtcApi {
  * false there — the connector simply doesn't surface as installed,
  * no special-casing required.
  *
- * On Phantom's mobile in-app browser (iOS/Android), the BTC
- * sub-provider IS exposed per docs.phantom.com/bitcoin/sending-a-
- * transaction. When that signature is present, this connector
- * picks the wallet up just like any other. Detect-by-signature is
- * the single source of truth — we don't try to pre-judge platforms.
+ * Phantom's docs mark the provider deprecated ("The window.phantom.bitcoin
+ * provider has been deprecated.", docs.phantom.com/bitcoin/sending-a-
+ * transaction). Where `window.phantom.bitcoin` is still injected (the
+ * mobile in-app browser), this connector picks the wallet up like any
+ * other. Detect-by-signature is the single source of truth: we don't
+ * pre-judge platforms.
  */
 export const phantomConnector: WalletConnector = {
   providerId: KnownOrdinalWalletType.phantom,
@@ -54,12 +55,11 @@ export const phantomConnector: WalletConnector = {
   },
 
   /**
-   * Per docs.phantom.com, the BTC sub-provider exposes EIP-1193-style
-   * events. Desktop ships btc.js dormant so detect already returns
-   * false and we never reach this code there. On mobile in-app browsers
-   * (and any future desktop build that re-enables the SW handlers) the
-   * subscription wires up automatically. Safe no-op when `.on` is
-   * absent.
+   * Phantom 26.16.0's `btc.js` emits `accountsChanged` and no network event
+   * (the string `networkChanged` does not occur in it), so the
+   * `networkChanged` subscription is kept for a build that adds it and does
+   * not fire today. Desktop ships btc.js dormant, so detect returns false
+   * there and this never runs. Safe no-op when `.on` is absent.
    */
   onAccountChange(handler: () => void): () => void {
     const phantomBtc = (window as unknown as { phantom?: { bitcoin?: PhantomBtcApi } }).phantom?.bitcoin;

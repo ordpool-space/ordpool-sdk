@@ -138,6 +138,7 @@ describe('makeWatchOnlyProbe: an outpoint electrs lists twice', () => {
   it('counts it once, so the balance is what the address actually holds', async () => {
     const spy = mockFetch((url) => {
       if (url.includes('/utxo')) return { body: DOUBLE_LISTED };
+      if (url.startsWith(CAT21ORD) && url.includes('/address/')) return { body: { cat_numbers: [] } };
       if (url.startsWith(CAT21ORD)) return { body: NO_CATS };
       return { body: CLEAN_OUTPUT };
     });
@@ -161,6 +162,7 @@ describe('makeWatchOnlyProbe: an outpoint electrs lists twice', () => {
   it('counts it once whichever order the two copies arrive in', async () => {
     mockFetch((url) => {
       if (url.includes('/utxo')) return { body: [DOUBLE_LISTED[1], DOUBLE_LISTED[0]] };
+      if (url.startsWith(CAT21ORD) && url.includes('/address/')) return { body: { cat_numbers: [] } };
       if (url.startsWith(CAT21ORD)) return { body: NO_CATS };
       return { body: CLEAN_OUTPUT };
     });
@@ -173,6 +175,7 @@ describe('makeWatchOnlyProbe: an outpoint electrs lists twice', () => {
       if (url.includes('/utxo')) {
         return { body: [DOUBLE_LISTED[0], { ...DOUBLE_LISTED[0], vout: 1, value: 100_000 }] };
       }
+      if (url.startsWith(CAT21ORD) && url.includes('/address/')) return { body: { cat_numbers: [] } };
       if (url.startsWith(CAT21ORD)) return { body: NO_CATS };
       return { body: CLEAN_OUTPUT };
     });

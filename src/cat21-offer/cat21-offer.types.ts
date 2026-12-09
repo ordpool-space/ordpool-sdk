@@ -77,6 +77,7 @@ export interface Cat21OfferDestinations {
 export type Cat21OfferRejectionReason =
   | 'malformed-offer-psbt'
   | 'missing-seller-input'
+  | 'seller-input-signed'
   | 'wrong-postage'
   | 'wrong-price'
   | 'wrong-price-exact'

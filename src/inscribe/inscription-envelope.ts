@@ -1,7 +1,7 @@
 import { OP, Script } from '@scure/btc-signer';
 import { failInscribe } from './inscribe-errors.js';
 
-// scure-btc-signer 1.2.x's ScriptOP union is internal: a string
+// scure-btc-signer 1.6.x's ScriptOP union is internal: a string
 // opcode name like `'CHECKSIG'`, a Uint8Array data push, or a
 // numeric pushdata-int. `Script.encode` resolves opcode names from
 // the OP enum and frames data pushes automatically. Pushing a raw
@@ -16,10 +16,10 @@ type ScureScriptItem = keyof typeof OP | Uint8Array | number;
  *
  * Vendoring decision: this is ~150 lines of pure encoding, no
  * external deps. micro-ordinals v0.4.0 requires
- * @scure/btc-signer@^2.2.0 but the SDK is pinned to 1.2.x (the
+ * @scure/btc-signer@^2.2.0 but the SDK is pinned to 1.6.x (the
  * consumer constraint from ordpool/frontend's lockfile). Rather
  * than fork micro-ordinals to a v1-compatible branch, we write
- * our own thin encoder against scure 1.2.x. The encoder's
+ * our own thin encoder against scure 1.6.x. The encoder's
  * correctness is pinned by a reversibility spec
  * (`inscription-envelope.spec.ts`) that round-trips every tag
  * through ordpool-parser's decoder and asserts byte equality.
@@ -69,8 +69,8 @@ export type OrdTag = typeof ORD_TAGS[keyof typeof ORD_TAGS];
 /**
  * Maximum bytes per tapscript push. Bitcoin consensus + standardness
  * caps each push at 520 bytes; the encoder slices the body across
- * pushes accordingly. ordpool-parser's `getNextInscriptionMark` walks
- * the same chunk boundaries on the decode side.
+ * pushes accordingly. ordpool-parser's inscription parser joins the
+ * same chunks on the decode side.
  */
 const MAX_PUSH_BYTES = 520;
 
@@ -121,8 +121,11 @@ export interface BuildInscriptionEnvelopeArgs {
   /**
    * How each tag number is pushed into the tapscript. `false`
    * (default) uses a 1-byte DATA push (`OP_PUSHBYTES_1 <tag>`) —
-   * byte-for-byte what ord's own wallet emits, so the inscription is
-   * charm-free. `true` uses the pushnum opcode `OP_1..OP_16` for tags
+   * byte-for-byte what ord's own wallet emits, so the push form adds no
+   * charm. A metadata or properties value above 520 bytes is chunked into
+   * several pushes of the same tag, which ord marks `duplicate_field`
+   * (`envelope.rs:48`, cursed before the jubilee, `vindicated` after); ord's
+   * own wallet chunks the same way. `true` uses the pushnum opcode `OP_1..OP_16` for tags
    * 1–16 — 1 byte smaller per tag, but ord flags any pushnum inside an
    * envelope as `Curse::Pushnum` and stamps the `vindicated` charm
    * (post-jubilee). Everything else about the inscription is identical:
@@ -139,8 +142,9 @@ export interface BuildInscriptionEnvelopeArgs {
  *
  *   - `minimal === false` (default): a 1-byte DATA push,
  *     `OP_PUSHBYTES_1 <tag>` (e.g. `01 01`). Byte-for-byte what ord emits
- *     (`Tag::append` → `push_slice(self.bytes())`), so the inscription is
- *     blessed / charm-free. scure does NOT minimal-encode a single byte
+ *     (`Tag::append` → `push_slice(self.bytes())`), so the push form adds
+ *     no curse. A chunked metadata or properties value is `duplicate_field`
+ *     regardless (`envelope.rs:48`). scure does NOT minimal-encode a single byte
  *     back to a pushnum — `Script.encode([Uint8Array([1])])` is `01 01`,
  *     not `51` — so `Uint8Array([tag])` yields ord's exact bytes.
  *   - `minimal === true`: the pushnum opcode `OP_1..OP_16` (e.g. `51`) for

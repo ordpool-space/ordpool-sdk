@@ -43,8 +43,9 @@ export function repairXverseRegtestTaproot(address: string): string {
 }
 
 
-// CodeReview @ Leather
-// is this a correct    assumption? p2wpkh always for payments, p2tr always for ordinals?
+// Leather's `getAddresses` schema types a BTC entry as `p2wpkh | p2tr` and
+// nothing else (`methods/get-addresses.ts:13-40`): payment is p2wpkh,
+// ordinals p2tr.
 export const leatherOrdinalsAddressType = 'p2tr';  // Taproot
 export const leatherPaymentAddressType = 'p2wpkh'; // Native Segwit
 
@@ -226,19 +227,20 @@ export function parseXverseAddressResponse(response: XverseAddressResponse): Wal
 }
 
 /**
- * For BIP-86 taproot keys the SDK contract on
- * `WalletInfo.ordinalsPublicKey` is **x-only** (32 bytes, 64 hex
- * chars) — that's what's in the witness and what consumers want
- * for downstream signing/verification.
+ * Strips the parity byte from a compressed key (66 hex) and passes an x-only
+ * key (64 hex) or anything else through.
  *
- * Different wallets return the same key in different forms:
- *  - Xverse / sats-connect → x-only (64 hex)
- *  - Leather v6.x          → compressed (66 hex, leading 02 or 03)
- *  - Unisat                → reuses paymentPublicKey (single-address)
- *
- * Normalise here so the contract is consistent: if the input is the
- * compressed form, strip the parity byte; if it's already x-only,
- * pass through; otherwise (undefined / malformed) return as-is.
+ * Applied to `WalletInfo.ordinalsPublicKey` for Leather, CAT-21 wallet and
+ * Phantom only. `WalletInfo.ordinalsPublicKey` is therefore NOT x-only for
+ * every wallet (row CON-14 in `docs/wallet-providers-mapping.md`):
+ *  - Xverse / sats-connect → x-only (64 hex) as the wallet sends it
+ *  - Leather, CAT-21 wallet, Phantom → normalised here to x-only
+ *  - Alby → the compressed key `getAddress` returns (66 hex)
+ *  - UniSat, Wizz, OKX, Binance → the single account's key as the wallet
+ *    returns it, compressed and untweaked on a taproot account
+ * The SDK's input builder accepts either form (`build-input-script.ts`
+ * takes `toXOnly` of a 33-byte key); any other consumer that needs the
+ * x-only key normalises it itself.
  */
 function toXOnlyPubkeyHex(pubkey: string): string {
   // Compressed sec256k1 pubkey = 1 parity byte + 32 x-coord bytes
@@ -364,9 +366,8 @@ export interface PhantomBtcAddress {
  * lanes by `purpose` (more reliable than addressType — Phantom's
  * "payment" address can be any non-taproot type per user setting).
  *
- * Throws if either lane is absent. The docs say both lanes come
- * back by default unless the caller passes `{purposes:[…]}` —
- * we don't, so we expect both.
+ * Throws if either lane is absent. Phantom's `requestAccounts()` takes no
+ * parameters (26.16.0 `btc.js`) and returns both lanes.
  *
  * Pure-function unit test on a documented input shape. NOT a
  * contract pin against the live wallet (the live desktop wallet

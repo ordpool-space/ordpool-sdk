@@ -378,6 +378,18 @@ export function validateCat21BuyOfferPsbt(
     return fail('missing-seller-input', `got ${sellerTxid}:${sellerInput.index}`);
   }
 
+  // 1a. The seller's input arrives unsigned: the seller signs it, nobody else
+  //     (ord `offer/accept.rs:98-102`, "seller input must not be signed").
+  if (
+    (sellerInput.partialSig && sellerInput.partialSig.length > 0) ||
+    (sellerInput.tapKeySig && sellerInput.tapKeySig.length > 0) ||
+    (sellerInput.tapScriptSig && sellerInput.tapScriptSig.length > 0) ||
+    (sellerInput.finalScriptWitness && sellerInput.finalScriptWitness.length > 0) ||
+    (sellerInput.finalScriptSig && sellerInput.finalScriptSig.length > 0)
+  ) {
+    return fail('seller-input-signed', 'input 0 already carries a signature');
+  }
+
   // 1b. Read the seller's input value for the price calculation below. It can
   //     be ANY size: a cat sits on whatever UTXO it was minted on, not
   //     necessarily 546.

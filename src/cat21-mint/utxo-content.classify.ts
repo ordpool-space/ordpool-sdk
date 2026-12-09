@@ -76,7 +76,11 @@ export function classifyUtxoContent(
   // assets"). Reading a lagging cat21-ord's empty `cats` as clean is how a
   // freshly-confirmed cat on a single-address wallet gets spent for fees.
   const ordIndexed = ord.indexed !== false && (ord.sat_ranges?.length ?? 0) > 0;
-  const cat21Indexed = cat21Ord.indexed !== false && (cat21Ord.sat_ranges?.length ?? 0) > 0;
+  // A cat21-ord answer without a `cats` list says nothing about cats: cat21-ord
+  // always sends the key when its inscription index is on (`cats` is the
+  // serde-renamed `inscriptions`), so a missing list is not "no cats".
+  const cat21Indexed = cat21Ord.indexed !== false && (cat21Ord.sat_ranges?.length ?? 0) > 0
+    && Array.isArray(cat21Ord.cats);
   const indexed = ordIndexed && cat21Indexed;
 
   const rarityChecked = (ord.sat_ranges?.length ?? 0) <= RARE_SAT_MAX_RANGES;

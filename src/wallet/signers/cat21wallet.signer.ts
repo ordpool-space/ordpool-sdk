@@ -48,9 +48,11 @@ function provider() {
 /**
  * Sign the given input index(es). CAT-21 wallet is forked from Leather and
  * inherits its signPsbt JSON-RPC shape verbatim; the sighash whitelist is
- * `[SigHash.ALL]`, same as Leather and the rest of the cat-flow path. Network
- * mapping uses Leather's strings even though cat21-wallet is mainnet-only (its
- * internal validators still expect the string in the envelope).
+ * `[SigHash.ALL]`, same as Leather and the rest of the cat-flow path. The
+ * `network` parameter, in Leather's strings, selects the network the
+ * wallet's signing popup works on: the handler forwards it as a URL
+ * parameter and the popup's network selector reads it
+ * (cat21-wallet `networks.selectors.ts:44-45`).
  */
 function callCat21WalletSignPsbt(
   psbtHex: string,

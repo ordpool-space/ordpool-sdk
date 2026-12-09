@@ -8,6 +8,7 @@ import { phantomSigner } from './phantom.signer.js';
 import { psbtExportSigner } from './psbt-export.signer.js';
 import { unsupportedSignMessage } from './unsupported-sign-message.js';
 import { wizzSigner } from './wizz.signer.js';
+import { WalletCapability, walletsSupporting } from '../wallet-capabilities.js';
 
 describe('unsupportedSignMessage — shared "wallet cannot sign a BIP-322 message yet" stub', () => {
 
@@ -36,9 +37,10 @@ describe('unsupportedSignMessage — shared "wallet cannot sign a BIP-322 messag
     }
     // The error surfaces to the seller in a "connect a supported wallet"
     // banner; make sure it names the alternatives we actually have.
-    for (const supported of ['cat21-wallet', 'Xverse', 'Leather', 'Unisat', 'OKX']) {
-      expect(caught!.message).toContain(supported);
-    }
+    // The list comes from the capability matrix, never a copy of it.
+    const supported = walletsSupporting(WalletCapability.SignMessage).map((e) => e.label);
+    expect(supported.length).toBeGreaterThan(1);
+    expect(caught!.message).toContain(`Use ${supported.slice(0, -1).join(', ')} or ${supported.at(-1)} to list`);
   });
 
   // Every stubbed signer's signMessage errors with a wallet-name-carrying

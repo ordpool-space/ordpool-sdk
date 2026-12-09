@@ -1,6 +1,13 @@
 import { Observable } from 'rxjs';
 
 import { SignMessageArgs, SignMessageResult } from '../wallet.service.types.js';
+import { WalletCapability, walletsSupporting } from '../wallet-capabilities.js';
+
+/** The wallets that sign messages, from the capability matrix: "A, B or C". */
+function messageSigningWallets(): string {
+  const names = walletsSupporting(WalletCapability.SignMessage).map((e) => e.label);
+  return names.length <= 1 ? names[0] ?? '' : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;
+}
 
 /**
  * Shared "signMessage is not wired for this wallet yet" implementation.
@@ -21,7 +28,7 @@ export function unsupportedSignMessage(walletName: string): (input: SignMessageA
   return (_input: SignMessageArgs) => new Observable<SignMessageResult>((observer) => {
     observer.error(new Error(
       `${walletName} does not support BIP-322 message signing yet. ` +
-      `Use cat21-wallet, Xverse, Leather, Unisat, or OKX to list on the CAT-21 orderbook.`,
+      `Use ${messageSigningWallets()} to list on the CAT-21 orderbook.`,
     ));
   });
 }

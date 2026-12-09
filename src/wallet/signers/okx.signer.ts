@@ -17,7 +17,8 @@ interface OkxBtcRpc extends UnisatFamilyRpc {
    * a POSITIONAL string, and OKX DEFAULTS TO 'ecdsa' when it is omitted or
    * unreadable, an ECDSA recoverable signature that does NOT verify against a
    * Taproot address. Taproot (our ordinals key) REQUIRES 'bip322-simple', which
-   * returns a base64 BIP-322 witness. OKX has no `from` param; it signs under
+   * returns a base64 BIP-322 witness. The object form `{from, type}` exists
+   * too (inpage.js 4.1.0); we use the positional string, which signs under
    * the active address. (Same class of bug as reown-com/appkit#4162 +
    * okx/js-wallet-sdk#158.)
    */

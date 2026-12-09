@@ -501,6 +501,11 @@ export interface WalletInfo {
   type: KnownOrdinalWalletType;
 
   ordinalsAddress: string;
+  /**
+   * The ordinals key as hex, x-only (64 hex) for Xverse, Leather, CAT-21
+   * wallet and Phantom, compressed (66 hex) for Alby and the UniSat family.
+   * Normalise with `toXOnly` where an x-only key is needed.
+   */
   ordinalsPublicKey: string;
 
   paymentAddress: string;

@@ -1,4 +1,6 @@
 import { firstValueFrom, from } from 'rxjs';
+import { hex } from '@scure/base';
+import * as btc from '@scure/btc-signer';
 
 import { Network } from '../network.js';
 import { OrdinalsAddress, PaymentAddress } from '../wallet/address-types.js';
@@ -52,6 +54,48 @@ export function validateOffer(params: AcceptOfferCoreParams): Cat21OfferValidati
 }
 
 /**
+ * The checks ord runs on the settled transaction after the seller's wallet
+ * signed (`offer/accept.rs:125-154`), before anything is broadcast:
+ *   - the same inputs, in the same order, as the offer;
+ *   - the seller's input 0 now carries a signature ("seller input ... was not
+ *     signed by wallet");
+ *   - every buyer input still carries exactly the buyer's signature ("buyer
+ *     input ... signature changed after signing").
+ * Throws with the first mismatch.
+ */
+export function assertSettleMatchesOffer(offerPsbt: Uint8Array, signedTxHex: string): void {
+  const offer = btc.Transaction.fromPSBT(offerPsbt, { allowUnknownInputs: true });
+  const settle = btc.Transaction.fromRaw(hex.decode(signedTxHex), { allowUnknownInputs: true, allowUnknownOutputs: true });
+  if (settle.inputsLength !== offer.inputsLength) {
+    throw new Error(`Settle refused: ${settle.inputsLength} inputs, the offer has ${offer.inputsLength}`);
+  }
+  for (let i = 0; i < offer.inputsLength; i++) {
+    const want = offer.getInput(i);
+    const got = settle.getInput(i);
+    if (!want.txid || !got.txid || hex.encode(want.txid) !== hex.encode(got.txid) || want.index !== got.index) {
+      throw new Error(`Settle refused: input ${i} spends a different outpoint than the offer`);
+    }
+  }
+  const seller = settle.getInput(0);
+  const sellerSigned = (seller.finalScriptWitness?.length ?? 0) > 0 || (seller.finalScriptSig?.length ?? 0) > 0;
+  if (!sellerSigned) throw new Error('Settle refused: the seller input was not signed by the wallet');
+  for (let i = 1; i < offer.inputsLength; i++) {
+    const before = buyerSignature(offer.getInput(i));
+    const after = settle.getInput(i).finalScriptWitness?.[0];
+    if (!before || !after || hex.encode(before) !== hex.encode(after)) {
+      throw new Error(`Settle refused: the buyer input ${i} signature changed after signing`);
+    }
+  }
+}
+
+/** The buyer's signature on an offer input: the first witness item, a taproot key-path signature, or an ECDSA partial signature. */
+function buyerSignature(input: ReturnType<btc.Transaction['getInput']>): Uint8Array | undefined {
+  if (input.finalScriptWitness && input.finalScriptWitness.length > 0) return input.finalScriptWitness[0];
+  if (input.tapKeySig) return input.tapKeySig;
+  return input.partialSig?.[0]?.[1];
+}
+
+/**
  * Accept a buy-offer end-to-end: validate → sign the seller's cat input 0 →
  * broadcast the settled tx. Throws with the validator's reason when the PSBT
  * doesn't match the seller's intent (never signs a mismatched offer).
@@ -85,7 +129,7 @@ export async function acceptOffer(
       network: params.network,
       broadcast: (txHex) =>
         from(
-          ports.broadcast.broadcast(txHex).then((r) => {
+          Promise.resolve().then(() => assertSettleMatchesOffer(params.offerPsbt, txHex)).then(() => ports.broadcast.broadcast(txHex)).then((r) => {
             channel = r.channel;
             return r.txid;
           }),

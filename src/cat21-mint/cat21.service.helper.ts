@@ -60,8 +60,8 @@ export function createTransaction(
         senderChangeAddress: paymentAddress,
       },
       feeSats: Number(transactionFee),
-      // cat21.space's per-address-type dust floor (P2TR 330, P2WPKH 294,
-      // P2SH 540). Default 546 if not supplied.
+      // The payment address's dust floor (P2TR and P2WSH 330, P2WPKH 294,
+      // P2SH and P2PKH 546).
       changeDustLimitSats: getMinimumUtxoSize(paymentAddress),
     });
   } catch (err) {

@@ -77,12 +77,25 @@ function parsed(o: Cat21AcceptOfferOrchestrator): void {
   o.setPastedOffer(buildOfferBase64());
 }
 
+/**
+ * The settled transaction a seller wallet returns: the offer with the buyer's
+ * input finalized and a key-path witness on the seller's input 0. The bytes of
+ * that witness are not checked here (the mocked wallet stands in for the
+ * signer); `assertSettleMatchesOffer` checks that one is there.
+ */
+function settleHex(offerPsbt: Uint8Array, sellerWitness: Uint8Array[] = [new Uint8Array(64).fill(7)]): string {
+  const tx = btc.Transaction.fromPSBT(offerPsbt);
+  tx.finalizeIdx(1);
+  tx.updateInput(0, { finalScriptWitness: sellerWitness }, true);
+  return tx.hex;
+}
+
 describe('Cat21AcceptOfferOrchestrator — seller sign + broadcast (signer mocked)', () => {
   beforeEach(() => mockSignOfferAccept.mockReset());
 
   it('acceptOffer() success: accepting -> success, stores txid + channel, wires broadcast', async () => {
-    mockSignOfferAccept.mockImplementation((input: { broadcast: (h: string) => any }) =>
-      input.broadcast('deadbeef').pipe(map((txid: string) => ({ txId: txid }))),
+    mockSignOfferAccept.mockImplementation((input: { psbtBytes: Uint8Array; broadcast: (h: string) => any }) =>
+      input.broadcast(settleHex(input.psbtBytes)).pipe(map((txid: string) => ({ txId: txid }))),
     );
     const o = new Cat21AcceptOfferOrchestrator(deps());
     parsed(o);

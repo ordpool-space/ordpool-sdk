@@ -119,7 +119,10 @@ export interface PendingMint {
  * fastest within ~10 minutes, halfHour, hour, economy, and the
  * mempool minimum that would be accepted at all. The fee picker in
  * both consumers renders the three middle tiers as quick-pick
- * buttons; minimumFee is used as a lower-bound validation hint.
+ * buttons. `minimumFee` is the mempool minimum at the time of the
+ * answer; no SDK gate reads it (typed rates are checked against the
+ * min relay fee), so a rate between the two is accepted here and refused
+ * by the node as "mempool min fee not met" while the mempool is full.
  */
 export interface RecommendedFees {
   fastestFee: number;

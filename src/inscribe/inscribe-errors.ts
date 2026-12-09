@@ -21,6 +21,7 @@ export type InscribeErrorCode =
   | 'properties-conflict'
   | 'body-or-delegate-required'
   | 'output-below-dust'
+  | 'envelope-field-not-allowed'
   | 'sat-offset-outside-utxo'
   | 'sat-offset-needs-padding'
   | 'padding-not-needed'

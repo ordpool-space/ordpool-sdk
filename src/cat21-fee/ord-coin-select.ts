@@ -1,15 +1,15 @@
 /**
  * ord-parity coin selection + fee model.
  *
- * A byte-faithful TypeScript port of stock ord's cardinal-UTXO selection and
- * fee estimation from `ord/src/wallet/transaction_builder.rs`. We adopt ord's
- * algorithm verbatim (rather than our own largest-covering pick) so that,
- * given the same available UTXOs, an SDK-built cat-touching transaction is
- * byte-identical to what `ord wallet send` / `wallet offer` / `wallet inscribe`
- * would build — modulo the two things that MUST differ: `nLockTime=21` (our
- * bonus-cat marker) and the change output's address (the sender's own change,
- * which ord derives internally). Matching ord's selection removes the only
- * remaining source of divergence — the "no bullshit" guarantee.
+ * A TypeScript port of stock ord's cardinal-UTXO selection and fee estimation
+ * from `ord/src/wallet/transaction_builder.rs`, used by the e2e parity suites
+ * to build what `ord wallet send` / `wallet offer` / `wallet inscribe` would
+ * build from the same UTXOs, modulo `nLockTime=21` and the change address.
+ *
+ * The production builders do NOT use it: they pick one best-fit coin with
+ * change headroom (`select-funding.ts`) and round every fee up
+ * (`feeSatsAtRate`). Byte parity with ord therefore holds in the parity
+ * set-ups (one cardinal, an integer rate), not for every SDK transaction.
  *
  * Ported constructs:
  *   - `selectCardinalUtxo` ← `TransactionBuilder::select_cardinal_utxo`
@@ -53,11 +53,16 @@ export function selectCardinalUtxo(
   targetValueSats: number,
   preferUnder: boolean,
 ): CardinalUtxoCandidate | null {
-  // ord iterates a BTreeSet<OutPoint>, i.e. ascending (txid, vout). We sort a
-  // copy the same way so tie-breaks match ord byte-for-byte.
-  const ordered = [...candidates].sort((a, b) =>
-    a.txid === b.txid ? a.vout - b.vout : a.txid < b.txid ? -1 : 1,
-  );
+  // ord iterates a BTreeSet<OutPoint>, ascending by (txid, vout). `OutPoint`
+  // derives `Ord` (rust-bitcoin transaction.rs:66) and `Txid` compares its
+  // internal `[u8; 32]` (bitcoin_hashes internal_macros.rs:183-185), which is
+  // the display hex byte-reversed. Sorting on the reversed hex reproduces
+  // ord's order, so ties between equal candidates resolve as ord resolves them.
+  const ordered = [...candidates].sort((a, b) => {
+    const ka = internalTxidOrder(a.txid);
+    const kb = internalTxidOrder(b.txid);
+    return ka === kb ? a.vout - b.vout : ka < kb ? -1 : 1;
+  });
 
   const absDiff = (x: number, y: number): number => Math.abs(x - y);
 
@@ -91,6 +96,14 @@ export function selectCardinalUtxo(
   }
 
   return best;
+}
+
+/** A display-hex txid as its internal byte order (byte-reversed hex), lower-cased. */
+function internalTxidOrder(txid: string): string {
+  const lower = txid.toLowerCase();
+  let out = '';
+  for (let i = lower.length - 2; i >= 0; i -= 2) out += lower.slice(i, i + 2);
+  return out;
 }
 
 /** vbytes added per taproot key-path input (ord: `ADDITIONAL_INPUT_VBYTES`). */
@@ -206,7 +219,6 @@ export function selectOrdParityFunding(args: {
   // ord's `fee_rate.fee(ADDITIONAL_INPUT_VBYTES)` — the incremental fee ord
   // budgets per extra input while covering a deficit.
   const additionalInputFee = ordFeeSats(ORD_ADDITIONAL_INPUT_VBYTES, feeRatePerVb);
-  const additionalOutputFee = ordFeeSats(ORD_ADDITIONAL_OUTPUT_VBYTES, feeRatePerVb);
 
   let pool = [...args.cardinalUtxos];
   const selected: CardinalUtxoCandidate[] = [];
@@ -229,13 +241,18 @@ export function selectOrdParityFunding(args: {
   }
 
   // strip_value (ExactPostage: max = target = targetPostageSats): if the
-  // outgoing exceeds the target with room for a non-dust change output that
-  // pays its own marginal fee, trim it back and spill the excess to change.
+  // outgoing exceeds the target with room for a non-dust change output after
+  // the fee of the WHOLE transaction with that output added, trim it back and
+  // spill the excess to change. ord: `value - target > change_dust +
+  // fee(estimate_vbytes() + ADDITIONAL_OUTPUT_VBYTES)`
+  // (`transaction_builder.rs:390-401`), where `estimate_vbytes()` is the
+  // current transaction, so the change left after `deduct_fee` clears dust.
   const inputs = numInputs();
   const excess = outgoing - feeFor(inputs, [outgoingScriptLen]);
+  const stripFee = ordFeeSats(estimateTaprootVbytes(inputs, [outgoingScriptLen]) + ORD_ADDITIONAL_OUTPUT_VBYTES, feeRatePerVb);
   let outputSats = outgoing;
   let changeSats = 0;
-  if (excess > targetPostageSats && outgoing - targetPostageSats > changeDustSats + additionalOutputFee) {
+  if (excess > targetPostageSats && outgoing - targetPostageSats > changeDustSats + stripFee) {
     outputSats = targetPostageSats;
     changeSats = outgoing - targetPostageSats;
   }

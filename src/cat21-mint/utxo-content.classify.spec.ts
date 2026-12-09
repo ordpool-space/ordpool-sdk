@@ -88,6 +88,16 @@ describe('classifyUtxoContent — the content-safety gate', () => {
       expect(c.clean).toBe(false);
     });
 
+    // cat21-ord always sends `cats` (the serde-renamed `inscriptions`) once its
+    // inscription index is on; an answer without the key says nothing about cats.
+    it('cat21-ord answer without a cats list => NOT indexed, NOT clean', () => {
+      const { cats: _cats, ...withoutCats } = cat21();
+      const c = classifyUtxoContent(ord(), withoutCats as Cat21OrdOutputResponse);
+
+      expect(c.indexed).toBe(false);
+      expect(c.clean).toBe(false);
+    });
+
     it('cat21-ord indexed + empty, full ord indexed:false => NOT clean (symmetry)', () => {
       const c = classifyUtxoContent(ord({ indexed: false, sat_ranges: [] }), cat21());
 

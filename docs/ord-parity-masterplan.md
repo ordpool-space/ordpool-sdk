@@ -24,7 +24,7 @@ bytes; see the spec for exactly what is compared.
 | SDK batches on chain | every mode broadcast; stock ord indexes each inscription at the satpoint the SDK reports, with its content | `e2e/regtest/inscribe-batch-parity.spec.ts` |
 | Batch with parents, several parents (§4) | proven: a two-parent batch matches ord in tapscript, reveal outputs, reveal vsize, commit output and locations; an SDK batch spending two parents broadcasts, and stock ord links every child to both parents and returns both | `e2e/regtest/inscribe-batch-parity.spec.ts` |
 | `--commit-fee-rate` | proven: the commit pays its own rate (ord's commit checked at round(2 x vsize)), the reveal keeps `--fee-rate`, the commit output matches ord | `e2e/regtest/inscribe-postage-parity.spec.ts` |
-| Fractional fee rates | proven at 1.1, 1.3, 2.7 and 0.6 sat/vB: the SDK rounds fees as ord's `FeeRate::fee` does (round, not round-up), so the commit output matches ord | `e2e/regtest/inscribe-postage-parity.spec.ts` |
+| Fractional fee rates | proven at 1.1, 1.3, 2.7 and 0.6 sat/vB, as a deliberate deviation: the SDK rounds every fee UP (`feeSatsAtRate`, Core's `EvaluateFeeUp`, `feerate.cpp:24`), ord's `FeeRate::fee` rounds to nearest, so the SDK fee and commit output can exceed ord's by 1 sat; the spec asserts exactly that difference | `e2e/regtest/inscribe-postage-parity.spec.ts` |
 | `--no-limit` and ord's `MAX_STANDARD_TX_WEIGHT` refusal | proven: a 401 000-byte body is refused by ord and the SDK with the same message and the same weight; `noLimit` builds it | `e2e/regtest/inscribe-postage-parity.spec.ts` |
 | Batch `traits`, an empty `--title ""` | proven byte-identical: traits in file order with every value type, on the inscription and on gallery items; ord writes an empty title and so does the SDK | `e2e/regtest/inscribe-batch-parity.spec.ts`, `e2e/regtest/inscribe-properties-parity.spec.ts` |
 | `--destination` | proven with a P2WPKH destination: output script, value, reveal vsize and commit output match ord | `e2e/regtest/inscribe-postage-parity.spec.ts` |
@@ -127,7 +127,9 @@ nothing about size handling.
 
 - **Runes / etching.** Out of scope by instruction.
 - **`--reinscribe`.** That is a guard on ord's own wallet, not an inscription
-  capability. We should think about whether we want the guard, separately.
+  capability. Whether to add the guard is an open question, not a decision:
+  today the SDK refuses no inscribe onto an inscribed sat (`satSource` /
+  `satOffset`) and relies on the funding content scan.
 - **`--no-backup`, `--dry-run`.** CLI ergonomics with no browser equivalent;
   our simulation already covers what `--dry-run` is for, earlier in the flow.
 - **`ord wallet create` / `restore` / `dump`.** We are not a wallet.

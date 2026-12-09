@@ -69,16 +69,28 @@ describe('catsAtAddress', () => {
     expect((spy.mock.calls[0] as [string])[0]).toBe('https://ord.cat21.space/address/bc1pcat');
   });
 
-  it('returns [] for a 404 (address cat21-ord has never seen)', async () => {
-    mockFetch(() => new Response('not found', { status: 404 }));
+  // An address cat21-ord has never seen: 200 with empty lists, the shape of
+  // cat21-ord `server.rs:1669-1697` with both indexes on (no not-found branch).
+  it('returns [] for an address with no cats (200, empty cat_numbers)', async () => {
+    mockFetch(() => new Response(JSON.stringify({ outputs: [], cats: [], cat_numbers: [], sat_balance: 0, runes_balances: null }), { status: 200 }));
 
     expect(await catsAtAddress('bc1pnew', { cat21OrdApiUrl: ORD })).toEqual([]);
   });
 
-  it('returns [] when cat_numbers is null (address has outputs but no cats)', async () => {
-    mockFetch(() => new Response(JSON.stringify({ ...REAL_ADDRESS_INFO, cat_numbers: null, cats: [] }), { status: 200 }));
+  // cat21-ord's only 404 on /address is "this server has no address index"
+  // (`server.rs:1638-1642`): no answer, never "no cats".
+  it('throws on a 404: cat21-ord without an address index cannot say there are no cats', async () => {
+    mockFetch(() => new Response('this server has no address index', { status: 404 }));
 
-    expect(await catsAtAddress('bc1pplain', { cat21OrdApiUrl: ORD })).toEqual([]);
+    await expect(catsAtAddress('bc1pnew', { cat21OrdApiUrl: ORD })).rejects.toThrow('cat21-ord has no address index');
+  });
+
+  // `cat_numbers` is null only without the inscription index, and `cats`
+  // is then null too (`server.rs:1683-1686`).
+  it('throws when cat_numbers is null: cat21-ord without an inscription index cannot say there are no cats', async () => {
+    mockFetch(() => new Response(JSON.stringify({ ...REAL_ADDRESS_INFO, cats: null, cat_numbers: null }), { status: 200 }));
+
+    await expect(catsAtAddress('bc1pplain', { cat21OrdApiUrl: ORD })).rejects.toThrow('cat21-ord has no inscription index');
   });
 
   it('throws on a non-404 error status', async () => {
@@ -111,9 +123,15 @@ describe('addressHoldsCat', () => {
     expect(await addressHoldsCat('bc1pplain', { cat21OrdApiUrl: ORD })).toBe(false);
   });
 
-  it('is false for a never-seen (404) address', async () => {
-    mockFetch(() => new Response('not found', { status: 404 }));
+  it('is false for an address with no cats (200, empty cat_numbers)', async () => {
+    mockFetch(() => new Response(JSON.stringify({ outputs: [], cats: [], cat_numbers: [], sat_balance: 0, runes_balances: null }), { status: 200 }));
 
     expect(await addressHoldsCat('bc1pnew', { cat21OrdApiUrl: ORD })).toBe(false);
+  });
+
+  it('rejects on a 404 (no address index) instead of answering false', async () => {
+    mockFetch(() => new Response('this server has no address index', { status: 404 }));
+
+    await expect(addressHoldsCat('bc1pnew', { cat21OrdApiUrl: ORD })).rejects.toThrow('cat21-ord has no address index');
   });
 });

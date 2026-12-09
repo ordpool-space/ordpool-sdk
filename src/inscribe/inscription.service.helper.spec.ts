@@ -26,7 +26,7 @@ import { InscriptionParserService } from 'ordpool-parser';
 import { Network, toScureNetwork } from '../network.js';
 
 import { encodeCborDeterministic } from './inscription-cbor.js';
-import { encodeInscriptionId } from './inscription-envelope.js';
+import { ORD_TAGS, encodeInscriptionId } from './inscription-envelope.js';
 import { createInscribeTransactions } from './inscription.service.helper.js';
 
 const NETWORK = Network.Mainnet;
@@ -685,6 +685,27 @@ describe('createInscribeTransactions', () => {
       });
       expect(parsed.getNote()).toBe('typed-note');
       expect(parsed.getMetaprotocol()).toBe('escape-hatch-mp');
+    });
+
+    // ord `envelope.rs:48-63`: an unknown even tag is `unrecognized_even_field`
+    // (cursed and unbound), a second value of a once-read tag `duplicate_field`.
+    it.each([
+      ['an unknown even tag (cursed and unbound)', [{ tag: 0x04, value: new Uint8Array([1]) }], {}],
+      ['tag 66 (unbound)', [{ tag: 66, value: new Uint8Array([1]) }], {}],
+      ['a second content type behind the auto one', [{ tag: ORD_TAGS.content_type, value: new TextEncoder().encode('text/html') }], {}],
+      ['a second note behind a typed note', [{ tag: ORD_TAGS.note, value: new TextEncoder().encode('again') }], { note: 'typed-note' }],
+    ])('the escape hatch refuses %s', (_name, envelopeFields, extra) => {
+      expect(() => buildAndParseReveal({ ...extra, envelopeFields: envelopeFields as never })).toThrow(
+        expect.objectContaining({ code: 'envelope-field-not-allowed' }),
+      );
+    });
+
+    it('the escape hatch lets a parent repeat, as ord reads several parents', () => {
+      const parsed = buildAndParseReveal({
+        parent: DELEGATE_ID,
+        envelopeFields: [{ tag: ORD_TAGS.parent, value: encodeInscriptionId(DELEGATE_ID) }],
+      });
+      expect(parsed.getParents()).toEqual([DELEGATE_ID, DELEGATE_ID]);
     });
   });
 

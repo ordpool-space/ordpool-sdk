@@ -93,6 +93,8 @@ describe('createChildInscribeTransactions — reveal topology', () => {
     expect(commitIn.tapScriptSig).toBeDefined();
     expect(commitIn.tapScriptSig!.length).toBe(1);
     expect(commitIn.tapLeafScript).toBeDefined();          // envelope leaf, used to finalize
+    // Deliberate deviation INS-06: final, never RBF (ord uses 0xfffffffd).
+    expect([parentIn.sequence, commitIn.sequence]).toEqual([0xffffffff, 0xffffffff]);
   });
 
   it('finalizes to valid witnesses on BOTH inputs — the partial tapScriptSig round-trips through finalize()', () => {

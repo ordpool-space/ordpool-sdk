@@ -61,12 +61,11 @@ export interface BuildCat21MintArgs {
   /** Miner fee in sats. Caller computes from intended feeRate × vsize estimate. */
   feeSats: number;
   /**
-   * Optional dust limit for the CHANGE output. Defaults to
-   * `CAT21_MINT_CHANGE_DUST_LIMIT_SATS = 546` (cross-address-type
-   * conservative floor). The cat21.space orchestrator passes a
-   * per-address-type value via `getMinimumUtxoSize(paymentAddress)`
-   * (P2TR 330, P2WPKH 294, P2SH 540) for marginally tighter dust
-   * absorption when the change goes to a Taproot address.
+   * Optional dust limit for the CHANGE output. Omitted, the builder
+   * derives it from the change address (`getMinimumUtxoSize`: P2TR 330,
+   * P2WSH 330, P2WPKH 294, P2SH and P2PKH 546) and falls back to
+   * `CAT21_MINT_CHANGE_DUST_LIMIT_SATS = 546` for an address it cannot
+   * classify. A value passed here replaces the derived one.
    *
    * NOTE: this does NOT change the cat OUTPUT postage, which the mint
    * sets to 546. Only the threshold below which the change output
@@ -151,10 +150,9 @@ export function buildCat21MintPsbt(args: BuildCat21MintArgs): BuildCat21MintResu
     tx.addOutputAddress(args.destinations.tip.address, BigInt(tipValueSats), scureNetwork);
   }
 
-  // Change calculation. The dust threshold is the smaller of (a) the
-  // builder default 546 and (b) the caller-supplied per-address-type
-  // floor (cat21.space passes `getMinimumUtxoSize(paymentAddress)`).
-  // Derived from the change address, so an omitted argument still gets the
+  // Change calculation. The dust threshold is the caller's
+  // `changeDustLimitSats` when given, otherwise the change address's own
+  // floor (`getMinimumUtxoSize`), so an omitted argument still gets the
   // right floor. The constant is the unparseable-address fallback.
   let changeDustLimit: number;
   try {

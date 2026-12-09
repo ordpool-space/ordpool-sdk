@@ -38,19 +38,17 @@ interface AlbyApi {
  * against background.bundle.js): Alby signs EVERY input in the
  * PSBT, no opt-in. The background-script's `bitcoin.signPsbt` does
  * `psbt.data.inputs.forEach(i => psbt.signTaprootInput(i, key))`
- * with the user's single key at `m/86'/1'/0'/0/0`. There is no
+ * with the user's single key (`m/86'/0'/0'/0/0` on mainnet,
+ * `m/86'/1'/0'/0/0` on testnet and regtest). There is no
  * `signInputs` / `toSignInputs` knob — those args are dropped on
  * the floor. Caller MUST only hand Alby a PSBT whose inputs are
  * all the user's own UTXOs. For our cat21 mint (1 input, owner's
  * own UTXO, owner-pays-fee) this is fine.
  *
- * The `sighashTypes` whitelist IS forwarded to bitcoinjs-lib's
- * `signTaprootInput` `allowedSighashTypes` arg. Alby's default
- * whitelist (when the option is omitted) accepts only
- * SIGHASH_DEFAULT, so PSBTs with explicit SIGHASH_ALL get rejected.
- * We pass both DEFAULT (0x00) and ALL (0x01) so Alby accepts
- * whichever shape the SDK emits — per BIP-341 they're wire-
- * equivalent on key-path spends.
+ * We pass `sighashTypes` [DEFAULT (0x00), ALL (0x01)], but Alby's page
+ * provider forwards only `{ psbt }` (v3.14.2 `providers/webbtc/index.ts:19-22`),
+ * so the argument never reaches the signing code. It is harmless: the SDK
+ * emits no explicit sighash on Alby's inputs.
  *
  * Targets the Alby Browser Extension. Alby Go (mobile) doesn't
  * inject in-page providers — it uses NWC deeplinks, a completely
@@ -88,8 +86,8 @@ const legacy = {
    *
    * For transfer specifically, where the user signs both the cat and
    * funding inputs but they're all the user's UTXOs, Alby's "sign
-   * everything" would work — but Alby uses a single Taproot key at
-   * `m/86'/1'/0'/0/0` for every signature, so a transfer that mixes
+   * everything" would work — but Alby uses a single Taproot key
+   * (`m/86'/0'/0'/0/0` on mainnet) for every signature, so a transfer that mixes
    * scriptTypes (cat at the user's taproot, funding at the user's
    * legacy address) would fail anyway. Until Alby exposes per-input
    * key derivation, multi-input flows raise here so the consumer

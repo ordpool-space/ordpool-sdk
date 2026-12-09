@@ -14,8 +14,12 @@
  *     `newFee * oldVsize > oldFee * newVsize` in integers.
  *
  * Scope: one transaction replacing one other, with no descendants of the
- * original in the mempool. Each descendant adds its fee to the original fees
- * of rule 3 and 4; pass the sum as `originalFeeSats` in that case.
+ * original in the mempool. With descendants, Core's rule 3 and 4 compare
+ * against the fees of ALL conflicts (`validation.cpp:1130-1132`), while the
+ * rate rule compares only the direct conflict's own fee and vsize
+ * (`rbf.cpp:148`). This function feeds `originalFeeSats` into both, so
+ * passing the summed fee meets rule 3 and 4 and makes the rate check
+ * stricter than Core's: the answer can then over-pay, never under-pay.
  */
 
 /** Core's default incremental relay fee, in sat per 1000 vB (v30.2, `src/policy/policy.h`). */

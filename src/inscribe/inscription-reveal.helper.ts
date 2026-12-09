@@ -122,6 +122,20 @@ export function assertRevealOutputsClearDust(outputs: ReadonlyArray<{ address: s
   }
 }
 
+/**
+ * Sequence of every reveal input (single, child, batch): 0xffffffff, final.
+ *
+ * Deliberate deviation INS-06 (`docs/ord-wallet-parity-mapping.md`): ord's
+ * reveal signals BIP-125 (`Sequence::ENABLE_RBF_NO_LOCKTIME`, 0xfffffffd,
+ * `batch/plan.rs:718-736`). Ours carries `nLockTime=21`, so it is a CAT-21
+ * mint, and a mint that a third-party wallet could replace without the 21
+ * loses its cat (HQ rule "A CAT-21 mint signals RBF only from cat21-wallet").
+ * The reveal is signed with the ephemeral key, not a wallet's, so no
+ * wallet-specific branch (`resolveCat21MintInputSequence`) applies: it never
+ * signals RBF.
+ */
+export const REVEAL_INPUT_SEQUENCE = 0xffffffff;
+
 function resolveInscriptionOutputs(args: InscribeRevealArgs): ReadonlyArray<{ address: string; value: number }> {
   if (args.inscriptionOutputs !== undefined) {
     if (args.inscriptionOutputs.length === 0) {
@@ -196,6 +210,7 @@ export function buildInscribeRevealTx(args: InscribeRevealArgs): InscribeRevealR
   tx.addInput({
     txid: args.commitTxid,
     index: args.commitVout,
+    sequence: REVEAL_INPUT_SEQUENCE,
     witnessUtxo: {
       script: args.commitOutputScript,
       amount: BigInt(args.commitOutputValueSats),
@@ -223,17 +238,18 @@ export function buildInscribeRevealTx(args: InscribeRevealArgs): InscribeRevealR
 
   // Manual taproot tapscript-path finalization.
   //
-  // scure 1.2.x's automatic finalize rejects our envelope tapscript
+  // scure 1.6.x's automatic finalize rejects our envelope tapscript
   // pattern (`<pubkey> CHECKSIG OP_FALSE OP_IF "ord" ... OP_ENDIF`)
   // because it's not one of the known `pk` / `ms` patterns — it
-  // throws "Finalize: Unknown tapLeafScript". scure 2.x added
-  // `customScripts` to register handlers; we don't have that.
+  // throws "Finalize: Unknown tapLeafScript" (transaction.js:887)
+  // unless a `customScripts` handler is registered. We finalize by
+  // hand instead of registering one.
   //
   // Manual path mirrors what scure's finalize would do for a `pk`
   // leaf: compute the BIP-341 tapscript sighash, sign with the
   // ephemeral Schnorr key, assemble `[sig, script, controlBlock]`
   // as the witness, write it via updateInput. The output is
-  // byte-identical to what a scure-2.x customScripts handler
+  // byte-identical to what a scure `customScripts` handler
   // would produce.
   //
   // scure stores each `tapLeafScript[i]` value as the BIP-371
