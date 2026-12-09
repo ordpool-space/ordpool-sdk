@@ -130,7 +130,7 @@ describe('Cat21AcceptOfferOrchestrator — seller sign + broadcast (signer mocke
     expect({ state: s.state, failureCode: s.failureCode, userMessage: s.userMessage }).toEqual({
       state: 'error',
       failureCode: 'cat-utxo-refused',
-      userMessage: `${CAT.txid}:${CAT.vout} carries cats on 2 different sats (Cat #1, Cat #2). Moving it would move all of them.`,
+      userMessage: `${CAT.txid}:${CAT.vout} carries Cat #1 and, on another sat, Cat #2. Moving it would move all of them.`,
     });
   });
 

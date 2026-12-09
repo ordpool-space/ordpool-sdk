@@ -93,7 +93,7 @@ describe('assertCatUtxoMovable', () => {
     expect((err as CatUtxoRefusedError).reason).toBe('multiple-cats');
     expect((err as CatUtxoRefusedError).content).toEqual(content);
     expect((err as CatUtxoRefusedError).message).toBe(
-      'o:0 carries cats on 2 different sats (Cat #1, Cat #2). Moving it would move all of them.',
+      'o:0 carries Cat #1 and, on another sat, Cat #2. Moving it would move all of them.',
     );
     expect(catUtxoAwareFailure(err, () => { throw new Error('not this path'); }, 'raw')).toEqual({
       errorMessage: (err as Error).message, userMessage: (err as Error).message, failureCode: 'cat-utxo-refused',
@@ -115,9 +115,18 @@ describe('assertCatUtxoMovable', () => {
     );
   });
 
-  it('names the inscription on another sat in the refusal', async () => {
+  it('names the cat and the inscription on another sat in the refusal', async () => {
     const err = await assertCatUtxoMovable(portAnswering(withAssets(insc(INSCRIPTION, SAT + 400))), 'o:0').catch((e: unknown) => e);
-    expect((err as Error).message).toBe(`o:0 also carries inscription ${INSCRIPTION} on another sat than the cat. Moving it would move it too.`);
+    expect((err as Error).message).toBe(`o:0 carries Cat #1 and, on another sat, inscription ${INSCRIPTION}. Moving it would move all of them.`);
+  });
+
+  it('names everything on the cat\'s sat first, then everything on another sat', async () => {
+    const other = 'd'.repeat(64) + 'i0';
+    const content = withAssets(cat(CAT_B, SAT, 2), insc(INSCRIPTION, SAT), insc(other, SAT + 400));
+    const err = await assertCatUtxoMovable(portAnswering(content), 'o:0').catch((e: unknown) => e);
+    expect((err as Error).message).toBe(
+      `o:0 carries Cat #1, Cat #2, inscription ${INSCRIPTION} and, on another sat, inscription ${other}. Moving it would move all of them.`,
+    );
   });
 
   it('returns what moves: every asset on the cat\'s sat', async () => {

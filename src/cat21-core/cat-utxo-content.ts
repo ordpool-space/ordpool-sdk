@@ -147,6 +147,7 @@ export function catUtxoAssetLabel(a: CatUtxoAsset): string {
 function catUtxoRefusalMessage(outpoint: string, refusal: CatUtxoRefusal): string {
   const c = refusal.content;
   const satpoint = c ? catUtxoSatpoint(c) : null;
+  const onCatSat = (c?.assets ?? []).filter((a) => a.satpoint === satpoint);
   const elsewhere = (c?.assets ?? []).filter((a) => a.satpoint !== satpoint);
   switch (refusal.reason) {
     case 'content-unknown': {
@@ -158,10 +159,11 @@ function catUtxoRefusalMessage(outpoint: string, refusal: CatUtxoRefusal): strin
     }
     case 'no-cat':
       return `${outpoint} carries no cat.`;
+    // Both name everything on the coin: the unit on the cat's sat, then what
+    // sits on another sat.
     case 'multiple-cats':
-      return `${outpoint} carries cats on ${new Set(c?.assets.filter((a) => a.kind === 'cat').map((a) => a.satpoint)).size} different sats (${(c?.assets ?? []).filter((a) => a.kind === 'cat').map(catUtxoAssetLabel).join(', ')}). Moving it would move all of them.`;
     case 'additional-inscriptions':
-      return `${outpoint} also carries ${elsewhere.map(catUtxoAssetLabel).join(', ')} on another sat than the cat. Moving it would move ${elsewhere.length === 1 ? 'it' : 'them'} too.`;
+      return `${outpoint} carries ${onCatSat.map(catUtxoAssetLabel).join(', ')} and, on another sat, ${elsewhere.map(catUtxoAssetLabel).join(', ')}. Moving it would move all of them.`;
     case 'runes':
       return `${outpoint} also carries runes (${c?.runeNames.join(', ')}). Moving it would move them too.`;
   }
