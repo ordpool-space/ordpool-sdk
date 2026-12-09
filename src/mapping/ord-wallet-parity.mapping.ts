@@ -506,7 +506,7 @@ export const ORD_WALLET_PARITY_MAPPING: readonly MappingRow[] = [
     code: 'cats on more than one sat, or any ord inscription, refuse; cats on the SAME sat are one unit (cat21-core/cat-utxo-content.ts:86-87), read in acceptOffer and simulateCreateOffer (accept-offer.core.ts:74, create-offer.core.ts:218)',
     variants: 'offer-accept, offer-create; same-sat cats, cats on two sats, an ord inscription',
     status: 'deliberate',
-    note: 'Every move carries nLockTime=21 and mints a bonus cat onto the moved cat\'s sat, so a moved cat shares its sat with its bonus cat for good and no transaction can separate them; ord inscriptions count on top of cat21-ord, which ignores them',
+    note: 'Every move carries nLockTime=21 and mints a bonus cat onto the moved cat\'s sat, so a moved cat shares its sat with its bonus cat for good and no transaction can separate them; ord inscriptions count on top of cat21-ord, which ignores them. Approved by the maintainer on 2026-12-09',
     tests: [
       { file: 'src/mapping/ord-wallet-parity.contract.spec.ts', title: 'a cat and its bonus cat on the same sat: the seller is prompted' },
       { file: 'src/mapping/ord-wallet-parity.contract.spec.ts', title: 'refused, the seller is never prompted' },
