@@ -12,6 +12,9 @@ import { BroadcastPort } from './ports.js';
 import { AcceptOfferCoreParams, acceptOffer, assertSettleMatchesOffer, readOfferCatUtxo, validateOffer } from './accept-offer.core.js';
 import { oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
 
+/** A satpoint for a sat in these fixtures: one satpoint per sat, the same sat the same satpoint (`<txid>:<vout>:<offset>`). */
+const satpointOf = (sat: number): string => `${'f'.repeat(64)}:0:${sat}`;
+
 // Plain NODE unit test — no jsdom. Builds a REAL buyer-signed offer.
 
 const SELLER_KEY = hex.decode('030000000000000000000000000000000000000000000000000000000000000002');
@@ -101,7 +104,7 @@ describe('accept-offer.core — acceptOffer', () => {
       catUtxoContent: {
         inspectCatUtxo: async (outpoint) => {
           asked.push(outpoint);
-          return { indexed: true, assets: [{ kind: 'cat', id: 'a'.repeat(64) + 'i0', number: 1, sat: 1 }], runeNames: ['UNCOMMON•GOODS'] };
+          return { indexed: true, assets: [{ kind: 'cat', id: 'a'.repeat(64) + 'i0', number: 1, satpoint: satpointOf(1), sat: 1 }], runeNames: ['UNCOMMON•GOODS'] };
         },
       },
       broadcast: broadcastPort(),
@@ -189,8 +192,8 @@ describe('assertSettleMatchesOffer: the checks ord runs after the seller signed 
 
 describe('readOfferCatUtxo: what the seller hands over with the cat', () => {
   const assets = [
-    { kind: 'cat' as const, id: 'a'.repeat(64) + 'i0', number: 1, sat: 1_000_000 },
-    { kind: 'inscription' as const, id: 'c'.repeat(64) + 'i0', number: 7, sat: 1_000_000 },
+    { kind: 'cat' as const, id: 'a'.repeat(64) + 'i0', number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
+    { kind: 'inscription' as const, id: 'c'.repeat(64) + 'i0', number: 7, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
   ];
 
   it('returns every asset on the cat\'s sat, a same-sat ord inscription included', async () => {
@@ -201,7 +204,7 @@ describe('readOfferCatUtxo: what the seller hands over with the cat', () => {
   });
 
   it('refuses an ord inscription on another sat than the cat', async () => {
-    const otherSat = [assets[0], { ...assets[1], sat: 1_000_400 }];
+    const otherSat = [assets[0], { ...assets[1], satpoint: satpointOf(1_000_400), sat: 1_000_400 }];
     await expect(readOfferCatUtxo(params(), { inspectCatUtxo: async () => ({ indexed: true, assets: otherSat, runeNames: [] }) }))
       .rejects.toMatchObject({ reason: 'additional-inscriptions' });
   });

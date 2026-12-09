@@ -24,6 +24,9 @@ import {
 } from './cat21-accept-offer-orchestrator.js';
 import { oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 
+/** A satpoint for a sat in these fixtures: one satpoint per sat, the same sat the same satpoint (`<txid>:<vout>:<offset>`). */
+const satpointOf = (sat: number): string => `${'f'.repeat(64)}:0:${sat}`;
+
 const SELLER_KEY = hex.decode('030000000000000000000000000000000000000000000000000000000000000002');
 const SELLER_P2TR = btc.p2tr(SELLER_KEY.slice(1, 33), undefined, btc.NETWORK);
 const SELLER_PAYMENT = btc.p2wpkh(SELLER_KEY, btc.NETWORK).address!;
@@ -65,8 +68,8 @@ const wallet: AcceptOfferWalletContext = {
 const SAME_SAT_SET = {
   indexed: true,
   assets: [
-    { kind: 'cat' as const, id: 'a'.repeat(64) + 'i0', number: 1, sat: 1_000_000 },
-    { kind: 'inscription' as const, id: 'c'.repeat(64) + 'i0', number: 7, sat: 1_000_000 },
+    { kind: 'cat' as const, id: 'a'.repeat(64) + 'i0', number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
+    { kind: 'inscription' as const, id: 'c'.repeat(64) + 'i0', number: 7, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
   ],
   runeNames: [],
 };
@@ -118,7 +121,7 @@ describe('Cat21AcceptOfferOrchestrator — seller sign + broadcast (signer mocke
   it('acceptOffer() on a cat UTXO with cats on two sats: refused before the signer, the sentence names the cats', async () => {
     const ids = ['a'.repeat(64) + 'i0', 'b'.repeat(64) + 'i0'];
     const o = new Cat21AcceptOfferOrchestrator(deps({
-      catUtxoContent: { inspectCatUtxo: async () => ({ indexed: true, assets: [{ kind: 'cat', id: ids[0], number: 1, sat: 1 }, { kind: 'cat', id: ids[1], number: 2, sat: 2 }], runeNames: [] }) },
+      catUtxoContent: { inspectCatUtxo: async () => ({ indexed: true, assets: [{ kind: 'cat', id: ids[0], number: 1, satpoint: satpointOf(1), sat: 1 }, { kind: 'cat', id: ids[1], number: 2, satpoint: satpointOf(2), sat: 2 }], runeNames: [] }) },
     }));
     parsed(o);
     await expect(o.acceptOffer()).rejects.toMatchObject({ reason: 'multiple-cats' });
@@ -141,7 +144,7 @@ describe('Cat21AcceptOfferOrchestrator — seller sign + broadcast (signer mocke
   });
 
   it('a parsed offer on a cat UTXO with an inscription on another sat ends in cat-utxo-refused before any click', async () => {
-    const otherSat = { ...SAME_SAT_SET, assets: [SAME_SAT_SET.assets[0], { ...SAME_SAT_SET.assets[1], sat: 1_000_400 }] };
+    const otherSat = { ...SAME_SAT_SET, assets: [SAME_SAT_SET.assets[0], { ...SAME_SAT_SET.assets[1], satpoint: satpointOf(1_000_400), sat: 1_000_400 }] };
     const o = new Cat21AcceptOfferOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => otherSat } }));
     parsed(o);
     for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));

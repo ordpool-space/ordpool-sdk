@@ -37,6 +37,9 @@ import { Network, toScureNetwork } from '../network.js';
 import { toPaymentAddress } from '../wallet/address-types.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 
+/** A satpoint for a sat in these fixtures: one satpoint per sat, the same sat the same satpoint (`<txid>:<vout>:<offset>`). */
+const satpointOf = (sat: number): string => `${'f'.repeat(64)}:0:${sat}`;
+
 // Keys: compressed secp256k1 points for P2WPKH, x-only for P2TR.
 const PAYMENT_PUB = hex.decode('0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b');
 const ORDINALS_PUB = hex.decode('5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37');
@@ -53,7 +56,7 @@ const cleanScan: ContentScanPort = { classify: async () => 'clean' };
 const contentPort = (content: CatUtxoContent): CatUtxoContentPort => ({ inspectCatUtxo: async () => content });
 /** `oneCatUtxoPort`'s answer (cat-utxo-content.fixtures.ts): one cat, nothing else, both indexes caught up. */
 const ONE_CAT: CatUtxoContent = {
-  indexed: true, assets: [{ kind: 'cat', id: 'a'.repeat(64) + 'i0', number: 1, sat: 1_000_000 }], runeNames: [],
+  indexed: true, assets: [{ kind: 'cat', id: 'a'.repeat(64) + 'i0', number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 }], runeNames: [],
 };
 const CAT_B = 'b'.repeat(64) + 'i0';
 const withAssets = (...assets: CatUtxoContent['assets']): CatUtxoContent => ({ ...ONE_CAT, assets: [...ONE_CAT.assets, ...assets] });
@@ -146,8 +149,8 @@ describe('SEL-03: one funding coin, never two that only cover together', () => {
 // refuses before any coin is chosen.
 describe('SEND-02: the transfer core refuses a cat UTXO ord would not send', () => {
   it.each<[string, CatUtxoContent, string]>([
-    ['cats on two sats', withAssets({ kind: 'cat', id: CAT_B, number: 2, sat: 1_000_061 }), 'multiple-cats'],
-    ['an ord inscription on another sat than the cat', withAssets({ kind: 'inscription', id: 'c'.repeat(64) + 'i0', number: 7, sat: 1_000_400 }), 'additional-inscriptions'],
+    ['cats on two sats', withAssets({ kind: 'cat', id: CAT_B, number: 2, satpoint: satpointOf(1_000_061), sat: 1_000_061 }), 'multiple-cats'],
+    ['an ord inscription on another sat than the cat', withAssets({ kind: 'inscription', id: 'c'.repeat(64) + 'i0', number: 7, satpoint: satpointOf(1_000_400), sat: 1_000_400 }), 'additional-inscriptions'],
     ['no cat at all', { ...ONE_CAT, assets: [] }, 'no-cat'],
     ['an index that has not caught up', { ...ONE_CAT, indexed: false }, 'content-unknown'],
   ])('%s: simulateTransfer throws CatUtxoRefusedError', async (_name, content, reason) => {
@@ -283,8 +286,8 @@ describe('OFA-04 / OFA-11: acceptOffer reads the seller cat UTXO before signing'
   const broadcast: BroadcastPort = { broadcast: async () => ({ txid: 'settle-txid', channel: 'mempool' }) };
 
   it.each<[string, CatUtxoContent, string]>([
-    ['cats on two sats', withAssets({ kind: 'cat', id: CAT_B, number: 2, sat: 1_000_061 }), 'multiple-cats'],
-    ['an ord inscription on another sat than the cat', withAssets({ kind: 'inscription', id: 'c'.repeat(64) + 'i0', number: 7, sat: 1_000_400 }), 'additional-inscriptions'],
+    ['cats on two sats', withAssets({ kind: 'cat', id: CAT_B, number: 2, satpoint: satpointOf(1_000_061), sat: 1_000_061 }), 'multiple-cats'],
+    ['an ord inscription on another sat than the cat', withAssets({ kind: 'inscription', id: 'c'.repeat(64) + 'i0', number: 7, satpoint: satpointOf(1_000_400), sat: 1_000_400 }), 'additional-inscriptions'],
     ['no cat at all', { ...ONE_CAT, assets: [] }, 'no-cat'],
   ])('%s: refused, the seller is never prompted', async (_name, content, reason) => {
     const prompt = jest.fn((u: { base64: string; hex: string }) => Promise.resolve(u.base64));
@@ -295,7 +298,7 @@ describe('OFA-04 / OFA-11: acceptOffer reads the seller cat UTXO before signing'
 
   it('a cat and its bonus cat on the same sat: the seller is prompted', async () => {
     const prompt = jest.fn((u: { base64: string; hex: string }) => Promise.resolve(u.base64));
-    const sameSat: CatUtxoContent = withAssets({ kind: 'cat', id: CAT_B, number: 2, sat: 1_000_000 });
+    const sameSat: CatUtxoContent = withAssets({ kind: 'cat', id: CAT_B, number: 2, satpoint: satpointOf(1_000_000), sat: 1_000_000 });
     await acceptOffer(acceptParams(), { catUtxoContent: contentPort(sameSat), broadcast, promptForSignedPsbt: prompt })
       .catch(() => undefined);
     expect(prompt).toHaveBeenCalledTimes(1);

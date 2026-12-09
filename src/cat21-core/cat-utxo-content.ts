@@ -26,6 +26,10 @@
  * anyway hands it to the recipient or buyer without anyone having said so.
  * A rare sat is not refused: ord does not refuse it either.
  *
+ * "Same sat" is decided by the satpoint (`<txid>:<vout>:<offset>`), as ord's
+ * accept decides it (SatPoint from the wallet's inscription map): it needs no
+ * sat index and no sat number. `sat` is carried for display only.
+ *
  * Everything that moves is named in `CatUtxoContent.assets`, which the cores
  * hand back with their result, so a page shows it before the click and an
  * agent receives the same list.
@@ -38,15 +42,20 @@
 
 import { catUtxoRefusedFailure, type TxFailureFieldsSet } from '../cat21-broadcast/tx-failure-message.js';
 
-/** One cat or ord inscription on the cat UTXO, with the sat it sits on. */
+/** One cat or ord inscription on the cat UTXO, with where on the output it sits. */
 export interface CatUtxoAsset {
   kind: 'cat' | 'inscription';
   /** Inscription id (`<txid>i<n>`); a cat's id is its cat21-ord inscription id. */
   id: string;
   /** The cat number, or the ord inscription number; null when the lookup did not give one. */
   number: number | null;
-  /** The sat it sits on (`/inscription/<id>` `sat`). */
-  sat: number;
+  /**
+   * Where it sits, from `/inscription/<id>` `satpoint` (`<txid>:<vout>:<offset>`),
+   * always on this output. Two assets with the same satpoint sit on the same sat.
+   */
+  satpoint: string;
+  /** The sat number (`/inscription/<id>` `sat`), null when the index runs without `--index-sats`. Display only. */
+  sat: number | null;
 }
 
 /** The cat UTXO's content as both indexes report it. */
@@ -59,9 +68,9 @@ export interface CatUtxoContent {
   runeNames: string[];
 }
 
-/** The sat the moved unit sits on: the cats' sat. Null when there is no cat. */
-export function catUtxoSat(content: CatUtxoContent): number | null {
-  return content.assets.find((a) => a.kind === 'cat')?.sat ?? null;
+/** The satpoint of the moved unit: the cats' satpoint. Null when there is no cat. */
+export function catUtxoSatpoint(content: CatUtxoContent): string | null {
+  return content.assets.find((a) => a.kind === 'cat')?.satpoint ?? null;
 }
 
 /**
@@ -99,9 +108,9 @@ export function catUtxoRefusal(content: CatUtxoContent): CatUtxoRefusal | null {
   if (!content.indexed) return { reason: 'content-unknown', content };
   const cats = content.assets.filter((a) => a.kind === 'cat');
   if (cats.length === 0) return { reason: 'no-cat', content };
-  const sat = cats[0].sat;
-  if (cats.some((c) => c.sat !== sat)) return { reason: 'multiple-cats', content };
-  if (content.assets.some((a) => a.kind === 'inscription' && a.sat !== sat)) {
+  const satpoint = cats[0].satpoint;
+  if (cats.some((c) => c.satpoint !== satpoint)) return { reason: 'multiple-cats', content };
+  if (content.assets.some((a) => a.kind === 'inscription' && a.satpoint !== satpoint)) {
     return { reason: 'additional-inscriptions', content };
   }
   if (content.runeNames.length > 0) return { reason: 'runes', content };
@@ -134,15 +143,15 @@ export function catUtxoAssetLabel(a: CatUtxoAsset): string {
 
 function catUtxoRefusalMessage(outpoint: string, refusal: CatUtxoRefusal): string {
   const c = refusal.content;
-  const sat = c ? catUtxoSat(c) : null;
-  const elsewhere = (c?.assets ?? []).filter((a) => a.sat !== sat);
+  const satpoint = c ? catUtxoSatpoint(c) : null;
+  const elsewhere = (c?.assets ?? []).filter((a) => a.satpoint !== satpoint);
   switch (refusal.reason) {
     case 'content-unknown':
       return `The content of ${outpoint} is not known yet, so it cannot be moved safely. Try again once the indexes have caught up.`;
     case 'no-cat':
       return `${outpoint} carries no cat.`;
     case 'multiple-cats':
-      return `${outpoint} carries cats on ${new Set(c?.assets.filter((a) => a.kind === 'cat').map((a) => a.sat)).size} different sats (${(c?.assets ?? []).filter((a) => a.kind === 'cat').map(catUtxoAssetLabel).join(', ')}). Moving it would move all of them.`;
+      return `${outpoint} carries cats on ${new Set(c?.assets.filter((a) => a.kind === 'cat').map((a) => a.satpoint)).size} different sats (${(c?.assets ?? []).filter((a) => a.kind === 'cat').map(catUtxoAssetLabel).join(', ')}). Moving it would move all of them.`;
     case 'additional-inscriptions':
       return `${outpoint} also carries ${elsewhere.map(catUtxoAssetLabel).join(', ')} on another sat than the cat. Moving it would move ${elsewhere.length === 1 ? 'it' : 'them'} too.`;
     case 'runes':
