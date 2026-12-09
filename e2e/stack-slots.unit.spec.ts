@@ -463,7 +463,10 @@ async function race(root: string, max: number, racers: number, busyPort = 0, kin
     let err = '';
     c.stdout.on('data', (d) => { out += d; });
     c.stderr.on('data', (d) => { err += d; });
-    c.on('exit', (code) => (code === 0 ? resolve(JSON.parse(out) as number | null) : reject(new Error(`racer exited ${code}: ${err}`))));
+    // 'close', not 'exit': a child's stdio can still hold data when 'exit'
+    // fires (Node docs, child_process event 'exit'), and parsing then reads
+    // an empty string. 'close' fires after the streams have ended.
+    c.on('close', (code) => (code === 0 ? resolve(JSON.parse(out) as number | null) : reject(new Error(`racer exited ${code}: ${err}`))));
   }));
   await Promise.all(ready);
   fs.writeFileSync(go, '');
