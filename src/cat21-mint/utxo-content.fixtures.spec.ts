@@ -8,6 +8,7 @@ import {
   notIndexedOutputFixture,
   rareSatOutputFixture,
   runeOutputFixture,
+  uncommonSatOutputFixture,
 } from './utxo-content.fixtures.js';
 
 /**
@@ -34,6 +35,7 @@ describe('canonical /output fixtures classify the way their names claim', () => 
     ['catOutputFixture', catOutputFixture, (c: ReturnType<typeof classifyUtxoContent>) => c.catIds.length],
     ['runeOutputFixture', runeOutputFixture, (c: ReturnType<typeof classifyUtxoContent>) => (c.runes === null ? 0 : 1)],
     ['rareSatOutputFixture', rareSatOutputFixture, (c: ReturnType<typeof classifyUtxoContent>) => (c.rareSat === null ? 0 : 1)],
+    ['uncommonSatOutputFixture', uncommonSatOutputFixture, (c: ReturnType<typeof classifyUtxoContent>) => (c.rareSat === null ? 0 : 1)],
   ])('%s is indexed, NOT clean, and carries its own asset', (_name, build, count) => {
     const { ord, cat21Ord } = (build as () => ReturnType<typeof cleanOutputFixture>)();
     const c = classifyUtxoContent(ord, cat21Ord);
@@ -127,5 +129,16 @@ describe('derived states change only what ord changes for an unindexed output', 
   it('cat21LaggingOutputFixture keeps ord indexed and unindexes cat21-ord only', () => {
     const clean = cleanOutputFixture();
     expect(cat21LaggingOutputFixture()).toEqual({ ord: clean.ord, cat21Ord: unindexed(clean.cat21Ord) });
+  });
+});
+
+// Each notable-sat fixture carries the rarity ord gave its first sat.
+describe('notable-sat fixtures carry the rarity their name says', () => {
+  it.each([
+    ['rareSatOutputFixture', rareSatOutputFixture, { sat: '10080000000000', block: 2016, rarity: 'rare' }],
+    ['uncommonSatOutputFixture', uncommonSatOutputFixture, { sat: '735000000000', block: 147, rarity: 'uncommon' }],
+  ])('%s', (_name, build, expected) => {
+    const { ord, cat21Ord } = build();
+    expect(classifyUtxoContent(ord, cat21Ord).rareSat).toEqual(expected);
   });
 });

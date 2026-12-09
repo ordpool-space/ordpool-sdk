@@ -20,12 +20,14 @@ import {
  *   - Command: `GET /output/<outpoint>` with `Accept: application/json` on each,
  *     from a one-off capture spec in the SDK's E2E (regtest) workflow, runs
  *     48298753766 (clean, cat, rune, rare sat; 2026-12-09 12:39 to 12:41 UTC)
- *     and 48306869257 (inscribed; 2026-12-09 13:22 UTC).
+ *     and 48306869257 (inscribed; 2026-12-09 13:22 UTC); the rare sat from a
+ *     dispatched run of the same workflow, 48315914029 (2026-12-09 13:48 UTC),
+ *     on a fresh stack mined to height 2118.
  *   - `/status` at capture time: stock ord `"inscriptions":154,"runes":3`,
  *     cat21-ord `"cats":155,"cursed_cats":0`, both at height 721.
  *
- * Every captured coin sits on common sats except the rare-sat one, so each
- * fixture carries exactly the asset its name says.
+ * Every captured coin sits on common sats except the two notable-sat ones,
+ * so each fixture carries exactly the asset its name says.
  */
 
 /** The pair of answers the scanner fetches for one outpoint. */
@@ -196,7 +198,7 @@ const RUNE_CAT21_ORD = {
  * a coin opening on the first sat of block 147 (147 x 5 000 000 000 =
  * 735 000 000 000), which ord rates `uncommon` (`seedRareSatCoin`).
  */
-const RARE_SAT_ORD = {
+const UNCOMMON_SAT_ORD = {
   address: 'bcrt1pyngmkhxxnt5xhjgghpaklfyt8g69nd6fkpj4es6kp7nfyx5uxxaspqm854',
   confirmations: 1,
   indexed: true,
@@ -209,7 +211,7 @@ const RARE_SAT_ORD = {
   transaction: 'de481fb6a693678560749fd29447451cb34bb0b83fc78633ef84c2cade256c4f',
   value: 50000000,
 } as const;
-const RARE_SAT_CAT21_ORD = {
+const UNCOMMON_SAT_CAT21_ORD = {
   address: 'bcrt1pyngmkhxxnt5xhjgghpaklfyt8g69nd6fkpj4es6kp7nfyx5uxxaspqm854',
   confirmations: 1,
   indexed: true,
@@ -221,6 +223,41 @@ const RARE_SAT_CAT21_ORD = {
   spent: false,
   transaction: 'de481fb6a693678560749fd29447451cb34bb0b83fc78633ef84c2cade256c4f',
   value: 50000000,
+} as const;
+
+/**
+ * Outpoint `c28a8c6136bfc3f389fa225885795e50ac4d808dd859bad4d1e1d8b42b197188:0`:
+ * 100 000 sats paid from vout 0 of block 2016's coinbase, so it opens on sat
+ * 10 080 000 000 000 (2016 x 5 000 000 000). ord numbers sats by the mainnet
+ * subsidy schedule on every chain, and its `/sat/10080000000000` answered
+ * `"block":2016,"offset":0,"rarity":"rare","charms":["coin","rare"]` in the
+ * same run: the first sat of a difficulty-adjustment period.
+ */
+const RARE_SAT_ORD = {
+  address: 'bcrt1pyplc2vwyvwf7gmpajnqymc8lslq9u2ue7hgmelzdkyzfqc65yyjs76z3lg',
+  confirmations: 1,
+  indexed: true,
+  inscriptions: [],
+  outpoint: 'c28a8c6136bfc3f389fa225885795e50ac4d808dd859bad4d1e1d8b42b197188:0',
+  runes: {},
+  sat_ranges: [[10080000000000, 10080000100000]],
+  script_pubkey: '5120207f8531c46393e46c3d94c04de0ff87c05e2b99f5d1bcfc4db1049063542125',
+  spent: false,
+  transaction: 'c28a8c6136bfc3f389fa225885795e50ac4d808dd859bad4d1e1d8b42b197188',
+  value: 100000,
+} as const;
+const RARE_SAT_CAT21_ORD = {
+  address: 'bcrt1pyplc2vwyvwf7gmpajnqymc8lslq9u2ue7hgmelzdkyzfqc65yyjs76z3lg',
+  confirmations: 1,
+  indexed: true,
+  cats: [],
+  outpoint: 'c28a8c6136bfc3f389fa225885795e50ac4d808dd859bad4d1e1d8b42b197188:0',
+  runes: null,
+  sat_ranges: [[10080000000000, 10080000100000]],
+  script_pubkey: '5120207f8531c46393e46c3d94c04de0ff87c05e2b99f5d1bcfc4db1049063542125',
+  spent: false,
+  transaction: 'c28a8c6136bfc3f389fa225885795e50ac4d808dd859bad4d1e1d8b42b197188',
+  value: 100000,
 } as const;
 
 /**
@@ -303,9 +340,14 @@ export function runeOutputFixture(runeName: string = 'ORDPOOL•PSNYYLKJ'): Outp
   };
 }
 
-/** A coin whose first sat is notable (the first sat of block 147, uncommon). Captured. */
+/** A coin opening on a rare sat (the first sat of block 2016, a difficulty adjustment). Captured. */
 export function rareSatOutputFixture(): OutputFixture {
   return { ord: copy(RARE_SAT_ORD) as unknown as OrdOutputResponse, cat21Ord: copy(RARE_SAT_CAT21_ORD) as unknown as Cat21OrdOutputResponse };
+}
+
+/** A coin opening on an uncommon sat (the first sat of block 147). Captured. */
+export function uncommonSatOutputFixture(): OutputFixture {
+  return { ord: copy(UNCOMMON_SAT_ORD) as unknown as OrdOutputResponse, cat21Ord: copy(UNCOMMON_SAT_CAT21_ORD) as unknown as Cat21OrdOutputResponse };
 }
 
 /**
