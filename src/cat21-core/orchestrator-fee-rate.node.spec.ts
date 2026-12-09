@@ -18,6 +18,7 @@ import { InscribeMintOrchestrator } from '../inscribe/inscribe-mint-orchestrator
 import { Network } from '../network.js';
 import { recordingInscribeTransport } from '../testing/inscribe-transport.js';
 import { ContentScanPort } from './ports.js';
+import { oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
 
 const getUtxos = async (): Promise<TxnOutput[]> => [];
 const scan: ContentScanPort = { classify: async () => 'clean' };
@@ -31,8 +32,8 @@ interface FeeRateTarget {
 const ORCHESTRATORS: Array<[string, () => FeeRateTarget]> = [
   ['Cat21MintOrchestrator', () => new Cat21MintOrchestrator({ ...common, broadcast: async () => 'unused' })],
   ['InscribeMintOrchestrator', () => new InscribeMintOrchestrator({ ...common, transport: recordingInscribeTransport() })],
-  ['Cat21TransferOrchestrator', () => new Cat21TransferOrchestrator({ ...common, broadcast: async () => 'unused' })],
-  ['Cat21CreateOfferOrchestrator', () => new Cat21CreateOfferOrchestrator({ ...common })],
+  ['Cat21TransferOrchestrator', () => new Cat21TransferOrchestrator({ catUtxoContent: oneCatUtxoPort, ...common, broadcast: async () => 'unused' })],
+  ['Cat21CreateOfferOrchestrator', () => new Cat21CreateOfferOrchestrator({ catUtxoContent: oneCatUtxoPort, ...common })],
 ];
 
 describe.each(ORCHESTRATORS)('%s.setFeeRate', (_name, make) => {

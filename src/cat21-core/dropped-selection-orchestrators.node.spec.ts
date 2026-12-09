@@ -25,6 +25,7 @@ import { Cat21TransferOrchestrator } from '../cat21-transfer/cat21-transfer-orch
 import { Cat21CreateOfferOrchestrator } from '../cat21-offer/cat21-create-offer-orchestrator.js';
 import { DroppedSelection } from './select-funding.js';
 import { ContentScanPort, UtxoClassification } from './ports.js';
+import { oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
 
 const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
 const ORDINALS_XONLY = '5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37';
@@ -166,7 +167,7 @@ function transferHarness(): Harness {
   return {
     name: 'Cat21TransferOrchestrator',
     async start(getUtxos, scan) {
-      o = new Cat21TransferOrchestrator({ getUtxos, scan, broadcast: async () => 'unused', network: Network.Mainnet });
+      o = new Cat21TransferOrchestrator({ catUtxoContent: oneCatUtxoPort, getUtxos, scan, broadcast: async () => 'unused', network: Network.Mainnet });
       await o.setWallet({
         type: KnownOrdinalWalletType.cat21wallet,
         ordinalsAddress: ORDINALS_ADDR,
@@ -197,7 +198,7 @@ function createOfferHarness(): Harness {
   return {
     name: 'Cat21CreateOfferOrchestrator',
     async start(getUtxos, scan) {
-      o = new Cat21CreateOfferOrchestrator({ getUtxos, scan, network: Network.Mainnet });
+      o = new Cat21CreateOfferOrchestrator({ catUtxoContent: oneCatUtxoPort, getUtxos, scan, network: Network.Mainnet });
       await o.setWallet({
         type: KnownOrdinalWalletType.cat21wallet,
         ordinalsAddress: ORDINALS_ADDR,

@@ -13,6 +13,7 @@ import {
   AcceptOfferWalletContext,
   Cat21AcceptOfferOrchestrator,
 } from './cat21-accept-offer-orchestrator.js';
+import { oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 
 // Node unit test. Builds a REAL buyer-signed offer so the paste
 // reaches `parsed`. Pins the framework-agnostic accept-offer orchestration:
@@ -75,6 +76,7 @@ const wallet: AcceptOfferWalletContext = {
 };
 
 const deps = (over: Partial<AcceptOfferOrchestratorDeps> = {}): AcceptOfferOrchestratorDeps => ({
+  catUtxoContent: oneCatUtxoPort,
   broadcast: async () => ({ txid: 'settle-txid', channel: 'mempool' }),
   network: Network.Mainnet,
   ...over,

@@ -7,12 +7,15 @@ import { findSignerOrThrow } from '../wallet/signers/index.js';
 import { validateCat21BuyOfferPsbt } from '../cat21-offer/cat21-offer.helper.js';
 import { Cat21OfferValidation } from '../cat21-offer/cat21-offer.types.js';
 import { BroadcastOutcome, BroadcastPort } from './ports.js';
+import { assertCatUtxoMovable, type CatUtxoContentPort } from './cat-utxo-content.js';
 
 /**
  * Everything the accept-offer core needs. The SELLER accepts a buyer-built
  * buy-offer PSBT: validate it against the seller's intent, sign input 0 (their
  * cat) with SIGHASH_ALL, broadcast. There is NO coin selection here — the buyer
  * already funded the offer — so this flow carries no UtxosPort/ContentScanPort.
+ * It reads the cat UTXO itself (`CatUtxoContentPort`): ord's accept refuses an
+ * outgoing output with runes or more than the one inscription, and so do we.
  */
 export interface AcceptOfferCoreParams {
   walletType: KnownOrdinalWalletType;
@@ -58,6 +61,7 @@ export async function acceptOffer(
   params: AcceptOfferCoreParams,
   ports: {
     broadcast: BroadcastPort;
+    catUtxoContent: CatUtxoContentPort;
     promptForSignedPsbt?: (unsigned: { base64: string; hex: string }) => Promise<string>;
   },
 ): Promise<BroadcastOutcome> {
@@ -66,6 +70,8 @@ export async function acceptOffer(
     const detail = validation.detail ? ` — ${validation.detail}` : '';
     throw new Error(`Offer rejected: ${validation.reason}${detail}`);
   }
+  const { txid, vout } = params.expectedSellerUtxo;
+  await assertCatUtxoMovable(ports.catUtxoContent, `${txid}:${vout}`);
 
   const signer = findSignerOrThrow(params.walletType);
   const prompt = ports.promptForSignedPsbt;

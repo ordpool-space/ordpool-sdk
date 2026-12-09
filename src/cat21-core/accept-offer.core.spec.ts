@@ -10,6 +10,7 @@ import { buildCat21BuyOfferPsbt } from '../cat21-offer/cat21-offer.helper.js';
 import { prepareBuyOfferBuyerInput } from '../cat21-offer/cat21-offer-input-adapter.js';
 import { BroadcastPort } from './ports.js';
 import { AcceptOfferCoreParams, acceptOffer, validateOffer } from './accept-offer.core.js';
+import { oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
 
 // Plain NODE unit test — no jsdom. Builds a REAL buyer-signed offer.
 
@@ -89,13 +90,31 @@ describe('accept-offer.core — validateOffer', () => {
 describe('accept-offer.core — acceptOffer', () => {
   it('refuses to sign a mismatched offer (validator reason surfaced)', async () => {
     await expect(
-      acceptOffer(params({ floorPriceSats: PRICE + 5_000 }), { broadcast: broadcastPort() }),
+      acceptOffer(params({ floorPriceSats: PRICE + 5_000 }), { catUtxoContent: oneCatUtxoPort, broadcast: broadcastPort() }),
     ).rejects.toThrow(/Offer rejected/);
+  });
+
+  it('a valid offer on a cat UTXO that also carries runes is refused before the seller is prompted (ord accept.rs:59-64)', async () => {
+    const prompt = jest.fn((u: { base64: string; hex: string }) => Promise.resolve(u.base64));
+    const asked: string[] = [];
+    await expect(acceptOffer(params({ walletType: KnownOrdinalWalletType.xpub }), {
+      catUtxoContent: {
+        inspectCatUtxo: async (outpoint) => {
+          asked.push(outpoint);
+          return { indexed: true, catIds: ['a'.repeat(64) + 'i0'], catSats: [1], inscriptionIds: [], runeNames: ['UNCOMMON•GOODS'] };
+        },
+      },
+      broadcast: broadcastPort(),
+      promptForSignedPsbt: prompt,
+    })).rejects.toMatchObject({ name: 'CatUtxoRefusedError', reason: 'runes' });
+    expect(asked).toEqual([`${CAT.txid}:${CAT.vout}`]);
+    expect(prompt).not.toHaveBeenCalled();
   });
 
   it('a valid offer reaches the seller signer (watch-only prompt fires)', async () => {
     const prompt = jest.fn((u: { base64: string; hex: string }) => Promise.resolve(u.base64));
     await acceptOffer(params({ walletType: KnownOrdinalWalletType.xpub }), {
+      catUtxoContent: oneCatUtxoPort,
       broadcast: broadcastPort(),
       promptForSignedPsbt: prompt,
     }).catch(() => undefined);

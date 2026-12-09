@@ -22,6 +22,7 @@ import {
   AcceptOfferWalletContext,
   Cat21AcceptOfferOrchestrator,
 } from './cat21-accept-offer-orchestrator.js';
+import { oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 
 const SELLER_KEY = hex.decode('030000000000000000000000000000000000000000000000000000000000000002');
 const SELLER_P2TR = btc.p2tr(SELLER_KEY.slice(1, 33), undefined, btc.NETWORK);
@@ -62,6 +63,7 @@ const wallet: AcceptOfferWalletContext = {
 };
 
 const deps = (over: Partial<AcceptOfferOrchestratorDeps> = {}): AcceptOfferOrchestratorDeps => ({
+  catUtxoContent: oneCatUtxoPort,
   broadcast: async () => ({ txid: 'settle-txid', channel: 'mempool' }),
   network: Network.Mainnet,
   ...over,
@@ -90,6 +92,22 @@ describe('Cat21AcceptOfferOrchestrator — seller sign + broadcast (signer mocke
     expect(o.getSnapshot().state).toBe('success');
     expect(o.getSnapshot().successTxId).toBe('settle-txid');
     expect(o.getSnapshot().channel).toBe('mempool');
+  });
+
+  it('acceptOffer() on a cat UTXO with cats on two sats: refused before the signer, the sentence names the cats', async () => {
+    const ids = ['a'.repeat(64) + 'i0', 'b'.repeat(64) + 'i0'];
+    const o = new Cat21AcceptOfferOrchestrator(deps({
+      catUtxoContent: { inspectCatUtxo: async () => ({ indexed: true, catIds: ids, catSats: [1, 2], inscriptionIds: [], runeNames: [] }) },
+    }));
+    parsed(o);
+    await expect(o.acceptOffer()).rejects.toMatchObject({ reason: 'multiple-cats' });
+    expect(mockSignOfferAccept).not.toHaveBeenCalled();
+    const s = o.getSnapshot();
+    expect({ state: s.state, failureCode: s.failureCode, userMessage: s.userMessage }).toEqual({
+      state: 'error',
+      failureCode: 'cat-utxo-refused',
+      userMessage: `${CAT.txid}:${CAT.vout} carries cats on 2 different sats (${ids.join(', ')}). Moving it would move all of them.`,
+    });
   });
 
   it('acceptOffer() failure: the seller signer rejects -> state error', async () => {

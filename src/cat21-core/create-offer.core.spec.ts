@@ -9,6 +9,7 @@ import { ContentScanPort, CoreFundingUtxo, OfferCreateSignPort, UtxosPort } from
 import { CreateOfferCoreParams, createOffer, simulateCreateOffer } from './create-offer.core.js';
 import { changeDustFloor } from '../cat21-script/address-format.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
+import { oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
 
 // Plain NODE unit test — no jsdom.
 
@@ -50,7 +51,7 @@ const signOfferPort = () => {
 describe('create-offer.core — simulateCreateOffer', () => {
   it('AUTO: a clean covering coin => ready with change', async () => {
     const clean = coin('c', 100_000);
-    const sim = await simulateCreateOffer(params(), { utxos: utxosPort([clean]), scan: scanPort() });
+    const sim = await simulateCreateOffer(params(), { catUtxoContent: oneCatUtxoPort, utxos: utxosPort([clean]), scan: scanPort() });
     expect(sim.status).toBe('ready');
     expect(sim.buyerFundingUtxo?.txid).toBe(clean.txid);
     expect(sim.changeSats).toBeGreaterThan(0);
@@ -58,7 +59,7 @@ describe('create-offer.core — simulateCreateOffer', () => {
   });
 
   it('names the seller it trades with: the payment address and the cat UTXO address', async () => {
-    const sim = await simulateCreateOffer(params(), { utxos: utxosPort([coin('c', 100_000)]), scan: scanPort() });
+    const sim = await simulateCreateOffer(params(), { catUtxoContent: oneCatUtxoPort, utxos: utxosPort([coin('c', 100_000)]), scan: scanPort() });
 
     expect(sim.counterpartyAddresses).toEqual([
       SELLER_PAYMENT,
@@ -69,6 +70,7 @@ describe('create-offer.core — simulateCreateOffer', () => {
   it('funds price + the cat REAL value + fee on a NON-546 cat (ord parity)', async () => {
     const clean = coin('c', 100_000);
     const sim = await simulateCreateOffer(params({ targetCat: { txid: 'a'.repeat(64), vout: 0, value: 9_000, scriptPubKey: SELLER_CAT_SCRIPT } }), {
+      catUtxoContent: oneCatUtxoPort,
       utxos: utxosPort([clean]),
       scan: scanPort(),
     });
@@ -79,12 +81,12 @@ describe('create-offer.core — simulateCreateOffer', () => {
 
   it('EXPERT-REQUIRED: only an asset coin covers', async () => {
     const asset = coin('d', 100_000);
-    const sim = await simulateCreateOffer(params(), { utxos: utxosPort([asset]), scan: scanPort({ [op(asset)]: 'has-assets' }) });
+    const sim = await simulateCreateOffer(params(), { catUtxoContent: oneCatUtxoPort, utxos: utxosPort([asset]), scan: scanPort({ [op(asset)]: 'has-assets' }) });
     expect(sim.status).toBe('expert-required');
   });
 
   it('INSUFFICIENT: coin too small for price + cat + fee', async () => {
-    const sim = await simulateCreateOffer(params(), { utxos: utxosPort([coin('c', 900)]), scan: scanPort() });
+    const sim = await simulateCreateOffer(params(), { catUtxoContent: oneCatUtxoPort, utxos: utxosPort([coin('c', 900)]), scan: scanPort() });
     expect(sim.status).toBe('insufficient');
   });
 });
@@ -93,6 +95,7 @@ describe('create-offer.core — createOffer', () => {
   it('buyer-signs inputs [1] and returns the offer PSBT (no broadcast)', async () => {
     const signOffer = signOfferPort();
     const artifact = await createOffer(params(), {
+      catUtxoContent: oneCatUtxoPort,
       utxos: utxosPort([coin('c', 100_000)]),
       scan: scanPort(),
       signOffer: signOffer.port,
@@ -110,7 +113,7 @@ describe('create-offer.core — createOffer', () => {
     const asset = coin('d', 100_000);
     const signOffer = signOfferPort();
     await expect(
-      createOffer(params(), { utxos: utxosPort([asset]), scan: scanPort({ [op(asset)]: 'has-assets' }), signOffer: signOffer.port }, { assetSpend: 'after-notice' }),
+      createOffer(params(), { catUtxoContent: oneCatUtxoPort, utxos: utxosPort([asset]), scan: scanPort({ [op(asset)]: 'has-assets' }), signOffer: signOffer.port }, { assetSpend: 'after-notice' }),
     ).rejects.toThrow(/Select a funding UTXO/);
     expect(signOffer.calls).toHaveLength(0);
   });
@@ -119,6 +122,7 @@ describe('create-offer.core — createOffer', () => {
     const asset = coin('d', 100_000);
     const signOffer = signOfferPort();
     const artifact = await createOffer(params({ selectedFundingUtxo: { ...asset, bucket: 'assets' } }), {
+      catUtxoContent: oneCatUtxoPort,
       utxos: utxosPort([asset]),
       scan: scanPort({ [op(asset)]: 'has-assets' }),
       signOffer: signOffer.port,
@@ -134,7 +138,7 @@ describe('simulateCreateOffer: the spent coin carries what it pays over the rate
     // Seam: a consumer reads the figure off the result for the coin it spends,
     // and the picker reads it off that coin's row. Both must be the one
     // definition, or the card and the summary disagree about the same coin.
-    const run = (value: number) => simulateCreateOffer(params(), { utxos: utxosPort([coin('c', value)]), scan: scanPort() });
+    const run = (value: number) => simulateCreateOffer(params(), { catUtxoContent: oneCatUtxoPort, utxos: utxosPort([coin('c', value)]), scan: scanPort() });
     const roomy = await run(100_000);
     // Sized so the change would be one sat under the payment address's floor.
     const folds = await run(100_000 - (roomy.changeSats ?? 0) + changeDustFloor(BUYER_PAYMENT) - 1);

@@ -1,4 +1,5 @@
 import { firstValueFrom, from } from 'rxjs';
+import { catUtxoAwareFailure, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import { hex } from '@scure/base';
 
 import {
@@ -64,6 +65,12 @@ export interface TransferWalletContext {
 export interface TransferOrchestratorDeps {
   getUtxos(paymentAddress: string): Promise<TxnOutput[]>;
   scan: ContentScanPort;
+  /**
+   * Reads the cat UTXO before a plan is built; a UTXO carrying cats on other
+   * sats, ord inscriptions or runes is refused (`CatUtxoRefusedError`).
+   * `UtxoContentScanner` implements it.
+   */
+  catUtxoContent: CatUtxoContentPort;
   /**
    * How this consumer's wallet lays out its addresses, deciding whether a
    * dirty-only funding pool produces a NOTICE (separate payment address) or a
@@ -465,7 +472,7 @@ export class Cat21TransferOrchestrator {
     try {
       sim = await simulateTransfer(
         this.paramsFor(wallet, cat, recipient, feeRate),
-        { utxos: this.utxosPort(), scan: this.deps.scan },
+        { utxos: this.utxosPort(), scan: this.deps.scan, catUtxoContent: this.deps.catUtxoContent },
       );
     } catch (err) {
       if (seq !== this.recomputeSeq) return;
@@ -479,7 +486,7 @@ export class Cat21TransferOrchestrator {
         fundingRequirementSats: 0, fundingPreferredSats: 0,
         resolvedFundingUtxo: null, resolvedFundingStatus: null, droppedSelection: null,
         ...this.settle(seq),
-        ...pricingFailure(`Could not price the funding coins: ${errorMessage(err)}`),
+        ...catUtxoAwareFailure(err, pricingFailure, `Could not price the funding coins: ${errorMessage(err)}`),
         state: 'error',
       });
       return;

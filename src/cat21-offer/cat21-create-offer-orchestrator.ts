@@ -1,4 +1,5 @@
 import { firstValueFrom, from } from 'rxjs';
+import { catUtxoAwareFailure, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import { base64, hex } from '@scure/base';
 
 import { buildOffer, CreateOfferCoreParams, CreateOfferStatus, simulateCreateOffer } from '../cat21-core/create-offer.core.js';
@@ -55,6 +56,12 @@ export interface CreateOfferWalletContext {
 export interface CreateOfferOrchestratorDeps {
   getUtxos(paymentAddress: string): Promise<TxnOutput[]>;
   scan: ContentScanPort;
+  /**
+   * Reads the cat UTXO before a plan is built; a UTXO carrying cats on other
+   * sats, ord inscriptions or runes is refused (`CatUtxoRefusedError`).
+   * `UtxoContentScanner` implements it.
+   */
+  catUtxoContent: CatUtxoContentPort;
   /**
    * How this consumer's wallet lays out its addresses, deciding whether a
    * dirty-only funding pool produces a NOTICE (separate payment address) or a
@@ -434,7 +441,7 @@ export class Cat21CreateOfferOrchestrator {
       this.patch({ resolvedFundingStatus: 'scanning' });
     }
     try {
-      const sim = await simulateCreateOffer(params, { utxos: this.utxosPort(), scan: this.deps.scan });
+      const sim = await simulateCreateOffer(params, { utxos: this.utxosPort(), scan: this.deps.scan, catUtxoContent: this.deps.catUtxoContent });
       if (seq !== this.recomputeSeq) return; // a newer input superseded this run
       this.patch({
         fundingRecommendation: liftRecommendationByOutpoint(sim.recommendation, this.utxos),
@@ -468,7 +475,7 @@ export class Cat21CreateOfferOrchestrator {
         fundingRequirementSats: 0, fundingPreferredSats: 0,
         resolvedFundingUtxo: null, resolvedFundingStatus: null, droppedSelection: null,
         ...this.settle(seq),
-        ...pricingFailure(`Could not price the funding coins: ${errorMessage(err)}`),
+        ...catUtxoAwareFailure(err, pricingFailure, `Could not price the funding coins: ${errorMessage(err)}`),
         state: 'error',
       });
     }

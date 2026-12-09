@@ -49,6 +49,7 @@ export * from './wallet/xpub/scan-watch-only.js';
 export * from './wallet/xpub/cats-at-address.js';
 export * from './cat21-ord/cats-at-output.js';
 export * from './wallet/xpub/classify-outpoint.js';
+export * from './cat21-ord/inspect-cat-utxo.js';
 export * from './wallet/xpub/make-watch-only-probe.js';
 
 // --- cat21 mint pipeline (PSBT builder, simulator, broadcaster) ---
@@ -101,6 +102,7 @@ export * from './cat21-fee/replacement-fee.js';
 
 // --- Framework-agnostic orchestration core (ports + async flows) ---
 export * from './cat21-core/ports.js';
+export * from './cat21-core/cat-utxo-content.js';
 export * from './cat21-core/select-funding.js';
 export * from './cat21-core/dedupe-utxos.js';
 export * from './cat21-core/transfer.core.js';

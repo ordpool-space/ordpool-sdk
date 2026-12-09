@@ -20,13 +20,15 @@ import { estimateMakeOfferBeforeConnect, estimateTransferBeforeConnect } from '.
 import { simulateCreateOffer } from './create-offer.core.js';
 import { ContentScanPort, UtxosPort } from './ports.js';
 import { simulateTransfer } from './transfer.core.js';
+import { oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
+import type { CatUtxoContentPort } from './cat-utxo-content.js';
 
 const wallet = preConnectWallet(Network.Mainnet);
 const dummy = getDummyKeypair(toScureNetwork(Network.Mainnet));
 
-function holdingThePreConnectCoin(): { utxos: UtxosPort; scan: ContentScanPort } {
+function holdingThePreConnectCoin(): { catUtxoContent: CatUtxoContentPort; utxos: UtxosPort; scan: ContentScanPort } {
   const { txid, vout, value } = wallet.fundingUtxo;
-  return { utxos: { spendableUtxos: async () => [{ txid, vout, value }] }, scan: { classify: async () => 'clean' } };
+  return { catUtxoContent: oneCatUtxoPort, utxos: { spendableUtxos: async () => [{ txid, vout, value }] }, scan: { classify: async () => 'clean' } };
 }
 
 describe('estimateTransferBeforeConnect', () => {

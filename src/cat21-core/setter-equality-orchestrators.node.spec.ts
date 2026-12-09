@@ -26,6 +26,7 @@ import { toPaymentAddress } from '../wallet/address-types.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { ContentScanPort } from './ports.js';
 import { sameInput } from './orchestrator-support.js';
+import { oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
 
 const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
 const ORDINALS_XONLY = '5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37';
@@ -92,7 +93,7 @@ const CASES: Case[] = [
   ...(['setCatUtxo', 'setRecipientAddress', 'setFeeRate', 'setTargetPostageSats'] as const).map((setter): Case => [
     `Cat21TransferOrchestrator.${setter}`,
     async () => {
-      const o = new Cat21TransferOrchestrator({ ...common, broadcast: async () => 'x' });
+      const o = new Cat21TransferOrchestrator({ catUtxoContent: oneCatUtxoPort, ...common, broadcast: async () => 'x' });
       await o.setWallet({ ...wallet, ordinalsPublicKey: ORDINALS_XONLY });
       o.setCatUtxo(catHolding()); o.setRecipientAddress(ORDINALS_ADDR); o.setTargetPostageSats(600); o.setFeeRate(5);
       await current(o); return o;
@@ -113,7 +114,7 @@ const CASES: Case[] = [
   ...(['setTargetCat', 'setPriceSats', 'setSellerPaymentAddress', 'setBuyerReceiveAddress', 'setFeeRate'] as const).map((setter): Case => [
     `Cat21CreateOfferOrchestrator.${setter}`,
     async () => {
-      const o = new Cat21CreateOfferOrchestrator({ ...common });
+      const o = new Cat21CreateOfferOrchestrator({ catUtxoContent: oneCatUtxoPort, ...common });
       await o.setWallet(wallet);
       o.setTargetCat(targetCat()); o.setSellerPaymentAddress(PAYMENT_ADDR); o.setPriceSats(21_000); o.setFeeRate(5);
       await current(o); return o;
@@ -166,7 +167,7 @@ describe.each(CASES)('%s', (_name, start, same, different) => {
 
 describe('Cat21AcceptOfferOrchestrator setters', () => {
   const make = () => {
-    const o = new Cat21AcceptOfferOrchestrator({ network: Network.Mainnet, broadcast: async () => 'x' } as never);
+    const o = new Cat21AcceptOfferOrchestrator({ catUtxoContent: oneCatUtxoPort, network: Network.Mainnet, broadcast: async () => 'x' } as never);
     o.setFloorPriceSats(21_000);
     o.setExpectedCatUtxo({ txid: 'f'.repeat(64), vout: 0 });
     o.setExpectedSellerPaymentAddress(toPaymentAddress(PAYMENT_ADDR));

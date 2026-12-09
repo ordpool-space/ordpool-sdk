@@ -41,7 +41,8 @@ export type TxFailureCode =
   | 'coins-unavailable'
   | 'pricing-failed'
   | 'offer-unreadable'
-  | 'preview-stale';
+  | 'preview-stale'
+  | 'cat-utxo-refused';
 
 export interface TxFailure {
   code: TxFailureCode;
@@ -78,6 +79,8 @@ const MESSAGES: Record<TxFailureCode, string> = {
     'This is not a valid offer. Check that you pasted the whole offer, then try again.',
   'preview-stale':
     'The price changed while you clicked. Check the new total and try again.',
+  'cat-utxo-refused':
+    'The coin this cat sits on carries more than the cat, so it cannot be moved on its own. Nothing was signed.',
 };
 
 /** Substrings per code, checked in this order; the first match wins. */
@@ -128,6 +131,14 @@ export function sendFailure(raw: string): TxFailureFieldsSet {
   const { code } = describeTxFailure(raw);
   return failureOf(code, raw);
 }
+
+/**
+ * The cat UTXO carries more than the one cat (`CatUtxoRefusedError`). Nothing
+ * was signed. The refusal's own text names what is on the coin, so it is the
+ * sentence the person reads; `MESSAGES` holds the fallback for an empty one.
+ */
+export const catUtxoRefusedFailure = (raw: string): TxFailureFieldsSet =>
+  ({ errorMessage: raw, userMessage: raw || MESSAGES['cat-utxo-refused'], failureCode: 'cat-utxo-refused' });
 
 /** The wallet's coins could not be loaded. Nothing was signed; the text is not read. */
 export const coinsUnavailableFailure = (raw: string): TxFailureFieldsSet => failureOf('coins-unavailable', raw);

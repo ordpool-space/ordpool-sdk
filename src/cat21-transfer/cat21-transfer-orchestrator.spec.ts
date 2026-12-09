@@ -13,6 +13,7 @@ import {
 import { Cat21Holding } from './cat21-transfer.types.js';
 import { changeDustFloor } from '../cat21-script/address-format.js';
 import { outpointKey } from '../cat21-fee/candidate-fees.js';
+import { oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 
 // Node unit test. Real keys so buildTransfer actually builds a
 // PSBT. Pins the framework-agnostic transfer orchestration: state machine,
@@ -43,6 +44,7 @@ const coin = (id: string, value: number): TxnOutput => ({
 });
 
 const deps = (over: Partial<TransferOrchestratorDeps> = {}): TransferOrchestratorDeps => ({
+  catUtxoContent: oneCatUtxoPort,
   getUtxos: async () => [coin('c', 100_000)],
   scan: { classify: async () => 'clean' },
   broadcast: async () => 'broadcast-txid',
@@ -213,6 +215,26 @@ describe('Cat21TransferOrchestrator (framework-agnostic)', () => {
     expect(s.errorMessage).toMatch(/Unknown letter/);
     expect(s.state).toBe('error');
     expect(s.simulation).toBeNull();
+  });
+
+  it('a cat UTXO that also carries runes ends the preview in state error, the sentence naming the runes', async () => {
+    const o = new Cat21TransferOrchestrator(deps({
+      catUtxoContent: {
+        inspectCatUtxo: async () => ({ indexed: true, catIds: ['a'.repeat(64) + 'i0'], catSats: [1], inscriptionIds: [], runeNames: ['UNCOMMON•GOODS'] }),
+      },
+    }));
+    await o.setWallet(wallet);
+    o.setCatUtxo(cat);
+    o.setRecipientAddress(ORDINALS_ADDR);
+    o.setFeeRate(10);
+    for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 5));
+    const s = o.getSnapshot();
+    expect({ state: s.state, failureCode: s.failureCode, userMessage: s.userMessage, simulation: s.simulation }).toEqual({
+      state: 'error',
+      failureCode: 'cat-utxo-refused',
+      userMessage: `${cat.txid}:${cat.vout} also carries runes (UNCOMMON•GOODS). Moving it would move them too.`,
+      simulation: null,
+    });
   });
 
   it('INSUFFICIENT: coin too small => no sim, transfer() refuses with the fee-rate message', async () => {

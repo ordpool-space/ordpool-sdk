@@ -14,6 +14,7 @@ import {
 import { TransferCoreParams, executeTransfer, simulateTransfer } from './transfer.core.js';
 import { changeDustFloor } from '../cat21-script/address-format.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
+import { oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
 
 // Plain NODE unit test — no jsdom. Real keys so the PSBT builds.
 
@@ -57,7 +58,7 @@ const broadcastPort = (): { port: BroadcastPort; calls: string[] } => {
 describe('transfer.core — simulateTransfer', () => {
   it('AUTO: a clean covering coin => ready, preserves the cat size (546)', async () => {
     const clean = coin('c', 100_000);
-    const sim = await simulateTransfer(params(), { utxos: utxosPort([clean]), scan: scanPort() });
+    const sim = await simulateTransfer(params(), { catUtxoContent: oneCatUtxoPort, utxos: utxosPort([clean]), scan: scanPort() });
     expect(sim.status).toBe('ready');
     expect(sim.fundingUtxo?.txid).toBe(clean.txid);
     expect(sim.catOutputSats).toBe(546); // PRESERVE
@@ -67,6 +68,7 @@ describe('transfer.core — simulateTransfer', () => {
   it('EXPERT-REQUIRED: only an asset coin covers => no auto-pick', async () => {
     const asset = coin('d', 100_000);
     const sim = await simulateTransfer(params(), {
+      catUtxoContent: oneCatUtxoPort,
       utxos: utxosPort([asset]),
       scan: scanPort({ [op(asset)]: 'has-assets' }),
     });
@@ -76,6 +78,7 @@ describe('transfer.core — simulateTransfer', () => {
 
   it('INSUFFICIENT: nothing covers the fee', async () => {
     const sim = await simulateTransfer(params({ feeRatePerVbyte: 50 }), {
+      catUtxoContent: oneCatUtxoPort,
       utxos: utxosPort([coin('c', 300)]),
       scan: scanPort(),
     });
@@ -88,6 +91,7 @@ describe('transfer.core — executeTransfer', () => {
     const sign = signPort();
     const broadcast = broadcastPort();
     const out = await executeTransfer(params(), {
+      catUtxoContent: oneCatUtxoPort,
       utxos: utxosPort([coin('c', 100_000)]),
       scan: scanPort(),
       sign: sign.port,
@@ -106,6 +110,7 @@ describe('transfer.core — executeTransfer', () => {
     const sign = signPort();
     const broadcast = broadcastPort();
     await executeTransfer(params(), {
+      catUtxoContent: oneCatUtxoPort,
       utxos: utxosPort([asset, clean]),
       scan: scanPort({ [op(asset)]: 'has-assets' }),
       sign: sign.port,
@@ -122,6 +127,7 @@ describe('transfer.core — executeTransfer', () => {
     const broadcast = broadcastPort();
     await expect(
       executeTransfer(params(), {
+        catUtxoContent: oneCatUtxoPort,
         utxos: utxosPort([asset]),
         scan: scanPort({ [op(asset)]: 'has-assets' }),
         sign: sign.port,
@@ -138,6 +144,7 @@ describe('transfer.core — executeTransfer', () => {
     const sign = signPort();
     const broadcast = broadcastPort();
     const out = await executeTransfer(params({ selectedFundingUtxo: { ...asset, bucket: 'assets' } }), {
+      catUtxoContent: oneCatUtxoPort,
       utxos: utxosPort([asset]),
       scan: scanPort({ [op(asset)]: 'has-assets' }),
       sign: sign.port,
@@ -154,7 +161,7 @@ describe('simulateTransfer: the spent coin carries what it pays over the rate', 
     // Seam: a consumer reads the figure off the result for the coin it spends,
     // and the picker reads it off that coin's row. Both must be the one
     // definition, or the card and the summary disagree about the same coin.
-    const run = (value: number) => simulateTransfer(params(), { utxos: utxosPort([coin('c', value)]), scan: scanPort() });
+    const run = (value: number) => simulateTransfer(params(), { catUtxoContent: oneCatUtxoPort, utxos: utxosPort([coin('c', value)]), scan: scanPort() });
     const roomy = await run(100_000);
     // Sized so the change would be one sat under the payment address's floor.
     const folds = await run(100_000 - (roomy.changeSats ?? 0) + changeDustFloor(PAYMENT_ADDR) - 1);

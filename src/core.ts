@@ -91,6 +91,7 @@ export * from './wallet/xpub/scan-watch-only.js';
 export * from './wallet/xpub/cats-at-address.js';
 export * from './cat21-ord/cats-at-output.js';
 export * from './wallet/xpub/classify-outpoint.js';
+export * from './cat21-ord/inspect-cat-utxo.js';
 export * from './wallet/xpub/make-watch-only-probe.js';
 /* jscpd:ignore-end */
 
@@ -156,6 +157,7 @@ export * from './wallet/wallet-identity.js';
 // --- Orchestration core (ports + async flows; no RxJS — the single source
 //     of truth all three CAT-21 paths compose) ---
 export * from './cat21-core/ports.js';
+export * from './cat21-core/cat-utxo-content.js';
 export * from './cat21-core/select-funding.js';
 export * from './cat21-core/dedupe-utxos.js';
 export * from './cat21-core/transfer.core.js';

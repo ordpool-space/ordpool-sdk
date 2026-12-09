@@ -35,6 +35,7 @@ import {
 } from './funding-blocked-error.js';
 import * as mainEntry from '../index.js';
 import * as coreEntry from '../core.js';
+import { oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 
 const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
 const ORDINALS_XONLY = '5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37';
@@ -218,6 +219,7 @@ describe.each(SCENARIOS)('core flows throw FundingBlockedError, cause $cause', (
           fundingTopology: s.topology,
         },
         {
+          catUtxoContent: oneCatUtxoPort,
           utxos,
           scan: s.scan,
           sign: { sign: async () => { signed.push('sign'); return { hex: 'signed', weight: 600 }; } },
@@ -247,6 +249,7 @@ describe.each(SCENARIOS)('core flows throw FundingBlockedError, cause $cause', (
           fundingTopology: s.topology,
         },
         {
+          catUtxoContent: oneCatUtxoPort,
           utxos,
           scan: s.scan,
           signOffer: { signBuyerInputs: async (_psbt, indexes) => { signed.push(indexes); return new Uint8Array([1]); } },
@@ -334,7 +337,7 @@ describe.each(SCENARIOS)('orchestrators throw FundingBlockedError, cause $cause'
 
   it('Cat21TransferOrchestrator.transfer: typed error, nothing broadcast', async () => {
     const broadcast: string[] = [];
-    const o = new Cat21TransferOrchestrator({
+    const o = new Cat21TransferOrchestrator({ catUtxoContent: oneCatUtxoPort,
       getUtxos: txnPool,
       scan: s.scan,
       broadcast: async (h) => { broadcast.push(h); return 't'; },
@@ -357,7 +360,7 @@ describe.each(SCENARIOS)('orchestrators throw FundingBlockedError, cause $cause'
   });
 
   it('Cat21CreateOfferOrchestrator.createOffer: typed error, no bid', async () => {
-    const o = new Cat21CreateOfferOrchestrator({
+    const o = new Cat21CreateOfferOrchestrator({ catUtxoContent: oneCatUtxoPort,
       getUtxos: txnPool,
       scan: s.scan,
       network: Network.Mainnet,

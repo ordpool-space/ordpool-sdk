@@ -23,6 +23,7 @@ import {
   OfferCreateSignPort,
   UtxosPort,
 } from './ports.js';
+import { assertCatUtxoMovable, type CatUtxoContentPort } from './cat-utxo-content.js';
 import { DroppedSelection, describeFundingPick, FundingPinContent, selectFunding } from './select-funding.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 
@@ -200,7 +201,7 @@ export function buildOffer(
 
 async function planOffer(
   params: CreateOfferCoreParams,
-  ports: { utxos: UtxosPort; scan: ContentScanPort },
+  ports: { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort },
 ): Promise<OfferPlan> {
   const empty = recommendFunding<CoreFundingUtxo & AnnotatedFundingUtxo>([], 0);
   if (!params.feeRatePerVbyte || params.feeRatePerVbyte <= 0 || !params.priceSats || params.priceSats <= 0) {
@@ -212,6 +213,9 @@ async function planOffer(
       requirementSats: 0, preferredSats: 0, candidateFees: [],
     };
   }
+  // ord refuses to move an output carrying more than the one cat
+  // (`cat-utxo-content.ts`); so do we, before any coin is chosen.
+  await assertCatUtxoMovable(ports.catUtxoContent, `${params.targetCat.txid}:${params.targetCat.vout}`);
   const utxos = await ports.utxos.spendableUtxos(params.paymentAddress);
   // Buyer funds price + the cat's REAL UTXO value (output 0, ord parity) + fee.
   // `feeBudget(coinValue)` is the max fee once price + cat value are set aside.
@@ -323,7 +327,7 @@ async function planOffer(
 
 export async function simulateCreateOffer(
   params: CreateOfferCoreParams,
-  ports: { utxos: UtxosPort; scan: ContentScanPort },
+  ports: { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort },
 ): Promise<CreateOfferSimulationResult> {
   const plan = await planOffer(params, ports);
   return {
@@ -358,7 +362,7 @@ export async function simulateCreateOffer(
  */
 export async function createOffer(
   params: CreateOfferCoreParams,
-  ports: { utxos: UtxosPort; scan: ContentScanPort; signOffer: OfferCreateSignPort },
+  ports: { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort; signOffer: OfferCreateSignPort },
   options: ExecuteFundingOptions,
 ): Promise<CreateOfferArtifact> {
   const plan = await planOffer(params, ports);

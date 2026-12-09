@@ -20,6 +20,7 @@ import {
   TransferWalletContext,
 } from './cat21-transfer-orchestrator.js';
 import { Cat21Holding } from './cat21-transfer.types.js';
+import { oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 
 const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
 const ORDINALS_XONLY = '5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37';
@@ -37,6 +38,7 @@ const cat: Cat21Holding = { catNumber: 42, txid: 'a'.repeat(64), vout: 0, value:
 const coin = (value: number): TxnOutput => ({ txid: 'c'.repeat(64), vout: 0, status: { confirmed: true }, value });
 
 const deps = (over: Partial<TransferOrchestratorDeps> = {}): TransferOrchestratorDeps => ({
+  catUtxoContent: oneCatUtxoPort,
   getUtxos: async () => [coin(100_000)],
   scan: { classify: async () => 'clean' },
   broadcast: async () => 'broadcast-txid',

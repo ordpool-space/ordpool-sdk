@@ -29,6 +29,7 @@ import {
   SignPort,
   UtxosPort,
 } from './ports.js';
+import { assertCatUtxoMovable, type CatUtxoContentPort } from './cat-utxo-content.js';
 import { DroppedSelection, describeFundingPick, FundingPinContent, selectFunding } from './select-funding.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 
@@ -202,7 +203,7 @@ export function buildTransfer(
 
 async function planTransfer(
   params: TransferCoreParams,
-  ports: { utxos: UtxosPort; scan: ContentScanPort },
+  ports: { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort },
 ): Promise<TransferPlan> {
   const empty = recommendFunding<CoreFundingUtxo & AnnotatedFundingUtxo>([], 0);
   if (!params.feeRatePerVbyte || params.feeRatePerVbyte <= 0) {
@@ -214,6 +215,9 @@ async function planTransfer(
       requirementSats: 0, preferredSats: 0, candidateFees: [],
     };
   }
+  // ord refuses to move an output carrying more than the one cat
+  // (`cat-utxo-content.ts`); so do we, before any coin is chosen.
+  await assertCatUtxoMovable(ports.catUtxoContent, `${params.catUtxo.txid}:${params.catUtxo.vout}`);
   const utxos = await ports.utxos.spendableUtxos(params.paymentAddress);
   const measureVsize = (built: { psbt: Uint8Array }) =>
     computePsbtVsize({ psbt: built.psbt, network: toScureNetwork(params.network) });
@@ -319,7 +323,7 @@ async function planTransfer(
  */
 export async function simulateTransfer(
   params: TransferCoreParams,
-  ports: { utxos: UtxosPort; scan: ContentScanPort },
+  ports: { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort },
 ): Promise<TransferSimulationResult> {
   const plan = await planTransfer(params, ports);
   return {
@@ -353,7 +357,7 @@ export async function simulateTransfer(
 
 export async function executeTransfer(
   params: TransferCoreParams,
-  ports: { utxos: UtxosPort; scan: ContentScanPort; sign: SignPort; broadcast: BroadcastPort },
+  ports: { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort; sign: SignPort; broadcast: BroadcastPort },
   options: ExecuteFundingOptions,
 ): Promise<BroadcastOutcome & { feeSats: number }> {
   const plan = await planTransfer(params, ports);

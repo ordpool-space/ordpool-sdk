@@ -25,6 +25,7 @@ import { Cat21MintOrchestrator } from '../cat21-mint/cat21-mint-orchestrator.js'
 import { Cat21TransferOrchestrator } from '../cat21-transfer/cat21-transfer-orchestrator.js';
 import { Cat21CreateOfferOrchestrator } from '../cat21-offer/cat21-create-offer-orchestrator.js';
 import { ContentScanPort, UtxoAssetDetail, UtxoClassification } from './ports.js';
+import { oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
 
 const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
 const ORDINALS_XONLY = '5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37';
@@ -150,7 +151,7 @@ function transferHarness(): Harness {
   return {
     name: 'Cat21TransferOrchestrator',
     async start(utxos) {
-      o = new Cat21TransferOrchestrator({
+      o = new Cat21TransferOrchestrator({ catUtxoContent: oneCatUtxoPort,
         getUtxos: async () => utxos, scan, broadcast: async () => 'unused', network: Network.Mainnet,
         fundingTopology: 'derive',
       });
@@ -169,7 +170,7 @@ function createOfferHarness(): Harness {
   return {
     name: 'Cat21CreateOfferOrchestrator',
     async start(utxos) {
-      o = new Cat21CreateOfferOrchestrator({
+      o = new Cat21CreateOfferOrchestrator({ catUtxoContent: oneCatUtxoPort,
         getUtxos: async () => utxos, scan, network: Network.Mainnet, fundingTopology: 'derive',
       });
       await o.setWallet(wallet);

@@ -1,4 +1,5 @@
 import { acceptOffer as acceptOfferCore, AcceptOfferCoreParams } from '../cat21-core/accept-offer.core.js';
+import { catUtxoAwareFailure, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import { BroadcastOutcome } from '../cat21-core/ports.js';
 import { CatOutpoint } from '../cat21-share/cat-outpoint.js';
 import { Network } from '../network.js';
@@ -36,6 +37,12 @@ export interface AcceptOfferWalletContext {
 
 export interface AcceptOfferOrchestratorDeps {
   broadcast(signedTxHex: string): Promise<BroadcastOutcome>;
+  /**
+   * Reads the cat UTXO before the seller signs; a UTXO carrying cats on other
+   * sats, ord inscriptions or runes is refused (`CatUtxoRefusedError`).
+   * `UtxoContentScanner` implements it.
+   */
+  catUtxoContent: CatUtxoContentPort;
   network: Network;
 }
 
@@ -234,12 +241,13 @@ export class Cat21AcceptOfferOrchestrator {
       };
       const outcome = await acceptOfferCore(params, {
         broadcast: { broadcast: (txHex) => this.deps.broadcast(txHex) },
+        catUtxoContent: this.deps.catUtxoContent,
         promptForSignedPsbt,
       });
       this.patch({ state: 'success', successTxId: outcome.txid, channel: outcome.channel });
       return outcome;
     } catch (err) {
-      this.patch({ state: 'error', ...sendFailure(errorMessage(err)) });
+      this.patch({ state: 'error', ...catUtxoAwareFailure(err, sendFailure, errorMessage(err)) });
       throw err;
     }
   }

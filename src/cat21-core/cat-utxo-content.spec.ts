@@ -1,0 +1,177 @@
+/**
+ * @jest-environment node
+ *
+ * Covers:  catUtxoRefusal, assertCatUtxoMovable, inspectCatUtxoViaOrd, and the
+ *          check inside simulateTransfer and simulateCreateOffer (acceptOffer:
+ *          accept-offer.core.spec)
+ * Faked:   the cat UTXO port (its answer is the case under test); for
+ *          inspectCatUtxoViaOrd, `fetch`, answering the captured cat21-ord
+ *          bodies (`cats-at-output.fixtures.ts`) and ord `/output` shapes
+ *          (`utxo-content.fixtures.ts`)
+ * Proves:  ord's rule (`wallet send` additional inscriptions and runes,
+ *          `offer accept` runes and more than one inscription) refuses a cat
+ *          UTXO before any coin is chosen or anything is signed; cats on one
+ *          sat stay one unit
+ */
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { hex } from '@scure/base';
+import * as btc from '@scure/btc-signer';
+
+import { Network } from '../network.js';
+import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
+import { cat21OrdCatInscriptionFixture, cat21OrdOutputWithCatFixture } from '../cat21-ord/cats-at-output.fixtures.js';
+import { inspectCatUtxoViaOrd } from '../cat21-ord/inspect-cat-utxo.js';
+import {
+  CatUtxoContent,
+  CatUtxoContentPort,
+  CatUtxoRefusedError,
+  assertCatUtxoMovable,
+  catUtxoRefusal,
+  catUtxoAwareFailure,
+} from './cat-utxo-content.js';
+import { simulateTransfer } from './transfer.core.js';
+import { simulateCreateOffer } from './create-offer.core.js';
+
+const CAT_A = 'a'.repeat(64) + 'i0';
+const CAT_B = 'b'.repeat(64) + 'i0';
+const INSCRIPTION = 'c'.repeat(64) + 'i0';
+
+const oneCat = (over: Partial<CatUtxoContent> = {}): CatUtxoContent => ({
+  indexed: true, catIds: [CAT_A], catSats: [1_000_000], inscriptionIds: [], runeNames: [], ...over,
+});
+const portAnswering = (content: CatUtxoContent): CatUtxoContentPort & { asked: string[] } => {
+  const asked: string[] = [];
+  return { asked, inspectCatUtxo: async (outpoint) => { asked.push(outpoint); return content; } };
+};
+
+afterEach(() => { jest.restoreAllMocks(); });
+
+describe('catUtxoRefusal', () => {
+  it.each<[string, CatUtxoContent, string | null]>([
+    ['one cat, nothing else', oneCat(), null],
+    ['a cat and its bonus cat on the same sat (one unit)', oneCat({ catIds: [CAT_A, CAT_B], catSats: [1_000_000, 1_000_000] }), null],
+    ['cats on two different sats', oneCat({ catIds: [CAT_A, CAT_B], catSats: [1_000_000, 1_000_061] }), 'multiple-cats'],
+    ['an ord inscription besides the cat', oneCat({ inscriptionIds: [INSCRIPTION] }), 'additional-inscriptions'],
+    ['runes besides the cat', oneCat({ runeNames: ['UNCOMMON•GOODS'] }), 'runes'],
+    ['no cat', oneCat({ catIds: [], catSats: [] }), 'no-cat'],
+    ['an index has not caught up', oneCat({ indexed: false }), 'content-unknown'],
+  ])('%s', (_name, content, reason) => {
+    expect(catUtxoRefusal(content)?.reason ?? null).toBe(reason);
+  });
+});
+
+describe('assertCatUtxoMovable', () => {
+  it('names what is on the coin in the error (cats, inscriptions, runes)', async () => {
+    const content = oneCat({ catIds: [CAT_A, CAT_B], catSats: [1, 2] });
+    const err = await assertCatUtxoMovable(portAnswering(content), 'o:0').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CatUtxoRefusedError);
+    expect((err as CatUtxoRefusedError).reason).toBe('multiple-cats');
+    expect((err as CatUtxoRefusedError).content).toEqual(content);
+    expect((err as CatUtxoRefusedError).message).toBe(
+      `o:0 carries cats on 2 different sats (${CAT_A}, ${CAT_B}). Moving it would move all of them.`,
+    );
+    expect(catUtxoAwareFailure(err, () => { throw new Error('not this path'); }, 'raw')).toEqual({
+      errorMessage: (err as Error).message, userMessage: (err as Error).message, failureCode: 'cat-utxo-refused',
+    });
+  });
+
+  it('a failed read is unknown content, never "only the cat"', async () => {
+    const failing: CatUtxoContentPort = { inspectCatUtxo: async () => { throw new Error('ord down'); } };
+    await expect(assertCatUtxoMovable(failing, 'o:0')).rejects.toMatchObject({ reason: 'content-unknown', content: null });
+  });
+});
+
+describe('inspectCatUtxoViaOrd', () => {
+  const ORD = 'https://ord.ordpool.space';
+  const CAT21ORD = 'https://ord.cat21.space';
+
+  function route(ord: unknown) {
+    const spy = jest.fn((url: string) => {
+      if (url.startsWith(`${CAT21ORD}/inscription/`)) return new Response(JSON.stringify(cat21OrdCatInscriptionFixture), { status: 200 });
+      if (url.startsWith(CAT21ORD)) return new Response(JSON.stringify(cat21OrdOutputWithCatFixture), { status: 200 });
+      return new Response(JSON.stringify(ord), { status: 200 });
+    });
+    (globalThis as unknown as { fetch: typeof fetch }).fetch = spy as unknown as typeof fetch;
+  }
+  const ordOutput = (over: Record<string, unknown> = {}) =>
+    ({ indexed: true, inscriptions: [], runes: null, sat_ranges: cat21OrdOutputWithCatFixture.sat_ranges, ...over });
+
+  it('reads the cat and its sat from cat21-ord, inscriptions and runes from ord', async () => {
+    route(ordOutput({ inscriptions: [INSCRIPTION], runes: { 'UNCOMMON•GOODS': { amount: 1, divisibility: 0, symbol: '⧉' } } }));
+    await expect(inspectCatUtxoViaOrd(cat21OrdOutputWithCatFixture.outpoint, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD }))
+      .resolves.toEqual({
+        indexed: true,
+        catIds: [cat21OrdCatInscriptionFixture.id],
+        catSats: [cat21OrdCatInscriptionFixture.sat],
+        inscriptionIds: [INSCRIPTION],
+        runeNames: ['UNCOMMON•GOODS'],
+      });
+  });
+
+  it('an ord that has not indexed the output reads as not indexed', async () => {
+    route(ordOutput({ indexed: false, sat_ranges: null }));
+    const content = await inspectCatUtxoViaOrd(cat21OrdOutputWithCatFixture.outpoint, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD });
+    expect(content.indexed).toBe(false);
+  });
+});
+
+// --- the check inside the cores -------------------------------------------
+
+const PAYMENT_PUB = hex.decode('0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b');
+const ORDINALS_PUB = hex.decode('5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37');
+const PAYMENT_ADDR = btc.p2wpkh(PAYMENT_PUB, btc.NETWORK).address!;
+const ORDINALS = btc.p2tr(ORDINALS_PUB, undefined, btc.NETWORK);
+const CAT_UTXO = { txid: 'a'.repeat(64), vout: 0, value: 546 };
+const ports = (catUtxoContent: CatUtxoContentPort) => ({
+  utxos: { spendableUtxos: async () => [{ txid: 'd'.repeat(64), vout: 0, value: 100_000 }] },
+  scan: { classify: async () => 'clean' as const },
+  catUtxoContent,
+});
+const RUNES_TOO = oneCat({ runeNames: ['UNCOMMON•GOODS'] });
+
+describe('simulateTransfer reads the cat UTXO first', () => {
+  const transfer = (port: CatUtxoContentPort) => simulateTransfer({
+    walletType: KnownOrdinalWalletType.cat21wallet,
+    network: Network.Mainnet,
+    ordinalsPublicKey: ORDINALS_PUB,
+    ordinalsAddress: ORDINALS.address!,
+    paymentPublicKey: PAYMENT_PUB,
+    paymentAddress: PAYMENT_ADDR,
+    catUtxo: CAT_UTXO,
+    recipientAddress: ORDINALS.address!,
+    feeRatePerVbyte: 10,
+  }, ports(port));
+
+  it('refuses a cat UTXO that also carries runes, and asks about exactly that outpoint', async () => {
+    const port = portAnswering(RUNES_TOO);
+    await expect(transfer(port)).rejects.toMatchObject({ name: 'CatUtxoRefusedError', reason: 'runes' });
+    expect(port.asked).toEqual([`${CAT_UTXO.txid}:${CAT_UTXO.vout}`]);
+  });
+
+  it('builds when the cat UTXO holds one cat', async () => {
+    await expect(transfer(portAnswering(oneCat()))).resolves.toMatchObject({ status: 'ready' });
+  });
+});
+
+describe('simulateCreateOffer reads the seller cat UTXO first', () => {
+  const offer = (port: CatUtxoContentPort) => simulateCreateOffer({
+    walletType: KnownOrdinalWalletType.cat21wallet,
+    network: Network.Mainnet,
+    paymentPublicKey: PAYMENT_PUB,
+    paymentAddress: PAYMENT_ADDR,
+    buyerReceiveAddress: ORDINALS.address!,
+    sellerPaymentAddress: PAYMENT_ADDR,
+    targetCat: { ...CAT_UTXO, scriptPubKey: ORDINALS.script },
+    priceSats: 21_000,
+    feeRatePerVbyte: 10,
+  }, ports(port));
+
+  it('refuses a seller UTXO with cats on two sats', async () => {
+    await expect(offer(portAnswering(oneCat({ catIds: [CAT_A, CAT_B], catSats: [1, 2] }))))
+      .rejects.toMatchObject({ reason: 'multiple-cats' });
+  });
+
+  it('builds when the seller UTXO holds one cat', async () => {
+    await expect(offer(portAnswering(oneCat()))).resolves.toMatchObject({ status: 'ready' });
+  });
+});

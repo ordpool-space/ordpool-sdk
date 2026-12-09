@@ -18,6 +18,7 @@ import {
 import { Network, toScureNetwork } from '../../src/network';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.service';
+import type { CatUtxoContentPort } from '../../src/cat21-core/cat-utxo-content';
 import {
   fundCommonSats,
   getFundedAccount,
@@ -50,6 +51,9 @@ describe('cat21-core flows over REAL ports (high-level orchestrated flow, on-cha
   let ordinalsAddress: string;
   let utxos: UtxosPort;
   let scan: ContentScanPort;
+  // The real cat UTXO reader against the regtest ord and cat21-ord: the
+  // transfer below proves a freshly minted cat reads as exactly one cat.
+  let catUtxoContent: CatUtxoContentPort;
   let sign: SignPort;
   let broadcast: BroadcastPort;
   let scanned: string[];
@@ -89,6 +93,7 @@ describe('cat21-core flows over REAL ports (high-level orchestrated flow, on-cha
       ordApiUrl: ORD_STOCK_URL,
       cat21OrdApiUrl: ORD_URL,
     });
+    catUtxoContent = scanner;
     scan = {
       classify: async (outpoint) => {
         scanned.push(outpoint);
@@ -152,7 +157,7 @@ describe('cat21-core flows over REAL ports (high-level orchestrated flow, on-cha
         recipientAddress,
         feeRatePerVbyte: 2,
       },
-      { utxos, scan, sign, broadcast },
+      { utxos, scan, catUtxoContent, sign, broadcast },
       { assetSpend: 'after-notice' },
     );
     expect(out.txid).toMatch(/^[0-9a-f]{64}$/);

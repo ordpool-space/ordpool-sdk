@@ -13,6 +13,7 @@ import {
 import { BuyOfferTargetCat } from './cat21-offer.types.js';
 import { changeDustFloor } from '../cat21-script/address-format.js';
 import { outpointKey } from '../cat21-fee/candidate-fees.js';
+import { oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 
 // Node unit test. Real keys so buildOffer/simulateCreateOffer
 // actually build a PSBT. Pins the framework-agnostic create-offer (buyer bid)
@@ -51,6 +52,7 @@ const coin = (id: string, value: number): TxnOutput => ({
 });
 
 const deps = (over: Partial<CreateOfferOrchestratorDeps> = {}): CreateOfferOrchestratorDeps => ({
+  catUtxoContent: oneCatUtxoPort,
   getUtxos: async () => [coin('c', 100_000)],
   scan: { classify: async () => 'clean' },
   network: Network.Mainnet,

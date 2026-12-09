@@ -5,6 +5,8 @@ import { CatOnOutpoint, ContentScanPort, UtxoAssetDetail, UtxoClassification } f
 import { Cat21SdkConfig } from './cat21-sdk-config.js';
 import { fetchJson } from './http-fetch.helper.js';
 import { lookupCatNumber } from '../cat21-ord/cat-number.js';
+import type { CatUtxoContent, CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
+import { inspectCatUtxoViaOrd } from '../cat21-ord/inspect-cat-utxo.js';
 import { classifyUtxoContent } from './utxo-content.classify.js';
 import {
   Cat21OrdOutputResponse,
@@ -44,8 +46,19 @@ const AUTO_SCAN_CONCURRENCY = 5;
  * via `scan(outpoint)`. The orchestrator exposes the auto-scan
  * convenience separately.
  */
-export class UtxoContentScanner implements ContentScanPort {
+export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
   constructor(private readonly config: Cat21SdkConfig) {}
+
+  /**
+   * `CatUtxoContentPort`: the cat UTXO a transfer or offer moves, read fresh
+   * from both indexes on every call (no cache: this answer gates a spend).
+   */
+  inspectCatUtxo(outpoint: string): Promise<CatUtxoContent> {
+    return inspectCatUtxoViaOrd(outpoint, {
+      ordApiUrl: this.config.ordApiUrl,
+      cat21OrdApiUrl: this.config.cat21OrdApiUrl,
+    });
+  }
 
   /** outpoint → latest state. */
   private readonly states = new Map<string, UtxoScanState>();
