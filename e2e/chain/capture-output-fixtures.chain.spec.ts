@@ -11,7 +11,8 @@ import * as btc from '@scure/btc-signer';
 
 import { toScureNetwork, Network } from '../../src/network';
 import {
-  ORD_STOCK_URL, ORD_URL, fundCommonSats, getUtxos, seedInscribedCoin, seedListedCat, seedRareSatCoin, seedRuneCoin,
+  ORD_STOCK_URL, ORD_URL, fundCommonSats, getUtxos, mineBlocks, ordStockCreateWallet, ordStockWalletInscribe,
+  waitForElectrsSync, waitForOrdStockInscription, waitForOrdStockSync, writeOrdStockFile,
 } from '../regtest/regtest-helpers';
 
 const scure = toScureNetwork(Network.Regtest);
@@ -33,26 +34,22 @@ async function dump(kind: string, outpoint: string, extra: Record<string, string
 }
 
 describe('capture /output fixtures', () => {
-  it('prints one coin per content kind', async () => {
+  it('prints an inscribed coin on common sats', async () => {
     process.stdout.write(`STATUS-ORD ${await raw(ORD_STOCK_URL, '/status')}\nSTATUS-CAT21ORD ${await raw(ORD_URL, '/status')}\n`);
     const ordinals = btc.p2tr(secp256k1.getPublicKey(secp256k1.utils.randomPrivateKey(), true).subarray(1, 33), undefined, scure, true).address!;
-
-    const cleanAddr = btc.p2wpkh(secp256k1.getPublicKey(secp256k1.utils.randomPrivateKey(), true), scure).address!;
-    await fundCommonSats(cleanAddr, 0.001);
-    const [clean] = await getUtxos(cleanAddr);
-    await dump('clean', `${clean.txid}:${clean.vout}`);
-
-    const insc = await seedInscribedCoin({ address: ordinals, valueSats: 10_000 });
-    await dump('inscribed', `${insc.txid}:${insc.vout}`, { INSCRIPTION: insc.inscriptionId });
-
-    const cat = await seedListedCat({ ordinalsAddress: ordinals });
-    await dump('cat', `${cat.txid}:${cat.vout}`, { CATINSCRIPTION: await raw(ORD_URL, `/inscription/${cat.inscriptionId}`) });
-
-    const rune = await seedRuneCoin({ address: ordinals });
-    await dump('rune', `${rune.txid}:${rune.vout}`, { RUNE: rune.runeName });
-
-    const rare = await seedRareSatCoin({ address: ordinals });
-    await dump('rare-sat', `${rare.txid}:${rare.vout}`, { RARITY: rare.rarity });
-    expect(clean.value).toBe(100_000);
+    // Fund ord's own wallet through fundCommonSats (change at vout 0 takes the
+    // block's first sat), so the inscription lands on a common sat.
+    const wallet = `capture-inscribed-${Date.now().toString(36)}`;
+    await fundCommonSats(ordStockCreateWallet(wallet), 0.01);
+    const path = `/tmp/capture-inscribed-${Date.now()}.txt`;
+    writeOrdStockFile(path, new TextEncoder().encode('captured inscription for utxo-content.fixtures.ts'));
+    const { reveal } = ordStockWalletInscribe(wallet, path, 2, ['--postage', '10000sat', '--destination', ordinals]);
+    const tip = mineBlocks(1);
+    await waitForElectrsSync(tip);
+    await waitForOrdStockSync(tip);
+    await waitForOrdStockInscription(`${reveal}i0`);
+    await dump('inscribed', `${reveal}:0`, { INSCRIPTION: `${reveal}i0` });
+    const [coin] = (await getUtxos(ordinals)).filter((u) => u.txid === reveal);
+    expect(coin.value).toBe(10_000);
   });
 });
