@@ -110,7 +110,7 @@ export function catUtxoRefusal(content: CatUtxoContent): CatUtxoRefusal | null {
   if (cats.length === 0) return { reason: 'no-cat', content };
   const satpoint = cats[0].satpoint;
   if (cats.some((c) => c.satpoint !== satpoint)) return { reason: 'multiple-cats', content };
-  if (content.assets.some((a) => a.kind === 'inscription' && a.satpoint !== satpoint)) {
+  if (content.assets.some((a) => a.kind === 'inscription')) {
     return { reason: 'additional-inscriptions', content };
   }
   if (content.runeNames.length > 0) return { reason: 'runes', content };
