@@ -15,6 +15,9 @@ import { changeDustFloor } from '../cat21-script/address-format.js';
 import { outpointKey } from '../cat21-fee/candidate-fees.js';
 import { oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 
+/** A satpoint for a sat in these fixtures: one satpoint per sat, the same sat the same satpoint (`<txid>:<vout>:<offset>`). */
+const satpointOf = (sat: number): string => `${'f'.repeat(64)}:0:${sat}`;
+
 // Node unit test. Real keys so buildTransfer actually builds a
 // PSBT. Pins the framework-agnostic transfer orchestration: state machine,
 // safe-auto funding pick (cat preserved, funding covers only the fee), and
@@ -46,8 +49,8 @@ const coin = (id: string, value: number): TxnOutput => ({
 const SAME_SAT_SET = {
   indexed: true,
   assets: [
-    { kind: 'cat' as const, id: 'a'.repeat(64) + 'i0', number: 1, sat: 1_000_000 },
-    { kind: 'inscription' as const, id: 'c'.repeat(64) + 'i0', number: 7, sat: 1_000_000 },
+    { kind: 'cat' as const, id: 'a'.repeat(64) + 'i0', number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
+    { kind: 'inscription' as const, id: 'c'.repeat(64) + 'i0', number: 7, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
   ],
   runeNames: [],
 };
@@ -240,7 +243,7 @@ describe('Cat21TransferOrchestrator (framework-agnostic)', () => {
   it('a cat UTXO that also carries runes ends the preview in state error, the sentence naming the runes', async () => {
     const o = new Cat21TransferOrchestrator(deps({
       catUtxoContent: {
-        inspectCatUtxo: async () => ({ indexed: true, assets: [{ kind: 'cat', id: 'a'.repeat(64) + 'i0', number: 1, sat: 1 }], runeNames: ['UNCOMMON•GOODS'] }),
+        inspectCatUtxo: async () => ({ indexed: true, assets: [{ kind: 'cat', id: 'a'.repeat(64) + 'i0', number: 1, satpoint: satpointOf(1), sat: 1 }], runeNames: ['UNCOMMON•GOODS'] }),
       },
     }));
     await o.setWallet(wallet);

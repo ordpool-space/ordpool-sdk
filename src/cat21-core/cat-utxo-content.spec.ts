@@ -34,13 +34,16 @@ import {
 import { simulateTransfer } from './transfer.core.js';
 import { simulateCreateOffer } from './create-offer.core.js';
 
+/** A satpoint for a sat in these fixtures: one satpoint per sat, the same sat the same satpoint (`<txid>:<vout>:<offset>`). */
+const satpointOf = (sat: number): string => `${'f'.repeat(64)}:0:${sat}`;
+
 const CAT_A = 'a'.repeat(64) + 'i0';
 const CAT_B = 'b'.repeat(64) + 'i0';
 const INSCRIPTION = 'c'.repeat(64) + 'i0';
 
 const SAT = 1_000_000;
-const cat = (id: string, sat: number, number: number | null = null): CatUtxoAsset => ({ kind: 'cat', id, number, sat });
-const insc = (id: string, sat: number): CatUtxoAsset => ({ kind: 'inscription', id, number: 7, sat });
+const cat = (id: string, sat: number, number: number | null = null): CatUtxoAsset => ({ kind: 'cat', id, number, satpoint: satpointOf(sat), sat });
+const insc = (id: string, sat: number): CatUtxoAsset => ({ kind: 'inscription', id, number: 7, satpoint: satpointOf(sat), sat });
 const oneCat = (over: Partial<CatUtxoContent> = {}): CatUtxoContent => ({
   indexed: true, assets: [cat(CAT_A, SAT, 1)], runeNames: [], ...over,
 });
@@ -60,6 +63,19 @@ describe('catUtxoRefusal', () => {
     ['a cat and an ord inscription on the same sat (one unit)', withAssets(insc(INSCRIPTION, SAT)), null],
     ['cats on two different sats', withAssets(cat(CAT_B, SAT + 61, 2)), 'multiple-cats'],
     ['an ord inscription on another sat than the cat', withAssets(insc(INSCRIPTION, SAT + 400)), 'additional-inscriptions'],
+    // Without --index-sats both indexes give no sat number; the satpoint alone decides, as in ord.
+    ['two cats with no sat number on two satpoints', oneCat({ assets: [
+      { kind: 'cat', id: CAT_A, number: 1, satpoint: satpointOf(0), sat: null },
+      { kind: 'cat', id: CAT_B, number: 2, satpoint: satpointOf(546), sat: null },
+    ] }), 'multiple-cats'],
+    ['a cat and an ord inscription with no sat number on one satpoint', oneCat({ assets: [
+      { kind: 'cat', id: CAT_A, number: 1, satpoint: satpointOf(0), sat: null },
+      { kind: 'inscription', id: INSCRIPTION, number: 7, satpoint: satpointOf(0), sat: null },
+    ] }), null],
+    ['a cat and an ord inscription with no sat number on two satpoints', oneCat({ assets: [
+      { kind: 'cat', id: CAT_A, number: 1, satpoint: satpointOf(0), sat: null },
+      { kind: 'inscription', id: INSCRIPTION, number: 7, satpoint: satpointOf(546), sat: null },
+    ] }), 'additional-inscriptions'],
     ['runes besides the cat', oneCat({ runeNames: ['UNCOMMON•GOODS'] }), 'runes'],
     ['no cat', oneCat({ assets: [] }), 'no-cat'],
     ['only an ord inscription, no cat', oneCat({ assets: [insc(INSCRIPTION, SAT)] }), 'no-cat'],
@@ -116,23 +132,41 @@ describe('inspectCatUtxoViaOrd', () => {
   const ordOutput = (over: Record<string, unknown> = {}) =>
     ({ indexed: true, inscriptions: [], runes: null, sat_ranges: cat21OrdOutputWithCatFixture.sat_ranges, ...over });
 
-  it('reads each cat from cat21-ord and each ord inscription from ord, with number and sat; runes from ord', async () => {
-    route(ordOutput({ inscriptions: [ordInscriptionFixture.id], runes: { 'UNCOMMON•GOODS': { amount: 1, divisibility: 0, symbol: '⧉' } } }));
-    await expect(inspectCatUtxoViaOrd(cat21OrdOutputWithCatFixture.outpoint, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD }))
+  // The ord inscription is the captured stock-ord answer, placed on the cat's
+  // output: its satpoint names that output, as ord reports an inscription that
+  // shares the cat's sat. Both captured answers carry `satpoint` as
+  // `<txid>:<vout>:<offset>`, the form compared here.
+  const OUT = cat21OrdOutputWithCatFixture.outpoint;
+  const onCatSat = { ...ordInscriptionFixture, satpoint: `${OUT}:0` };
+
+  it('reads each cat from cat21-ord and each ord inscription from ord, with number, satpoint and sat; runes from ord', async () => {
+    route(ordOutput({ inscriptions: [ordInscriptionFixture.id], runes: { 'UNCOMMON•GOODS': { amount: 1, divisibility: 0, symbol: '⧉' } } }), onCatSat);
+    await expect(inspectCatUtxoViaOrd(OUT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD }))
       .resolves.toEqual({
         indexed: true,
         assets: [
-          { kind: 'cat', id: cat21OrdCatInscriptionFixture.id, number: cat21OrdCatInscriptionFixture.number, sat: cat21OrdCatInscriptionFixture.sat },
-          { kind: 'inscription', id: ordInscriptionFixture.id, number: ordInscriptionFixture.number, sat: ordInscriptionFixture.sat },
+          { kind: 'cat', id: cat21OrdCatInscriptionFixture.id, number: cat21OrdCatInscriptionFixture.number, satpoint: cat21OrdCatInscriptionFixture.satpoint, sat: cat21OrdCatInscriptionFixture.sat },
+          { kind: 'inscription', id: ordInscriptionFixture.id, number: ordInscriptionFixture.number, satpoint: `${OUT}:0`, sat: ordInscriptionFixture.sat },
         ],
         runeNames: ['UNCOMMON•GOODS'],
       });
   });
 
-  it('an ord inscription whose sat ord does not give makes the read fail (unknown content)', async () => {
-    route(ordOutput({ inscriptions: [ordInscriptionFixture.id] }), { ...ordInscriptionFixture, sat: null });
-    await expect(inspectCatUtxoViaOrd(cat21OrdOutputWithCatFixture.outpoint, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD }))
-      .rejects.toThrow(`/inscription/${ordInscriptionFixture.id} has sat null`);
+  it('an ord running without --index-sats (no sat number) still places the inscription by satpoint, and it moves with the cat', async () => {
+    const { sat: _sat, ...withoutSat } = onCatSat;
+    route(ordOutput({ inscriptions: [ordInscriptionFixture.id] }), withoutSat);
+    const content = await inspectCatUtxoViaOrd(OUT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD });
+    expect(content.assets[1]).toEqual({ kind: 'inscription', id: ordInscriptionFixture.id, number: ordInscriptionFixture.number, satpoint: `${OUT}:0`, sat: null });
+    expect(catUtxoRefusal(content)).toBeNull();
+  });
+
+  it.each([
+    ['without a satpoint', { ...onCatSat, satpoint: null }],
+    ['with a satpoint on another output', ordInscriptionFixture],
+  ])('an ord inscription %s makes the read fail (unknown content)', async (_name, answer) => {
+    route(ordOutput({ inscriptions: [ordInscriptionFixture.id] }), answer);
+    await expect(inspectCatUtxoViaOrd(OUT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD }))
+      .rejects.toThrow(`/inscription/${ordInscriptionFixture.id} has satpoint`);
   });
 
   it('an ord that has not indexed the output reads as not indexed', async () => {
