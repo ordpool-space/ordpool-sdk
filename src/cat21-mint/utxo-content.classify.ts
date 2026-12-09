@@ -107,7 +107,7 @@ export function classifyUtxoContent(
  * null when ord supplied no ranges (an output it has not indexed).
  */
 export function firstSat(
-  ranges: ReadonlyArray<readonly [number, number]> | undefined,
+  ranges: ReadonlyArray<readonly [number, number]> | null | undefined,
 ): number | null {
   const first = ranges?.[0]?.[0];
   return typeof first === 'number' ? first : null;
@@ -121,7 +121,7 @@ export function firstSat(
  * read `rarityChecked` from `classifyUtxoContent`, not this null.
  */
 export function detectRareSat(
-  ranges: ReadonlyArray<readonly [number, number]> | undefined,
+  ranges: ReadonlyArray<readonly [number, number]> | null | undefined,
 ): { sat: string; block: number; rarity: SatRarity } | null {
   if (!ranges || ranges.length === 0 || ranges.length > RARE_SAT_MAX_RANGES) return null;
   const bigints = ranges.map(([start, end]) => [BigInt(start), BigInt(end)] as [bigint, bigint]);

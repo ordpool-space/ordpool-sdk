@@ -7,6 +7,7 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
 import { makeWatchOnlyProbe } from './make-watch-only-probe.js';
+import { cleanOutputFixture } from '../../cat21-mint/utxo-content.fixtures.js';
 
 const ESPLORA = 'https://api.ordpool.space';
 const ORD = 'https://ord.ordpool.space';
@@ -14,12 +15,10 @@ const CAT21ORD = 'https://ord.cat21.space';
 
 const CONFIG = { esploraApiUrl: ESPLORA, ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD };
 
-const CLEAN_OUTPUT = { inscriptions: [], runes: null, sat_ranges: [[1_000_000_000, 1_000_000_010]] };
-// cat21-ord's /output for a coin holding no cat. A caught-up cat21-ord runs
-// `--index-sats`, so it returns the same ranges the full ord does; EMPTY ranges
-// would signal a lagging index, which the classifier treats as unknown (and
-// excludes from funds), not clean.
-const NO_CATS = { cats: [], sat_ranges: [[1_000_000_000, 1_000_000_010]] };
+// The captured regtest answers for a clean coin (utxo-content.fixtures.ts):
+// stock ord's /output and cat21-ord's /output, both indexed and empty.
+const CLEAN_OUTPUT = cleanOutputFixture().ord;
+const NO_CATS = cleanOutputFixture().cat21Ord;
 
 /** Drive the whole probe with a per-URL handler. */
 function mockFetch(handler: (url: string) => { body: unknown; status?: number }) {

@@ -8,7 +8,10 @@ import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
 import { assetDetailOfClassification, classifyOutpoint } from './classify-outpoint.js';
 import { cat21OrdCatInscriptionFixture, cat21OrdOutputWithCatFixture } from '../../cat21-ord/cats-at-output.fixtures.js';
+import { cleanOutputFixture } from '../../cat21-mint/utxo-content.fixtures.js';
 
+/** The captured clean answers (utxo-content.fixtures.ts); each case overrides only the fields it is about. */
+const CLEAN = cleanOutputFixture();
 const ORD = 'https://ord.ordpool.space';
 const CAT21ORD = 'https://ord.cat21.space';
 const OUTPOINT = 'aa'.repeat(32) + ':0';
@@ -29,8 +32,8 @@ afterEach(() => { jest.restoreAllMocks(); });
 describe('classifyOutpoint', () => {
   it('is clean when neither ord reports any content (mid-block range, no assets)', async () => {
     routeFetch(
-      { inscriptions: [], runes: null, sat_ranges: [[1_000_000_000, 1_000_000_010]] },
-      { cats: [], sat_ranges: [[1_000_000_000, 1_000_000_010]] },
+      { ...CLEAN.ord, inscriptions: [], runes: null, sat_ranges: [[1_000_000_000, 1_000_000_010]] },
+      { ...CLEAN.cat21Ord, cats: [], sat_ranges: [[1_000_000_000, 1_000_000_010]] },
     );
 
     const c = await classifyOutpoint(OUTPOINT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD });
@@ -44,8 +47,8 @@ describe('classifyOutpoint', () => {
 
   it('is NOT clean when the full ord reports an inscription', async () => {
     routeFetch(
-      { inscriptions: ['bb'.repeat(32) + 'i0'], runes: null, sat_ranges: [[1_000_000_000, 1_000_000_010]] },
-      { cats: [], sat_ranges: [[1_000_000_000, 1_000_000_010]] },
+      { ...CLEAN.ord, inscriptions: ['bb'.repeat(32) + 'i0'], runes: null, sat_ranges: [[1_000_000_000, 1_000_000_010]] },
+      { ...CLEAN.cat21Ord, cats: [], sat_ranges: [[1_000_000_000, 1_000_000_010]] },
     );
 
     const c = await classifyOutpoint(OUTPOINT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD });
@@ -56,8 +59,8 @@ describe('classifyOutpoint', () => {
 
   it('is NOT clean when cat21-ord reports a cat, and reads catSat from cat21-ord ranges', async () => {
     routeFetch(
-      { inscriptions: [], runes: null, sat_ranges: [[1_000_000_000, 1_000_000_010]] },
-      { cats: ['cc'.repeat(32) + 'i0'], sat_ranges: [[596_964_966_600_565, 596_964_966_600_566]] },
+      { ...CLEAN.ord, inscriptions: [], runes: null, sat_ranges: [[1_000_000_000, 1_000_000_010]] },
+      { ...CLEAN.cat21Ord, cats: ['cc'.repeat(32) + 'i0'], sat_ranges: [[596_964_966_600_565, 596_964_966_600_566]] },
     );
 
     const c = await classifyOutpoint(OUTPOINT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD });
@@ -69,8 +72,8 @@ describe('classifyOutpoint', () => {
 
   it('is NOT clean when the range holds a rare sat (sat 0 = mythic)', async () => {
     routeFetch(
-      { inscriptions: [], runes: null, sat_ranges: [[0, 1]] },
-      { cats: [], sat_ranges: [[1_000_000_000, 1_000_000_010]] },
+      { ...CLEAN.ord, inscriptions: [], runes: null, sat_ranges: [[0, 1]] },
+      { ...CLEAN.cat21Ord, cats: [], sat_ranges: [[1_000_000_000, 1_000_000_010]] },
     );
 
     const c = await classifyOutpoint(OUTPOINT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD });
@@ -81,8 +84,8 @@ describe('classifyOutpoint', () => {
 
   it('is NOT clean when a rune is present', async () => {
     routeFetch(
-      { inscriptions: [], runes: { 'UNCOMMON•GOODS': { amount: '1' } }, sat_ranges: [[1_000_000_000, 1_000_000_010]] },
-      { cats: [], sat_ranges: [[1_000_000_000, 1_000_000_010]] },
+      { ...CLEAN.ord, inscriptions: [], runes: { 'UNCOMMON•GOODS': { amount: '1' } }, sat_ranges: [[1_000_000_000, 1_000_000_010]] },
+      { ...CLEAN.cat21Ord, cats: [], sat_ranges: [[1_000_000_000, 1_000_000_010]] },
     );
 
     const c = await classifyOutpoint(OUTPOINT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD });
@@ -93,8 +96,8 @@ describe('classifyOutpoint', () => {
 
   it('requests /output with Accept: application/json from both ords', async () => {
     const spy = routeFetch(
-      { inscriptions: [], runes: null, sat_ranges: [] },
-      { cats: [], sat_ranges: [[1_000_000_000, 1_000_000_010]] },
+      { ...CLEAN.ord, inscriptions: [], runes: null, sat_ranges: [] },
+      { ...CLEAN.cat21Ord, cats: [], sat_ranges: [[1_000_000_000, 1_000_000_010]] },
     );
 
     await classifyOutpoint(OUTPOINT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD });
@@ -120,7 +123,7 @@ describe('classifyOutpoint cat numbers', () => {
     const spy = jest.fn((url: string) => {
       if (url.startsWith(`${CAT21ORD}/inscription/`)) return new Response(JSON.stringify(inscription.body), { status: inscription.status });
       if (url.startsWith(CAT21ORD)) return new Response(JSON.stringify(cat21OrdOutputWithCatFixture), { status: 200 });
-      return new Response(JSON.stringify({ inscriptions: [], runes: null, sat_ranges: cat21OrdOutputWithCatFixture.sat_ranges }), { status: 200 });
+      return new Response(JSON.stringify({ ...CLEAN.ord, inscriptions: [], runes: null, sat_ranges: cat21OrdOutputWithCatFixture.sat_ranges }), { status: 200 });
     });
     (globalThis as unknown as { fetch: typeof fetch }).fetch = spy as unknown as typeof fetch;
     return spy;

@@ -104,7 +104,7 @@ export async function findRareSatsInOutputs<T extends { txid: string; vout: numb
 function rareSatOf(
   satRanges: OrdOutputResponse['sat_ranges'],
 ): SatPickerRow<unknown>['rareSat'] {
-  if (satRanges === undefined || satRanges.length === 0) return null;
+  if (satRanges == null || satRanges.length === 0) return null;
   // ord reports sat numbers as JSON numbers; the rarity walk is in bigint
   // because it does epoch arithmetic, the offset walk in number because that
   // is what the envelope's satpoint takes. Both are exact: the last sat ever

@@ -39,7 +39,8 @@ export interface OrdOutputResponse {
   indexed?: boolean;
   inscriptions?: string[];
   runes?: { [runeName: string]: unknown } | null;
-  sat_ranges?: ReadonlyArray<readonly [number, number]>;
+  /** `null` when ord has no UTXO entry for the output (not indexed yet, or spent). */
+  sat_ranges?: ReadonlyArray<readonly [number, number]> | null;
 }
 
 /**
@@ -68,7 +69,8 @@ export interface Cat21OrdOutputResponse {
    * on an output it hasn't indexed yet, so the scanner reads the cat's sat
    * from here first.
    */
-  sat_ranges?: ReadonlyArray<readonly [number, number]>;
+  /** `null` when ord has no UTXO entry for the output (not indexed yet, or spent). */
+  sat_ranges?: ReadonlyArray<readonly [number, number]> | null;
 }
 
 /**

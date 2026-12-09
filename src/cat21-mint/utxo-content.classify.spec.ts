@@ -8,6 +8,7 @@ import {
   OrdOutputResponse,
   RARE_SAT_MAX_RANGES,
 } from './utxo-content.types.js';
+import { cleanOutputFixture } from './utxo-content.fixtures.js';
 
 // Pins the content-safety classification the funding force-scan depends on:
 // a UTXO is `clean` (auto-spendable as fee funding) ONLY when it carries no
@@ -24,14 +25,16 @@ const BLOCK1_FIRST_SAT = 1 * EPOCH0_SUBSIDY;        // 5_000_000_000 — uncommo
 const BLOCK2016_FIRST_SAT = 2016 * EPOCH0_SUBSIDY;  // 10_080_000_000_000 — rare (difficulty adjustment)
 const BLOCK210000_FIRST_SAT = 210_000 * EPOCH0_SUBSIDY; // 1_050_000_000_000_000 — epic (halving)
 
+// The captured clean answers (utxo-content.fixtures.ts) with the sat range a
+// case derives its rarity from: common mid-block sats 2..6 of block 1 unless a
+// case overrides it.
 const ord = (over: Partial<OrdOutputResponse> = {}): OrdOutputResponse => ({
-  inscriptions: [],
-  runes: null,
+  ...cleanOutputFixture().ord,
   sat_ranges: [[BLOCK1_FIRST_SAT + 1, BLOCK1_FIRST_SAT + 6]], // common (mid-block sats 2..6 of block 1)
   ...over,
 });
 const cat21 = (over: Partial<Cat21OrdOutputResponse> = {}): Cat21OrdOutputResponse => ({
-  cats: [],
+  ...cleanOutputFixture().cat21Ord,
   sat_ranges: [[BLOCK1_FIRST_SAT + 1, BLOCK1_FIRST_SAT + 6]],
   ...over,
 });

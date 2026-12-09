@@ -1,6 +1,5 @@
 import { classifyUtxoContent } from './utxo-content.classify.js';
 import { UtxoContentScanner } from './utxo-content-scanner.service.js';
-import { cat21OrdCatInscriptionFixture } from '../cat21-ord/cats-at-output.fixtures.js';
 import {
   cat21LaggingOutputFixture,
   catOutputFixture,
@@ -99,9 +98,34 @@ describe('catOutputFixture carries the /inscription answer for its own cat', () 
     }
   });
 
-  it('keeps the captured /inscription shape and only sets id and number', () => {
+  it('keeps the captured /inscription shape and only sets id, number and satpoint', () => {
+    const captured = catOutputFixture().catInscription;
     const { catInscription } = catOutputFixture('e'.repeat(64) + 'i0', 7);
 
-    expect(catInscription).toEqual({ ...cat21OrdCatInscriptionFixture, id: 'e'.repeat(64) + 'i0', number: 7 });
+    expect(catInscription).toEqual({ ...captured, id: 'e'.repeat(64) + 'i0', number: 7, satpoint: `${'e'.repeat(64)}:0:0` });
+  });
+
+  // The captured cat: cat #155 on its mint output, as cat21-ord answered it.
+  it('defaults to the captured cat #155 with its own satpoint', () => {
+    const { cat21Ord, catInscription } = catOutputFixture();
+    expect(cat21Ord.cats).toEqual([catInscription.id]);
+    expect({ number: catInscription.number, satpoint: catInscription.satpoint })
+      .toEqual({ number: 155, satpoint: '4bcd30b75dc6ecf6145085afb359c48852e09542860a8aa886db0cf3c19cdea9:0:0' });
+  });
+});
+
+// The derived states differ from the captured clean coin in exactly the two
+// fields ord sets from its UTXO entry (`indexed`, `sat_ranges`).
+describe('derived states change only what ord changes for an unindexed output', () => {
+  const unindexed = <T extends object>(answer: T) => ({ ...answer, indexed: false, sat_ranges: null });
+
+  it('notIndexedOutputFixture is the clean capture, unindexed in both', () => {
+    const clean = cleanOutputFixture();
+    expect(notIndexedOutputFixture()).toEqual({ ord: unindexed(clean.ord), cat21Ord: unindexed(clean.cat21Ord) });
+  });
+
+  it('cat21LaggingOutputFixture keeps ord indexed and unindexes cat21-ord only', () => {
+    const clean = cleanOutputFixture();
+    expect(cat21LaggingOutputFixture()).toEqual({ ord: clean.ord, cat21Ord: unindexed(clean.cat21Ord) });
   });
 });

@@ -7,6 +7,7 @@ import { UtxoScanState } from './utxo-content.types.js';
 import { cat21OrdCatInscriptionFixture, cat21OrdOutputWithCatFixture } from '../cat21-ord/cats-at-output.fixtures.js';
 import { selectFunding } from '../cat21-core/select-funding.js';
 import { expertRequiredCause } from '../cat21-fee/funding-safety.js';
+import { cleanOutputFixture } from './utxo-content.fixtures.js';
 
 const originalFetch = globalThis.fetch;
 afterEach(() => {
@@ -216,11 +217,12 @@ describe('UtxoContentScanner cache: a failed scan is not a verdict', () => {
   /** Count real HTTP attempts; the cache is what decides whether one happens. */
   function countingFetch(fail: boolean): { calls: () => number } {
     let calls = 0;
-    globalThis.fetch = (async () => {
+    globalThis.fetch = (async (url: string) => {
       calls += 1;
       if (fail) throw new Error('ord unreachable');
-      // One body for both instances: ord reads inscriptions/runes, cat21-ord reads `cats`, which it always sends.
-      return { ok: true, status: 200, json: async () => ({ sat_ranges: [[100, 200]], inscriptions: [], runes: {}, cats: [] }) };
+      // The captured clean answers (utxo-content.fixtures.ts), each instance its own.
+      const clean = cleanOutputFixture();
+      return { ok: true, status: 200, json: async () => (String(url).startsWith(cat21OrdApiUrl) ? clean.cat21Ord : clean.ord) };
     }) as unknown as typeof globalThis.fetch;
     return { calls: () => calls };
   }
