@@ -8,6 +8,7 @@ import {
 } from '../wallet.service.helper.js';
 import { KnownOrdinalWalletType, WalletConnector, WalletInfo, WindowLike, XverseAddressResponse } from '../wallet.service.types.js';
 import { KnownOrdinalWallets } from '../known-ordinal-wallets.js';
+import { captureXverseFailure } from '../xverse-legacy-failure.js';
 
 
 /**
@@ -32,7 +33,9 @@ export const xverseConnector: WalletConnector = {
 
   connect(network: Network): Observable<WalletInfo> {
     return new Observable<WalletInfo>((observer) => {
+      const capture = captureXverseFailure();
       getAddress({
+        getProvider: capture.getProvider as Parameters<typeof getAddress>[0]['getProvider'],
         payload: {
           purposes: [AddressPurpose.Ordinals, AddressPurpose.Payment],
           message: 'Please share your address for receiving Ordinals and payments.',
@@ -55,7 +58,7 @@ export const xverseConnector: WalletConnector = {
           }
         },
         onCancel: () => {
-          observer.error(new Error('Request was cancelled'));
+          observer.error(capture.failure());
         },
       });
     });

@@ -3,6 +3,9 @@ import { describe, expect, it } from '@jest/globals';
 import { KnownOrdinalWallets } from '../known-ordinal-wallets.js';
 import { detectInstalledWallets, walletConnectors } from './index.js';
 
+/** A CAT-21 wallet provider as the extension injects it: the marker and the `request` entry point connect calls. */
+const CAT21_PROVIDER = { isCat21: true, request: async () => undefined };
+
 
 describe('walletConnectors registry', () => {
 
@@ -39,7 +42,7 @@ describe('detectInstalledWallets', () => {
   });
 
   it('returns all nine as installed when every extension is present', () => {
-    const win = { Cat21Provider: { isCat21: true }, XverseProviders: {}, LeatherProvider: {}, unisat: {}, wizz: {}, okxwallet: { bitcoin: {} }, phantom: { bitcoin: {} }, alby: {}, binancew3w: { bitcoin: {} } };
+    const win = { Cat21Provider: CAT21_PROVIDER, XverseProviders: {}, LeatherProvider: {}, unisat: {}, wizz: {}, okxwallet: { bitcoin: {} }, phantom: { bitcoin: {} }, alby: {}, binancew3w: { bitcoin: {} } };
     const { installedWallets, notInstalledWallets } = detectInstalledWallets(win);
     expect(installedWallets).toEqual([
       KnownOrdinalWallets.cat21wallet,
@@ -71,7 +74,7 @@ describe('detectInstalledWallets', () => {
   });
 
   it('keeps a stable detection order matching walletConnectors', () => {
-    const { installedWallets } = detectInstalledWallets({ unisat: {}, LeatherProvider: {}, XverseProviders: {}, wizz: {}, okxwallet: { bitcoin: {} }, phantom: { bitcoin: {} }, alby: {}, binancew3w: { bitcoin: {} }, Cat21Provider: { isCat21: true } });
+    const { installedWallets } = detectInstalledWallets({ unisat: {}, LeatherProvider: {}, XverseProviders: {}, wizz: {}, okxwallet: { bitcoin: {} }, phantom: { bitcoin: {} }, alby: {}, binancew3w: { bitcoin: {} }, Cat21Provider: CAT21_PROVIDER });
     expect(installedWallets.map(w => w.label)).toEqual([
       KnownOrdinalWallets.cat21wallet.label,
       KnownOrdinalWallets.xverse.label,
@@ -85,9 +88,9 @@ describe('detectInstalledWallets', () => {
     ]);
   });
 
-  it('detects Alby via the standard window.webln binding (used by other Lightning wallets too)', () => {
-    const { installedWallets } = detectInstalledWallets({ webln: {} });
-    expect(installedWallets).toEqual([KnownOrdinalWallets.alby]);
+  it('does not list Alby for window.webln alone: every Lightning wallet injects it, and connect calls window.alby', () => {
+    expect(detectInstalledWallets({ webln: {} }).installedWallets).toEqual([]);
+    expect(detectInstalledWallets({ alby: {}, webln: {} }).installedWallets).toEqual([KnownOrdinalWallets.alby]);
   });
 
   it('requires window.phantom.bitcoin (BTC sub-provider) — bare phantom without it is NOT considered installed', () => {
@@ -119,21 +122,31 @@ describe('detectInstalledWallets', () => {
     expect(noBtc).toEqual([]);
   });
 
-  it('accepts the legacy HiroWalletProvider global for Leather detection', () => {
-    // Older Leather/Hiro versions only expose `HiroWalletProvider`.
-    // We accept that as a fallback so existing users aren't stranded.
-    const { installedWallets } = detectInstalledWallets({ HiroWalletProvider: {} });
-    expect(installedWallets).toEqual([KnownOrdinalWallets.leather]);
+  it('does not list Leather for the pre-rebrand HiroWalletProvider alone: connect and sign call window.LeatherProvider', () => {
+    expect(detectInstalledWallets({ HiroWalletProvider: {} }).installedWallets).toEqual([]);
+    expect(detectInstalledWallets({ LeatherProvider: {}, HiroWalletProvider: {} }).installedWallets)
+      .toEqual([KnownOrdinalWallets.leather]);
+  });
+
+  it('does not list UniSat for Binance\'s window.unisat proxy (isBinance); Binance is listed by its own connector', () => {
+    expect(detectInstalledWallets({ unisat: { isBinance: true }, binancew3w: { bitcoin: {} } }).installedWallets)
+      .toEqual([KnownOrdinalWallets.binance]);
+    expect(detectInstalledWallets({ unisat: {} }).installedWallets).toEqual([KnownOrdinalWallets.unisat]);
   });
 
   it('detects CAT-21 wallet via window.Cat21Provider.isCat21', () => {
-    const { installedWallets } = detectInstalledWallets({ Cat21Provider: { isCat21: true } });
+    const { installedWallets } = detectInstalledWallets({ Cat21Provider: CAT21_PROVIDER });
     expect(installedWallets).toEqual([KnownOrdinalWallets.cat21wallet]);
   });
 
-  it('detects CAT-21 wallet via the WBIP004 btc_providers array (works when window.Cat21Provider was overwritten by another extension racing to inject)', () => {
-    const { installedWallets } = detectInstalledWallets({ btc_providers: [{ id: 'Cat21Provider', name: 'CAT-21 wallet' }] });
-    expect(installedWallets).toEqual([KnownOrdinalWallets.cat21wallet]);
+  // WBIP004: an entry's `id` is the provider's path on the window; the entry
+  // carries no provider of its own (fetched/wbip004.txt:74-78).
+  it('resolves a WBIP004 btc_providers entry through window[id], and lists nothing for an entry whose window[id] is not a CAT-21 provider', () => {
+    const entry = { id: 'Cat21Provider', name: 'CAT-21 wallet' };
+    expect(detectInstalledWallets({ btc_providers: [entry] }).installedWallets).toEqual([]);
+    expect(detectInstalledWallets({ btc_providers: [entry], Cat21Provider: { request: async () => undefined } }).installedWallets).toEqual([]);
+    expect(detectInstalledWallets({ btc_providers: [entry], Cat21Provider: CAT21_PROVIDER }).installedWallets)
+      .toEqual([KnownOrdinalWallets.cat21wallet]);
   });
 
   it('rejects window.Cat21Provider without isCat21 (an unrelated extension squatted the slot — without the marker we must not trust it)', () => {
@@ -147,7 +160,7 @@ describe('detectInstalledWallets', () => {
     // installed (politeness model). The backfilled LeatherProvider
     // carries isCat21:true; isLeatherInstalled filters those out so
     // we never surface CAT-21 wallet twice in the picker.
-    const provider = { isCat21: true, isLeather: true };
+    const provider = { ...CAT21_PROVIDER, isLeather: true };
     const { installedWallets } = detectInstalledWallets({
       Cat21Provider: provider,
       LeatherProvider: provider,
@@ -157,7 +170,7 @@ describe('detectInstalledWallets', () => {
 
   it('shows BOTH CAT-21 wallet and real Leather when both are co-installed (real Leather keeps its LeatherProvider slot per the politeness model)', () => {
     const { installedWallets } = detectInstalledWallets({
-      Cat21Provider: { isCat21: true, isLeather: true },
+      Cat21Provider: { ...CAT21_PROVIDER, isLeather: true },
       // Real Leather — no isCat21 marker.
       LeatherProvider: {},
     });

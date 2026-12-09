@@ -39,7 +39,7 @@ describe('isXverseInstalled / isLeatherInstalled / isUnisatInstalled', () => {
 
   it('returns true when the matching extension shim is present', () => {
     expect(isXverseInstalled({ XverseProviders: {} })).toBe(true);
-    expect(isLeatherInstalled({ HiroWalletProvider: {} })).toBe(true);
+    expect(isLeatherInstalled({ LeatherProvider: {} })).toBe(true);
     expect(isUnisatInstalled({ unisat: {} })).toBe(true);
   });
 

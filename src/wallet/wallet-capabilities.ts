@@ -269,11 +269,11 @@ export const WALLET_MATRIX: readonly WalletMatrixEntry[] = [
       },
       [WalletCapability.Cat21OfferCreate]: {
         support: CapabilitySupport.Unsupported,
-        caveat: "Alby can't sell a cat: it signs all or nothing, and a trade needs each side to sign only its own part.",
+        caveat: "Alby can't make an offer on a cat: it signs all or nothing, and a trade needs each side to sign only its own part.",
       },
       [WalletCapability.Cat21OfferAccept]: {
         support: CapabilitySupport.Unsupported,
-        caveat: "Alby can't buy a cat: it signs all or nothing, and a trade needs each side to sign only its own part.",
+        caveat: "Alby can't sell a cat: it signs all or nothing, and a trade needs each side to sign only its own part.",
       },
       [WalletCapability.Inscription]: { support: CapabilitySupport.Proven },
       [WalletCapability.InscriptionParentChild]: {
@@ -398,8 +398,10 @@ export function walletsForPlatform(platform: WalletPlatform): WalletMatrixEntry[
 const ACTION_PHRASE: Record<WalletCapability, string> = {
   [WalletCapability.Cat21Mint]: 'mint a cat',
   [WalletCapability.Cat21Transfer]: 'send a cat',
-  [WalletCapability.Cat21OfferCreate]: 'sell a cat',
-  [WalletCapability.Cat21OfferAccept]: 'buy a cat',
+  // Creating an offer is the BUYER's bid (ord `wallet offer create`);
+  // accepting it is the SELLER's sale (ord `wallet offer accept`).
+  [WalletCapability.Cat21OfferCreate]: 'make an offer on a cat',
+  [WalletCapability.Cat21OfferAccept]: 'sell a cat',
   [WalletCapability.Inscription]: 'inscribe',
   [WalletCapability.InscriptionParentChild]: 'add to a collection',
   [WalletCapability.SignMessage]: 'sign a message',

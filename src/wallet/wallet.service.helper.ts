@@ -54,8 +54,10 @@ export function isXverseInstalled(win: WindowLike | undefined): boolean {
 }
 
 export function isLeatherInstalled(win: WindowLike | undefined): boolean {
-  // `LeatherProvider` is the post-rebrand global; `HiroWalletProvider`
-  // is the pre-rebrand one. Some users still have older versions.
+  // Connect and sign call `window.LeatherProvider`, so that global is what
+  // detection asks for. The pre-rebrand `HiroWalletProvider` alone is not
+  // listed: a picker entry whose connect cannot reach a provider is worse
+  // than no entry.
   //
   // CAT-21 wallet — our own fork of Leather — politely fills the
   // `LeatherProvider` slot only when real Leather is NOT installed
@@ -65,7 +67,7 @@ export function isLeatherInstalled(win: WindowLike | undefined): boolean {
   // cat21wallet connector so the picker shows the right entry.
   const lp = win?.LeatherProvider as { isCat21?: boolean } | undefined;
   if (lp?.isCat21) return false;
-  return !!(lp ?? win?.HiroWalletProvider);
+  return !!lp;
 }
 
 /**
@@ -86,53 +88,57 @@ export function isLeatherInstalled(win: WindowLike | undefined): boolean {
  * for dApps that key off `isLeather` and is not our discovery path.
  */
 export function isCat21WalletInstalled(win: WindowLike | undefined): boolean {
-  const direct = win?.Cat21Provider as { isCat21?: boolean } | undefined;
-  if (direct?.isCat21) return true;
-  const list = win?.btc_providers as { id?: string }[] | undefined;
-  if (Array.isArray(list) && list.some(p => p?.id === 'Cat21Provider')) return true;
-  return false;
+  return findCat21WalletProvider(win) !== undefined;
 }
 
 /**
- * Resolve the active CAT-21 wallet provider object. Same discovery
- * path as `isCat21WalletInstalled`; returns `undefined` if no
- * provider with the `isCat21` marker is visible.
+ * Resolve the active CAT-21 wallet provider object, the one connect and the
+ * signer call. Detection is `findCat21WalletProvider(win) !== undefined`, so
+ * the picker lists the wallet exactly when connect can reach it.
  *
- * Used by `cat21walletConnector` / `cat21walletSigner` to find the
- * `.request(...)` entry point.
+ * WBIP004 (`btc_providers`): an entry's `id` is the provider's path on the
+ * window ("MyWalletProvider would be found under window.MyWalletProvider");
+ * the entry carries no provider object itself.
  */
 export function findCat21WalletProvider(win: WindowLike | undefined):
   | { isCat21: true; request: (method: string, params?: unknown) => Promise<unknown> }
   | undefined {
   type P = { isCat21?: boolean; request?: (m: string, p?: unknown) => Promise<unknown> };
+  const usable = (p: P | undefined) => p?.isCat21 === true && typeof p.request === 'function';
   const direct = win?.Cat21Provider as P | undefined;
-  if (direct?.isCat21 && typeof direct.request === 'function') return direct as never;
-  // WBIP004 entry shape: the provider object itself is the second
-  // element of the {id, name, provider} record (some wallets nest
-  // the provider). Walk safely.
-  const list = win?.btc_providers as Array<{ id?: string; provider?: P }> | undefined;
+  if (usable(direct)) return direct as never;
+  const list = win?.btc_providers as Array<{ id?: string }> | undefined;
   if (Array.isArray(list)) {
     const entry = list.find(p => p?.id === 'Cat21Provider');
-    if (entry?.provider?.isCat21 && typeof entry.provider.request === 'function') {
-      return entry.provider as never;
-    }
+    const viaId = entry?.id ? (win as Record<string, unknown>)[entry.id] as P | undefined : undefined;
+    if (usable(viaId)) return viaId as never;
   }
   return undefined;
 }
 
+/**
+ * Binance Web3 Wallet proxies `window.unisat` "but some of the APIs are
+ * different", and marks the proxy `isBinance` (Binance Wallet docs,
+ * `if (window.unisat && window.unisat.isBinance)`). That proxy is Binance,
+ * listed by its own connector, never as UniSat.
+ */
 export function isUnisatInstalled(win: WindowLike | undefined): boolean {
-  return !!win?.unisat;
+  const unisat = win?.unisat as { isBinance?: boolean } | undefined;
+  return !!unisat && unisat.isBinance !== true;
 }
 
 /**
- * Wizz exposes `window.wizz` AND the legacy `window.atom`
- * (formerly Atom Wallet). Detect either — both reference the same
- * provider via Proxy. Don't conflate with `window.atom` from
- * unrelated extensions because Wizz's binding sets the property
- * non-writable.
+ * Wizz exposes `window.wizz` AND the legacy `window.atom` (formerly Atom
+ * Wallet); Wizz's docs name `window.atom`. Both reference the same provider
+ * via Proxy. Detection, connect, signer and events all resolve it here, so
+ * the picker never lists a Wizz that connect cannot reach.
  */
+export function findWizzProvider<T>(win: WindowLike | undefined): T | undefined {
+  return (win?.wizz ?? win?.atom) as T | undefined;
+}
+
 export function isWizzInstalled(win: WindowLike | undefined): boolean {
-  return !!(win?.wizz ?? win?.atom);
+  return !!findWizzProvider(win);
 }
 
 /**
@@ -167,12 +173,12 @@ export function isPhantomInstalled(win: WindowLike | undefined): boolean {
 }
 
 /**
- * Alby exposes a top-level `window.alby` provider (Lightning + Nostr
- * focus). Also injects `window.webln` per the WebLN standard.
- * Detect either.
+ * Alby exposes a top-level `window.alby` provider, which connect calls.
+ * `window.webln` is the WebLN standard every Lightning wallet injects, so it
+ * says nothing about Alby being installed.
  */
 export function isAlbyInstalled(win: WindowLike | undefined): boolean {
-  return !!(win?.alby ?? win?.webln);
+  return !!win?.alby;
 }
 
 /**

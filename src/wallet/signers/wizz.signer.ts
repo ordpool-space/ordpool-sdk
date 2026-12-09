@@ -1,4 +1,5 @@
-import { KnownOrdinalWalletType, WalletSigner } from '../wallet.service.types.js';
+import { KnownOrdinalWalletType, WalletSigner, WindowLike } from '../wallet.service.types.js';
+import { findWizzProvider } from '../wallet.service.helper.js';
 import { retryFastRejectionOnce } from './fast-rejection-retry.js';
 import { makeUnisatFamilySigner, UnisatFamilyRpc } from './unisat-family-signer.helper.js';
 import { unsupportedSignMessage } from './unsupported-sign-message.js';
@@ -14,7 +15,7 @@ import { unsupportedSignMessage } from './unsupported-sign-message.js';
  *
  * Wizz also injects itself as `window.atom` (legacy Atom namespace) for
  * backwards compatibility; both bindings reference the same provider via
- * Proxy. Prefer `window.wizz`.
+ * Proxy. `findWizzProvider` resolves it, as detection does.
  *
  * A refusal that arrives faster than a person can react is sent once more
  * (`retryFastRejectionOnce`): Wizz can close its own approval window for the
@@ -25,7 +26,8 @@ import { unsupportedSignMessage } from './unsupported-sign-message.js';
 export const wizzSigner: WalletSigner = makeUnisatFamilySigner({
   walletType: KnownOrdinalWalletType.wizz,
   getProvider: () => {
-    const wizz = (window as unknown as { wizz: UnisatFamilyRpc }).wizz;
+    const wizz = findWizzProvider<UnisatFamilyRpc>(window as unknown as WindowLike);
+    if (!wizz) throw new Error('Wizz provider not present (window.wizz / window.atom undefined)');
     return {
       signPsbt: (psbtHex, options) =>
         retryFastRejectionOnce(() => wizz.signPsbt(psbtHex, options), { walletName: 'wizz.signer' }),

@@ -317,6 +317,16 @@ describe('user-facing copy in the matrix', () => {
 });
 
 describe('walletActionNotice', () => {
+  // Offer create is the buyer's bid, offer accept the seller's sale (ord
+  // `wallet offer create` / `wallet offer accept`, HQ CLAUDE.md ord parity).
+  it('names offer create as the buyer side and offer accept as the seller side', () => {
+    const accept = walletActionNotice(KnownOrdinalWalletType.alby, WalletCapability.Cat21OfferAccept);
+    expect(accept?.actionPhrase).toBe('sell a cat');
+    expect(accept?.reason).toBe(
+      "Alby can't sell a cat: it signs all or nothing, and a trade needs each side to sign only its own part.",
+    );
+  });
+
   it('says nothing when the wallet can just do it', () => {
     expect(walletActionNotice(KnownOrdinalWalletType.xverse, WalletCapability.Cat21OfferCreate)).toBeNull();
   });
@@ -326,8 +336,8 @@ describe('walletActionNotice', () => {
 
     expect(notice?.kind).toBe('blocked');
     expect(notice?.message).toBe(
-      "Alby can't sell a cat: it signs all or nothing, and a trade needs each side to sign only its own part."
-      + ' Connect CAT-21 wallet, Xverse, Leather, UniSat, Wizz, OKX or Watch-only (xpub) to sell a cat.',
+      "Alby can't make an offer on a cat: it signs all or nothing, and a trade needs each side to sign only its own part."
+      + ' Connect CAT-21 wallet, Xverse, Leather, UniSat, Wizz, OKX or Watch-only (xpub) to make an offer on a cat.',
     );
   });
 
@@ -362,12 +372,12 @@ describe('walletActionNotice', () => {
     const notice = walletActionNotice(KnownOrdinalWalletType.alby, WalletCapability.Cat21OfferCreate);
 
     expect(notice?.reason).toBe(
-      "Alby can't sell a cat: it signs all or nothing, and a trade needs each side to sign only its own part.",
+      "Alby can't make an offer on a cat: it signs all or nothing, and a trade needs each side to sign only its own part.",
     );
     expect(notice?.alternatives).toEqual([
       'CAT-21 wallet', 'Xverse', 'Leather', 'UniSat', 'Wizz', 'OKX', 'Watch-only (xpub)',
     ]);
-    expect(notice?.actionPhrase).toBe('sell a cat');
+    expect(notice?.actionPhrase).toBe('make an offer on a cat');
     // The prose form stays available and stays consistent with the parts.
     expect(notice?.message).toBe(`${notice?.reason} Connect ${notice?.alternatives.slice(0, -1).join(', ')}`
       + ` or ${notice?.alternatives.at(-1)} to ${notice?.actionPhrase}.`);

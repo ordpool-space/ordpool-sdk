@@ -127,6 +127,28 @@ describe('xverseSigner.signSingleFundingInput', () => {
     await expect(lastValueFrom(result$)).rejects.toThrow('Request was cancelled');
   });
 
+  it('a provider error swallowed by sats-connect reaches the caller with its own text (getProvider wraps the provider)', async () => {
+    (window as unknown as Record<string, unknown>).XverseProviders = {
+      BitcoinProvider: { signTransaction: async () => { throw new Error('Wallet is locked'); } },
+    };
+    // sats-connect 4.2.1's own shape: call the provider from getProvider, catch, onCancel().
+    signTransactionMock.mockImplementation((async (args: SignTransactionOptions) => {
+      const provider = await args.getProvider!() as { signTransaction(t: string): Promise<unknown> };
+      try { await provider.signTransaction('token'); } catch { args.onCancel(); }
+    }) as never);
+    try {
+      const result$ = xverseSigner.signSingleFundingInput({
+        psbtBytes: new Uint8Array(8),
+        paymentAddress: 'bc1qpayment',
+        network: Network.Mainnet,
+        broadcast: () => of('unused'),
+      });
+      await expect(lastValueFrom(result$)).rejects.toThrow('Wallet is locked');
+    } finally {
+      delete (window as unknown as Record<string, unknown>).XverseProviders;
+    }
+  });
+
   it('when broadcastSignedPsbt errors (e.g. mempool rejected), the adapter propagates the error', async () => {
     signTransactionMock.mockImplementation(((args: SignTransactionOptions) => {
       args.onFinish({ psbtBase64: 'cHNidP8B' } as SignTransactionResponse);

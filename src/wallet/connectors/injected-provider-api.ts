@@ -19,3 +19,17 @@ export interface UnisatFamilyProviderApi extends InjectedProviderEvents {
   getAccounts(): Promise<string[]>;
   getPublicKey(): Promise<string>;
 }
+
+/**
+ * The first account of a UniSat-family `getAccounts()` answer. UniSat answers
+ * `[]` without a permission (`controller.ts:47-54`), OKX without a selected
+ * account; a connect must fail then instead of building a `WalletInfo` with
+ * undefined addresses.
+ */
+export function firstAccountOrThrow(accounts: readonly string[] | undefined, walletLabel: string): string {
+  const [address] = accounts ?? [];
+  if (!address) {
+    throw new Error(`${walletLabel} returned no accounts (wallet locked or request declined)`);
+  }
+  return address;
+}

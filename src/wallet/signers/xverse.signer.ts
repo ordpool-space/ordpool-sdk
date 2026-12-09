@@ -1,4 +1,5 @@
 import { base64, hex } from '@scure/base';
+import { captureXverseFailure } from '../xverse-legacy-failure.js';
 import * as btc from '@scure/btc-signer';
 import { defer, from, Observable, map, switchMap } from 'rxjs';
 import { MessageSigningProtocols, request, signTransaction } from 'sats-connect';
@@ -48,7 +49,9 @@ function callXverseSignTransaction(
 ): Observable<string> {
   const psbtBase64 = base64.encode(psbtBytes);
   return new Observable<string>((observer) => {
+    const capture = captureXverseFailure();
     signTransaction({
+      getProvider: capture.getProvider as Parameters<typeof signTransaction>[0]['getProvider'],
       payload: {
         network: { type: network },
         message,
@@ -65,7 +68,7 @@ function callXverseSignTransaction(
         observer.next(signed);
         observer.complete();
       },
-      onCancel: () => observer.error(new Error('Request was cancelled')),
+      onCancel: () => observer.error(capture.failure()),
     });
   });
 }

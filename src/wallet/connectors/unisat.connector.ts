@@ -8,7 +8,7 @@ import {
 } from '../wallet.service.helper.js';
 import { KnownOrdinalWalletType, WalletConnector, WalletInfo, WindowLike } from '../wallet.service.types.js';
 import { KnownOrdinalWallets } from '../known-ordinal-wallets.js';
-import { UnisatFamilyProviderApi } from './injected-provider-api.js';
+import { firstAccountOrThrow, UnisatFamilyProviderApi } from './injected-provider-api.js';
 
 
 // as seen here: https://github.com/unisat-wallet/unisat-web3-demo/blob/1109c79b07517ef4abe069c0c80b2d2118915e19/src/App.tsx#L18
@@ -17,7 +17,7 @@ async function getBasicUnisatInfo(): Promise<{ address: string; publicKey: strin
   await unisat.requestAccounts();
 
   // gets the address of the current account (which is only one, so it's weird that this is an array)
-  const [address] = await unisat.getAccounts();
+  const address = firstAccountOrThrow(await unisat.getAccounts(), 'UniSat');
   const publicKey = await unisat.getPublicKey();
 
   return { address, publicKey };

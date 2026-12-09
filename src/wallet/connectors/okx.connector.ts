@@ -1,5 +1,6 @@
 import { from, map, Observable } from 'rxjs';
 
+import { firstAccountOrThrow } from './injected-provider-api.js';
 import { Network } from '../../network.js';
 import { toRegtestWalletInfo } from '../network-address-shim.js';
 import {
@@ -21,7 +22,7 @@ interface OkxBtcApi {
 async function getBasicOkxInfo(): Promise<{ address: string; publicKey: string }> {
   const okxBtc = (window as unknown as { okxwallet: { bitcoin: OkxBtcApi } }).okxwallet.bitcoin;
   await okxBtc.requestAccounts();
-  const [address] = await okxBtc.getAccounts();
+  const address = firstAccountOrThrow(await okxBtc.getAccounts(), 'OKX');
   const publicKey = await okxBtc.getPublicKey();
   return { address, publicKey };
 }

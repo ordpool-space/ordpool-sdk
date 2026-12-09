@@ -3,18 +3,20 @@ import { from, map, Observable } from 'rxjs';
 import { Network } from '../../network.js';
 import { toRegtestWalletInfo } from '../network-address-shim.js';
 import {
+  findWizzProvider,
   isWizzInstalled,
   wizzBasicInfoToWalletInfo,
 } from '../wallet.service.helper.js';
 import { KnownOrdinalWalletType, WalletConnector, WalletInfo, WindowLike } from '../wallet.service.types.js';
 import { KnownOrdinalWallets } from '../known-ordinal-wallets.js';
-import { UnisatFamilyProviderApi } from './injected-provider-api.js';
+import { firstAccountOrThrow, UnisatFamilyProviderApi } from './injected-provider-api.js';
 
 
 async function getBasicWizzInfo(): Promise<{ address: string; publicKey: string }> {
-  const wizz = (window as unknown as { wizz: UnisatFamilyProviderApi }).wizz;
+  const wizz = findWizzProvider<UnisatFamilyProviderApi>(window as unknown as WindowLike);
+  if (!wizz) throw new Error('Wizz provider not present (window.wizz / window.atom undefined)');
   await wizz.requestAccounts();
-  const [address] = await wizz.getAccounts();
+  const address = firstAccountOrThrow(await wizz.getAccounts(), 'Wizz');
   const publicKey = await wizz.getPublicKey();
   return { address, publicKey };
 }
@@ -47,7 +49,7 @@ export const wizzConnector: WalletConnector = {
   },
 
   onAccountChange(handler: () => void): () => void {
-    const wizz = (window as unknown as { wizz?: UnisatFamilyProviderApi }).wizz;
+    const wizz = findWizzProvider<UnisatFamilyProviderApi>(window as unknown as WindowLike);
     if (!wizz?.on || !wizz.removeListener) return () => undefined;
     wizz.on('accountsChanged', handler);
     wizz.on('networkChanged', handler);
