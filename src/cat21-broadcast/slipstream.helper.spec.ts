@@ -1,10 +1,15 @@
-// Pins the (currently DORMANT — see slipstream.helper.ts header) Marathon
-// Slipstream contract. Kept green so reviving the helper means flipping a
-// caller flag, not rebuilding the contract from scratch.
+// Pins the Marathon Slipstream submit contract (see the slipstream.helper.ts
+// header for its sources). Response bodies come from slipstream.fixtures.ts.
 
 import { describe, expect, it, jest } from '@jest/globals';
 
 import {
+  SLIPSTREAM_FIXTURE_TXID,
+  SLIPSTREAM_SUBMIT_REJECTED_400,
+  SLIPSTREAM_SUBMIT_SUCCESS,
+} from './slipstream.fixtures.js';
+import {
+  SLIPSTREAM_BODY_CLIENT_CODE_FIELD,
   SLIPSTREAM_BODY_TX_FIELD,
   SLIPSTREAM_DEFAULT_BASE_URL,
   SLIPSTREAM_SUBMIT_PATH,
@@ -30,13 +35,13 @@ function fakeResponse(body: unknown, init: { status?: number } = {}): Response {
 describe('submitToSlipstream', () => {
 
   it('POSTs to the verified Slipstream endpoint with tx_hex wrapped', async () => {
-    const fetchSpy = jest.fn<typeof fetch>().mockResolvedValue(fakeResponse({ txid: 'abc' }));
+    const fetchSpy = jest.fn<typeof fetch>().mockResolvedValue(fakeResponse(SLIPSTREAM_SUBMIT_SUCCESS));
     await submitToSlipstream('deadbeef', { fetchImpl: fetchSpy });
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const [url, init] = fetchSpy.mock.calls[0];
-    // Endpoint verified by curl on 2026-06-15 against the live host. See
-    // slipstream.helper.ts JSDoc for the proof.
+    // Endpoint from the OpenAPI spec and the portal bundle, see the
+    // slipstream.helper.ts header.
     expect(url).toBe(`${SLIPSTREAM_DEFAULT_BASE_URL}${SLIPSTREAM_SUBMIT_PATH}`);
     expect(url).toBe('https://slipstream.mara.com/api/transactions');
     expect(init?.method).toBe('POST');
@@ -45,28 +50,46 @@ describe('submitToSlipstream', () => {
     expect(SLIPSTREAM_BODY_TX_FIELD).toBe('tx_hex');
   });
 
-  it('attaches a Bearer Authorization header when a bearerToken is supplied', async () => {
-    const fetchSpy = jest.fn<typeof fetch>().mockResolvedValue(fakeResponse({ txid: 'abc' }));
-    await submitToSlipstream('deadbeef', { fetchImpl: fetchSpy, bearerToken: 'tok-xyz' });
-    const headers = fetchSpy.mock.calls[0][1]?.headers as Record<string, string>;
-    expect(headers['Authorization']).toBe('Bearer tok-xyz');
+  it('sends client_code in the body when a clientCode is supplied', async () => {
+    const fetchSpy = jest.fn<typeof fetch>().mockResolvedValue(fakeResponse(SLIPSTREAM_SUBMIT_SUCCESS));
+    await submitToSlipstream('deadbeef', { fetchImpl: fetchSpy, clientCode: 'code-xyz' });
+    const init = fetchSpy.mock.calls[0][1];
+    expect(JSON.parse(init?.body as string)).toEqual({ tx_hex: 'deadbeef', client_code: 'code-xyz' });
+    expect(SLIPSTREAM_BODY_CLIENT_CODE_FIELD).toBe('client_code');
   });
 
-  it('omits the Authorization header when no bearerToken is provided', async () => {
-    const fetchSpy = jest.fn<typeof fetch>().mockResolvedValue(fakeResponse({ txid: 'abc' }));
+  it('sends no Authorization header, with or without a clientCode', async () => {
+    const fetchSpy = jest.fn<typeof fetch>().mockResolvedValue(fakeResponse(SLIPSTREAM_SUBMIT_SUCCESS));
     await submitToSlipstream('deadbeef', { fetchImpl: fetchSpy });
-    const headers = fetchSpy.mock.calls[0][1]?.headers as Record<string, string>;
-    expect(headers['Authorization']).toBeUndefined();
+    await submitToSlipstream('deadbeef', { fetchImpl: fetchSpy, clientCode: 'code-xyz' });
+    for (const call of fetchSpy.mock.calls) {
+      const headers = call[1]?.headers as Record<string, string>;
+      expect(Object.keys(headers)).toEqual(['Content-Type']);
+    }
   });
 
-  it('returns the parsed { txid } body on success', async () => {
-    const fetchSpy = jest.fn<typeof fetch>().mockResolvedValue(fakeResponse({ txid: 'abc123' }));
+  it('omits client_code from the body when no clientCode is supplied', async () => {
+    const fetchSpy = jest.fn<typeof fetch>().mockResolvedValue(fakeResponse(SLIPSTREAM_SUBMIT_SUCCESS));
+    await submitToSlipstream('deadbeef', { fetchImpl: fetchSpy, clientCode: '' });
+    expect(JSON.parse(fetchSpy.mock.calls[0][1]?.body as string)).toEqual({ tx_hex: 'deadbeef' });
+  });
+
+  it('returns the txid from the success envelope\'s message', async () => {
+    const fetchSpy = jest.fn<typeof fetch>().mockResolvedValue(fakeResponse(SLIPSTREAM_SUBMIT_SUCCESS));
     const result = await submitToSlipstream('deadbeef', { fetchImpl: fetchSpy });
-    expect(result).toEqual({ txid: 'abc123' });
+    expect(result).toEqual({ txid: 'abababababababababababababababababababababababababababababababab' });
+  });
+
+  it('lowercases an upper-case txid in the success message', async () => {
+    const fetchSpy = jest
+      .fn<typeof fetch>()
+      .mockResolvedValue(fakeResponse({ status: 'success', message: SLIPSTREAM_FIXTURE_TXID.toUpperCase() }));
+    const result = await submitToSlipstream('deadbeef', { fetchImpl: fetchSpy });
+    expect(result.txid).toBe(SLIPSTREAM_FIXTURE_TXID);
   });
 
   it('respects an overridden baseUrl (self-hosted miner relay)', async () => {
-    const fetchSpy = jest.fn<typeof fetch>().mockResolvedValue(fakeResponse({ txid: 'abc' }));
+    const fetchSpy = jest.fn<typeof fetch>().mockResolvedValue(fakeResponse(SLIPSTREAM_SUBMIT_SUCCESS));
     await submitToSlipstream('deadbeef', {
       fetchImpl: fetchSpy,
       baseUrl: 'https://miner.example.com',
@@ -75,7 +98,7 @@ describe('submitToSlipstream', () => {
   });
 
   it('forwards an AbortSignal to fetch so callers can cancel', async () => {
-    const fetchSpy = jest.fn<typeof fetch>().mockResolvedValue(fakeResponse({ txid: 'abc' }));
+    const fetchSpy = jest.fn<typeof fetch>().mockResolvedValue(fakeResponse(SLIPSTREAM_SUBMIT_SUCCESS));
     const controller = new AbortController();
     await submitToSlipstream('deadbeef', {
       fetchImpl: fetchSpy,
@@ -84,17 +107,21 @@ describe('submitToSlipstream', () => {
     expect(fetchSpy.mock.calls[0][1]?.signal).toBe(controller.signal);
   });
 
-  it('throws on non-2xx with the HTTP status + parsed error message in the message', async () => {
-    // Slipstream's documented error envelope: { status: "error", message: string }.
-    // Verified by curl probe: POST with bad field name returns
-    // {"status":"error","message":"Invalid JSON payload"}.
+  it('throws on non-2xx with the HTTP status + the envelope message', async () => {
     const fetchSpy = jest
       .fn<typeof fetch>()
-      .mockResolvedValue(
-        fakeResponse({ status: 'error', message: 'Invalid JSON payload' }, { status: 400 })
-      );
+      .mockResolvedValue(fakeResponse(SLIPSTREAM_SUBMIT_REJECTED_400, { status: 400 }));
+    await expect(submitToSlipstream('0100', { fetchImpl: fetchSpy })).rejects.toThrow(
+      'Slipstream rejected submission with HTTP 400: Failed to deserialize transaction'
+    );
+  });
+
+  it('throws on a 2xx whose status is "error"', async () => {
+    const fetchSpy = jest
+      .fn<typeof fetch>()
+      .mockResolvedValue(fakeResponse({ status: 'error', message: 'fee rate below floor' }));
     await expect(submitToSlipstream('deadbeef', { fetchImpl: fetchSpy })).rejects.toThrow(
-      /HTTP 400.*Invalid JSON payload/
+      'Slipstream rejected submission (status "error"): fee rate below floor'
     );
   });
 
@@ -107,17 +134,19 @@ describe('submitToSlipstream', () => {
     );
   });
 
-  it('throws when the response body is missing a txid field', async () => {
-    const fetchSpy = jest.fn<typeof fetch>().mockResolvedValue(fakeResponse({ accepted: true }));
+  it('throws on a 2xx without the status/message envelope', async () => {
+    const fetchSpy = jest.fn<typeof fetch>().mockResolvedValue(fakeResponse({ txid: SLIPSTREAM_FIXTURE_TXID }));
     await expect(submitToSlipstream('deadbeef', { fetchImpl: fetchSpy })).rejects.toThrow(
-      /missing required "txid"/
+      /HTTP 200 without a status\/message envelope/
     );
   });
 
-  it('throws when the txid field is not a non-empty string', async () => {
-    const fetchSpy = jest.fn<typeof fetch>().mockResolvedValue(fakeResponse({ txid: '' }));
+  it('throws on a success whose message is not a 64-hex txid', async () => {
+    const fetchSpy = jest
+      .fn<typeof fetch>()
+      .mockResolvedValue(fakeResponse({ status: 'success', message: 'queued' }));
     await expect(submitToSlipstream('deadbeef', { fetchImpl: fetchSpy })).rejects.toThrow(
-      /missing required "txid"/
+      'Slipstream reported success without a txid in "message": queued'
     );
   });
 

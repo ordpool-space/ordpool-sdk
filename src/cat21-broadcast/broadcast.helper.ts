@@ -13,10 +13,9 @@ import { submitToSlipstream } from './slipstream.helper.js';
 export const STANDARD_TX_WEIGHT_LIMIT = 400_000;
 
 /**
- * Broadcast channel. `'slipstream'` is currently DORMANT — see
- * `slipstream.helper.ts`. No SDK consumer routes there today (every
- * CAT-21 flow we ship is ~150 vB and standard); the branch is kept
- * for future oversize-tx use cases.
+ * Broadcast channel. `'slipstream'` carries only oversize txs (see
+ * `slipstream.helper.ts`); every CAT-21 flow we ship is a few hundred vB
+ * and standard, so it takes `'mempool'`.
  */
 export type Cat21BroadcastChannel = 'mempool' | 'slipstream';
 
@@ -42,12 +41,11 @@ export interface Cat21BroadcastOptions {
   /** Slipstream base URL override. */
   slipstreamBaseUrl?: string;
   /**
-   * Slipstream bearer token. Slipstream authorises the broadcast with
-   * `Authorization: Bearer <token>` (see `slipstream.helper.ts`); a
-   * slipstream submit without it is auth-rejected. Required whenever a
-   * broadcast actually routes to the slipstream channel.
+   * Optional Slipstream client code, forwarded as `client_code`. It lowers
+   * the fee floor for that client and is not authentication (see
+   * `slipstream.helper.ts`). Omitted means the public floor applies.
    */
-  slipstreamBearerToken?: string;
+  slipstreamClientCode?: string;
   /** Allows tests + node-only environments to inject a fetch impl. */
   fetchImpl?: typeof fetch;
 }
@@ -58,22 +56,14 @@ export interface Cat21BroadcastResult {
 }
 
 /**
- * # DORMANT — currently unused by any SDK consumer.
+ * Picks the channel: `'slipstream'` above `STANDARD_TX_WEIGHT_LIMIT` or
+ * when forced, `'mempool'` otherwise. cat21-wallet's cat21_* broadcasts go
+ * through `broadcastCat21`; their txs are standard-weight, so the
+ * Slipstream branch fires only for an oversize tx (large witness bundled
+ * with a cat, future protocol experiments).
  *
- * Zero callers anywhere in the SDK or in cat21.space / ordpool. Every
- * cat-touching tx we ship (mint, transfer, buy-offer, accept-offer) is
- * ~150–250 vB and standard, so the dispatcher's only non-mempool branch
- * — `weight > STANDARD_TX_WEIGHT_LIMIT` → Slipstream — never fires.
- * `forceChannel: 'slipstream'` likewise has no caller. Slipstream itself
- * is DORMANT (see `slipstream.helper.ts`).
- *
- * Kept (not deleted) because the dispatcher is the natural shape for the
- * day a use case surfaces (large witness bundled with a cat, future
- * protocol experiments). Reviving this is cheaper than rebuilding it.
- *
- * **Before re-enabling**: re-verify the Slipstream contract per
- * `slipstream.helper.ts`, and confirm the mempool callback the consumer
- * supplies still resolves the right way (electrs POST `/tx`).
+ * Before relying on the Slipstream branch, re-verify its contract per
+ * `slipstream.helper.ts`.
  *
  * Decision-only entry point — deterministic given the input + options,
  * no side effects.
@@ -101,12 +91,8 @@ export function decideBroadcastChannel(
 }
 
 /**
- * # DORMANT — currently unused by any SDK consumer.
- *
  * The thin wrapper over `decideBroadcastChannel` + the mempool/Slipstream
- * branches. Every shipping cat-flow calls its broadcast callback
- * (electrs `POST /tx` via the ordpool backend) directly. See the dormancy
- * note on `decideBroadcastChannel`.
+ * branches. cat21-wallet calls it for its cat21_* broadcasts.
  *
  * The `broadcastViaMempool` callback is supplied by the consumer so the
  * SDK stays decoupled from any specific Esplora endpoint. The endpoint
@@ -129,7 +115,7 @@ export async function broadcastCat21(
   if (decision.channel === 'slipstream') {
     const res = await submitToSlipstream(input.hex, {
       baseUrl: options.slipstreamBaseUrl,
-      bearerToken: options.slipstreamBearerToken,
+      clientCode: options.slipstreamClientCode,
       signal: options.signal,
       fetchImpl: options.fetchImpl,
     });

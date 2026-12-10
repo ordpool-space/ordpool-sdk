@@ -1,21 +1,14 @@
 /**
- * # DORMANT — currently unused by any SDK consumer.
+ * # Reached only by oversize transactions
  *
- * Plain CAT-21 mints / transfers / offers are ~150 vB and standard, so
- * `decideBroadcastChannel` never routes here unless the caller passes
- * `forceChannel: 'slipstream'` or a tx exceeds `MAX_STANDARD_TX_WEIGHT
- * = 400 000`. Neither happens in any flow shipping today.
+ * `broadcastCat21` routes here when a tx exceeds `MAX_STANDARD_TX_WEIGHT
+ * = 400 000` or the caller passes `forceChannel: 'slipstream'`. cat21-wallet
+ * sends every cat21_* broadcast through `broadcastCat21`, but plain CAT-21
+ * mints, transfers and offers are a few hundred vB and standard, so the
+ * wallet's flows stay on the mempool channel.
  *
- * Kept (not deleted) because the dispatcher pattern + the verified
- * Marathon contract are non-trivial to re-derive — when a use case
- * surfaces (oversize witness data bundled with cats, atomicals-like
- * payloads, future protocol experiments), reviving this helper is
- * cheaper than rebuilding it.
- *
- * **Before re-enabling**, re-verify the Marathon API contract with
- * curl probes (see the "verified" block below — the contract drifted
- * once already, both URL path and body field were wrong in an earlier
- * iteration). Bump the verification date in the docstring.
+ * **Before relying on it**, re-verify the contract below against the live
+ * OpenAPI spec and a curl probe, and bump the verification date.
  *
  * # Background
  *
@@ -29,41 +22,31 @@
  * (rare) can pass an override. There is no testnet endpoint; Slipstream is
  * mainnet-only.
  *
- * # API contract — verified 2026-06-15
+ * # API contract, verified 2026-12-10
  *
- * Endpoint:        POST https://slipstream.mara.com/api/transactions
- * Body:            `{ "tx_hex": "<hex-encoded-raw-tx>" }`
- * Auth:            Client code required (`Authorization: Bearer <token>`,
- *                  per the frontend bundle). Without a client code the
- *                  endpoint accepts the call up through deserialisation
- *                  but rejects the actual broadcast. Contact
- *                  foundation@mara.com to provision.
+ * Source: the published OpenAPI spec `https://slipstream.mara.com/docs/openapi.json`
+ * ("Slipstream Beta API" 0.1.0-beta, schemas `TxSubmitRequest` and
+ * `TxSubmitResponse`), the portal's own submit call in its bundle
+ * `assets/index-Bed0AVib.js` (`LG = async t => (await Oe.post(rl, t)).data`
+ * with `rl = "https://slipstream.mara.com/api/transactions"`, no
+ * `Authorization` header), and a curl probe with an undecodable hex.
  *
- * Source of truth: derived by reading the Slipstream operator UI bundle
- * at `https://slipstream.mara.com/assets/index-T1J5o0ND.js`, which
- * defines `sx = "https://slipstream.mara.com"`,
- * `Pn = \`${sx}/api/\``, `Sl = \`${Pn}transactions\`` and the submit
- * function `(e) => Te.post(Sl, e).data`. Verified by curl probe on
- * 2026-06-15 17:07-08 UTC:
- *
- *     curl -X POST https://slipstream.mara.com/api/transactions \
- *          -H 'Content-Type: application/json' -d '{}'
- *     → 400 {"status":"error","message":"Invalid JSON payload"}
+ * Endpoint:  POST https://slipstream.mara.com/api/transactions
+ * Body:      `{ "tx_hex": "<raw tx hex>", "client_code"?: "<code>" }`
+ * Auth:      none. The spec declares no security scheme. `client_code` is
+ *            optional and "used to apply a reduced fee rate threshold";
+ *            MARA issues it via foundation@mara.com.
+ * Success:   `{ "status": "success", "message": "<txid>" }`
+ * Error:     `{ "status": "error", "message": "<reason>" }`, HTTP 400 for a
+ *            rejected tx. The schema allows `status: "error"` on any
+ *            response, so a 2xx is not success by itself.
+ * Fee floor: the higher of 2x the current mempool priority rate or
+ *            2 sat/vB (spec description, `/api/system`
+ *            `slipstream_fee_rate_floor`). Below it the submit is refused.
  *
  *     curl -X POST https://slipstream.mara.com/api/transactions \
  *          -H 'Content-Type: application/json' -d '{"tx_hex":"0100"}'
- *     → 400 {"status":"error","message":"Failed to deserialize transaction"}
- *
- *     curl -X POST https://slipstream.mara.com/api/transactions \
- *          -H 'Content-Type: application/json' -d '{"raw_transaction":"0100"}'
- *     → 400 {"status":"error","message":"Invalid JSON payload"}  // wrong field
- *
- *     curl https://slipstream.mara.com/api/v1/transactions
- *     → 404 Cannot POST /api/v1/transactions                     // wrong path
- *
- * Error response envelope: `{ status: "error", message: string }`.
- * Success response: `{ txid: string }` (frontend reads `(await Te.post
- * (Sl, e)).data.txid`).
+ *     -> 400 {"status":"error","message":"Failed to deserialize transaction"}
  */
 export const SLIPSTREAM_DEFAULT_BASE_URL = 'https://slipstream.mara.com';
 
@@ -73,27 +56,34 @@ export const SLIPSTREAM_SUBMIT_PATH = '/api/transactions';
 /** JSON body field name carrying the raw tx hex. */
 export const SLIPSTREAM_BODY_TX_FIELD = 'tx_hex';
 
-/** Shape of the Slipstream submit success response. */
+/** JSON body field name carrying the optional client (discount) code. */
+export const SLIPSTREAM_BODY_CLIENT_CODE_FIELD = 'client_code';
+
+/** What `submitToSlipstream` returns: the txid Slipstream accepted. */
 export interface SlipstreamSubmitResponse {
   txid: string;
 }
 
-/** Shape of Slipstream's error envelope. */
-interface SlipstreamErrorBody {
-  status: 'error';
+/**
+ * Slipstream's response envelope (`TxSubmitResponse`), for success and
+ * error alike: `message` carries the txid on success, the reason otherwise.
+ */
+interface SlipstreamEnvelope {
+  status: string;
   message: string;
 }
+
+const TXID_HEX = /^[0-9a-f]{64}$/i;
 
 export interface SubmitToSlipstreamOptions {
   /** Override base URL, e.g. for a self-hosted miner relay. */
   baseUrl?: string;
   /**
-   * Bearer token issued by Marathon. Required for the broadcast to
-   * actually fire — without it, the endpoint will accept the JSON +
-   * deserialise the tx but the submission is rejected at the
-   * authorisation gate. Contact foundation@mara.com to provision.
+   * Optional Slipstream client code (`client_code`). It lowers the fee
+   * floor for that client; it is not authentication. Omitted means the
+   * public floor applies.
    */
-  bearerToken?: string;
+  clientCode?: string;
   signal?: AbortSignal;
   /**
    * `fetch` impl. Defaults to the global `fetch`. Allows tests + Node
@@ -103,13 +93,13 @@ export interface SubmitToSlipstreamOptions {
 }
 
 /**
- * Submit a single raw transaction (hex) to Slipstream. Returns the txid the
- * miner relay accepted, which is also the txid the network will see.
+ * Submit a single raw transaction (hex) to Slipstream. Returns the txid
+ * Slipstream accepted, which is also the txid the network will see.
  *
- * Throws on non-2xx OR on a response body without a `txid` string. The
- * caller is expected to either fall back to standard mempool broadcast OR
- * surface the error — never to retry blindly, since Slipstream submissions
- * can be expensive and may double-broadcast if the caller is not careful.
+ * Throws on a non-2xx, on `status` other than `"success"`, and on a success
+ * whose `message` is not a 64-hex txid. The caller either falls back to the
+ * standard mempool broadcast or surfaces the error, never retries blindly:
+ * a resend of an accepted tx is a double submission.
  *
  * Uses `fetch + AbortController` (no axios per SDK convention).
  */
@@ -124,45 +114,49 @@ export async function submitToSlipstream(
   const url = `${options.baseUrl ?? SLIPSTREAM_DEFAULT_BASE_URL}${SLIPSTREAM_SUBMIT_PATH}`;
   const fetchFn = options.fetchImpl ?? fetch;
 
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (options.bearerToken) {
-    headers.Authorization = `Bearer ${options.bearerToken}`;
+  const body: Record<string, string> = { [SLIPSTREAM_BODY_TX_FIELD]: rawTxHex };
+  if (options.clientCode) {
+    body[SLIPSTREAM_BODY_CLIENT_CODE_FIELD] = options.clientCode;
   }
 
   const res = await fetchFn(url, {
     method: 'POST',
-    headers,
-    body: JSON.stringify({ [SLIPSTREAM_BODY_TX_FIELD]: rawTxHex }),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
     signal: options.signal,
   });
 
+  const text = await safeReadText(res);
+  let envelope: SlipstreamEnvelope | null = null;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (isSlipstreamEnvelope(parsed)) envelope = parsed;
+  } catch {
+    // not JSON, handled below
+  }
+
   if (!res.ok) {
-    const text = await safeReadText(res);
-    // Slipstream's documented error envelope is `{status:"error",message:string}`.
-    // We surface the message if present, fall back to raw body.
-    let detail = text || '(empty body)';
-    try {
-      const parsed = JSON.parse(text) as Partial<SlipstreamErrorBody>;
-      if (parsed && typeof parsed.message === 'string') detail = parsed.message;
-    } catch {
-      // not JSON — keep raw text
-    }
+    const detail = envelope?.message ?? (text || '(empty body)');
     throw new Error(`Slipstream rejected submission with HTTP ${res.status}: ${detail}`);
   }
-
-  const body: unknown = await res.json();
-  if (!isSlipstreamSubmitResponse(body)) {
-    throw new Error('Slipstream response body missing required "txid" string field');
+  if (!envelope) {
+    throw new Error(`Slipstream answered HTTP ${res.status} without a status/message envelope: ${text || '(empty body)'}`);
   }
-  return body;
+  if (envelope.status !== 'success') {
+    throw new Error(`Slipstream rejected submission (status "${envelope.status}"): ${envelope.message}`);
+  }
+  if (!TXID_HEX.test(envelope.message)) {
+    throw new Error(`Slipstream reported success without a txid in "message": ${envelope.message}`);
+  }
+  return { txid: envelope.message.toLowerCase() };
 }
 
-function isSlipstreamSubmitResponse(body: unknown): body is SlipstreamSubmitResponse {
+function isSlipstreamEnvelope(body: unknown): body is SlipstreamEnvelope {
   return (
     typeof body === 'object' &&
     body !== null &&
-    typeof (body as { txid?: unknown }).txid === 'string' &&
-    (body as { txid: string }).txid.length > 0
+    typeof (body as { status?: unknown }).status === 'string' &&
+    typeof (body as { message?: unknown }).message === 'string'
   );
 }
 

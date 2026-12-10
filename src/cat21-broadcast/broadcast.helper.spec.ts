@@ -5,6 +5,7 @@ import {
   broadcastCat21,
   decideBroadcastChannel,
 } from './broadcast.helper.js';
+import { SLIPSTREAM_FIXTURE_TXID, SLIPSTREAM_SUBMIT_SUCCESS } from './slipstream.fixtures.js';
 
 function fakeResponse(body: unknown, init: { status?: number } = {}): Response {
   const status = init.status ?? 200;
@@ -73,7 +74,7 @@ describe('broadcastCat21', () => {
     const mempool = jest.fn<(hex: string) => Promise<string>>();
     const fetchSpy = jest
       .fn<typeof fetch>()
-      .mockResolvedValue(fakeResponse({ txid: 'slipstream-txid' }));
+      .mockResolvedValue(fakeResponse(SLIPSTREAM_SUBMIT_SUCCESS));
 
     const result = await broadcastCat21(
       { hex: 'cafebabe', weight: STANDARD_TX_WEIGHT_LIMIT + 1 },
@@ -83,30 +84,29 @@ describe('broadcastCat21', () => {
 
     expect(mempool).not.toHaveBeenCalled();
     expect(fetchSpy).toHaveBeenCalledTimes(1);
-    expect(result).toEqual({ txid: 'slipstream-txid', channel: 'slipstream' });
+    expect(result).toEqual({ txid: SLIPSTREAM_FIXTURE_TXID, channel: 'slipstream' });
   });
 
-  it('forwards the slipstream bearer token as an Authorization header', async () => {
+  it('forwards the slipstream client code as client_code in the body', async () => {
     const fetchSpy = jest
       .fn<typeof fetch>()
-      .mockResolvedValue(fakeResponse({ txid: 'slipstream-txid' }));
+      .mockResolvedValue(fakeResponse(SLIPSTREAM_SUBMIT_SUCCESS));
 
     await broadcastCat21(
       { hex: 'cafebabe', weight: STANDARD_TX_WEIGHT_LIMIT + 1 },
       jest.fn<(hex: string) => Promise<string>>(),
-      { fetchImpl: fetchSpy, slipstreamBearerToken: 'secret-token' }
+      { fetchImpl: fetchSpy, slipstreamClientCode: 'code-xyz' }
     );
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const init = fetchSpy.mock.calls[0][1] as RequestInit;
-    const headers = init.headers as Record<string, string>;
-    expect(headers.Authorization).toBe('Bearer secret-token');
+    expect(JSON.parse(init.body as string)).toEqual({ tx_hex: 'cafebabe', client_code: 'code-xyz' });
   });
 
   it('forwards the AbortSignal to slipstream', async () => {
     const fetchSpy = jest
       .fn<typeof fetch>()
-      .mockResolvedValue(fakeResponse({ txid: 'slipstream-txid' }));
+      .mockResolvedValue(fakeResponse(SLIPSTREAM_SUBMIT_SUCCESS));
     const controller = new AbortController();
 
     await broadcastCat21(
@@ -121,7 +121,7 @@ describe('broadcastCat21', () => {
   it('respects slipstreamBaseUrl override', async () => {
     const fetchSpy = jest
       .fn<typeof fetch>()
-      .mockResolvedValue(fakeResponse({ txid: 'slipstream-txid' }));
+      .mockResolvedValue(fakeResponse(SLIPSTREAM_SUBMIT_SUCCESS));
 
     await broadcastCat21(
       { hex: 'cafebabe', weight: STANDARD_TX_WEIGHT_LIMIT + 1 },
@@ -129,9 +129,6 @@ describe('broadcastCat21', () => {
       { fetchImpl: fetchSpy, slipstreamBaseUrl: 'https://miner.example.com' }
     );
 
-    // Slipstream path was migrated from /api/v1/transactions to /api/transactions
-    // (which is the real endpoint, verified by curl against the live host
-    // on 2026-06-15 — see slipstream.helper.ts JSDoc for proof).
     expect(fetchSpy.mock.calls[0][0]).toBe('https://miner.example.com/api/transactions');
   });
 
@@ -155,7 +152,7 @@ describe('broadcastCat21', () => {
   it('honours forceChannel: slipstream even for tiny txs', async () => {
     const fetchSpy = jest
       .fn<typeof fetch>()
-      .mockResolvedValue(fakeResponse({ txid: 'slipstream-txid' }));
+      .mockResolvedValue(fakeResponse(SLIPSTREAM_SUBMIT_SUCCESS));
     const mempool = jest.fn<(hex: string) => Promise<string>>();
 
     const result = await broadcastCat21(
