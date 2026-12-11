@@ -285,11 +285,12 @@ export const CORE_POLICY_MAPPING: readonly MappingRow[] = [
   },
   {
     id: 'RBF-03',
-    source: 'PaysMoreThanConflicts: refuse when replacement_feerate <= original_feerate, rbf.cpp:133-157, checked before rules 3 and 4 (validation.cpp:1106 before :1134)',
-    code: 'minReplacementFeeSats (cat21-fee/replacement-fee.ts:48-54), checkReplacementFee rate check first (:77-79)',
-    variants: 'RBF bump',
+    source: 'PaysMoreThanConflicts: refuse when replacement_feerate <= original_feerate of each DIRECT conflict, its own fee and vsize, descendants not counted, rbf.cpp:133-157; checked before rules 3 and 4 (validation.cpp:1106 before :1134); ImprovesFeerateDiagram takes its place only for package RBF, validation.cpp:1232-1233',
+    code: 'minReplacementFeeSats rate floor from originalFeeSats only (cat21-fee/replacement-fee.ts:63), checkReplacementFee rate check first (:94-96)',
+    variants: 'RBF bump, with and without descendants',
     status: 'match',
     tests: [
+      { file: 'src/cat21-fee/replacement-fee.spec.ts', title: 'the rate rule ignores the descendants: rate floor 1051 with or without them' },
       { file: 'src/cat21-fee/replacement-fee.spec.ts', title: 'the same fee rate is refused by the rate rule even when the fee is higher' },
       { file: 'src/cat21-fee/replacement-fee.spec.ts', title: 'the minimum passes every rule across sizes and fees' },
     ],
@@ -297,22 +298,24 @@ export const CORE_POLICY_MAPPING: readonly MappingRow[] = [
   {
     id: 'RBF-04',
     source: 'Rule 3: refuse when replacement_fees < original_fees, rbf.cpp:165-171; original_fees sums every conflict, validation.cpp:1130-1132',
-    code: 'replacement-fee.ts:50,80-82; scope note :16-22 says a summed fee makes the rate rule stricter than Core',
+    code: 'ReplacementFeeArgs.descendantFeeSats (replacement-fee.ts:45), conflictingFeesSats = originalFeeSats + descendantFeeSats (:68-70), minimum :61, check :97-99',
     variants: 'RBF bump, with and without descendants',
     status: 'match',
     tests: [
       { file: 'src/cat21-fee/replacement-fee.spec.ts', title: 'a smaller replacement at a higher rate but a lower fee is refused by rule 3' },
+      { file: 'src/cat21-fee/replacement-fee.spec.ts', title: 'a fee above the original rate but below original plus descendants breaks rule 3' },
     ],
   },
   {
     id: 'RBF-05',
     source: 'Rule 4: refuse when additional_fees < incremental_relay_feerate.GetFee(vsize), rbf.cpp:173-182; DEFAULT_INCREMENTAL_RELAY_FEE{100}, policy.h:44',
-    code: 'BITCOIN_INCREMENTAL_RELAY_FEE_SAT_PER_KVB = 100 (replacement-fee.ts:26), rounded up (:29-31), check :83-85',
-    variants: 'RBF bump',
+    code: 'BITCOIN_INCREMENTAL_RELAY_FEE_SAT_PER_KVB = 100 (replacement-fee.ts:29), rounded up (:32-34), additional fee over conflictingFeesSats, check :100-102',
+    variants: 'RBF bump, with and without descendants',
     status: 'match',
     tests: [
       { file: 'src/cat21-fee/replacement-fee.spec.ts', title: '5.01 sat/vB over 200 vB (1002 sats) after 1000 sats is refused, naming rule 4 and the minimum' },
       { file: 'src/cat21-fee/replacement-fee.spec.ts', title: 'one sat under the minimum is refused, the minimum passes' },
+      { file: 'src/cat21-fee/replacement-fee.spec.ts', title: 'one sat under the minimum breaks rule 4, the minimum passes' },
     ],
   },
   {

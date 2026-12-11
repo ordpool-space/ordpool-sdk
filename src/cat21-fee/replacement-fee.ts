@@ -13,13 +13,16 @@
  *     exact fraction (`FeePerVSize`), so the comparison is
  *     `newFee * oldVsize > oldFee * newVsize` in integers.
  *
- * Scope: one transaction replacing one other, with no descendants of the
- * original in the mempool. With descendants, Core's rule 3 and 4 compare
- * against the fees of ALL conflicts (`validation.cpp:1130-1132`), while the
- * rate rule compares only the direct conflict's own fee and vsize
- * (`rbf.cpp:148`). This function feeds `originalFeeSats` into both, so
- * passing the summed fee meets rule 3 and 4 and makes the rate check
- * stricter than Core's: the answer can then over-pay, never under-pay.
+ * Scope: one transaction replacing one other (`ReplacementChecks`, the
+ * single-transaction path). Its descendants in the mempool are evicted with
+ * it, and Core treats them differently per rule:
+ *   - rule 3 and 4 compare against the fees of ALL conflicts, the original
+ *     and every descendant (`validation.cpp:1130-1134`);
+ *   - the rate rule compares only the direct conflict's own fee and vsize
+ *     (`rbf.cpp:148`, called at `validation.cpp:1106`).
+ * So the original's own fee and its descendants' fees are two arguments.
+ * The feerate-diagram check (`ImprovesFeerateDiagram`) replaces the rate rule
+ * only for package RBF (`validation.cpp:1232-1233`), which this does not model.
  */
 
 /** Core's default incremental relay fee, in sat per 1000 vB (v30.2, `src/policy/policy.h`). */
@@ -31,8 +34,15 @@ function incrementalRelayFeeSats(vsize: number): number {
 }
 
 export interface ReplacementFeeArgs {
-  /** The fee the transaction being replaced pays, in sats. */
+  /** The fee the transaction being replaced pays itself, in sats, without its descendants. */
   originalFeeSats: number;
+  /**
+   * The summed fees of the original's descendants in the mempool, in sats,
+   * which the replacement evicts with it; 0 when there are none. Required:
+   * leaving it out on a transaction with descendants would price rule 3 and 4
+   * below what Core asks, and the bump would be refused.
+   */
+  descendantFeeSats: number;
   /** The vsize of the transaction being replaced. */
   originalVsize: number;
   /** The vsize of the replacement. */
@@ -41,21 +51,27 @@ export interface ReplacementFeeArgs {
 
 /**
  * The smallest fee in whole sats Core accepts for the replacement: the
- * larger of rule 3 + 4 (original fee plus the incremental relay fee for the
- * replacement's vsize, rounded up) and the smallest fee whose rate is
- * strictly above the original's.
+ * larger of rule 3 + 4 (the fees of every conflict, original and
+ * descendants, plus the incremental relay fee for the replacement's vsize,
+ * rounded up) and the smallest fee whose rate is strictly above the
+ * original's own rate.
  */
 export function minReplacementFeeSats(args: ReplacementFeeArgs): number {
   const { originalFeeSats, originalVsize, replacementVsize } = args;
-  const paysForRelay = originalFeeSats + incrementalRelayFeeSats(replacementVsize);
+  const paysForRelay = conflictingFeesSats(args) + incrementalRelayFeeSats(replacementVsize);
   // Smallest F with F * originalVsize > originalFeeSats * replacementVsize.
   const higherRate = Math.floor((originalFeeSats * replacementVsize) / originalVsize) + 1;
   return Math.max(paysForRelay, higherRate);
 }
 
+/** Rule 3 and 4's `m_conflicting_fees`: the original's fee plus its descendants' (`validation.cpp:1130-1132`). */
+function conflictingFeesSats(args: ReplacementFeeArgs): number {
+  return args.originalFeeSats + args.descendantFeeSats;
+}
+
 /** Why Core refuses a replacement fee, named after the rule in `src/policy/rbf.cpp`. */
 export type ReplacementFeeRejectReason =
-  /** Rule 3: less fee than the transaction it replaces. */
+  /** Rule 3: less fee than the transactions it replaces (the original and its descendants). */
   | 'fee-below-original'
   /** Rule 4: the additional fee does not pay the incremental relay fee for the new vsize. */
   | 'fee-increase-below-incremental-relay'
@@ -74,13 +90,14 @@ export type ReplacementFeeCheck =
 export function checkReplacementFee(args: ReplacementFeeArgs & { replacementFeeSats: number }): ReplacementFeeCheck {
   const { originalFeeSats, originalVsize, replacementVsize, replacementFeeSats } = args;
   const minimumFeeSats = minReplacementFeeSats(args);
+  const conflictingFees = conflictingFeesSats(args);
   if (replacementFeeSats * originalVsize <= originalFeeSats * replacementVsize) {
     return { ok: false, reason: 'feerate-not-above-original', minimumFeeSats };
   }
-  if (replacementFeeSats < originalFeeSats) {
+  if (replacementFeeSats < conflictingFees) {
     return { ok: false, reason: 'fee-below-original', minimumFeeSats };
   }
-  if (replacementFeeSats - originalFeeSats < incrementalRelayFeeSats(replacementVsize)) {
+  if (replacementFeeSats - conflictingFees < incrementalRelayFeeSats(replacementVsize)) {
     return { ok: false, reason: 'fee-increase-below-incremental-relay', minimumFeeSats };
   }
   return { ok: true };
