@@ -1,4 +1,4 @@
-import { BROADCAST_NOT_SENT_LEAD } from './broadcast-response.js';
+import { BROADCAST_NOT_SENT_LEAD, BROADCAST_OUTCOME_UNKNOWN_LEAD } from './broadcast-response.js';
 
 /**
  * Why a cat-touching transaction did not go out, said in one plain sentence
@@ -40,6 +40,7 @@ export type TxFailureCode =
   | 'wallet-declined'
   | 'network-unreachable'
   | 'broadcast-busy'
+  | 'broadcast-outcome-unknown'
   | 'unknown'
   | 'coins-unavailable'
   | 'pricing-failed'
@@ -74,6 +75,7 @@ const MESSAGES: Record<TxFailureCode, string> = {
     'The network could not be reached, so the transaction may not have been sent. Check your connection and your wallet history, then try again.',
   'broadcast-busy':
     `${BROADCAST_NOT_SENT_LEAD} Try again shortly.`,
+  'broadcast-outcome-unknown': BROADCAST_OUTCOME_UNKNOWN_LEAD,
   'unknown':
     'Something went wrong and the transaction was not sent. Try again, and report it if it keeps happening.',
   'coins-unavailable':
@@ -91,6 +93,7 @@ const MESSAGES: Record<TxFailureCode, string> = {
 /** Substrings per code, checked in this order; the first match wins. */
 const PATTERNS: ReadonlyArray<[TxFailureCode, ReadonlyArray<string>]> = [
   ['broadcast-busy', [BROADCAST_NOT_SENT_LEAD.toLowerCase()]],
+  ['broadcast-outcome-unknown', [BROADCAST_OUTCOME_UNKNOWN_LEAD.toLowerCase()]],
   ['replacement-fee-too-low', ['insufficient fee', 'too many potential replacements']],
   ['fee-below-relay-minimum', ['min relay fee not met', 'mempool min fee not met', 'mempool full']],
   ['inputs-missing-or-spent', [

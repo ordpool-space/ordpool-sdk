@@ -6,10 +6,15 @@
  * The ordpool backend's electrs proxy (`backend/src/electrs-proxy-middleware.ts`)
  * answers `503` with `Retry-After: <s>` and the body `busy, retry shortly`
  * when the broadcast class has no free slot, before anything is forwarded:
- * the node never saw the transaction and sending it again is safe. Any other
- * `503` (one passed through from electrs, an edge error page) comes after or
- * outside that point, so whether the node saw the transaction is unknown and
- * it stays a plain error.
+ * the node never saw the transaction and sending it again is safe.
+ *
+ * A `4xx` is a refusal (electrs answers a rejected transaction with `400` and
+ * the node's reason; an edge refuses before the origin): nothing went out.
+ * Every other failed answer (a `5xx` passed through from electrs or an edge
+ * error page, a `2xx` without a txid) may come after the node took the
+ * transaction. A person who simply tries again rebuilds it, coin selection may
+ * pick other coins, and a second mint or transfer goes out; so that answer
+ * says the transaction may have been sent and to check first.
  */
 
 /** The body the backend sends with its no-free-slot `503`. */
@@ -45,6 +50,27 @@ export class BroadcastNotSentError extends Error {
   }
 }
 
+/**
+ * The first two sentences of every `BroadcastOutcomeUnknownError`.
+ * `describeTxFailure` reads them as `broadcast-outcome-unknown`.
+ */
+export const BROADCAST_OUTCOME_UNKNOWN_LEAD = 'The transaction may have been sent. Check your wallet activity before you try again.';
+
+/**
+ * The answer does not show whether the node took the transaction. Sending it
+ * again without checking can put a second transaction on the network.
+ */
+export class BroadcastOutcomeUnknownError extends Error {
+  /** The raw answer: `broadcast HTTP <status>: <body>` or `... without a txid: <body>`. */
+  readonly detail: string;
+
+  constructor(detail: string) {
+    super(`${BROADCAST_OUTCOME_UNKNOWN_LEAD} (${detail})`);
+    this.name = 'BroadcastOutcomeUnknownError';
+    this.detail = detail;
+  }
+}
+
 /** `Retry-After` as delta-seconds; an HTTP-date or anything else is `null`. */
 function retryAfterSecondsOf(header: string | null): number | null {
   const value = header?.trim() ?? '';
@@ -55,22 +81,25 @@ function retryAfterSecondsOf(header: string | null): number | null {
  * The txid of a successful `POST /tx` answer.
  *
  * - 2xx with a 64-hex body: that txid (trimmed).
- * - The backend's busy `503`: throws `BroadcastNotSentError`.
- * - Anything else, including a 2xx whose body is not a txid (a single-page
- *   app answering an unknown route with 200): throws an `Error` naming the
- *   status and the body. The node's reject reason is in that body, so
- *   `describeTxFailure` still reads it.
+ * - The backend's busy `503`: throws `BroadcastNotSentError` (not sent).
+ * - A `4xx`: throws an `Error` naming the status and the body (not sent). The
+ *   node's reject reason is in that body, so `describeTxFailure` reads it.
+ * - Anything else, including a 2xx whose body is not a txid (a single-page app
+ *   answering an unknown route with 200): throws `BroadcastOutcomeUnknownError`.
  */
 export async function txidFromBroadcastResponse(response: Response): Promise<string> {
   const body = (await response.text()).trim();
   if (response.status === 503 && body === BROADCAST_BUSY_BODY) {
     throw new BroadcastNotSentError(retryAfterSecondsOf(response.headers.get('Retry-After')));
   }
-  if (!response.ok) {
+  if (response.status >= 400 && response.status < 500) {
     throw new Error(`broadcast HTTP ${response.status}: ${body || '(empty body)'}`);
   }
+  if (!response.ok) {
+    throw new BroadcastOutcomeUnknownError(`broadcast HTTP ${response.status}: ${body.slice(0, 200) || '(empty body)'}`);
+  }
   if (!TXID.test(body)) {
-    throw new Error(`broadcast HTTP ${response.status} without a txid: ${body.slice(0, 200) || '(empty body)'}`);
+    throw new BroadcastOutcomeUnknownError(`broadcast HTTP ${response.status} without a txid: ${body.slice(0, 200) || '(empty body)'}`);
   }
   return body;
 }

@@ -3,6 +3,7 @@ import { describe, expect, it } from '@jest/globals';
 import {
   BROADCAST_BUSY_BODY,
   BroadcastNotSentError,
+  BroadcastOutcomeUnknownError,
   txidFromBroadcastResponse,
 } from './broadcast-response.js';
 import { describeTxFailure, sendFailure } from './tx-failure-message.js';
@@ -62,29 +63,53 @@ describe('txidFromBroadcastResponse', () => {
     });
   });
 
-  it('keeps a 503 with any other body a plain error, because the node may have seen the transaction', async () => {
+  it('reads a 503 with any other body as maybe sent, because it may come after the node took the transaction', async () => {
     const err = await rejection(new Response('electrs unavailable', { status: 503, headers: { 'Retry-After': '10' } }));
-    expect(err).not.toBeInstanceOf(BroadcastNotSentError);
-    expect((err as Error).message).toBe('broadcast HTTP 503: electrs unavailable');
+    expect(err).toBeInstanceOf(BroadcastOutcomeUnknownError);
+    expect({ message: (err as Error).message, detail: (err as BroadcastOutcomeUnknownError).detail, name: (err as Error).name }).toEqual({
+      message: 'The transaction may have been sent. Check your wallet activity before you try again. (broadcast HTTP 503: electrs unavailable)',
+      detail: 'broadcast HTTP 503: electrs unavailable',
+      name: 'BroadcastOutcomeUnknownError',
+    });
   });
 
-  it('keeps the busy body on another status a plain error', async () => {
-    const err = await rejection(new Response(BROADCAST_BUSY_BODY, { status: 502 }));
-    expect(err).not.toBeInstanceOf(BroadcastNotSentError);
-    expect((err as Error).message).toBe('broadcast HTTP 502: busy, retry shortly');
+  it.each([
+    ['the busy body on 502', BROADCAST_BUSY_BODY, 502, 'broadcast HTTP 502: busy, retry shortly'],
+    ['an empty 500', '', 500, 'broadcast HTTP 500: (empty body)'],
+    ['an edge 504 page', '<html>gateway timeout</html>', 504, 'broadcast HTTP 504: <html>gateway timeout</html>'],
+  ])('reads %s as maybe sent', async (_label, body, status, detail) => {
+    const err = await rejection(new Response(body, { status }));
+    expect(err).toBeInstanceOf(BroadcastOutcomeUnknownError);
+    expect((err as BroadcastOutcomeUnknownError).detail).toBe(detail);
   });
 
-  it('names the status and the node\'s reject reason of a 400, so describeTxFailure still reads it', async () => {
+  it('cuts a long 5xx body to 200 characters', async () => {
+    const err = (await rejection(new Response('y'.repeat(500), { status: 502 }))) as BroadcastOutcomeUnknownError;
+    expect(err.detail).toBe(`broadcast HTTP 502: ${'y'.repeat(200)}`);
+  });
+
+  it('names the status and the node\'s reject reason of a 400 as a plain error, so describeTxFailure still reads it', async () => {
     const reason = 'sendrawtransaction RPC error: {"code":-26,"message":"min relay fee not met, 100 < 141"}';
     const err = (await rejection(new Response(reason, { status: 400 }))) as Error;
-    expect({ message: err.message, code: describeTxFailure(err.message).code }).toEqual({
+    expect({
+      outcomeUnknown: err instanceof BroadcastOutcomeUnknownError,
+      notSent: err instanceof BroadcastNotSentError,
+      message: err.message,
+      code: describeTxFailure(err.message).code,
+    }).toEqual({
+      outcomeUnknown: false,
+      notSent: false,
       message: `broadcast HTTP 400: ${reason}`,
       code: 'fee-below-relay-minimum',
     });
   });
 
-  it('says "(empty body)" for an error without a body', async () => {
-    expect(((await rejection(new Response('', { status: 500 }))) as Error).message).toBe('broadcast HTTP 500: (empty body)');
+  it.each([
+    [403, '', 'broadcast HTTP 403: (empty body)'],
+    [499, 'client closed', 'broadcast HTTP 499: client closed'],
+  ])('keeps a %i a plain error (a refusal, nothing went out)', async (status, body, message) => {
+    const err = (await rejection(new Response(body, { status }))) as Error;
+    expect({ outcomeUnknown: err instanceof BroadcastOutcomeUnknownError, message: err.message }).toEqual({ outcomeUnknown: false, message });
   });
 
   it.each([
@@ -92,15 +117,15 @@ describe('txidFromBroadcastResponse', () => {
     ['an empty body', ''],
     ['a short hex string', 'abcd'],
     ['a 64-character non-hex string', 'z'.repeat(64)],
-  ])('refuses a 200 carrying %s instead of a txid', async (_label, body) => {
-    const err = (await rejection(new Response(body, { status: 200 }))) as Error;
-    expect(err).not.toBeInstanceOf(BroadcastNotSentError);
-    expect(err.message).toBe(`broadcast HTTP 200 without a txid: ${body || '(empty body)'}`);
+  ])('reads a 200 carrying %s instead of a txid as maybe sent', async (_label, body) => {
+    const err = await rejection(new Response(body, { status: 200 }));
+    expect(err).toBeInstanceOf(BroadcastOutcomeUnknownError);
+    expect((err as BroadcastOutcomeUnknownError).detail).toBe(`broadcast HTTP 200 without a txid: ${body || '(empty body)'}`);
   });
 
-  it('cuts a long non-txid 200 body to 200 characters in the message', async () => {
-    const err = (await rejection(new Response('x'.repeat(500), { status: 200 }))) as Error;
-    expect(err.message).toBe(`broadcast HTTP 200 without a txid: ${'x'.repeat(200)}`);
+  it('cuts a long non-txid 200 body to 200 characters', async () => {
+    const err = (await rejection(new Response('x'.repeat(500), { status: 200 }))) as BroadcastOutcomeUnknownError;
+    expect(err.detail).toBe(`broadcast HTTP 200 without a txid: ${'x'.repeat(200)}`);
   });
 });
 
@@ -118,7 +143,24 @@ describe('a BroadcastNotSentError read back from its text', () => {
     },
   );
 
-  it('keeps a plain 503 out of broadcast-busy', () => {
+  it('keeps a plain 503 text out of broadcast-busy', () => {
     expect(describeTxFailure('broadcast HTTP 503: electrs unavailable').code).toBe('unknown');
+  });
+});
+
+describe('a BroadcastOutcomeUnknownError read back from its text', () => {
+
+  it('is the broadcast-outcome-unknown failure, and the person reads to check before trying again', () => {
+    const raw = new BroadcastOutcomeUnknownError('broadcast HTTP 502: bad gateway').message;
+    expect(sendFailure(raw)).toEqual({
+      errorMessage: raw,
+      failureCode: 'broadcast-outcome-unknown',
+      userMessage: 'The transaction may have been sent. Check your wallet activity before you try again.',
+    });
+  });
+
+  it('stays maybe-sent even when the passed-on body names a node reason', () => {
+    const raw = new BroadcastOutcomeUnknownError('broadcast HTTP 502: min relay fee not met').message;
+    expect(describeTxFailure(raw).code).toBe('broadcast-outcome-unknown');
   });
 });
