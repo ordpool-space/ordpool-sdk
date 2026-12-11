@@ -192,6 +192,7 @@ export * from './cat21-offer/cat21-accept-offer-orchestrator.js';
 
 // --- CAT-21 broadcast (mempool / Slipstream dispatcher) ---
 export * from './cat21-broadcast/broadcast.helper.js';
+export * from './cat21-broadcast/broadcast-response.js';
 export * from './cat21-broadcast/slipstream.helper.js';
 export * from './cat21-broadcast/tx-failure-message.js';
 
