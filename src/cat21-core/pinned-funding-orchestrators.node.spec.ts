@@ -10,7 +10,8 @@
  *         `below-requirement`, the fallback named in the recommendation) before any signer or prompt runs,
  *         even though the snapshot would let the CTA proceed on the asset-notice fallback; transfer and
  *         create-offer, which spend the previewed coin, refuse a preview that predates a new pin with a
- *         typed FundingPreviewStaleError that its guard tells apart from a changed selection.
+ *         typed FundingPreviewStaleError that its guard tells apart from a changed selection; mint and
+ *         inscribe clear a preview-stale refusal also when the next recompute ends in its early return.
  */
 import { describe, expect, it } from '@jest/globals';
 import { hex } from '@scure/base';
@@ -520,3 +521,96 @@ describe.each(HARNESSES.map((make) => [make().name, make] as const))('%s right a
     expect({ upToDate: h.snapshot().previewUpToDate, failureCode: h.snapshot().failureCode }).toEqual({ upToDate: true, failureCode: null });
   });
 });
+
+// On mint and inscribe the result patch of a full recompute clears the
+// failure fields anyway. When the inputs drop away after a stale click (the
+// coins come back empty, the content is removed), the recompute ends in its
+// early-return patch instead, and only `settle` clears the refusal there.
+// Without it the screen keeps "The price changed while you clicked" over a
+// form that has nothing left to price.
+interface DropHarness {
+  name: string;
+  start(): Promise<void>;
+  setFeeRate(rate: number): void;
+  execute(): Promise<unknown>;
+  dropInputs(): Promise<void>;
+  until(cond: () => boolean): Promise<void>;
+  snapshot(): { previewUpToDate: boolean; failureCode: string | null; userMessage: string | null; resolvedFundingStatus: string | null };
+}
+
+const DROP_HARNESSES: Array<() => DropHarness> = [
+  () => {
+    let coins: TxnOutput[] = [PIN, FALLBACK];
+    let o!: Cat21MintOrchestrator;
+    return {
+      name: 'Cat21MintOrchestrator, coins refreshed to none',
+      async start() {
+        o = new Cat21MintOrchestrator({ getUtxos: async () => coins, scan, broadcast: async () => 'unused', network: Network.Mainnet, fundingTopology: 'derive' });
+        await o.setWallet(wallet);
+        o.setFeeRate(LOW);
+      },
+      setFeeRate: (r) => o.setFeeRate(r),
+      execute: () => o.mint(async () => 'signed'),
+      async dropInputs() {
+        coins = [];
+        await o.refreshUtxos();
+      },
+      until: (cond) => snapshotWhere(o, cond),
+      snapshot: () => o.getSnapshot(),
+    };
+  },
+  () => {
+    let o!: InscribeMintOrchestrator;
+    return {
+      name: 'InscribeMintOrchestrator, content removed',
+      async start() {
+        o = new InscribeMintOrchestrator({
+          getUtxos, scan, transport: recordingInscribeTransport(), network: Network.Mainnet, fundingTopology: 'derive',
+        });
+        await o.setWallet(wallet);
+        o.setContent({ source: { kind: 'file', body: new TextEncoder().encode('hello cat'), contentType: 'text/plain' } });
+        o.setFeeRate(LOW);
+      },
+      setFeeRate: (r) => o.setFeeRate(r),
+      execute: () => o.mint(async () => 'signed'),
+      async dropInputs() {
+        o.setContent(null);
+      },
+      until: (cond) => snapshotWhere(o, cond),
+      snapshot: () => o.getSnapshot(),
+    };
+  },
+];
+
+describe.each(DROP_HARNESSES.map((make) => [make().name, make] as const))('%s after a stale click', (_name, make) => {
+  it('clears the preview-stale refusal when the early-return recompute settles', async () => {
+    const h = make();
+    await h.start();
+    await h.until(() => h.snapshot().previewUpToDate && h.snapshot().resolvedFundingStatus === 'ready');
+
+    h.setFeeRate(HIGH);
+    await h.execute().catch(() => undefined);
+    expect(h.snapshot().failureCode).toBe('preview-stale');
+
+    await h.dropInputs();
+    await h.until(() => h.snapshot().previewUpToDate);
+    const s = h.snapshot();
+    expect({ upToDate: s.previewUpToDate, failureCode: s.failureCode, userMessage: s.userMessage })
+      .toEqual({ upToDate: true, failureCode: null, userMessage: null });
+  });
+});
+
+/** Resolves on the first snapshot (the current one included) for which `cond` holds. */
+function snapshotWhere(o: { subscribe(fn: (s: unknown) => void): () => void }, cond: () => boolean): Promise<void> {
+  return new Promise((resolve) => {
+    let done = false;
+    let unsub: () => void = () => {};
+    unsub = o.subscribe(() => {
+      if (!done && cond()) {
+        done = true;
+        queueMicrotask(() => unsub());
+        resolve();
+      }
+    });
+  });
+}
