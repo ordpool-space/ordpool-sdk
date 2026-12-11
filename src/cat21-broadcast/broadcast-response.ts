@@ -59,6 +59,16 @@ export class BroadcastNotSentError extends Error {
 export const BROADCAST_OUTCOME_UNKNOWN_LEAD = 'The transaction may have been sent. Check your wallet activity before you try again.';
 
 /**
+ * What a transaction moves out of the payer's address, read from the signed
+ * transaction: `feeSats` is the inputs minus the outputs, `amountSats` the
+ * outputs that do not return to the payer's address as change.
+ */
+export interface BroadcastSpend {
+  feeSats: number;
+  amountSats: number;
+}
+
+/**
  * The answer does not show whether the node took the transaction. Sending it
  * again without checking can put a second transaction on the network.
  */
@@ -66,10 +76,19 @@ export class BroadcastOutcomeUnknownError extends Error {
   /** The raw answer: `broadcast HTTP <status>: <body>` or `... without a txid: <body>`. */
   readonly detail: string;
 
-  constructor(detail: string) {
-    super(`${BROADCAST_OUTCOME_UNKNOWN_LEAD} (${detail})`);
+  /**
+   * What the transaction spends if it went out, so a caller can count it
+   * against a spending limit as if it had. Set by the mint and transfer cores,
+   * which know the transaction; `null` where the error comes from a broadcast
+   * function alone, or when an input's value is unknown (nothing is estimated).
+   */
+  readonly spend: BroadcastSpend | null;
+
+  constructor(detail: string, options: { spend?: BroadcastSpend | null; cause?: unknown } = {}) {
+    super(`${BROADCAST_OUTCOME_UNKNOWN_LEAD} (${detail})`, { cause: options.cause });
     this.name = 'BroadcastOutcomeUnknownError';
     this.detail = detail;
+    this.spend = options.spend ?? null;
   }
 }
 

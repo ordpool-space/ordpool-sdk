@@ -30,6 +30,7 @@ import {
 } from './ports.js';
 import { DroppedSelection, describeFundingPick, FundingPinContent, selectFunding } from './select-funding.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
+import { broadcastWithSpend, spendOfSignedTx } from './broadcast-spend.js';
 
 
 /**
@@ -370,7 +371,8 @@ export async function executeMint(
   assertAssetSpendPermitted(options, plan.pick, plan.recommendation);
   const built = buildMint(params, plan.pick, plan.buildFeeSats, false);
   const signed = await ports.sign.sign(built.psbt, 'all');
-  const outcome = await ports.broadcast.broadcast(signed.hex);
+  const outcome = await broadcastWithSpend(ports.broadcast, signed.hex, () =>
+    spendOfSignedTx(built.psbt, signed.hex, params.paymentAddress, params.network));
   // Realised miner fee (incl. absorbed sub-dust change) so consumers can record
   // the spend / display the fee without re-simulating.
   return { ...outcome, feeSats: built.finalFeeSats };
