@@ -15,11 +15,10 @@
  */
 import { describe, expect, it } from '@jest/globals';
 
-import { STANDARD_TX_WEIGHT_LIMIT } from '../cat21-broadcast/broadcast.helper.js';
-
 import {
   broadcastInscribePackage,
   DEFAULT_INSCRIBE_BROADCAST_ENDPOINTS,
+  STANDARD_TX_WEIGHT_LIMIT,
 } from './inscribe-broadcast.helper.js';
 
 const COMMIT_HEX = '02000000000101aa'; // shape-only, fan-out doesn't decode
@@ -176,6 +175,10 @@ describe('broadcastInscribePackage', () => {
     );
 
     expect(calls).toEqual(['https://api.example/txs/package']);
+  });
+
+  it("STANDARD_TX_WEIGHT_LIMIT is Bitcoin Core's MAX_STANDARD_TX_WEIGHT (src/policy/policy.h)", () => {
+    expect(STANDARD_TX_WEIGHT_LIMIT).toBe(400_000);
   });
 
   it('fails closed on packageWeight above STANDARD_TX_WEIGHT_LIMIT without hitting the network', async () => {

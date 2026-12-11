@@ -131,10 +131,8 @@ export * from './cat21-transfer/cat21-transfer.types.js';
 export * from './cat21-transfer/cat21-transfer-input-adapter.js';
 export * from './cat21-transfer/cat21-transfer-orchestrator.js';
 
-// --- cat21 broadcast (mempool / Slipstream dispatcher + Slipstream client) ---
-export * from './cat21-broadcast/broadcast.helper.js';
+// --- cat21 broadcast (answer reading and failure sentences) ---
 export * from './cat21-broadcast/broadcast-response.js';
-export * from './cat21-broadcast/slipstream.helper.js';
 export * from './cat21-broadcast/tx-failure-message.js';
 
 // --- cat21 share (canonical CatOutpoint type + permalink query

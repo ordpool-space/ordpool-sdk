@@ -191,10 +191,8 @@ export * from './cat21-offer/cat21-create-offer-orchestrator.js';
 export * from './cat21-offer/decode-pasted-psbt.js';
 export * from './cat21-offer/cat21-accept-offer-orchestrator.js';
 
-// --- CAT-21 broadcast (mempool / Slipstream dispatcher) ---
-export * from './cat21-broadcast/broadcast.helper.js';
+// --- CAT-21 broadcast (answer reading and failure sentences) ---
 export * from './cat21-broadcast/broadcast-response.js';
-export * from './cat21-broadcast/slipstream.helper.js';
 export * from './cat21-broadcast/tx-failure-message.js';
 
 // --- CAT-21 share (canonical CatOutpoint type + permalink query

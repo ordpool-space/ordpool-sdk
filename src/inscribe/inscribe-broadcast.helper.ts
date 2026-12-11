@@ -23,13 +23,17 @@
  *    key and the reveal bytes; `broadcastCommitAndReveal` does exactly
  *    that.
  *
- * No Slipstream branch yet. Standard-weight inscriptions
- * (≤350 KB body → reveal stays under MAX_STANDARD_TX_WEIGHT)
- * land via public mempool; oversized payloads are a Phase-3
- * concern.
+ * Standard-weight inscriptions (≤350 KB body, so the reveal stays under
+ * `STANDARD_TX_WEIGHT_LIMIT`) land via the public mempool; a heavier package
+ * fails closed before any endpoint is called.
  */
 
-import { STANDARD_TX_WEIGHT_LIMIT } from '../cat21-broadcast/broadcast.helper.js';
+/**
+ * Standard-relay weight ceiling, Bitcoin Core's `MAX_STANDARD_TX_WEIGHT`
+ * (400 000 WU = 100 kvB, `src/policy/policy.h`). Nodes reject a heavier tx
+ * as non-standard (`tx-size`).
+ */
+export const STANDARD_TX_WEIGHT_LIMIT = 400_000;
 
 /**
  * Default fan-out endpoints. Both speak BIP-331 `submitpackage`
@@ -63,7 +67,7 @@ export interface InscribePackageBroadcastInput {
   /**
    * Pre-computed weight of the (commit + reveal) pair. Used only to
    * surface a structured error when the package is too heavy for
-   * standard relay; we DON'T silently route to Slipstream from here.
+   * standard relay; nothing here routes around standard relay.
    */
   packageWeight?: number;
 }
@@ -126,9 +130,9 @@ export async function broadcastInscribePackage(
     input.packageWeight !== undefined &&
     input.packageWeight > STANDARD_TX_WEIGHT_LIMIT
   ) {
-    // Phase 1 fails closed on oversized packages; Phase 3 lifts via
-    // Slipstream. We surface the result as a synthetic "all-endpoints-
-    // rejected" outcome so consumers don't need a second error path.
+    // An oversized package fails closed: default-policy nodes reject its reveal, and the
+    // commit fee would be spent for nothing. The result is a synthetic
+    // "all-endpoints-rejected" outcome so consumers need no second error path.
     return {
       ok: false,
       endpointResults: [{

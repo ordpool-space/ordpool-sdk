@@ -145,7 +145,7 @@ export interface InscribeOperationGateConfig {
 
   /**
    * Maximum inscription body size in bytes. Default 350_000.
-   * Larger bodies are a Phase-3 Slipstream concern.
+   * A larger body pushes the reveal past standard weight, which default-policy nodes reject.
    */
   maxContentBytes?: number;
 

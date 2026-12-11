@@ -156,10 +156,10 @@ export interface SignPort {
 
 export interface BroadcastOutcome {
   txid: string;
-  channel: 'mempool' | 'slipstream';
+  channel: 'mempool';
 }
 
-/** Broadcasts a signed tx (mempool, or Slipstream for oversize). */
+/** Broadcasts a signed tx to the public mempool through the consumer's node. */
 export interface BroadcastPort {
   broadcast(signedTxHex: string): Promise<BroadcastOutcome>;
 }

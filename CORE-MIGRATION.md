@@ -17,7 +17,7 @@ pipeline. Everything that differs per consumer is an injected **port**.
 | `UtxosPort` | `spendableUtxos(addr) => Promise<CoreFundingUtxo[]>` | `Cat21Service.getUtxos` | `utxos.service` (spendable bucket) |
 | `ContentScanPort` | `classify(outpoint) => Promise<UtxoClassification>` (`'clean'`, `'has-assets'`, or `{ verdict, assets? }`) | full scanner (cats + inscriptions + runes + rare sats) | cat21-ord (cats only, its current posture) |
 | `SignPort` | `sign(psbt, inputIndexes) => Promise<{ hex; weight }>` | `findSignerOrThrow(walletType)` | `signWithConfirmation` / `signSilently` |
-| `BroadcastPort` | `broadcast(hex) => Promise<{ txid; channel }>` | `Cat21Service.postTransaction` | mempool / Slipstream dispatcher |
+| `BroadcastPort` | `broadcast(hex) => Promise<{ txid; channel }>` | `Cat21Service.postTransaction` | its own `POST /api/tx` via `broadcastVia` |
 
 `ContentScanPort` makes scan *depth* a per-consumer choice, not a core rule: the
 core avoids whatever the port flags as `has-assets`. The wallet reports cats

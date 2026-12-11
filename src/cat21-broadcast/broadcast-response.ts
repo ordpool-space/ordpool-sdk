@@ -143,8 +143,7 @@ export async function txidFromBroadcastResponse(response: Response): Promise<str
 }
 
 /**
- * A `broadcastViaMempool` for `broadcastCat21` (and any other send path) from a
- * consumer's own POST: `post` sends the hex to its `POST /api/tx` and returns
+ * A broadcast function for any send path, built from a consumer's own POST: `post` sends the hex to its `POST /api/tx` and returns
  * the `Response`; the answer is read by `txidFromBroadcastResponse`.
  *
  * A rejected `post` (a network error, an abort) throws
