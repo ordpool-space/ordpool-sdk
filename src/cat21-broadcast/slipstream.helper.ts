@@ -1,3 +1,6 @@
+import { errorMessage } from '../wallet/wallet-error.js';
+import { BroadcastOutcomeUnknownError } from './broadcast-response.js';
+
 /**
  * # Reached only by oversize transactions
  *
@@ -96,10 +99,14 @@ export interface SubmitToSlipstreamOptions {
  * Submit a single raw transaction (hex) to Slipstream. Returns the txid
  * Slipstream accepted, which is also the txid the network will see.
  *
- * Throws on a non-2xx, on `status` other than `"success"`, and on a success
- * whose `message` is not a 64-hex txid. The caller either falls back to the
- * standard mempool broadcast or surfaces the error, never retries blindly:
- * a resend of an accepted tx is a double submission.
+ * A refusal throws a plain `Error`: a `4xx`, or an envelope whose `status`
+ * is not `"success"`. Nothing was accepted. Every answer that may come after
+ * Slipstream took the transaction throws `BroadcastOutcomeUnknownError`: a
+ * rejected request (network error, abort), any other non-2xx (a `5xx`), a 2xx
+ * without the envelope, and a success whose `message` is not a 64-hex txid.
+ * The caller either falls back to the standard mempool broadcast or surfaces
+ * the error, never retries blindly: a resend of an accepted tx is a double
+ * submission.
  *
  * Uses `fetch + AbortController` (no axios per SDK convention).
  */
@@ -119,12 +126,17 @@ export async function submitToSlipstream(
     body[SLIPSTREAM_BODY_CLIENT_CODE_FIELD] = options.clientCode;
   }
 
-  const res = await fetchFn(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    signal: options.signal,
-  });
+  let res: Response;
+  try {
+    res = await fetchFn(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: options.signal,
+    });
+  } catch (err) {
+    throw new BroadcastOutcomeUnknownError(`Slipstream request failed: ${errorMessage(err)}`);
+  }
 
   const text = await safeReadText(res);
   let envelope: SlipstreamEnvelope | null = null;
@@ -136,17 +148,22 @@ export async function submitToSlipstream(
   }
 
   if (!res.ok) {
-    const detail = envelope?.message ?? (text || '(empty body)');
-    throw new Error(`Slipstream rejected submission with HTTP ${res.status}: ${detail}`);
+    const detail = envelope?.message ?? (text.slice(0, 200) || '(empty body)');
+    if (res.status >= 400 && res.status < 500) {
+      throw new Error(`Slipstream rejected submission with HTTP ${res.status}: ${detail}`);
+    }
+    throw new BroadcastOutcomeUnknownError(`Slipstream answered HTTP ${res.status}: ${detail}`);
   }
   if (!envelope) {
-    throw new Error(`Slipstream answered HTTP ${res.status} without a status/message envelope: ${text || '(empty body)'}`);
+    throw new BroadcastOutcomeUnknownError(
+      `Slipstream answered HTTP ${res.status} without a status/message envelope: ${text.slice(0, 200) || '(empty body)'}`,
+    );
   }
   if (envelope.status !== 'success') {
     throw new Error(`Slipstream rejected submission (status "${envelope.status}"): ${envelope.message}`);
   }
   if (!TXID_HEX.test(envelope.message)) {
-    throw new Error(`Slipstream reported success without a txid in "message": ${envelope.message}`);
+    throw new BroadcastOutcomeUnknownError(`Slipstream reported success without a txid in "message": ${envelope.message}`);
   }
   return { txid: envelope.message.toLowerCase() };
 }

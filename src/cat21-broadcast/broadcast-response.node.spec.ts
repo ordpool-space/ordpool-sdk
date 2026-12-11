@@ -4,6 +4,7 @@ import {
   BROADCAST_BUSY_BODY,
   BroadcastNotSentError,
   BroadcastOutcomeUnknownError,
+  broadcastVia,
   txidFromBroadcastResponse,
 } from './broadcast-response.js';
 import { describeTxFailure, sendFailure } from './tx-failure-message.js';
@@ -162,5 +163,31 @@ describe('a BroadcastOutcomeUnknownError read back from its text', () => {
   it('stays maybe-sent even when the passed-on body names a node reason', () => {
     const raw = new BroadcastOutcomeUnknownError('broadcast HTTP 502: min relay fee not met').message;
     expect(describeTxFailure(raw).code).toBe('broadcast-outcome-unknown');
+  });
+});
+
+describe('broadcastVia', () => {
+
+  it('hands the hex to the post and returns the txid of its answer', async () => {
+    const seen: string[] = [];
+    const send = broadcastVia(async (hex) => { seen.push(hex); return new Response(TXID, { status: 200 }); });
+    await expect(send('0200beef')).resolves.toBe(TXID);
+    expect(seen).toEqual(['0200beef']);
+  });
+
+  it('reads the answer like txidFromBroadcastResponse (busy 503 is not sent)', async () => {
+    await expect(broadcastVia(async () => busy('7'))('00')).rejects.toBeInstanceOf(BroadcastNotSentError);
+  });
+
+  it('reads a rejected post as maybe sent, naming the cause', async () => {
+    let err: unknown;
+    try {
+      await broadcastVia(async () => { throw new TypeError('Failed to fetch'); })('00');
+    } catch (e) {
+      err = e;
+    }
+    expect({ maybeSent: err instanceof BroadcastOutcomeUnknownError, detail: (err as BroadcastOutcomeUnknownError).detail })
+      .toEqual({ maybeSent: true, detail: 'broadcast request failed: Failed to fetch' });
+    expect(describeTxFailure((err as Error).message).code).toBe('broadcast-outcome-unknown');
   });
 });

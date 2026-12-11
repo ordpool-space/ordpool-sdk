@@ -1,3 +1,5 @@
+import { errorMessage } from '../wallet/wallet-error.js';
+
 /**
  * Reading the answer of a family backend's `POST /api/tx` (the endpoint a
  * consumer wires `broadcastViaMempool` to). The SDK names no URL; the caller
@@ -102,4 +104,25 @@ export async function txidFromBroadcastResponse(response: Response): Promise<str
     throw new BroadcastOutcomeUnknownError(`broadcast HTTP ${response.status} without a txid: ${body.slice(0, 200) || '(empty body)'}`);
   }
   return body;
+}
+
+/**
+ * A `broadcastViaMempool` for `broadcastCat21` (and any other send path) from a
+ * consumer's own POST: `post` sends the hex to its `POST /api/tx` and returns
+ * the `Response`; the answer is read by `txidFromBroadcastResponse`.
+ *
+ * A rejected `post` (a network error, an abort) throws
+ * `BroadcastOutcomeUnknownError`: the request may have reached the node before
+ * the connection failed, so the caller checks before it sends again.
+ */
+export function broadcastVia(post: (hex: string) => Promise<Response>): (hex: string) => Promise<string> {
+  return async (hex: string): Promise<string> => {
+    let response: Response;
+    try {
+      response = await post(hex);
+    } catch (err) {
+      throw new BroadcastOutcomeUnknownError(`broadcast request failed: ${errorMessage(err)}`);
+    }
+    return txidFromBroadcastResponse(response);
+  };
 }

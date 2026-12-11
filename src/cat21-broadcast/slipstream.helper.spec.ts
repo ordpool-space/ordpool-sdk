@@ -3,6 +3,7 @@
 
 import { describe, expect, it, jest } from '@jest/globals';
 
+import { BroadcastOutcomeUnknownError } from './broadcast-response.js';
 import {
   SLIPSTREAM_FIXTURE_TXID,
   SLIPSTREAM_SUBMIT_REJECTED_400,
@@ -152,5 +153,57 @@ describe('submitToSlipstream', () => {
 
   it('throws when rawTxHex is empty', async () => {
     await expect(submitToSlipstream('')).rejects.toThrow(/rawTxHex/);
+  });
+});
+
+describe('submitToSlipstream: refused versus maybe accepted', () => {
+  async function rejectionOf(fetchSpy: typeof fetch): Promise<Error> {
+    try {
+      await submitToSlipstream('deadbeef', { fetchImpl: fetchSpy });
+    } catch (err) {
+      return err as Error;
+    }
+    throw new Error('submitToSlipstream resolved, expected a rejection');
+  }
+  const outcome = (err: Error) => ({ maybeAccepted: err instanceof BroadcastOutcomeUnknownError, message: err.message });
+
+  it('keeps a 400 refusal a plain error (nothing was accepted)', async () => {
+    const err = await rejectionOf(jest.fn<typeof fetch>().mockResolvedValue(fakeResponse(SLIPSTREAM_SUBMIT_REJECTED_400, { status: 400 })));
+    expect(outcome(err)).toEqual({ maybeAccepted: false, message: 'Slipstream rejected submission with HTTP 400: Failed to deserialize transaction' });
+  });
+
+  it('keeps an envelope with status "error" a plain error (nothing was accepted)', async () => {
+    const err = await rejectionOf(jest.fn<typeof fetch>().mockResolvedValue(fakeResponse({ status: 'error', message: 'fee rate below floor' })));
+    expect(outcome(err).maybeAccepted).toBe(false);
+  });
+
+  it('reads a 5xx as maybe accepted', async () => {
+    const err = await rejectionOf(jest.fn<typeof fetch>().mockResolvedValue(fakeResponse('plain text error', { status: 502 })));
+    expect(outcome(err)).toEqual({
+      maybeAccepted: true,
+      message: 'The transaction may have been sent. Check your wallet activity before you try again. (Slipstream answered HTTP 502: plain text error)',
+    });
+  });
+
+  it('reads a 2xx without the envelope as maybe accepted', async () => {
+    const err = await rejectionOf(jest.fn<typeof fetch>().mockResolvedValue(fakeResponse({ txid: SLIPSTREAM_FIXTURE_TXID })));
+    expect(outcome(err).maybeAccepted).toBe(true);
+  });
+
+  it('reads a success without a txid as maybe accepted', async () => {
+    const err = await rejectionOf(jest.fn<typeof fetch>().mockResolvedValue(fakeResponse({ status: 'success', message: 'queued' })));
+    expect((err as BroadcastOutcomeUnknownError).detail).toBe('Slipstream reported success without a txid in "message": queued');
+    expect(outcome(err).maybeAccepted).toBe(true);
+  });
+
+  it('reads a rejected request (network error) as maybe accepted, naming the cause', async () => {
+    const err = await rejectionOf(jest.fn<typeof fetch>().mockRejectedValue(new TypeError('Failed to fetch')));
+    expect({ maybeAccepted: err instanceof BroadcastOutcomeUnknownError, detail: (err as BroadcastOutcomeUnknownError).detail })
+      .toEqual({ maybeAccepted: true, detail: 'Slipstream request failed: Failed to fetch' });
+  });
+
+  it('cuts a long 5xx text body to 200 characters', async () => {
+    const err = await rejectionOf(jest.fn<typeof fetch>().mockResolvedValue(fakeResponse('q'.repeat(500), { status: 503 })));
+    expect((err as BroadcastOutcomeUnknownError).detail).toBe(`Slipstream answered HTTP 503: ${'q'.repeat(200)}`);
   });
 });
