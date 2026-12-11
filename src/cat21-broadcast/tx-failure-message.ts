@@ -25,7 +25,8 @@ import { BROADCAST_NOT_SENT_LEAD, BROADCAST_OUTCOME_UNKNOWN_LEAD } from './broad
 /**
  * The kind of failure, for a caller that branches on it instead of the text.
  * The first group is a transaction that was signed or sent and did not go
- * out; the last group happens before anything is signed (loading the coins,
+ * out, or whose outcome is not known ('broadcast-outcome-unknown', 'unknown');
+ * the last group happens before anything is signed (loading the coins,
  * pricing them, reading a pasted offer, a preview that is behind) and never says a
  * transaction was not sent.
  */
@@ -77,7 +78,7 @@ const MESSAGES: Record<TxFailureCode, string> = {
     `${BROADCAST_NOT_SENT_LEAD} Try again shortly.`,
   'broadcast-outcome-unknown': BROADCAST_OUTCOME_UNKNOWN_LEAD,
   'unknown':
-    'Something went wrong and the transaction was not sent. Try again, and report it if it keeps happening.',
+    'Something went wrong. Check your wallet activity before you try again.',
   'coins-unavailable':
     'The coins in your wallet could not be loaded. Check your connection and reload the page.',
   'pricing-failed':

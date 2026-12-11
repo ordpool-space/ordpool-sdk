@@ -83,6 +83,11 @@ describe('describeTxFailure: outside the node', () => {
     expect(describeTxFailure(detail).code).toBe(code);
   });
 
+  it('an unrecognised failure does not claim the transaction stayed unsent', () => {
+    expect(describeTxFailure('[object Object]').userMessage)
+      .toBe('Something went wrong. Check your wallet activity before you try again.');
+  });
+
   it('no error, no message', () => {
     expect(txFailureFields(null)).toEqual({ userMessage: null, failureCode: null });
   });
