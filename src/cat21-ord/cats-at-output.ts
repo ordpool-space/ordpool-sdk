@@ -21,6 +21,8 @@
  * {@link cat21OrdFetchReader} over its own cat21-ord base URL.
  */
 
+import { OrdHttpStatusError } from './ord-http-status-error.js';
+
 /** GET one cat21-ord JSON path. */
 export interface Cat21OrdReader {
   /**
@@ -47,7 +49,7 @@ export function cat21OrdFetchReader(
       const url = `${base}${path}`;
       const response = await fetchImpl(url, { headers: { Accept: 'application/json' }, signal: opts.signal });
       if (response.status === 404) return null;
-      if (!response.ok) throw new Error(`cat21-ord ${url} answered ${response.status}`);
+      if (!response.ok) throw new OrdHttpStatusError(`cat21-ord ${url} answered ${response.status}`, response.status, url);
       return response.json();
     },
   };

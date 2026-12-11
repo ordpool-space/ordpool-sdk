@@ -10,6 +10,7 @@
  * `makeWatchOnlyProbe` excludes it from spendable funds, conservatively).
  */
 
+import { OrdHttpStatusError } from '../../cat21-ord/ord-http-status-error.js';
 import { CatOnOutpoint, UtxoAssetDetail } from '../../cat21-core/ports.js';
 import { readRuneBalances } from '../../cat21-mint/rune-amount.js';
 import { lookupCatNumber } from '../../cat21-ord/cat-number.js';
@@ -86,7 +87,7 @@ async function fetchOutput<T>(baseUrl: string, outpoint: string, signal?: AbortS
   const url = `${baseUrl.replace(/\/+$/, '')}/output/${outpoint}`;
   const response = await fetch(url, { headers: { Accept: 'application/json' }, signal });
   if (!response.ok) {
-    throw new Error(`classifyOutpoint: ${url} returned ${response.status}`);
+    throw new OrdHttpStatusError(`classifyOutpoint: ${url} returned ${response.status}`, response.status, url);
   }
   return (await response.json()) as T;
 }

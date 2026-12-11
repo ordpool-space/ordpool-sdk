@@ -41,6 +41,8 @@
  */
 
 import { catUtxoRefusedFailure, type TxFailureFieldsSet } from '../cat21-broadcast/tx-failure-message.js';
+import { OrdHttpStatusError } from '../cat21-ord/ord-http-status-error.js';
+import { errorMessage } from '../wallet/wallet-error.js';
 
 /** One cat or ord inscription on the cat UTXO, with where on the output it sits. */
 export interface CatUtxoAsset {
@@ -85,7 +87,7 @@ export interface CatUtxoContentPort {
 }
 
 export type CatUtxoRefusalReason =
-  /** One of the two indexes has not indexed the output, an asset has no satpoint on it, or the read failed. */
+  /** One of the two indexes has not indexed the output, an asset has no satpoint on it, or the read failed (`unknownCause` says which). */
   | 'content-unknown'
   /** The output carries no cat at all. */
   | 'no-cat'
@@ -96,10 +98,26 @@ export type CatUtxoRefusalReason =
   /** Runes on the output (ord: output contains runes). */
   | 'runes';
 
+/**
+ * Why the content is unknown, for `content-unknown` only. Each one is still a
+ * refusal; they differ in what the person or agent should do next.
+ */
+export type CatUtxoUnknownCause =
+  /** The read got no answer: network, abort, an unloaded page. Reading again may work. */
+  | { kind: 'read-failed'; detail: string }
+  /** An index answered, with a status other than 2xx. */
+  | { kind: 'http-status'; status: number; detail: string }
+  /** ord or cat21-ord answered but has not indexed the output yet (`indexed: false`). */
+  | { kind: 'not-indexed' }
+  /** An asset is on the output, but its index names no satpoint on this output. */
+  | { kind: 'unplaced' };
+
 export interface CatUtxoRefusal {
   reason: CatUtxoRefusalReason;
   /** What was read, so a person and an agent both see what is on the coin. */
   content: CatUtxoContent | null;
+  /** Set exactly when `reason` is `content-unknown`, else null. */
+  unknownCause: CatUtxoUnknownCause | null;
 }
 
 /**
@@ -107,16 +125,16 @@ export interface CatUtxoRefusal {
  * cat's sat (one unit) and nothing ord would refuse to move with it.
  */
 export function catUtxoRefusal(content: CatUtxoContent): CatUtxoRefusal | null {
-  if (!content.indexed) return { reason: 'content-unknown', content };
-  if (content.assets.some((a) => a.satpoint === null)) return { reason: 'content-unknown', content };
+  if (!content.indexed) return { reason: 'content-unknown', content, unknownCause: { kind: 'not-indexed' } };
+  if (content.assets.some((a) => a.satpoint === null)) return { reason: 'content-unknown', content, unknownCause: { kind: 'unplaced' } };
   const cats = content.assets.filter((a) => a.kind === 'cat');
-  if (cats.length === 0) return { reason: 'no-cat', content };
+  if (cats.length === 0) return { reason: 'no-cat', content, unknownCause: null };
   const satpoint = cats[0].satpoint;
-  if (cats.some((c) => c.satpoint !== satpoint)) return { reason: 'multiple-cats', content };
+  if (cats.some((c) => c.satpoint !== satpoint)) return { reason: 'multiple-cats', content, unknownCause: null };
   if (content.assets.some((a) => a.kind === 'inscription' && a.satpoint !== satpoint)) {
-    return { reason: 'additional-inscriptions', content };
+    return { reason: 'additional-inscriptions', content, unknownCause: null };
   }
-  if (content.runeNames.length > 0) return { reason: 'runes', content };
+  if (content.runeNames.length > 0) return { reason: 'runes', content, unknownCause: null };
   return null;
 }
 
@@ -128,6 +146,8 @@ export class CatUtxoRefusedError extends Error {
   readonly reason: CatUtxoRefusalReason;
   readonly content: CatUtxoContent | null;
   readonly outpoint: string;
+  /** Why the content is unknown, on `content-unknown`; null on every other reason. */
+  readonly unknownCause: CatUtxoUnknownCause | null;
 
   constructor(outpoint: string, refusal: CatUtxoRefusal) {
     super(catUtxoRefusalMessage(refusal));
@@ -135,6 +155,7 @@ export class CatUtxoRefusedError extends Error {
     this.reason = refusal.reason;
     this.content = refusal.content;
     this.outpoint = outpoint;
+    this.unknownCause = refusal.unknownCause;
   }
 }
 
@@ -157,11 +178,16 @@ function catUtxoRefusalMessage(refusal: CatUtxoRefusal): string {
   const elsewhere = (c?.assets ?? []).filter((a) => a.satpoint !== satpoint);
   switch (refusal.reason) {
     case 'content-unknown': {
+      const cause = refusal.unknownCause;
+      // "Try again once the indexes have caught up" is said only when an index
+      // reported it is behind; a read that failed is a different next step.
+      if (cause?.kind === 'read-failed') return 'This coin could not be read, so it cannot be moved safely. Try again.';
+      if (cause?.kind === 'http-status') return `This coin could not be read (the index answered ${cause.status}), so it cannot be moved safely. Try again.`;
       const unplaced = (c?.assets ?? []).filter((a) => a.satpoint === null);
-      if (unplaced.length > 0) {
+      if (cause?.kind === 'unplaced' && unplaced.length > 0) {
         return `This coin carries ${unplaced.map(catUtxoAssetLabel).join(', ')}, and the index does not say where on the coin ${unplaced.length === 1 ? 'it sits' : 'they sit'}, so it cannot be moved safely.`;
       }
-      return `The content of this coin is not known yet, so it cannot be moved safely. Try again once the indexes have caught up.`;
+      return 'The content of this coin is not known yet, so it cannot be moved safely. Try again once the indexes have caught up.';
     }
     case 'no-cat':
       return 'This coin carries no cat.';
@@ -177,15 +203,19 @@ function catUtxoRefusalMessage(refusal: CatUtxoRefusal): string {
 
 /**
  * Reads the cat UTXO through the port and throws `CatUtxoRefusedError` when
- * it must not move. A rejected read is unknown content. Returns what was
+ * it must not move. A rejected read is unknown content, with the cause kept
+ * (`read-failed`, or `http-status` for an `OrdHttpStatusError`). Returns what was
  * read: every asset on the cat's sat, which moves with it.
  */
 export async function assertCatUtxoMovable(port: CatUtxoContentPort, outpoint: string): Promise<CatUtxoContent> {
   let content: CatUtxoContent;
   try {
     content = await port.inspectCatUtxo(outpoint);
-  } catch {
-    throw new CatUtxoRefusedError(outpoint, { reason: 'content-unknown', content: null });
+  } catch (err) {
+    const unknownCause: CatUtxoUnknownCause = err instanceof OrdHttpStatusError
+      ? { kind: 'http-status', status: err.status, detail: err.message }
+      : { kind: 'read-failed', detail: errorMessage(err) };
+    throw new CatUtxoRefusedError(outpoint, { reason: 'content-unknown', content: null, unknownCause });
   }
   const refusal = catUtxoRefusal(content);
   if (refusal) throw new CatUtxoRefusedError(outpoint, refusal);

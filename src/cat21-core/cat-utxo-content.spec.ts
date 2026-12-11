@@ -22,11 +22,13 @@ import { Network } from '../network.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { cat21OrdCatInscriptionFixture, cat21OrdOutputWithCatFixture, ordInscriptionFixture } from '../cat21-ord/cats-at-output.fixtures.js';
 import { inspectCatUtxoViaOrd } from '../cat21-ord/inspect-cat-utxo.js';
+import { OrdHttpStatusError } from '../cat21-ord/ord-http-status-error.js';
 import {
   CatUtxoAsset,
   CatUtxoContent,
   CatUtxoContentPort,
   CatUtxoRefusedError,
+  CatUtxoUnknownCause,
   assertCatUtxoMovable,
   catUtxoRefusal,
   catUtxoAwareFailure,
@@ -90,18 +92,26 @@ describe('assertCatUtxoMovable', () => {
   // names the coin, so every sentence says "this coin" and none carries the
   // outpoint, which code and agents read from `CatUtxoRefusedError.outpoint`.
   const OUTPOINT = `${'9'.repeat(64)}:0`;
-  it.each<[string, CatUtxoContent | null, string]>([
-    ['no cat', oneCat({ assets: [] }), 'This coin carries no cat.'],
-    ['an index has not caught up', oneCat({ indexed: false }), 'The content of this coin is not known yet, so it cannot be moved safely. Try again once the indexes have caught up.'],
-    ['the read failed', null, 'The content of this coin is not known yet, so it cannot be moved safely. Try again once the indexes have caught up.'],
-    ['cats on two sats', withAssets(cat(CAT_B, SAT + 61, 2)), 'This coin carries Cat #1 and, on another sat, Cat #2. Moving it would move all of them.'],
-    ['runes', oneCat({ runeNames: ['UNCOMMON•GOODS'] }), 'This coin also carries runes (UNCOMMON•GOODS). Moving it would move them too.'],
-  ])('the refusal sentence for %s names no outpoint', async (_name, content, sentence) => {
-    const port: CatUtxoContentPort = content === null
-      ? { inspectCatUtxo: async () => { throw new Error('ord down'); } }
-      : portAnswering(content);
+  it.each<[string, CatUtxoContent | Error, string, CatUtxoUnknownCause | null]>([
+    ['no cat', oneCat({ assets: [] }), 'This coin carries no cat.', null],
+    ['an index has not caught up', oneCat({ indexed: false }), 'The content of this coin is not known yet, so it cannot be moved safely. Try again once the indexes have caught up.', { kind: 'not-indexed' }],
+    ['the read got no answer', new Error('Failed to fetch'), 'This coin could not be read, so it cannot be moved safely. Try again.', { kind: 'read-failed', detail: 'Failed to fetch' }],
+    ['an index answered 503', new OrdHttpStatusError('cat21-ord x answered 503', 503, 'x'), 'This coin could not be read (the index answered 503), so it cannot be moved safely. Try again.', { kind: 'http-status', status: 503, detail: 'cat21-ord x answered 503' }],
+    ['cats on two sats', withAssets(cat(CAT_B, SAT + 61, 2)), 'This coin carries Cat #1 and, on another sat, Cat #2. Moving it would move all of them.', null],
+    ['runes', oneCat({ runeNames: ['UNCOMMON•GOODS'] }), 'This coin also carries runes (UNCOMMON•GOODS). Moving it would move them too.', null],
+  ])('the refusal sentence for %s names no outpoint and carries its cause', async (_name, answer, sentence, unknownCause) => {
+    const port: CatUtxoContentPort = answer instanceof Error
+      ? { inspectCatUtxo: async () => { throw answer; } }
+      : portAnswering(answer);
     const err = await assertCatUtxoMovable(port, OUTPOINT).catch((e: unknown) => e) as CatUtxoRefusedError;
-    expect({ message: err.message, outpoint: err.outpoint }).toEqual({ message: sentence, outpoint: OUTPOINT });
+    expect({ message: err.message, outpoint: err.outpoint, unknownCause: err.unknownCause })
+      .toEqual({ message: sentence, outpoint: OUTPOINT, unknownCause });
+  });
+
+  it('an asset without a satpoint on this output is unknown content with the cause "unplaced"', async () => {
+    const content = oneCat({ assets: [{ kind: 'cat', id: CAT_A, number: 1, satpoint: null, sat: null }] });
+    const err = await assertCatUtxoMovable(portAnswering(content), 'o:0').catch((e: unknown) => e) as CatUtxoRefusedError;
+    expect({ reason: err.reason, unknownCause: err.unknownCause }).toEqual({ reason: 'content-unknown', unknownCause: { kind: 'unplaced' } });
   });
 
   it('names what is on the coin in the error (cats, inscriptions, runes)', async () => {
@@ -183,6 +193,32 @@ describe('inspectCatUtxoViaOrd', () => {
   // `<txid>:<vout>:<offset>`, the form compared here.
   const OUT = cat21OrdOutputWithCatFixture.outpoint;
   const onCatSat = { ...ordInscriptionFixture, satpoint: `${OUT}:0` };
+
+  // Through the real readers: what reached the refusal decides its sentence.
+  // A status the index answered and a request that never got an answer are
+  // different next steps, and neither is "the indexes are behind".
+  it('cat21-ord answering 503 to /output refuses with cause http-status 503', async () => {
+    (globalThis as unknown as { fetch: typeof fetch }).fetch = (async (url: string) => url.startsWith(CAT21ORD)
+      ? new Response('busy', { status: 503 })
+      : new Response(JSON.stringify(ordOutput()), { status: 200 })) as unknown as typeof fetch;
+    const port: CatUtxoContentPort = { inspectCatUtxo: (o) => inspectCatUtxoViaOrd(o, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD }) };
+    const err = await assertCatUtxoMovable(port, OUT).catch((e: unknown) => e) as CatUtxoRefusedError;
+    expect({ kind: err.unknownCause?.kind, status: err.unknownCause?.kind === 'http-status' ? err.unknownCause.status : null, message: err.message })
+      .toEqual({ kind: 'http-status', status: 503, message: 'This coin could not be read (the index answered 503), so it cannot be moved safely. Try again.' });
+  });
+
+  it('an aborted fetch (the page unloaded mid-read) refuses with cause read-failed, not the index sentence', async () => {
+    (globalThis as unknown as { fetch: typeof fetch }).fetch = (async () => {
+      throw new DOMException('The user aborted a request.', 'AbortError');
+    }) as unknown as typeof fetch;
+    const port: CatUtxoContentPort = { inspectCatUtxo: (o) => inspectCatUtxoViaOrd(o, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD }) };
+    const err = await assertCatUtxoMovable(port, OUT).catch((e: unknown) => e) as CatUtxoRefusedError;
+    expect({ reason: err.reason, unknownCause: err.unknownCause, message: err.message }).toEqual({
+      reason: 'content-unknown',
+      unknownCause: { kind: 'read-failed', detail: 'The user aborted a request.' },
+      message: 'This coin could not be read, so it cannot be moved safely. Try again.',
+    });
+  });
 
   it('reads each cat from cat21-ord and each ord inscription from ord, with number, satpoint and sat; runes from ord', async () => {
     route(ordOutput({ inscriptions: [ordInscriptionFixture.id], runes: { 'UNCOMMON•GOODS': { amount: 1, divisibility: 0, symbol: '⧉' } } }), onCatSat);
