@@ -136,9 +136,10 @@ function offlineBrowserArgs(opts = {}, env = process.env) {
 }
 /** The switches `launchWalletContext` passes, without the net log. */
 function walletLaunchArgs(opts, env = process.env) {
+    const extensions = [opts.extensionPath, ...(opts.alsoLoad ?? [])].join(',');
     return [
-        `--disable-extensions-except=${opts.extensionPath}`,
-        `--load-extension=${opts.extensionPath}`,
+        `--disable-extensions-except=${extensions}`,
+        `--load-extension=${extensions}`,
         ...offlineBrowserArgs({
             extraHosts: opts.extraHosts,
             args: [...(opts.wallet ? WALLET_ARGS[opts.wallet] ?? [] : []), ...(opts.args ?? [])],

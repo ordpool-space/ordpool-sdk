@@ -134,6 +134,13 @@ describe('walletLaunchArgs', () => {
     ]);
   });
 
+  it('loads further extensions into the same browser, comma-separated in both switches', () => {
+    expect(walletLaunchArgs({ wallet: 'cat21wallet', extensionPath: '/ext/cat21wallet', alsoLoad: ['/ext/leather'] }, {}).slice(0, 2)).toEqual([
+      '--disable-extensions-except=/ext/cat21wallet,/ext/leather',
+      '--load-extension=/ext/cat21wallet,/ext/leather',
+    ]);
+  });
+
   it('extra hosts reach both switches', () => {
     expect(walletLaunchArgs({ extensionPath: '/e', extraHosts: ['app.local'] }, {}).slice(4)).toEqual([
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1, EXCLUDE ::1, EXCLUDE app.local',

@@ -89,6 +89,12 @@ export function offlineLaunchArgs(hosts: readonly string[]): string[] {
 export interface LaunchWalletContextOptions {
   /** The unpacked extension directory. */
   extensionPath: string;
+  /**
+   * Further unpacked extensions loaded into the same browser, for a spec that
+   * proves how two wallets share one page (their inpage scripts race at
+   * `document_start`). Only `extensionPath`'s wallet adds its launch switches.
+   */
+  alsoLoad?: readonly string[];
   /** Which wallet `extensionPath` holds: adds its launch switches and names its net log. */
   wallet?: LaunchableWallet;
   /** A persistent profile directory; `''` (the default) is a fresh temporary profile. */
@@ -120,9 +126,10 @@ export function offlineBrowserArgs(
 
 /** The switches `launchWalletContext` passes, without the net log. */
 export function walletLaunchArgs(opts: LaunchWalletContextOptions, env: NodeJS.ProcessEnv = process.env): string[] {
+  const extensions = [opts.extensionPath, ...(opts.alsoLoad ?? [])].join(',');
   return [
-    `--disable-extensions-except=${opts.extensionPath}`,
-    `--load-extension=${opts.extensionPath}`,
+    `--disable-extensions-except=${extensions}`,
+    `--load-extension=${extensions}`,
     ...offlineBrowserArgs({
       extraHosts: opts.extraHosts,
       args: [...(opts.wallet ? WALLET_ARGS[opts.wallet] ?? [] : []), ...(opts.args ?? [])],

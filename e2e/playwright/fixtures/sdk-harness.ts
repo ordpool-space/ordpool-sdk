@@ -13,6 +13,7 @@
 import { firstValueFrom, of } from 'rxjs';
 import { p2wpkh, p2tr, Transaction } from '@scure/btc-signer';
 import { sha256 } from '@noble/hashes/sha2';
+import { getProviderById, getProviders } from 'sats-connect';
 
 import { xverseConnector } from '../../../src/wallet/connectors/xverse.connector';
 import { unisatConnector } from '../../../src/wallet/connectors/unisat.connector';
@@ -31,6 +32,15 @@ import { buildCat21BuyOfferPsbt } from '../../../src/cat21-offer/cat21-offer.hel
 import { Network, toScureNetwork } from '../../../src/network';
 import { KnownOrdinalWalletType } from '../../../src/wallet/wallet.service.types';
 import type { TxnOutput } from '../../../src/cat21-mint/cat21.service.types';
+
+/** `readProviderSlots()`'s answer. */
+export interface ProviderSlots {
+  leatherProviderName: string | null;
+  cat21ProviderName: string | null;
+  btcProviders: Array<{ id: string; name: string }>;
+  byIdName: string | null;
+  byIdIsWindowLeatherProvider: boolean;
+}
 
 declare global {
   interface Window {
@@ -108,6 +118,13 @@ declare global {
         paymentPublicKey: string;
       }>;
       detectLeather(): boolean;
+      /**
+       * Who holds the provider slots on this page, read the way a dapp reads
+       * them: the product name behind `window.LeatherProvider` and
+       * `window.Cat21Provider`, the WBIP004 `btc_providers` list, and what
+       * sats-connect's `getProviderById('LeatherProvider')` resolves to.
+       */
+      readProviderSlots(): ProviderSlots;
       connectLeather(): Promise<{
         type: KnownOrdinalWalletType;
         ordinalsAddress: string;
@@ -589,6 +606,19 @@ window.ordpoolSdkHarness = {
 
   detectLeather(): boolean {
     return leatherConnector.detect(window);
+  },
+
+  readProviderSlots(): ProviderSlots {
+    const w = window as unknown as Record<string, { getProductInfo?: () => { name?: string } } | undefined>;
+    const nameOf = (p: { getProductInfo?: () => { name?: string } } | undefined): string | null => p?.getProductInfo?.().name ?? null;
+    const byId = getProviderById('LeatherProvider') as { getProductInfo?: () => { name?: string } } | undefined;
+    return {
+      leatherProviderName: nameOf(w.LeatherProvider),
+      cat21ProviderName: nameOf(w.Cat21Provider),
+      btcProviders: getProviders().map((p) => ({ id: p.id, name: p.name })),
+      byIdName: nameOf(byId),
+      byIdIsWindowLeatherProvider: byId !== undefined && byId === w.LeatherProvider,
+    };
   },
 
   async connectLeather() {

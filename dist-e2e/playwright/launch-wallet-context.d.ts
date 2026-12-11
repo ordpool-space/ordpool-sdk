@@ -50,6 +50,12 @@ export declare function offlineLaunchArgs(hosts: readonly string[]): string[];
 export interface LaunchWalletContextOptions {
     /** The unpacked extension directory. */
     extensionPath: string;
+    /**
+     * Further unpacked extensions loaded into the same browser, for a spec that
+     * proves how two wallets share one page (their inpage scripts race at
+     * `document_start`). Only `extensionPath`'s wallet adds its launch switches.
+     */
+    alsoLoad?: readonly string[];
     /** Which wallet `extensionPath` holds: adds its launch switches and names its net log. */
     wallet?: LaunchableWallet;
     /** A persistent profile directory; `''` (the default) is a fresh temporary profile. */

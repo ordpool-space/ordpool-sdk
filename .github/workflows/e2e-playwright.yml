@@ -150,6 +150,23 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash e2e/playwright/playwright-bootstrap.sh ${{ matrix.wallet }}
 
+      # The cat21wallet shard also loads Leather next to the CAT-21 wallet
+      # (cat21wallet-with-leather.spec.ts): the two inpage scripts race for
+      # window.LeatherProvider. Same cache key as the leather shard.
+      - name: Cache unpacked Leather extension (cat21wallet shard)
+        id: leather-cache
+        if: matrix.wallet == 'cat21wallet'
+        uses: actions/cache@v4
+        with:
+          path: e2e/extensions/leather
+          key: leather-extension-v6.102.0
+
+      - name: Download + unpack Leather from internal release mirror (cat21wallet shard)
+        if: matrix.wallet == 'cat21wallet' && steps.leather-cache.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash e2e/playwright/playwright-bootstrap.sh leather
+
       # Cat21 Wallet: our own wallet (ordpool-space/cat21-wallet), built
       # from source at the pinned CAT21_WALLET_SHA so a CRX release is not a
       # prerequisite for SDK CI.
