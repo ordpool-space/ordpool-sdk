@@ -39,6 +39,7 @@ export * from './cat21-script/index.js';
 
 // --- Network primitives ---
 export * from './network.js';
+export * from './reconnect-backoff.js';
 
 // --- Wallet types (KnownOrdinalWalletType enum and friends; pure) ---
 // Public types only. The bypass surface (WalletSigner, signingMap

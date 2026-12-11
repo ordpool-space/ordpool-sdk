@@ -5,6 +5,7 @@ export * from './cat21-protocol/index.js';
 export * from './cat21-script/index.js';
 export * from './storage-like.js';
 export * from './network.js';
+export * from './reconnect-backoff.js';
 
 // --- wallet (Xverse / Leather / Unisat picker + connect flow) ---
 export * from './wallet/wallet.service.js';
