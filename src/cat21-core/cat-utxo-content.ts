@@ -130,7 +130,7 @@ export class CatUtxoRefusedError extends Error {
   readonly outpoint: string;
 
   constructor(outpoint: string, refusal: CatUtxoRefusal) {
-    super(catUtxoRefusalMessage(outpoint, refusal));
+    super(catUtxoRefusalMessage(refusal));
     this.name = 'CatUtxoRefusedError';
     this.reason = refusal.reason;
     this.content = refusal.content;
@@ -144,7 +144,13 @@ export function catUtxoAssetLabel(a: CatUtxoAsset): string {
   return `inscription ${a.id}`;
 }
 
-function catUtxoRefusalMessage(outpoint: string, refusal: CatUtxoRefusal): string {
+/**
+ * The sentence a person reads in a confirmation dialog. It says "this coin"
+ * and never the outpoint: the dialog already shows which coin, and a raw
+ * outpoint at the start of a sentence reads as noise. The outpoint stays on
+ * `CatUtxoRefusedError.outpoint` for code and agents.
+ */
+function catUtxoRefusalMessage(refusal: CatUtxoRefusal): string {
   const c = refusal.content;
   const satpoint = c ? catUtxoSatpoint(c) : null;
   const onCatSat = (c?.assets ?? []).filter((a) => a.satpoint === satpoint);
@@ -153,19 +159,19 @@ function catUtxoRefusalMessage(outpoint: string, refusal: CatUtxoRefusal): strin
     case 'content-unknown': {
       const unplaced = (c?.assets ?? []).filter((a) => a.satpoint === null);
       if (unplaced.length > 0) {
-        return `${outpoint} carries ${unplaced.map(catUtxoAssetLabel).join(', ')}, and the index does not say where on the coin ${unplaced.length === 1 ? 'it sits' : 'they sit'}, so it cannot be moved safely.`;
+        return `This coin carries ${unplaced.map(catUtxoAssetLabel).join(', ')}, and the index does not say where on the coin ${unplaced.length === 1 ? 'it sits' : 'they sit'}, so it cannot be moved safely.`;
       }
-      return `The content of ${outpoint} is not known yet, so it cannot be moved safely. Try again once the indexes have caught up.`;
+      return `The content of this coin is not known yet, so it cannot be moved safely. Try again once the indexes have caught up.`;
     }
     case 'no-cat':
-      return `${outpoint} carries no cat.`;
+      return 'This coin carries no cat.';
     // Both name everything on the coin: the unit on the cat's sat, then what
     // sits on another sat.
     case 'multiple-cats':
     case 'additional-inscriptions':
-      return `${outpoint} carries ${onCatSat.map(catUtxoAssetLabel).join(', ')} and, on another sat, ${elsewhere.map(catUtxoAssetLabel).join(', ')}. Moving it would move all of them.`;
+      return `This coin carries ${onCatSat.map(catUtxoAssetLabel).join(', ')} and, on another sat, ${elsewhere.map(catUtxoAssetLabel).join(', ')}. Moving it would move all of them.`;
     case 'runes':
-      return `${outpoint} also carries runes (${c?.runeNames.join(', ')}). Moving it would move them too.`;
+      return `This coin also carries runes (${c?.runeNames.join(', ')}). Moving it would move them too.`;
   }
 }
 

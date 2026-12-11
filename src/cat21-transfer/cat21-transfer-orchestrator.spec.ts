@@ -255,7 +255,7 @@ describe('Cat21TransferOrchestrator (framework-agnostic)', () => {
     expect({ state: s.state, failureCode: s.failureCode, userMessage: s.userMessage, simulation: s.simulation }).toEqual({
       state: 'error',
       failureCode: 'cat-utxo-refused',
-      userMessage: `${cat.txid}:${cat.vout} also carries runes (UNCOMMON•GOODS). Moving it would move them too.`,
+      userMessage: `This coin also carries runes (UNCOMMON•GOODS). Moving it would move them too.`,
       simulation: null,
     });
   });

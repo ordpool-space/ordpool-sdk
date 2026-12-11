@@ -86,14 +86,35 @@ describe('catUtxoRefusal', () => {
 });
 
 describe('assertCatUtxoMovable', () => {
+  // The refusal is shown verbatim in a confirmation dialog that already
+  // names the coin, so every sentence says "this coin" and none carries the
+  // outpoint, which code and agents read from `CatUtxoRefusedError.outpoint`.
+  const OUTPOINT = `${'9'.repeat(64)}:0`;
+  it.each<[string, CatUtxoContent | null, string]>([
+    ['no cat', oneCat({ assets: [] }), 'This coin carries no cat.'],
+    ['an index has not caught up', oneCat({ indexed: false }), 'The content of this coin is not known yet, so it cannot be moved safely. Try again once the indexes have caught up.'],
+    ['the read failed', null, 'The content of this coin is not known yet, so it cannot be moved safely. Try again once the indexes have caught up.'],
+    ['cats on two sats', withAssets(cat(CAT_B, SAT + 61, 2)), 'This coin carries Cat #1 and, on another sat, Cat #2. Moving it would move all of them.'],
+    ['runes', oneCat({ runeNames: ['UNCOMMON•GOODS'] }), 'This coin also carries runes (UNCOMMON•GOODS). Moving it would move them too.'],
+  ])('the refusal sentence for %s names no outpoint', async (_name, content, sentence) => {
+    const port: CatUtxoContentPort = content === null
+      ? { inspectCatUtxo: async () => { throw new Error('ord down'); } }
+      : portAnswering(content);
+    const err = await assertCatUtxoMovable(port, OUTPOINT).catch((e: unknown) => e) as CatUtxoRefusedError;
+    expect({ message: err.message, outpoint: err.outpoint }).toEqual({ message: sentence, outpoint: OUTPOINT });
+  });
+
   it('names what is on the coin in the error (cats, inscriptions, runes)', async () => {
     const content = withAssets(cat(CAT_B, SAT + 1, 2));
     const err = await assertCatUtxoMovable(portAnswering(content), 'o:0').catch((e: unknown) => e);
     expect(err).toBeInstanceOf(CatUtxoRefusedError);
     expect((err as CatUtxoRefusedError).reason).toBe('multiple-cats');
     expect((err as CatUtxoRefusedError).content).toEqual(content);
+    // The sentence is read by a person in a dialog that already shows the
+    // coin: it says "this coin", and the outpoint rides on its own field.
+    expect((err as CatUtxoRefusedError).outpoint).toBe('o:0');
     expect((err as CatUtxoRefusedError).message).toBe(
-      'o:0 carries Cat #1 and, on another sat, Cat #2. Moving it would move all of them.',
+      'This coin carries Cat #1 and, on another sat, Cat #2. Moving it would move all of them.',
     );
     expect(catUtxoAwareFailure(err, () => { throw new Error('not this path'); }, 'raw')).toEqual({
       errorMessage: (err as Error).message, userMessage: (err as Error).message, failureCode: 'cat-utxo-refused',
@@ -111,13 +132,13 @@ describe('assertCatUtxoMovable', () => {
     expect((err as CatUtxoRefusedError).reason).toBe('content-unknown');
     expect((err as CatUtxoRefusedError).content?.assets).toEqual(content.assets);
     expect((err as Error).message).toBe(
-      `o:0 carries Cat #1, inscription ${INSCRIPTION}, and the index does not say where on the coin they sit, so it cannot be moved safely.`,
+      `This coin carries Cat #1, inscription ${INSCRIPTION}, and the index does not say where on the coin they sit, so it cannot be moved safely.`,
     );
   });
 
   it('names the cat and the inscription on another sat in the refusal', async () => {
     const err = await assertCatUtxoMovable(portAnswering(withAssets(insc(INSCRIPTION, SAT + 400))), 'o:0').catch((e: unknown) => e);
-    expect((err as Error).message).toBe(`o:0 carries Cat #1 and, on another sat, inscription ${INSCRIPTION}. Moving it would move all of them.`);
+    expect((err as Error).message).toBe(`This coin carries Cat #1 and, on another sat, inscription ${INSCRIPTION}. Moving it would move all of them.`);
   });
 
   it('names everything on the cat\'s sat first, then everything on another sat', async () => {
@@ -125,7 +146,7 @@ describe('assertCatUtxoMovable', () => {
     const content = withAssets(cat(CAT_B, SAT, 2), insc(INSCRIPTION, SAT), insc(other, SAT + 400));
     const err = await assertCatUtxoMovable(portAnswering(content), 'o:0').catch((e: unknown) => e);
     expect((err as Error).message).toBe(
-      `o:0 carries Cat #1, Cat #2, inscription ${INSCRIPTION} and, on another sat, inscription ${other}. Moving it would move all of them.`,
+      `This coin carries Cat #1, Cat #2, inscription ${INSCRIPTION} and, on another sat, inscription ${other}. Moving it would move all of them.`,
     );
   });
 
@@ -194,7 +215,7 @@ describe('inspectCatUtxoViaOrd', () => {
     const err = await assertCatUtxoMovable({ inspectCatUtxo: async () => content }, OUT).catch((e: unknown) => e);
     expect((err as CatUtxoRefusedError).reason).toBe('content-unknown');
     expect((err as Error).message).toBe(
-      `${OUT} carries inscription ${ordInscriptionFixture.id}, and the index does not say where on the coin it sits, so it cannot be moved safely.`,
+      `This coin carries inscription ${ordInscriptionFixture.id}, and the index does not say where on the coin it sits, so it cannot be moved safely.`,
     );
   });
 
