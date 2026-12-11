@@ -24,6 +24,10 @@ import type { ProviderSlots } from '../fixtures/sdk-harness';
  *
  * Each page is a fresh load, so the inpage scripts race anew; the check runs
  * on several loads so a lost race in either order shows.
+ *
+ * Runs in the cat21wallet shard, which stages both extensions. Every shard
+ * selects its specs by a path match on the wallet name (`playwright test
+ * <wallet>`), so this file's name carries no other wallet's name.
  */
 
 const CAT21_EXT = path.resolve(__dirname, '../../extensions/cat21wallet');

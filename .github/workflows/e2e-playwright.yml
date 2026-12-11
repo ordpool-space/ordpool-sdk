@@ -151,7 +151,7 @@ jobs:
         run: bash e2e/playwright/playwright-bootstrap.sh ${{ matrix.wallet }}
 
       # The cat21wallet shard also loads Leather next to the CAT-21 wallet
-      # (cat21wallet-with-leather.spec.ts): the two inpage scripts race for
+      # (cat21wallet-provider-slots.spec.ts): the two inpage scripts race for
       # window.LeatherProvider. Same cache key as the leather shard.
       - name: Cache unpacked Leather extension (cat21wallet shard)
         id: leather-cache
