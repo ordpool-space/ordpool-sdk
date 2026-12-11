@@ -12,12 +12,22 @@
 
 import { describe, expect, it, beforeAll } from '@jest/globals';
 
+import { secp256k1 } from '@noble/curves/secp256k1';
+import * as btc from '@scure/btc-signer';
+
+import { Network, toScureNetwork } from '../../src/network';
+
 import {
+  catInscriptionId,
+  getCat21OrdOutputCats,
+  getOrdInscription,
   waitForCatAtAddress,
   mineBlocks,
   rpc,
   seedListedCat,
+  waitForElectrsSync,
   waitForOrdReady,
+  waitForOrdSync,
 } from './regtest-helpers';
 
 beforeAll(async () => {
@@ -82,5 +92,51 @@ describe('seedListedCat', () => {
     expect(wallet.ismine).toBe(true);
     expect(cat.sellerOrdinalsAddress).toBe(owner);
     mineBlocks(1);
+  });
+
+  // Transfer and offer specs send assets back to wallet addresses, so the
+  // shared wallet's coins can carry them. The funding coin must not hand such
+  // an asset to the new cat's sat. Made deterministic here: the wallet's
+  // LARGEST coin, the one the funding spends, carries a cat on its first sat.
+  it('a cat on the first sat of the wallet coin it funds from stays in the wallet; the seeded output carries only its own cat', async () => {
+    const W = '-rpcwallet=ordpool-e2e';
+    const unspent = (JSON.parse(rpc(W, 'listunspent', '100')) as Array<{ txid: string; vout: number; amount: number }>)
+      .sort((a, b) => b.amount - a.amount);
+    const [a, b] = unspent;
+    const total = Number((a.amount + b.amount - 0.001).toFixed(8));
+    const raw = rpc('createrawtransaction',
+      JSON.stringify([{ txid: a.txid, vout: a.vout }, { txid: b.txid, vout: b.vout }]),
+      JSON.stringify([{ [freshAddress()]: total }]), '21', 'false');
+    const signed = JSON.parse(rpc(W, 'signrawtransactionwithwallet', raw)) as { hex: string };
+    const pollutingMint = rpc(W, 'sendrawtransaction', signed.hex).trim();
+    const tip = mineBlocks(1);
+    await waitForElectrsSync(tip);
+    await waitForOrdSync(tip);
+    const pollutingCat = catInscriptionId(pollutingMint);
+    expect((await getCat21OrdOutputCats(`${pollutingMint}:0`))).toEqual([pollutingCat]);
+
+    try {
+      const owner = freshAddress();
+      const cat = await seedListedCat({ ordinalsAddress: owner });
+      const pollutingNow = await getOrdInscription(pollutingCat);
+      const pollutingOwner = JSON.parse(rpc(W, 'getaddressinfo', pollutingNow.address)) as { ismine: boolean };
+      expect({
+        seededOutputCats: await getCat21OrdOutputCats(`${cat.txid}:0`),
+        pollutingCatInWallet: pollutingOwner.ismine,
+      }).toEqual({ seededOutputCats: [cat.inscriptionId], pollutingCatInWallet: true });
+    } finally {
+      // Move the polluting cat out of the shared wallet so no later spec funds from it.
+      const where = (await getOrdInscription(pollutingCat)).satpoint.split(':');
+      const coin = (JSON.parse(rpc(W, 'listunspent', '0')) as Array<{ txid: string; vout: number; amount: number }>)
+        .find((u) => u.txid === where[0] && u.vout === Number(where[1]));
+      if (coin) {
+        const away = btc.p2wpkh(secp256k1.getPublicKey(secp256k1.utils.randomPrivateKey(), true), toScureNetwork(Network.Regtest)).address!; // why: p2wpkh always yields an address
+        const sweep = rpc('createrawtransaction', JSON.stringify([{ txid: coin.txid, vout: coin.vout }]),
+          JSON.stringify([{ [away]: Number((coin.amount - 0.0001).toFixed(8)) }]));
+        const sweepSigned = JSON.parse(rpc(W, 'signrawtransactionwithwallet', sweep)) as { hex: string };
+        rpc(W, 'sendrawtransaction', sweepSigned.hex);
+        mineBlocks(1);
+      }
+    }
   });
 });

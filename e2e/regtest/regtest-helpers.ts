@@ -309,6 +309,45 @@ export async function getTxHex(txid: string): Promise<string> {
 }
 
 /**
+ * Pay `amountBtc` from the shared wallet to `paymentAddress` with the change at
+ * vout 0, from one explicit input (the wallet's largest mature coin), and
+ * broadcast it. Returns the txid; the payment is vout 1.
+ *
+ * ord hands a tx's input sats to its outputs in output order, so whatever sits
+ * on the input's first sats stays in the change: a coinbase's block-first sat,
+ * or an asset an earlier spec sent back to a wallet address (transfer and offer
+ * specs do). `sendtoaddress` places the change at random and can hand those
+ * sats to the payment.
+ */
+export function sendFromWalletChangeFirst(paymentAddress: string, amountBtc: number): string {
+  const unspent = JSON.parse(
+    rpc(RPC_WALLET_ARG, 'listunspent', '100'),
+  ) as Array<{ txid: string; vout: number; amount: number }>;
+  const coin = [...unspent].sort((a, b) => b.amount - a.amount)[0];
+  if (!coin) throw new Error('sendFromWalletChangeFirst: no mature coin to fund from');
+  const raw = rpc(
+    'createrawtransaction',
+    JSON.stringify([{ txid: coin.txid, vout: coin.vout }]),
+    JSON.stringify([{ [paymentAddress]: amountBtc }]),
+  );
+  const funded = JSON.parse(
+    rpc(RPC_WALLET_ARG, 'fundrawtransaction', raw, JSON.stringify({ changePosition: 0, add_inputs: false })),
+  ) as { hex: string };
+  const signed = JSON.parse(
+    rpc(RPC_WALLET_ARG, 'signrawtransactionwithwallet', funded.hex),
+  ) as { hex: string };
+  return rpc(RPC_WALLET_ARG, 'sendrawtransaction', signed.hex).trim();
+}
+
+/** The cat inscription ids cat21-ord reports on `outpoint` (`/output`'s `cats`). */
+export async function getCat21OrdOutputCats(outpoint: string): Promise<string[]> {
+  const res = await fetch(`${ORD_URL}/output/${outpoint}`, { headers: { Accept: 'application/json' } });
+  if (!res.ok) throw new Error(`cat21-ord /output/${outpoint} returned ${res.status}: ${await res.text()}`);
+  const body = (await res.json()) as { cats?: string[] };
+  return body.cats ?? [];
+}
+
+/**
  * Fund `paymentAddress` with `amountBtc` on COMMON (mid-block) sats, then wait
  * until electrs and BOTH ord instances have indexed the coin so the mint-time
  * funding-safety scan classifies it `clean` and the orchestrator auto-picks it.
@@ -325,23 +364,7 @@ export async function getTxHex(txid: string): Promise<string> {
  * Deterministic clean funding, regardless of which coinbase the wallet selects.
  */
 export async function fundCommonSats(paymentAddress: string, amountBtc: number): Promise<void> {
-  const unspent = JSON.parse(
-    rpc(RPC_WALLET_ARG, 'listunspent', '100'),
-  ) as Array<{ txid: string; vout: number; amount: number }>;
-  const coin = [...unspent].sort((a, b) => b.amount - a.amount)[0];
-  if (!coin) throw new Error('fundCommonSats: no mature coin to fund from');
-  const raw = rpc(
-    'createrawtransaction',
-    JSON.stringify([{ txid: coin.txid, vout: coin.vout }]),
-    JSON.stringify([{ [paymentAddress]: amountBtc }]),
-  );
-  const funded = JSON.parse(
-    rpc(RPC_WALLET_ARG, 'fundrawtransaction', raw, JSON.stringify({ changePosition: 0 })),
-  ) as { hex: string };
-  const signed = JSON.parse(
-    rpc(RPC_WALLET_ARG, 'signrawtransactionwithwallet', funded.hex),
-  ) as { hex: string };
-  rpc(RPC_WALLET_ARG, 'sendrawtransaction', signed.hex);
+  sendFromWalletChangeFirst(paymentAddress, amountBtc);
 
   const tip = mineBlocks(1);
   await waitForElectrsSync(tip);
@@ -2031,7 +2054,10 @@ export async function seedListedCat(
   const fundingAddress = payment.address;
   if (fundingAddress === undefined) throw new Error('seedListedCat: no funding address');
 
-  rpc(RPC_WALLET_ARG, 'sendtoaddress', fundingAddress, (fundingSats / 1e8).toFixed(8));
+  // Change first: an asset on the wallet coin's first sats stays in the
+  // wallet's change, so the funding coin, and the cat minted on its first sat,
+  // carries nothing else.
+  sendFromWalletChangeFirst(fundingAddress, Number((fundingSats / 1e8).toFixed(8)));
   let tip = mineBlocks(1);
   await waitForElectrsSync(tip);
   const funding = await waitForUtxoAt(fundingAddress, fundingSats);
@@ -2064,6 +2090,12 @@ export async function seedListedCat(
   const indexed = await waitForCatAtAddress(inscriptionId, options.ordinalsAddress);
   if (indexed.value !== valueSats) {
     throw new Error(`seedListedCat: ord reports ${indexed.value} sats, expected ${valueSats}`);
+  }
+  // The fixture is one cat on its own: cat21-ord must report this cat and no
+  // other on the output.
+  const catsOnOutput = await getCat21OrdOutputCats(`${txid}:0`);
+  if (catsOnOutput.length !== 1 || catsOnOutput[0] !== inscriptionId) {
+    throw new Error(`seedListedCat: ${txid}:0 carries cats [${catsOnOutput.join(', ')}], expected only ${inscriptionId}`);
   }
 
   return {

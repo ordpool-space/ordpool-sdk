@@ -142,6 +142,20 @@ export interface ElectrsUtxo {
 export declare function getUtxos(address: string): Promise<ElectrsUtxo[]>;
 export declare function getTxHex(txid: string): Promise<string>;
 /**
+ * Pay `amountBtc` from the shared wallet to `paymentAddress` with the change at
+ * vout 0, from one explicit input (the wallet's largest mature coin), and
+ * broadcast it. Returns the txid; the payment is vout 1.
+ *
+ * ord hands a tx's input sats to its outputs in output order, so whatever sits
+ * on the input's first sats stays in the change: a coinbase's block-first sat,
+ * or an asset an earlier spec sent back to a wallet address (transfer and offer
+ * specs do). `sendtoaddress` places the change at random and can hand those
+ * sats to the payment.
+ */
+export declare function sendFromWalletChangeFirst(paymentAddress: string, amountBtc: number): string;
+/** The cat inscription ids cat21-ord reports on `outpoint` (`/output`'s `cats`). */
+export declare function getCat21OrdOutputCats(outpoint: string): Promise<string[]>;
+/**
  * Fund `paymentAddress` with `amountBtc` on COMMON (mid-block) sats, then wait
  * until electrs and BOTH ord instances have indexed the coin so the mint-time
  * funding-safety scan classifies it `clean` and the orchestrator auto-picks it.
