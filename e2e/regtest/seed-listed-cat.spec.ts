@@ -103,13 +103,16 @@ describe('seedListedCat', () => {
     const unspent = (JSON.parse(rpc(W, 'listunspent', '100')) as Array<{ txid: string; vout: number; amount: number }>)
       .sort((a, b) => b.amount - a.amount);
     const [a, b] = unspent;
+    expect(b).toBeDefined();
     const total = Number((a.amount + b.amount - 0.001).toFixed(8));
     const raw = rpc('createrawtransaction',
       JSON.stringify([{ txid: a.txid, vout: a.vout }, { txid: b.txid, vout: b.vout }]),
       JSON.stringify([{ [freshAddress()]: total }]), '21', 'false');
     const signed = JSON.parse(rpc(W, 'signrawtransactionwithwallet', raw)) as { hex: string };
     const pollutingMint = rpc(W, 'sendrawtransaction', signed.hex).trim();
-    const tip = mineBlocks(1);
+    // The funding takes only coins with 100 confirmations (listunspent 100),
+    // as a coin a spec sent back has after a long lane; give it those.
+    const tip = mineBlocks(100);
     await waitForElectrsSync(tip);
     await waitForOrdSync(tip);
     const pollutingCat = catInscriptionId(pollutingMint);
