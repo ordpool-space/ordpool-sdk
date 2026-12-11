@@ -128,11 +128,14 @@ describe('seedListedCat', () => {
         pollutingCatInWallet: pollutingOwner.ismine,
       }).toEqual({ seededOutputCats: [cat.inscriptionId], pollutingCatInWallet: true });
     } finally {
-      // Move the polluting cat out of the shared wallet so no later spec funds from it.
+      // Move the polluting cat out of the shared wallet so no later spec funds
+      // from it. Only a coin that pays the sweep's fee itself is swept; on a
+      // failed run the cat can sit on the 546-sat output, and the assertion
+      // above is then the error to report.
       const where = (await getOrdInscription(pollutingCat)).satpoint.split(':');
       const coin = (JSON.parse(rpc(W, 'listunspent', '0')) as Array<{ txid: string; vout: number; amount: number }>)
         .find((u) => u.txid === where[0] && u.vout === Number(where[1]));
-      if (coin) {
+      if (coin && coin.amount > 0.001) {
         const away = btc.p2wpkh(secp256k1.getPublicKey(secp256k1.utils.randomPrivateKey(), true), toScureNetwork(Network.Regtest)).address!; // why: p2wpkh always yields an address
         const sweep = rpc('createrawtransaction', JSON.stringify([{ txid: coin.txid, vout: coin.vout }]),
           JSON.stringify([{ [away]: Number((coin.amount - 0.0001).toFixed(8)) }]));
