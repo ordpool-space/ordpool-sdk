@@ -126,6 +126,22 @@ describe('accept-offer.core — acceptOffer', () => {
 });
 
 /** The settled tx a seller wallet hands back: buyer input finalized, a key-path witness on input 0. */
+/** The same offer shape with the buyer paying from a legacy P2PKH coin (nonWitnessUtxo), signed SIGHASH_ALL. */
+function buildLegacyBuyerOfferPsbt(): Uint8Array {
+  const buyerP2pkh = btc.p2pkh(BUYER_PUB, btc.NETWORK);
+  const prev = new btc.Transaction({ allowUnknownInputs: true });
+  prev.addInput({ txid: 'd'.repeat(64), index: 0 });
+  prev.addOutput({ script: buyerP2pkh.script, amount: 100_000n });
+  prev.updateInput(0, { finalScriptSig: new Uint8Array([0x51]) }, true);
+  const tx = new btc.Transaction({ lockTime: 21 });
+  tx.addInput({ txid: CAT.txid, index: CAT.vout, witnessUtxo: { script: SELLER_P2TR.script, amount: BigInt(CAT.value) }, tapInternalKey: SELLER_KEY.slice(1, 33), sequence: 0xfffffffd });
+  tx.addInput({ txid: prev.id, index: 0, nonWitnessUtxo: prev.toBytes(true, false), sequence: 0xfffffffd });
+  tx.addOutputAddress(BUYER_RECEIVE, BigInt(CAT.value), btc.NETWORK);
+  tx.addOutputAddress(SELLER_PAYMENT, BigInt(PRICE + CAT.value), btc.NETWORK);
+  tx.signIdx(BUYER_PRIV, 1);
+  return tx.toPSBT();
+}
+
 function settleHex(offer: Uint8Array, mutate?: (tx: btc.Transaction) => void): string {
   const tx = btc.Transaction.fromPSBT(offer);
   tx.finalizeIdx(1);
@@ -163,6 +179,28 @@ describe('assertSettleMatchesOffer: the checks ord runs after the seller signed 
       tx.updateInput(1, { finalScriptWitness: [new Uint8Array(w[0].length).fill(1), ...w.slice(1)] }, true);
     });
     expect(() => assertSettleMatchesOffer(offer, changed)).toThrow('the buyer input 1 signature changed after signing');
+  });
+
+  // A legacy P2PKH buyer input finalizes to a scriptSig `<sig> <pubkey>` and
+  // no witness; its signature is the scriptSig's first push.
+  describe('with a legacy P2PKH buyer input', () => {
+    const legacyOffer = buildLegacyBuyerOfferPsbt();
+
+    it('passes a settle with the seller signed and the buyer signature unchanged', () => {
+      const settle = settleHex(legacyOffer);
+      expect({
+        witness: btc.Transaction.fromRaw(hex.decode(settle), { allowUnknownInputs: true, allowUnknownOutputs: true }).getInput(1).finalScriptWitness?.length ?? 0,
+        verdict: (() => { try { assertSettleMatchesOffer(legacyOffer, settle); return 'passed'; } catch (e) { return (e as Error).message; } })(),
+      }).toEqual({ witness: 0, verdict: 'passed' });
+    });
+
+    it('refuses a settle whose buyer scriptSig signature changed', () => {
+      const changed = settleHex(legacyOffer, (tx) => {
+        const [sig, pub] = btc.Script.decode(tx.getInput(1).finalScriptSig!) as Uint8Array[]; // why: finalizeIdx(1) in settleHex set it
+        tx.updateInput(1, { finalScriptSig: btc.Script.encode([new Uint8Array(sig.length).fill(1), pub]) }, true);
+      });
+      expect(() => assertSettleMatchesOffer(legacyOffer, changed)).toThrow('the buyer input 1 signature changed after signing');
+    });
   });
 
   it('refuses a settle with an input the offer does not have', () => {

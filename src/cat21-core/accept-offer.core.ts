@@ -81,18 +81,31 @@ export function assertSettleMatchesOffer(offerPsbt: Uint8Array, signedTxHex: str
   if (!sellerSigned) throw new Error('Settle refused: the seller input was not signed by the wallet');
   for (let i = 1; i < offer.inputsLength; i++) {
     const before = buyerSignature(offer.getInput(i));
-    const after = settle.getInput(i).finalScriptWitness?.[0];
+    const after = finalSignature(settle.getInput(i));
     if (!before || !after || hex.encode(before) !== hex.encode(after)) {
       throw new Error(`Settle refused: the buyer input ${i} signature changed after signing`);
     }
   }
 }
 
-/** The buyer's signature on an offer input: the first witness item, a taproot key-path signature, or an ECDSA partial signature. */
-function buyerSignature(input: ReturnType<btc.Transaction['getInput']>): Uint8Array | undefined {
+type TxInput = ReturnType<btc.Transaction['getInput']>;
+
+/** The buyer's signature on an offer input: from a finalized input, a taproot key-path signature, or an ECDSA partial signature. */
+function buyerSignature(input: TxInput): Uint8Array | undefined {
+  return finalSignature(input) ?? input.tapKeySig ?? input.partialSig?.[0]?.[1];
+}
+
+/**
+ * The signature of a finalized input: the first witness item for a segwit or
+ * taproot spend (P2WPKH, P2SH-P2WPKH, P2TR key path), else the first push of
+ * the scriptSig for a legacy spend (P2PKH `<sig> <pubkey>`), which carries no
+ * witness at all.
+ */
+function finalSignature(input: TxInput): Uint8Array | undefined {
   if (input.finalScriptWitness && input.finalScriptWitness.length > 0) return input.finalScriptWitness[0];
-  if (input.tapKeySig) return input.tapKeySig;
-  return input.partialSig?.[0]?.[1];
+  if (!input.finalScriptSig || input.finalScriptSig.length === 0) return undefined;
+  const first = btc.Script.decode(input.finalScriptSig)[0];
+  return first instanceof Uint8Array ? first : undefined;
 }
 
 /**
