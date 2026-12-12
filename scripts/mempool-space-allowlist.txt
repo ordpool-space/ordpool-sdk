@@ -1,0 +1,49 @@
+# mempool.space allowlist, read by scripts/check-mempool-space.sh.
+# <path>|<the exact line, trimmed>|<reason>. One line of one file per entry.
+
+dist-e2e/playwright/leather-offline-routes.d.ts|* The mempool.space hosts Leather 6.102.0 and Cat21 Wallet (a Leather fork)|shield: answers or aborts the Leather extension's calls so no test reaches a vendor backend
+dist-e2e/playwright/leather-offline-routes.d.ts|* `mempool.space` itself, on any network path.|shield: answers or aborts the Leather extension's calls so no test reaches a vendor backend
+dist-e2e/playwright/leather-offline-routes.d.ts|* The answer for one request to a Leather-family mempool.space host, or `null`|shield: answers or aborts the Leather extension's calls so no test reaches a vendor backend
+dist-e2e/playwright/leather-offline-routes.d.ts|* Keep the Leather family's vendor backends out of the test: a mempool.space|shield: answers or aborts the Leather extension's calls so no test reaches a vendor backend
+dist-e2e/playwright/leather-offline-routes.js|* The mempool.space hosts Leather 6.102.0 and Cat21 Wallet (a Leather fork)|shield: answers or aborts the Leather extension's calls so no test reaches a vendor backend
+dist-e2e/playwright/leather-offline-routes.js|* `mempool.space` itself, on any network path.|shield: answers or aborts the Leather extension's calls so no test reaches a vendor backend
+dist-e2e/playwright/leather-offline-routes.js|* The answer for one request to a Leather-family mempool.space host, or `null`|shield: answers or aborts the Leather extension's calls so no test reaches a vendor backend
+dist-e2e/playwright/leather-offline-routes.js|* Keep the Leather family's vendor backends out of the test: a mempool.space|shield: answers or aborts the Leather extension's calls so no test reaches a vendor backend
+dist-e2e/playwright/wizz-offline-routes.d.ts|* (`getFeeRates` → `v1/fees/recommended` on `https://mempool.space/api/`).|shield: answers or aborts the Wizz extension's calls so no test reaches a vendor backend
+dist-e2e/playwright/wizz-offline-routes.js|* (`getFeeRates` → `v1/fees/recommended` on `https://mempool.space/api/`).|shield: answers or aborts the Wizz extension's calls so no test reaches a vendor backend
+dist-e2e/playwright/wizz-offline-routes.js|// mempool.space — the sign popup's Atomicals loader reads only the address|shield: answers or aborts the Wizz extension's calls so no test reaches a vendor backend
+dist-e2e/playwright/wizz-offline-routes.js|await context.route('**/mempool.space/api/blocks/tip/height**', route => route.fulfill({ status: 200, contentType: 'text/plain', headers: { 'access-control-allow-origin': '*', 'cache-control': 'no-store' }, body: '900000' }));|shield: answers or aborts the Wizz extension's calls so no test reaches a vendor backend
+dist-e2e/playwright/wizz-offline-routes.js|await context.route('**/mempool.space/api/address/*/utxo**', route => route.fulfill(okJson([])));|shield: answers or aborts the Wizz extension's calls so no test reaches a vendor backend
+dist-e2e/playwright/wizz-offline-routes.js|await context.route('**/mempool.space/api/address/*/txs**', route => route.fulfill(okJson([])));|shield: answers or aborts the Wizz extension's calls so no test reaches a vendor backend
+dist-e2e/playwright/wizz-offline-routes.js|await context.route('**/mempool.space/api/v1/historical-price**', route => route.fulfill(okJson({ prices: [], exchangeRates: {} })));|shield: answers or aborts the Wizz extension's calls so no test reaches a vendor backend
+e2e/docker-compose.regtest.yml|# ordpool-backend — the REAL mempool.space fork (Express + ordpool-parser),|origin note: the ordpool backend is a fork of mempool.space
+e2e/playwright/leather-offline-routes.ts|* The mempool.space hosts Leather 6.102.0 and Cat21 Wallet (a Leather fork)|shield: answers or aborts the Leather extension's calls so no test reaches a vendor backend
+e2e/playwright/leather-offline-routes.ts|* `mempool.space` itself, on any network path.|shield: answers or aborts the Leather extension's calls so no test reaches a vendor backend
+e2e/playwright/leather-offline-routes.ts|* The answer for one request to a Leather-family mempool.space host, or `null`|shield: answers or aborts the Leather extension's calls so no test reaches a vendor backend
+e2e/playwright/leather-offline-routes.ts|* Keep the Leather family's vendor backends out of the test: a mempool.space|shield: answers or aborts the Leather extension's calls so no test reaches a vendor backend
+e2e/playwright/leather-offline-routes.unit.spec.ts|* Proves: every mempool.space read of the Leather family is answered from a captured answer or aborted, and every|shield: answers or aborts the Leather extension's calls so no test reaches a vendor backend
+e2e/playwright/leather-offline-routes.unit.spec.ts|'https://mempool.space/api/v1/fees/recommended',|shield: answers or aborts the Leather extension's calls so no test reaches a vendor backend
+e2e/playwright/leather-offline-routes.unit.spec.ts|'https://mempool.space/api/v1/prices',|shield: answers or aborts the Leather extension's calls so no test reaches a vendor backend
+e2e/playwright/leather-offline-routes.unit.spec.ts|'https://evil.example/https://mempool.space/api/v1/fees/recommended',|shield: answers or aborts the Leather extension's calls so no test reaches a vendor backend
+e2e/playwright/leather-offline-routes.unit.spec.ts|const outcome = await routeOnce('https://mempool.space/api/v1/fees/recommended');|shield: answers or aborts the Leather extension's calls so no test reaches a vendor backend
+e2e/playwright/specs/wizz-onboard.spec.ts|// Wizz's vendor backends (its remote config, indexers, mempool.space) are|shield: answers or aborts the Wizz extension's calls so no test reaches a vendor backend
+e2e/playwright/specs/wizz-sdk-handshake.spec.ts|// Wizz's vendor backends (its remote config, indexers, mempool.space) are|shield: answers or aborts the Wizz extension's calls so no test reaches a vendor backend
+e2e/playwright/wizz-offline-routes.ts|* (`getFeeRates` → `v1/fees/recommended` on `https://mempool.space/api/`).|shield: answers or aborts the Wizz extension's calls so no test reaches a vendor backend
+e2e/playwright/wizz-offline-routes.ts|// mempool.space — the sign popup's Atomicals loader reads only the address|shield: answers or aborts the Wizz extension's calls so no test reaches a vendor backend
+e2e/playwright/wizz-offline-routes.ts|await context.route('**/mempool.space/api/blocks/tip/height**', route =>|shield: answers or aborts the Wizz extension's calls so no test reaches a vendor backend
+e2e/playwright/wizz-offline-routes.ts|await context.route('**/mempool.space/api/address/*/utxo**', route => route.fulfill(okJson([])));|shield: answers or aborts the Wizz extension's calls so no test reaches a vendor backend
+e2e/playwright/wizz-offline-routes.ts|await context.route('**/mempool.space/api/address/*/txs**', route => route.fulfill(okJson([])));|shield: answers or aborts the Wizz extension's calls so no test reaches a vendor backend
+e2e/playwright/wizz-offline-routes.ts|await context.route('**/mempool.space/api/v1/historical-price**', route =>|shield: answers or aborts the Wizz extension's calls so no test reaches a vendor backend
+e2e/playwright/wizz-offline-routes.unit.spec.ts|* Proves: Wizz's fee lookup on mempool.space is answered with the SDK's captured sample, and only that URL;|shield: answers or aborts the Wizz extension's calls so no test reaches a vendor backend
+e2e/playwright/wizz-offline-routes.unit.spec.ts|const FEES_URL = 'https://mempool.space/api/v1/fees/recommended';|shield: answers or aborts the Wizz extension's calls so no test reaches a vendor backend
+e2e/playwright/wizz-offline-routes.unit.spec.ts|it('answers mempool.space/api/v1/fees/recommended with the captured fixture', async () => {|shield: answers or aborts the Wizz extension's calls so no test reaches a vendor backend
+e2e/playwright/wizz-offline-routes.unit.spec.ts|'https://mempool.space/api/v1/fees/mempool-blocks',|shield: answers or aborts the Wizz extension's calls so no test reaches a vendor backend
+e2e/playwright/wizz-offline-routes.unit.spec.ts|'https://mempool.space/testnet/api/v1/fees/recommended',|shield: answers or aborts the Wizz extension's calls so no test reaches a vendor backend
+e2e/playwright/wizz-offline-routes.unit.spec.ts|'https://evil.example/https://mempool.space/api/v1/fees/recommended',|shield: answers or aborts the Wizz extension's calls so no test reaches a vendor backend
+scripts/check-test-kinds.mjs|'mempool.space',|deny list: a spec naming this host fails check-test-kinds
+scripts/check-test-kinds.selftest/probes/pass/fixtures/captured-output.spec.ts|// Captured from https://mempool.space/api/tx/aa on 2026-10-01.|self-test probe of check-test-kinds: a captured fixture with source and date passes
+scripts/check-test-kinds.selftest/probes/pass/fixtures/captured-output.spec.ts|export const capturedFrom = 'https://mempool.space/api/tx/aa';|self-test probe of check-test-kinds: a captured fixture with source and date passes
+scripts/check-test-kinds.selftest/probes/upstream/mempool/mainnet.spec.ts|expect(await fetch('https://mempool.space/api/blocks')).toBeTruthy();|self-test probe of check-test-kinds: a spec calling this host must be rejected
+src/cat21-mint/precise-fees.fixtures.ts|* call on mempool.space. A spec standing in for what the SDK polls uses this|fixture provenance: names the endpoint third-party wallets call
+src/cat21-mint/recommended-fees.fixtures.ts|* This is the endpoint third-party wallets call on mempool.space (Leather,|fixture provenance: names the endpoint third-party wallets call
+src/wallet/signers/xverse.signer.ts|* a future non-standard-relay path. NEVER mempool.space (host-banned,|comment: states that the signer never broadcasts there

@@ -1,0 +1,22 @@
+# Lines naming the host of Leather's enterprise mempool instance, read by scripts/check-mempool-space.sh.
+# <path>|<the exact line, trimmed>|<reason starting with "shield:" or "deny list:">
+
+dist-e2e/playwright/leather-offline-routes.d.ts|* read: `leather.mempool.space` (Leather's mainnet esplora and price feed) and|shield: answers or aborts the real Leather extension's own vendor calls so no test reaches that host
+dist-e2e/playwright/leather-offline-routes.d.ts|* mempool.space live-update WebSocket (`wss://leather.mempool.space/api/v1/ws`),|shield: answers or aborts the real Leather extension's own vendor calls so no test reaches that host
+dist-e2e/playwright/leather-offline-routes.js|* read: `leather.mempool.space` (Leather's mainnet esplora and price feed) and|shield: answers or aborts the real Leather extension's own vendor calls so no test reaches that host
+dist-e2e/playwright/leather-offline-routes.js|* `GET leather.mempool.space/api/v1/prices`, captured on 2026-10-11T06:12:29Z.|shield: answers or aborts the real Leather extension's own vendor calls so no test reaches that host
+dist-e2e/playwright/leather-offline-routes.js|if (url.host === 'leather.mempool.space' && PRICES.test(path))|shield: answers or aborts the real Leather extension's own vendor calls so no test reaches that host
+dist-e2e/playwright/leather-offline-routes.js|* mempool.space live-update WebSocket (`wss://leather.mempool.space/api/v1/ws`),|shield: answers or aborts the real Leather extension's own vendor calls so no test reaches that host
+e2e/playwright/leather-offline-routes.ts|* read: `leather.mempool.space` (Leather's mainnet esplora and price feed) and|shield: answers or aborts the real Leather extension's own vendor calls so no test reaches that host
+e2e/playwright/leather-offline-routes.ts|* `GET leather.mempool.space/api/v1/prices`, captured on 2026-10-11T06:12:29Z.|shield: answers or aborts the real Leather extension's own vendor calls so no test reaches that host
+e2e/playwright/leather-offline-routes.ts|if (url.host === 'leather.mempool.space' && PRICES.test(path)) return PRICES_CAPTURED;|shield: answers or aborts the real Leather extension's own vendor calls so no test reaches that host
+e2e/playwright/leather-offline-routes.ts|* mempool.space live-update WebSocket (`wss://leather.mempool.space/api/v1/ws`),|shield: answers or aborts the real Leather extension's own vendor calls so no test reaches that host
+e2e/playwright/leather-offline-routes.unit.spec.ts|expect(leatherOfflineAnswer(new URL(`https://leather.mempool.space/api/address/${SEED_ADDRESS}/utxo`))).toEqual([]);|shield: answers or aborts the real Leather extension's own vendor calls so no test reaches that host
+e2e/playwright/leather-offline-routes.unit.spec.ts|expect(leatherOfflineAnswer(new URL('https://leather.mempool.space/testnet4/api/address/tb1qku0qh0mc00y8tk0n65x2tqw4trlspak0q0q0q0/utxo'))).toEqual([]);|shield: answers or aborts the real Leather extension's own vendor calls so no test reaches that host
+e2e/playwright/leather-offline-routes.unit.spec.ts|'https://leather.mempool.space/api/v1/fees/recommended',|shield: answers or aborts the real Leather extension's own vendor calls so no test reaches that host
+e2e/playwright/leather-offline-routes.unit.spec.ts|'https://leather.mempool.space/testnet/api/v1/fees/recommended',|shield: answers or aborts the real Leather extension's own vendor calls so no test reaches that host
+e2e/playwright/leather-offline-routes.unit.spec.ts|expect(leatherOfflineAnswer(new URL('https://leather.mempool.space/api/v1/prices'))).toEqual({|shield: answers or aborts the real Leather extension's own vendor calls so no test reaches that host
+e2e/playwright/leather-offline-routes.unit.spec.ts|`https://leather.mempool.space/api/address/${SEED_ADDRESS}/txs`,|shield: answers or aborts the real Leather extension's own vendor calls so no test reaches that host
+e2e/playwright/leather-offline-routes.unit.spec.ts|'https://leather.mempool.space/api/blocks/tip/height',|shield: answers or aborts the real Leather extension's own vendor calls so no test reaches that host
+e2e/playwright/leather-offline-routes.unit.spec.ts|const outcome = await routeOnce('https://leather.mempool.space/api/blocks/tip/height');|shield: answers or aborts the real Leather extension's own vendor calls so no test reaches that host
+scripts/check-test-kinds.mjs|'leather.mempool.space',|deny list: a spec naming this host fails check-test-kinds
