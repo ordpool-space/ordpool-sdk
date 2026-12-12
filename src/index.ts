@@ -167,6 +167,7 @@ export * from './inscribe/inscription.service.helper.js';
 export * from './inscribe/inscribe-broadcast.helper.js';
 export * from './inscribe/inscribe-package-broadcast.js';
 export * from './inscribe/inscribe-history.js';
+export * from './inscribe/envelope-spend.js';
 export * from './inscribe/inscribe-orchestrator.js';
 export * from './inscribe/inscribe-child-orchestrator.js';
 export * from './inscribe/inscribe-mint-orchestrator.js';
