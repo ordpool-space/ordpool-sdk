@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { roundFeeRate, roundRecommendedFees } from './fee-rate-display.js';
+import { FEE_RATE_DISPLAY_DECIMALS, roundFeeRate, roundRecommendedFees } from './fee-rate-display.js';
 
 describe('roundFeeRate', () => {
   it('keeps at most two decimals, rounding half up', () => {
@@ -17,6 +17,27 @@ describe('roundFeeRate', () => {
 
   it('keeps the 0.1 sat/vB min relay fee exact', () => {
     expect(roundFeeRate(0.1)).toBe(0.1);
+  });
+
+  it('shows two decimals unless a page passes its own precision', () => {
+    expect(FEE_RATE_DISPLAY_DECIMALS).toBe(2);
+    expect(roundFeeRate(1.866, 1)).toBe(1.9);
+    expect(roundFeeRate(2.75, 1)).toBe(2.8);
+    expect(roundFeeRate(2.5, 0)).toBe(3);
+    expect(roundFeeRate(1.866, 3)).toBe(1.866);
+    expect(roundFeeRate(1.0005, 3)).toBe(1.001);
+  });
+
+  it('rounds a rate JavaScript prints in exponent notation', () => {
+    expect(roundFeeRate(1e-7)).toBe(0);
+    expect(roundFeeRate(1.25e-5, 5)).toBe(0.00001);
+    expect(roundFeeRate(1.5e-5, 5)).toBe(0.00002);
+    expect(roundFeeRate(1e21)).toBe(1e21);
+  });
+
+  it('passes a non-finite rate through', () => {
+    expect(roundFeeRate(Number.NaN)).toBeNaN();
+    expect(roundFeeRate(Number.POSITIVE_INFINITY)).toBe(Number.POSITIVE_INFINITY);
   });
 });
 
