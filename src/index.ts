@@ -163,7 +163,6 @@ export * from './inscribe/inscription-input-adapter.js';
 export * from './inscribe/inscription-fee.helper.js';
 export * from './inscribe/inscribe-pre-connect-estimate.js';
 export * from './inscribe/inscription.service.helper.js';
-export * from './inscribe/inscribe-broadcast.helper.js';
 export * from './inscribe/inscribe-package-broadcast.js';
 export * from './inscribe/inscribe-history.js';
 export * from './inscribe/envelope-spend.js';
