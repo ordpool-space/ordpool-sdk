@@ -180,20 +180,6 @@ export interface CreateInscribeTransactionsArgs {
    */
   note?: string;
   /**
-   * Optional parent inscription id (`<txid>i<index>`) for provenance
-   * chains. Emitted as a Tag::Parent (0x03) envelope field.
-   *
-   * IMPORTANT: setting this ONLY emits the envelope tag. Ord treats
-   * an inscription as a genuine child only when the reveal tx ALSO
-   * spends the parent's UTXO as an input — which requires the
-   * parent owner co-signing the reveal, a topology change this
-   * builder does not model. Consumers using `parent` today get the
-   * annotation (ordpool-parser surfaces the parent id), not the
-   * provenance link. Full parent/child support needs its own
-   * orchestrator.
-   */
-  parent?: string;
-  /**
    * Optional body-encoding hint. When set, the SDK emits the
    * `content_encoding` envelope tag (0x09) with this exact string,
    * signalling to indexers + ord that the body is compressed with that
@@ -405,7 +391,10 @@ const REPEATABLE_TAGS: ReadonlySet<number> = new Set([ORD_TAGS.parent, ORD_TAGS.
 /**
  * Refuses caller-supplied `envelopeFields` that would curse or unbind the
  * inscription in ord (`envelope.rs:48-63`, `inscription_updater.rs:163-164,
- * 222-225`):
+ * 222-225`), or name a parent:
+ *   - a `parent` tag: ord links a child only to a parent the reveal spends,
+ *     so a parent comes from the parent the builder spends (the child and
+ *     batch builders), never from a raw field that spends nothing;
  *   - an even tag ord does not take (anything but `pointer`): ord flags
  *     `unrecognized_even_field`, which curses the inscription AND leaves it
  *     unbound;
@@ -421,6 +410,12 @@ function assertEnvelopeFieldsBlessed(
   const seen = new Set<number>(presentTags);
   for (const field of callerFields) {
     const tag = field.tag as number;
+    if (tag === ORD_TAGS.parent) {
+      failInscribe('envelope-field-not-allowed',
+        'a parent tag in envelopeFields names a parent the reveal does not spend; ord would not link the child',
+        'A parent has to be spent by the inscription to count. Pick the parent inscription instead of adding its id as a field.',
+        { tag });
+    }
     if (tag % 2 === 0 && tag !== ORD_TAGS.pointer) {
       failInscribe('envelope-field-not-allowed',
         `envelope field tag ${tag} is even and unknown to ord: the inscription would be cursed and unbound`,
@@ -444,7 +439,7 @@ function assertEnvelopeFieldsBlessed(
  * parent tag).
  */
 function buildMergedInscriptionEnvelope(
-  synthSource: Parameters<typeof synthesizeEnvelopeFields>[0],
+  synthSource: FieldArgs,
   ephemeralPubkeyXonly: Uint8Array,
   envelopeArgs: {
     body?: Uint8Array;
@@ -457,7 +452,7 @@ function buildMergedInscriptionEnvelope(
     revealPubkeyXonly: ephemeralPubkeyXonly,
     contentType: envelopeArgs.contentType,
     body: envelopeArgs.body,
-    fields: mergeEnvelopeFields(synthesizeEnvelopeFields(synthSource), envelopeArgs.contentType, envelopeArgs.envelopeFields),
+    fields: mergeEnvelopeFields(synthesizeFields(synthSource, true), envelopeArgs.contentType, envelopeArgs.envelopeFields),
     minimalTagPush: envelopeArgs.minimalTagPush,
   });
 }
@@ -831,13 +826,12 @@ export function assembleInscribeTransactions(
 
 /**
  * Args for {@link createChildInscribeTransactions}. Same content +
- * funding shape as a normal inscribe, plus the parent to spend. The
- * base `parent` string tag is replaced by an explicit pair: the
+ * funding shape as a normal inscribe, plus the parent to spend: the
  * `parentInscriptionId` (the `parent` tag value) and the `parentUtxo`
  * (the UTXO the reveal spends + where it returns).
  */
 export interface CreateChildInscribeTransactionsArgs
-  extends Omit<CreateInscribeTransactionsArgs, 'parent'> {
+  extends CreateInscribeTransactionsArgs {
   /**
    * The parent inscription id (`<txid>i<index>`) — emitted as the
    * `parent` tag (0x03). This is the inscription's IDENTITY, which may
@@ -945,7 +939,7 @@ export function createChildInscribeTransactions(
 
   // Envelope with the parent tag (0x03) synthesised from parentInscriptionId.
   const envelope = buildMergedInscriptionEnvelope(
-    { ...args, parent: args.parentInscriptionId },
+    { ...args, parents: [args.parentInscriptionId] },
     ephemeralPubkeyXonly,
     args,
   );
@@ -1187,9 +1181,6 @@ function synthesizeFields(args: FieldArgs, singleOutputPointerGate: boolean): Or
     fields.push({ tag: ORD_TAGS.metaprotocol, value: new TextEncoder().encode(args.metaprotocol) });
   }
 
-  if (args.parent !== undefined) {
-    fields.push({ tag: ORD_TAGS.parent, value: encodeParentInscriptionId(args.parent) });
-  }
   for (const parent of args.parents ?? []) {
     fields.push({ tag: ORD_TAGS.parent, value: encodeParentInscriptionId(parent) });
   }

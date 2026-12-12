@@ -118,7 +118,6 @@ export interface InscribeContent {
   /** Optional reveal vout[1] tip. */
   tip?: { address: string; value: number };
   note?: string;
-  parent?: string;
   contentEncoding?: InscriptionContentEncoding;
   /** Pointer (tag 0x02) sat offset; must be < 546. */
   pointer?: number;
@@ -842,7 +841,6 @@ export class InscribeMintOrchestrator {
           feeRatePerVbyte: feeRate,
           tip: ready.tip,
           note: ready.note,
-          parent: ready.parent,
           contentEncoding: ready.contentEncoding,
           pointer: ready.pointer,
           metadata: ready.metadata,

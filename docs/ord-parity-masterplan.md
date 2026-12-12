@@ -76,8 +76,9 @@ therefore the commit output, both proven equal to ord's at several sizes.
 
 ## 4. Multiple parents (done, through batch)
 
-`parent?: string` becomes `parents?: string[]` (keep `parent` as an accepted
-alias so nothing breaks). Tag `0x03` repeats; ord's batchfile takes a list.
+Parents are spent, never only named: one parent through the child builder
+(`parentInscriptionId` + `parentUtxo`), several through the batch's
+`parents` / `parentIds`. Tag `0x03` repeats; ord's batchfile takes a list.
 
 Done when: a two-parent inscription is byte-identical to ord's, proven on
 regtest, and cat21.space's child-mint flow still passes.

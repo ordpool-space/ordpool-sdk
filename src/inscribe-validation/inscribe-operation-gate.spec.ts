@@ -396,29 +396,6 @@ describe('validateInscribeOperation — note', () => {
   });
 });
 
-describe('validateInscribeOperation — parent', () => {
-  it('accepts a well-formed parent inscription id and pre-encodes parentBytes', () => {
-    const parentId = '6fb976ab49dcec017f1e201e84395983204ae1a7c2abf7ced0a85d692e442799i0';
-    const result = validateInscribeOperation({
-      config: mainnetConfig,
-      operation: { kind: 'inscribe', intent: inscribeIntent({ parent: parentId }) },
-    });
-    if (!result.ok) throw new Error(`expected ok, got ${result.reason}`);
-    if (result.resources.kind === 'inscribe') {
-      expect(result.resources.parentBytes?.length).toBe(32);
-    }
-  });
-
-  it('rejects a malformed parent inscription id', () => {
-    const result = validateInscribeOperation({
-      config: mainnetConfig,
-      operation: { kind: 'inscribe', intent: inscribeIntent({ parent: 'not-an-id' }) },
-    });
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.reason).toBe('parent-malformed');
-  });
-});
-
 describe('validateInscribeOperation — contentEncoding', () => {
   it('accepts contentEncoding=br', () => {
     const result = validateInscribeOperation({

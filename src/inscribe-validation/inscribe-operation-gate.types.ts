@@ -72,8 +72,6 @@ export interface InscribeIntent {
   tip?: { address: string; value: number };
   /** Optional Tag::Note (0x0f) UTF-8 watermark; capped at `maxNoteBytes`. */
   note?: string;
-  /** Optional parent inscription id (`<txid>i<index>`). */
-  parent?: string;
   /** Optional body-encoding hint (`'gzip'` or `'br'` if present). */
   contentEncoding?: InscriptionContentEncoding;
 }
@@ -235,7 +233,6 @@ export type InscribeGateRejectReason =
   | 'note-too-large'
 
   // Parent
-  | 'parent-malformed'
 
   // Content encoding
   | 'content-encoding-invalid'
@@ -260,8 +257,6 @@ export type InscribeGateResources = {
   tip?: { address: string; tipScript: Uint8Array; tipValueSats: number };
   /** Validated + length-checked note UTF-8 bytes, when supplied. */
   noteBytes?: Uint8Array;
-  /** Pre-encoded parent tag value (reversed txid + LE-trimmed index), when supplied. */
-  parentBytes?: Uint8Array;
   /** Validated content encoding when supplied (`'gzip'` or `'br'`). */
   contentEncoding?: InscriptionContentEncoding;
 };

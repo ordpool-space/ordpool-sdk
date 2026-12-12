@@ -26,7 +26,7 @@ takes:
   the sat must be chosen via `setSelectedUtxo`.
 - the rest as plain fields: title, traits, gallery, compressBody and
   compressProperties (both need `brotliWasm` in the deps), postageSats,
-  commitFeeRatePerVbyte, parent, metadata, metaprotocol, pointer, tip, note.
+  commitFeeRatePerVbyte, metadata, metaprotocol, pointer, tip, note.
 
 `compressBody: true` hands the file to ord's encoder during recompute: the
 preview prices the compressed body, `content_encoding` is set for you, and
@@ -52,6 +52,13 @@ the wallet's `ordinalsPublicKey`, and the orchestrator asks ord where each
 parent sits, derives the keys the reveal signs with, and reports what it found
 on `snapshot.parents` as `{ id, address, value, outpoint }`. A parent the
 wallet cannot sign for is refused before anything is built.
+
+A single inscription with a parent is a batch of one: `setBatch({ mode:
+'same-sat', parentIds: [id], inscriptions: [entry] })`. The entry takes the
+single's options (note, rune, metadata, metaprotocol, delegate, title, traits,
+gallery, compression, and further `envelopeFields`); a pointer of its own and a
+sat target are not available with a parent. A `parent` tag never comes from
+`envelopeFields`: ord links a child only to a parent its reveal spends.
 
 Each funding coin in the snapshot carries a `preview`: commit and reveal
 vsize and fee, total fee, postage, funding requirement, total spent, and

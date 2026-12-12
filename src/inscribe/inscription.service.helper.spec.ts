@@ -28,7 +28,7 @@ import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 
 import { encodeCborDeterministic } from './inscription-cbor.js';
 import { ORD_TAGS, encodeInscriptionId } from './inscription-envelope.js';
-import { createInscribeTransactions } from './inscription.service.helper.js';
+import { createChildInscribeTransactions, createInscribeTransactions } from './inscription.service.helper.js';
 
 const NETWORK = Network.Mainnet;
 const scureNetwork = toScureNetwork(NETWORK);
@@ -433,11 +433,20 @@ describe('createInscribeTransactions', () => {
     });
   });
 
-  describe('optional parent inscription id (0x03)', () => {
+  describe('parent inscription id (0x03), written by the child builder that spends the parent', () => {
+    /** The parent's coin: a taproot output of the recipient key, returned to the recipient. */
+    function parentUtxo() {
+      const xonly = schnorr.getPublicKey(RECIPIENT_PRIV);
+      return {
+        utxo: { txid: 'e'.repeat(64), vout: 0, value: 546, scriptPubKey: btc.p2tr(xonly, undefined, scureNetwork, true).script, tapInternalKey: xonly },
+        returnAddress: recipientAddress(),
+      };
+    }
+
     it('parent → envelope carries tag 0x03 (OP_3) with the reversed-txid encoding', () => {
       const { paymentPublicKey, paymentAddress } = paymentContext();
       const PARENT_ID = 'aa000000000000000000000000000000000000000000000000000000000000bbi0';
-      const result = createInscribeTransactions({
+      const result = createChildInscribeTransactions({
         paymentOutput: paymentOutputAt(100_000),
         paymentPublicKey,
         paymentAddress,
@@ -445,11 +454,13 @@ describe('createInscribeTransactions', () => {
         body: new TextEncoder().encode('with parent'),
         contentType: 'text/plain',
         feeRatePerVbyte: 8,
-        parent: PARENT_ID,
+        parentInscriptionId: PARENT_ID,
+        parentUtxo: parentUtxo(),
         network: NETWORK,
       });
-      const envelopeHex = Array.from(result.commit.envelopeScript)
-        .map(b => b.toString(16).padStart(2, '0')).join('');
+      // The envelope is the leaf script the reveal's commit input (index 1) spends.
+      const leaf = btc.Transaction.fromPSBT(result.revealPsbt, { allowUnknownInputs: true }).getInput(1).tapLeafScript![0][1]; // why: the child builder sets the envelope leaf on input 1
+      const envelopeHex = hex.encode(leaf);
       // Tag 0x03 data-pushed as `01 03` (ord-identical), then a 32-byte
       // push (0x20) of bb00...aa (reversed txid — the byte-order flip).
       const reversedTxidHex = 'bb' + '00'.repeat(30) + 'aa';
@@ -458,7 +469,7 @@ describe('createInscribeTransactions', () => {
 
     it('rejects a malformed parent id', () => {
       const { paymentPublicKey, paymentAddress } = paymentContext();
-      expect(() => createInscribeTransactions({
+      expect(() => createChildInscribeTransactions({
         paymentOutput: paymentOutputAt(100_000),
         paymentPublicKey,
         paymentAddress,
@@ -466,7 +477,8 @@ describe('createInscribeTransactions', () => {
         body: new TextEncoder().encode('bad parent'),
         contentType: 'text/plain',
         feeRatePerVbyte: 8,
-        parent: 'not-a-valid-id',
+        parentInscriptionId: 'not-a-valid-id',
+        parentUtxo: parentUtxo(),
         network: NETWORK,
       })).toThrow(/Invalid inscription id/);
     });
@@ -679,7 +691,6 @@ describe('createInscribeTransactions', () => {
       const parsed = buildAndParseReveal({
         pointer: 100,
         metaprotocol: 'brc-20',
-        parent: DELEGATE_ID,
         delegate: DELEGATE_ID,
         rune: 258n,
         metadata: cbor,
@@ -687,7 +698,6 @@ describe('createInscribeTransactions', () => {
       });
       expect(parsed.getPointer()).toBe(100);
       expect(parsed.getMetaprotocol()).toBe('brc-20');
-      expect(parsed.getParents()).toEqual([DELEGATE_ID]);
       expect(parsed.getDelegates()).toEqual([DELEGATE_ID]);
       expect(parsed.getRune()).toEqual(new Uint8Array([0x02, 0x01]));
       expect(parsed.getMetadata()).toEqual({ author: 'ordpool' });
@@ -719,12 +729,10 @@ describe('createInscribeTransactions', () => {
       );
     });
 
-    it('the escape hatch lets a parent repeat, as ord reads several parents', () => {
-      const parsed = buildAndParseReveal({
-        parent: DELEGATE_ID,
+    it('the escape hatch refuses a parent tag: ord links a child only to a parent the reveal spends', () => {
+      expect(() => buildAndParseReveal({
         envelopeFields: [{ tag: ORD_TAGS.parent, value: encodeInscriptionId(DELEGATE_ID) }],
-      });
-      expect(parsed.getParents()).toEqual([DELEGATE_ID, DELEGATE_ID]);
+      })).toThrow(expect.objectContaining({ code: 'envelope-field-not-allowed' }));
     });
   });
 

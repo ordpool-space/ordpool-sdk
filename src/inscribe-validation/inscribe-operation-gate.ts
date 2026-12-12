@@ -89,15 +89,6 @@ function validateInscribe(
     noteBytes = encoded;
   }
 
-  // Parent inscription id — optional, encoder throws on bad input.
-  let parentBytes: Uint8Array | undefined;
-  if (intent.parent !== undefined) {
-    try {
-      parentBytes = encodeParentInscriptionId(intent.parent);
-    } catch (e) {
-      return reject('parent-malformed', e instanceof Error ? e.message : String(e));
-    }
-  }
 
   return success({
     kind: 'inscribe',
@@ -106,7 +97,6 @@ function validateInscribe(
     contentType: content.resource.contentType,
     tip: tip.resource,
     noteBytes,
-    parentBytes,
     contentEncoding: content.resource.contentEncoding,
   });
 }

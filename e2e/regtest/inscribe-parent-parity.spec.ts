@@ -69,7 +69,7 @@ describe('inscribe with a parent → parity with `ord wallet inscribe --parent`'
     // The envelope is on INPUT 1 for a child, not input 0.
     const ordEnvelope = hex.encode(tx.getInput(1).finalScriptWitness![1]).slice(68);
 
-    const fields = synthesizeEnvelopeFields({ parent: parentId } as unknown as CreateInscribeTransactionsArgs);
+    const fields = synthesizeEnvelopeFields({ parents: [parentId] } as unknown as CreateInscribeTransactionsArgs);
     expect(fields.map(f => f.tag)).toContain(ORD_TAGS.parent);
     const sdkEnvelope = hex.encode(buildInscriptionEnvelope({
       revealPubkeyXonly: new Uint8Array(32).fill(7),

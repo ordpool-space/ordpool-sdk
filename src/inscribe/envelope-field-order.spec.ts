@@ -30,7 +30,7 @@ describe('synthesizeEnvelopeFields emits tags in ord\'s order', () => {
       pointer: 1,
       contentEncoding: 'br',
       metaprotocol: 'brc-20',
-      parent: ID,
+      parents: [ID],
       delegate: ID,
       metadata: new Uint8Array([0xa0]),
       rune: 1n,

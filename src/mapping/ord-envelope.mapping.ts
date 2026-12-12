@@ -491,12 +491,13 @@ export const ORD_ENVELOPE_MAPPING: readonly MappingRow[] = [
   {
     id: "V1-M2",
     source: "A repeated non-chunked tag sets `duplicate_field` (`envelope.rs:48`); an unknown even tag sets `unrecognized_even_field` (`envelope.rs:61-63`), which curses and unbinds the inscription (`src/index/updater/inscription_updater.rs:163-164,223-225`); field order per `src/inscriptions/inscription.rs:191-207`",
-    code: "`src/inscribe/inscription.service.helper.ts` `assertEnvelopeFieldsBlessed`, called from `buildMergedInscriptionEnvelope` before the merge",
-    variants: "callers of `envelopeFields` (single, child)",
+    code: "`src/inscribe/inscription.service.helper.ts` `assertEnvelopeFieldsBlessed`, called from `mergeEnvelopeFields` before the merge",
+    variants: "callers of `envelopeFields` (single, child, batch entry)",
     status: 'match',
     tests: [
       { file: "src/inscribe/inscription.service.helper.spec.ts", title: "the escape hatch refuses %s" },
-      { file: "src/inscribe/inscription.service.helper.spec.ts", title: "the escape hatch lets a parent repeat, as ord reads several parents" },
+      { file: "src/inscribe/inscription.service.helper.spec.ts", title: "the escape hatch refuses a parent tag: ord links a child only to a parent the reveal spends" },
+      { file: "src/inscribe/inscription-batch-parents.spec.ts", title: "refuses %s" },
     ],
   },
   {
