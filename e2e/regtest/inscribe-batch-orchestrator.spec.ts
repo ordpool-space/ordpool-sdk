@@ -495,8 +495,8 @@ describe('parent and child through the orchestrator, judged by ord', () => {
       ordinalsAddress: home.address,
     });
 
-    // keepNumbersOnOneLine joins "tag" and "2" with a no-break space.
-    expect(userMessage).toBe('The extra field with tag\u00a02 is set twice; ord reads only the first one.');
+    // keepNumbersOnOneLine binds the number to both neighbours with no-break spaces.
+    expect(userMessage).toBe('The extra field with tag\u00a02\u00a0is set twice; ord reads only the first one.');
     expect(minted).toBeInstanceOf(Error);
     expect({ prompts, signingSteps }).toEqual({ prompts: 0, signingSteps: [null] });
     // Nothing moved: ord still shows the parent where it was, without children.
