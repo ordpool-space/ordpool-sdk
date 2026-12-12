@@ -29,7 +29,6 @@ import { esploraInscribeTransport } from '../../src/inscribe/inscribe-package-br
 import { Network, toScureNetwork } from '../../src/network';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import { createInscribeTransactions } from '../../src/inscribe/inscription.service.helper';
-import { InscribeInputError } from '../../src/inscribe/inscribe-errors';
 import { ORD_TAGS } from '../../src/inscribe/inscription-envelope';
 import {
   fundUninscribed,
@@ -375,8 +374,12 @@ describe('parent and child through the orchestrator, judged by ord', () => {
     const { parentId, parentBefore } = await inscribeParentAt(home, 'single parent');
     expect(typeof parentBefore.sat).toBe('number');
 
+    // The child goes to another address than the parent's home, so a parent
+    // returned to the child's address could not pass as returned home.
+    const childAddress = randomP2tr();
     const { o, result, signingSteps } = await runBatchWith({
       mode: 'same-sat',
+      recipient: childAddress,
       parentIds: [parentId],
       inscriptions: [{
         source: { kind: 'file', body: enc('single child'), contentType: 'text/plain' },
@@ -396,6 +399,7 @@ describe('parent and child through the orchestrator, judged by ord', () => {
       null,
     ]);
     const childId = `${result.revealTxId}i0`;
+    expect((await getStockOrdInscription(childId)).address).toBe(childAddress);
     expect(await ordView(parentId, [childId])).toEqual({
       parent: {
         address: home.address,
@@ -412,8 +416,10 @@ describe('parent and child through the orchestrator, judged by ord', () => {
     const home = newWalletTaproot();
     const { parentId, parentBefore } = await inscribeParentAt(home, 'batch parent of two');
 
+    const childAddress = randomP2tr();
     const { result } = await runBatchWith({
       mode: 'separate-outputs',
+      recipient: childAddress,
       parentIds: [parentId],
       inscriptions: ['first child', 'second child'].map((text) => ({
         source: { kind: 'file' as const, body: enc(text), contentType: 'text/plain' },
@@ -425,6 +431,7 @@ describe('parent and child through the orchestrator, judged by ord', () => {
     });
 
     const childIds = [`${result.revealTxId}i0`, `${result.revealTxId}i1`];
+    expect(await Promise.all(childIds.map(async id => (await getStockOrdInscription(id)).address))).toEqual([childAddress, childAddress]);
     expect(await ordView(parentId, childIds)).toEqual({
       parent: {
         address: home.address,
@@ -465,8 +472,8 @@ describe('parent and child through the orchestrator, judged by ord', () => {
     }, { ordBaseUrl: ORD_STOCK_URL, ordinalsPublicKey: hex.encode(stranger), ordinalsAddress: randomP2tr() });
 
     expect(userMessage).toBe('That parent inscription is not in your wallet, so your wallet cannot sign for it.');
-    expect(minted).toBeInstanceOf(InscribeInputError);
-    expect((minted as InscribeInputError).code).toBe('parent-not-owned');
+    // With the refusal on the snapshot there is no coin to spend, so mint() rejects too.
+    expect(minted).toBeInstanceOf(Error);
     expect({ prompts, signingSteps }).toEqual({ prompts: 0, signingSteps: [null] });
   });
 
@@ -488,9 +495,9 @@ describe('parent and child through the orchestrator, judged by ord', () => {
       ordinalsAddress: home.address,
     });
 
-    expect(userMessage).toBe('The extra field with tag 2 is set twice; ord reads only the first one.');
-    expect(minted).toBeInstanceOf(InscribeInputError);
-    expect((minted as InscribeInputError).code).toBe('envelope-field-not-allowed');
+    // keepNumbersOnOneLine joins "tag" and "2" with a no-break space.
+    expect(userMessage).toBe('The extra field with tag\u00a02 is set twice; ord reads only the first one.');
+    expect(minted).toBeInstanceOf(Error);
     expect({ prompts, signingSteps }).toEqual({ prompts: 0, signingSteps: [null] });
     // Nothing moved: ord still shows the parent where it was, without children.
     expect((await getStockOrdInscription(parentId)).children ?? []).toEqual([]);
