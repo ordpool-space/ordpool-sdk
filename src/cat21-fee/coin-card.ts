@@ -11,7 +11,7 @@ import type { DroppedSelection } from '../cat21-core/select-funding.js';
 import { formatRunePile } from '../cat21-mint/rune-amount.js';
 import type { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
 import { ordpoolFamilyMember } from '../family/ordpool-family.js';
-import { formatSatAmount, NBSP } from '../format/mempool-format.js';
+import { formatFiatAmount, formatSatAmount, NBSP } from '../format/mempool-format.js';
 import { CandidateFeeRow, classifyCandidateFee, outpointKey } from './candidate-fees.js';
 import { COST_LINE_LABELS } from './cost-line-labels.js';
 import { expertRequiredCause } from './funding-safety.js';
@@ -121,6 +121,11 @@ export interface CoinCardOptions {
   pickedOutpoint: string | null;
   /** This coin's row of the flow's `candidateFees`. Absent or null: no fee shown. */
   fee?: CandidateFeeRow | null;
+  /**
+   * The live BTC/USD rate. With it the fee line adds the fee in dollars
+   * ("Fee 2,345 sat ($1.10)"); absent or null, the line shows sats only.
+   */
+  usdPerBtc?: number | null;
   /** The etching txid of a rune when the page has resolved it, for the rune line's link. */
   runeEtchingTxid?: (runeName: string) => string | null;
   /**
@@ -290,9 +295,11 @@ export function coinCardView(candidate: CoinCardCandidate, options: CoinCardOpti
 
   let feeLine: string | null = null;
   if (fee && fee.finalFeeSats != null) {
+    const usd = formatFiatAmount(fee.finalFeeSats, options.usdPerBtc ?? null, { currency: 'USD' });
+    const amount = `Fee${NBSP}${formatSatAmount(fee.finalFeeSats)}${usd === null ? '' : `${NBSP}(${usd})`}`;
     feeLine = feeState === 'overpay'
-      ? `Fee${NBSP}${formatSatAmount(fee.finalFeeSats)}, including${NBSP}${formatSatAmount(fee.absorbedSubDustSats ?? 0)} of change too small to send back`
-      : `Fee${NBSP}${formatSatAmount(fee.finalFeeSats)}`;
+      ? `${amount}, including${NBSP}${formatSatAmount(fee.absorbedSubDustSats ?? 0)} of change too small to send back`
+      : amount;
   }
 
   let disabledReason: string | null = null;

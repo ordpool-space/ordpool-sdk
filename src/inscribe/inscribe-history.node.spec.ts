@@ -227,6 +227,20 @@ describe('recordInscribe / refreshInscribeHistory over a storage port', () => {
     expect(p.log).toEqual(['status reveal', 'status commit', 'send reveal']);
   });
 
+  it('a reveal below the mempool minimum stays commit-only and is resent on every refresh until it gets in', async () => {
+    const storage = memoryStorage([RECORD]);
+    const statuses = { [COMMIT_TXID]: 'confirmed' as const, [REVEAL_TXID]: 'missing' as const };
+    const refused = ports(statuses, async () => { throw new Error('mempool min fee not met, 300 < 1200'); });
+    expect((await refreshInscribeHistory(storage, refused)).history).toEqual([{ ...RECORD, status: 'commit-only' }]);
+    expect((await refreshInscribeHistory(storage, refused)).history).toEqual([{ ...RECORD, status: 'commit-only' }]);
+    expect(refused.log.filter(l => l === 'send reveal')).toHaveLength(2);
+
+    // The minimum fell: the same pre-signed reveal gets in.
+    const accepted = ports(statuses);
+    expect((await refreshInscribeHistory(storage, accepted)).history).toEqual([{ ...RECORD, status: 'pending' }]);
+    expect(accepted.log).toContain('send reveal');
+  });
+
   it('refresh marks a confirmed reveal and keeps the record', async () => {
     const storage = memoryStorage([RECORD]);
     const { history } = await refreshInscribeHistory(storage, ports({ [REVEAL_TXID]: 'confirmed' }));

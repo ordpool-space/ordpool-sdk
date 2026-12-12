@@ -99,6 +99,20 @@ describe('coinCardView', () => {
     expect(view.feeLine).toBe('Fee\u00a01\u00a0200\u00a0sat, including\u00a0246\u00a0sat of change too small to send back');
   });
 
+  it('adds the fee in dollars after the sats when a USD rate is given', () => {
+    const view = coinCardView(coin(), opts({ fee: feeRow({ absorbedSubDustSats: null }), usdPerBtc: 100_000 }));
+    expect(view.feeLine).toBe('Fee\u00a0954\u00a0sat\u00a0($0.95)');
+  });
+
+  it('puts the dollars on the fee, before the folded change', () => {
+    const view = coinCardView(coin(), opts({ fee: feeRow({ finalFeeSats: 1_200, absorbedSubDustSats: 246 }), usdPerBtc: 100_000 }));
+    expect(view.feeLine).toBe('Fee\u00a01\u00a0200\u00a0sat\u00a0($1.20), including\u00a0246\u00a0sat of change too small to send back');
+  });
+
+  it('shows sats only without a rate', () => {
+    expect(coinCardView(coin(), opts({ fee: feeRow({ absorbedSubDustSats: null }), usdPerBtc: null })).feeLine).toBe('Fee\u00a0954\u00a0sat');
+  });
+
   it('claims nothing about over-pay when the fold is not reported', () => {
     const view = coinCardView(coin(), opts({ fee: feeRow({ absorbedSubDustSats: null }) }));
     expect(view.feeLine).toBe('Fee\u00a0954\u00a0sat');
