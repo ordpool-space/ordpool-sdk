@@ -131,8 +131,8 @@ export function assertRevealOutputsClearDust(outputs: ReadonlyArray<{ address: s
  * mint, and a mint that a third-party wallet could replace without the 21
  * loses its cat (HQ rule "A CAT-21 mint signals RBF only from cat21-wallet").
  * The reveal is signed with the ephemeral key, not a wallet's, so no
- * wallet-specific branch (`resolveCat21MintInputSequence`) applies: it never
- * signals RBF.
+ * wallet-specific branch applies: like the commit
+ * (`INSCRIBE_COMMIT_INPUT_SEQUENCE`), it never signals RBF.
  */
 export const REVEAL_INPUT_SEQUENCE = 0xffffffff;
 

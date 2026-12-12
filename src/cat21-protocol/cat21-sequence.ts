@@ -27,6 +27,20 @@ export const CAT21_WALLET_INPUT_SEQUENCE = 0xfffffffd;
 export const CAT21_OTHER_WALLET_MINT_INPUT_SEQUENCE = 0xfffffffe;
 
 /**
+ * Sequence of every input of an inscribe commit, for every wallet,
+ * cat21wallet included: final for BIP-125, so it signals no RBF.
+ *
+ * A replaced commit gets a new txid. The pre-signed reveal spends the
+ * original commit's output, which then no longer exists, and only the
+ * ephemeral key could sign a reveal for the new one. Consumers keep the
+ * signed reveal, not that key, so a replaced commit's output stays locked.
+ * Not signalling keeps wallet accelerate and RBF UIs away from the commit;
+ * a node running full RBF can still accept a replacement that someone
+ * builds by hand.
+ */
+export const INSCRIBE_COMMIT_INPUT_SEQUENCE = 0xfffffffe;
+
+/**
  * MINT-ONLY sequence resolver — do NOT call from transfer / offer /
  * any other cat-flow builder. Every cat-flow builder except mint
  * uses `CAT21_WALLET_INPUT_SEQUENCE` (RBF-on) unconditionally.

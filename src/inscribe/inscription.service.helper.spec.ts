@@ -24,6 +24,7 @@ import * as btc from '@scure/btc-signer';
 import { InscriptionParserService } from 'ordpool-parser';
 
 import { Network, toScureNetwork } from '../network.js';
+import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 
 import { encodeCborDeterministic } from './inscription-cbor.js';
 import { ORD_TAGS, encodeInscriptionId } from './inscription-envelope.js';
@@ -353,7 +354,7 @@ describe('createInscribeTransactions', () => {
       expect(commitTx.getInput(0).sequence).toBe(0xfffffffe);
     });
 
-    it('cat21wallet sets sequence = 0xfffffffd on the funding input (RBF allowed, our wallet preserves lockTime=21)', async () => {
+    it('cat21wallet also sets sequence = 0xfffffffe on the funding input: a replaced commit strands the pre-signed reveal', async () => {
       const { paymentPublicKey, paymentAddress } = paymentContext();
       const { KnownOrdinalWalletType } = await import('../wallet/wallet.service.types.js');
       const result = createInscribeTransactions({
@@ -368,7 +369,25 @@ describe('createInscribeTransactions', () => {
         network: NETWORK,
       });
       const commitTx = btc.Transaction.fromPSBT(result.commitPsbt);
-      expect(commitTx.getInput(0).sequence).toBe(0xfffffffd);
+      expect(commitTx.getInput(0).sequence).toBe(0xfffffffe);
+    });
+
+    it.each(Object.values(KnownOrdinalWalletType))('every commit input is 0xfffffffe for wallet %s', (walletType) => {
+      const { paymentPublicKey, paymentAddress } = paymentContext();
+      const result = createInscribeTransactions({
+        paymentOutput: paymentOutputAt(100_000),
+        paymentPublicKey,
+        paymentAddress,
+        recipientAddress: recipientAddress(),
+        body: new TextEncoder().encode(`seq ${walletType}`),
+        contentType: 'text/plain',
+        feeRatePerVbyte: 8,
+        walletType,
+        network: NETWORK,
+      });
+      const commitTx = btc.Transaction.fromPSBT(result.commitPsbt);
+      const sequences = Array.from({ length: commitTx.inputsLength }, (_, i) => commitTx.getInput(i).sequence);
+      expect(sequences).toEqual(Array(commitTx.inputsLength).fill(0xfffffffe));
     });
 
     it('default walletType (omitted) falls through to the non-RBF sequence', () => {

@@ -1,11 +1,12 @@
 /**
- * What a wallet fee bump does to an inscribe built for cat21wallet.
+ * What a fee bump does to an inscribe commit.
  *
- * `buildInscribeCommitPsbt` resolves the commit's input sequence through
- * `resolveCat21MintInputSequence`, which gives cat21wallet `0xfffffffd`, so the
- * commit signals RBF. This spec answers, against a real bitcoind behind
- * electrs, what a fee bump of that commit does to the reveal that was signed
- * against it:
+ * `buildInscribeCommitPsbt` gives every commit input
+ * `INSCRIBE_COMMIT_INPUT_SEQUENCE` (0xfffffffe) for every wallet, cat21wallet
+ * included, so the commit does not signal RBF and wallet accelerate UIs leave
+ * it alone. A node running full RBF still accepts a replacement built by hand.
+ * This spec answers, against a real bitcoind behind electrs, what such a bump
+ * does to the reveal that was signed against it:
  *
  * - the bumped commit (same funding input, same commit output, smaller change)
  *   replaces the original in the mempool and evicts the reveal with it;
@@ -26,7 +27,7 @@ import {
   broadcastCommitAndReveal,
   esploraInscribeTransport,
 } from '../../src/inscribe/inscribe-package-broadcast';
-import { CAT21_WALLET_INPUT_SEQUENCE } from '../../src/cat21-protocol/cat21-sequence';
+import { INSCRIBE_COMMIT_INPUT_SEQUENCE } from '../../src/cat21-protocol/cat21-sequence';
 import { Network, toScureNetwork } from '../../src/network';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
@@ -83,7 +84,7 @@ function revealAgainst(revealHex: string, commitTxid: string, commitOutput: { sc
   return tx.hex;
 }
 
-describe('a fee bump of a cat21wallet inscribe commit (regtest)', () => {
+describe('a fee bump of an inscribe commit built for cat21wallet (regtest)', () => {
   beforeAll(async () => {
     const tip = mineBlocks(1);
     await waitForElectrsSync(tip);
@@ -104,7 +105,7 @@ describe('a fee bump of a cat21wallet inscribe commit (regtest)', () => {
     });
 
     const commit = btc.Transaction.fromPSBT(built.commitPsbt, PARSE);
-    expect(commit.getInput(0).sequence).toBe(CAT21_WALLET_INPUT_SEQUENCE);
+    expect(commit.getInput(0).sequence).toBe(INSCRIBE_COMMIT_INPUT_SEQUENCE);
     expect(commit.outputsLength).toBe(2);
     const commitOutput = { script: commit.getOutput(0).script!, amount: commit.getOutput(0).amount! };
     const change = commit.getOutput(1).amount!;

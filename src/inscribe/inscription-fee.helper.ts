@@ -105,9 +105,8 @@ export interface SimulateInscribeFeesArgs {
    */
   tip?: { address: string; value: number };
   /**
-   * Wallet whose signature topology drives the commit's funding-
-   * input sequence. Threaded through to `buildInscribeCommitPsbt`.
-   * Optional; defaults to the safer non-RBF sequence when omitted.
+   * Wallet that signs the commit. The commit's input sequence does not
+   * depend on it: every wallet gets `INSCRIBE_COMMIT_INPUT_SEQUENCE`.
    */
   walletType?: KnownOrdinalWalletType;
   /** Per-address-type dust limit for the commit change. */
@@ -222,7 +221,6 @@ export function simulateInscribeFees(args: SimulateInscribeFeesArgs): SimulateIn
       revealFeeReserveSats,
       postageSats,
       tipValueSats: args.tip?.value,
-      walletType: args.walletType,
       changeDustLimitSats: args.changeDustLimitSats,
       satOffset: args.satOffset,
       commitPostageSats: args.commitPostageSats,

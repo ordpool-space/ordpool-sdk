@@ -737,14 +737,15 @@ export const ORD_WALLET_PARITY_MAPPING: readonly MappingRow[] = [
   {
     id: 'INS-10',
     source: 'commit inputs through TransactionBuilder: sequence 0xfffffffd, lock_time 0 (TB:480-495)',
-    code: 'commit lockTime 21 (inscribe/inscription-commit.helper.ts:320); sequence resolveCat21MintInputSequence(walletType ?? xverse) (:337, cat21-protocol/cat21-sequence.ts:50-54)',
-    variants: 'inscribe; cat21wallet, every other wallet, walletType omitted',
+    code: 'commit lockTime 21 (inscribe/inscription-commit.helper.ts); sequence INSCRIBE_COMMIT_INPUT_SEQUENCE 0xfffffffe on every commit input, for every wallet (cat21-protocol/cat21-sequence.ts)',
+    variants: 'inscribe; every wallet type, walletType omitted',
     status: 'deliberate',
-    note: 'The commit is a CAT-21 mint: only cat21-wallet signals RBF (it keeps nLockTime=21 on a bump), every other wallet and an omitted walletType get 0xfffffffe',
+    note: 'The commit never signals RBF: a replaced commit gets a new txid, the pre-signed reveal no longer has its input, and only the ephemeral key could sign a new one (maintainer\'s decision); 0xfffffffe also keeps third-party accelerate UIs from dropping nLockTime=21',
     tests: [
       { file: 'src/inscribe/inscription.service.helper.spec.ts', title: 'non-cat21wallet sets sequence = 0xfffffffe on the funding input (RBF disabled)' },
-      { file: 'src/inscribe/inscription.service.helper.spec.ts', title: 'cat21wallet sets sequence = 0xfffffffd on the funding input' },
+      { file: 'src/inscribe/inscription.service.helper.spec.ts', title: 'cat21wallet also sets sequence = 0xfffffffe on the funding input' },
       { file: 'src/inscribe/inscription.service.helper.spec.ts', title: 'default walletType (omitted) falls through to the non-RBF sequence' },
+      { file: 'src/inscribe/inscription.service.helper.spec.ts', title: 'every commit input is 0xfffffffe for wallet' },
     ],
   },
   {

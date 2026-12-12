@@ -89,7 +89,7 @@ import { vsizeWithMaxSignatures } from '../cat21-fee/compute-psbt-vsize.helper.j
  *     commitOutputValueSats (= postage + revealFee + tip.value),
  *     fundingRequirementSats.
  *  5. Build the commit PSBT at the resolved commitFee with
- *     `nLockTime=21` and the per-wallet sequence.
+ *     `nLockTime=21` and the non-RBF commit sequence.
  *  6. Build a default reveal tx at the resolved revealFee using the
  *     ephemeral private key (recipient = `args.recipientAddress`,
  *     optional tip at vout[1], also `nLockTime=21`).
@@ -142,11 +142,9 @@ export interface CreateInscribeTransactionsArgs {
   /** sat/vB target. Applied identically to commit + reveal. */
   feeRatePerVbyte: number;
   /**
-   * Which wallet will sign the commit. Drives the funding-input
-   * sequence number on the commit (cat21wallet → RBF allowed; every
-   * other wallet → RBF disabled). Optional; the safer non-RBF
-   * sequence applies when omitted, which is what every third-party
-   * wallet should ship anyway.
+   * Which wallet will sign the commit. The commit's input sequence does
+   * not depend on it: every wallet gets `INSCRIBE_COMMIT_INPUT_SEQUENCE`
+   * (no RBF).
    *
    * Ordpool inscriptions ALWAYS build the commit with
    * `nLockTime=21` regardless of wallet — see the module-level
@@ -744,7 +742,6 @@ export function planInscribeCommit(
       revealFeeReserveSats: fees.revealFeeSats,
       postageSats,
       tipValueSats: args.tip?.value,
-      walletType: args.walletType,
       changeDustLimitSats,
       satOffset: args.satOffset,
       satSource: args.satSource,
@@ -977,7 +974,6 @@ export function createChildInscribeTransactions(
       revealFeeReserveSats: 0,
       postageSats,
       tipValueSats: args.tip?.value,
-      walletType: args.walletType,
       changeDustLimitSats,
       network: args.network,
     });
@@ -1015,7 +1011,6 @@ export function createChildInscribeTransactions(
           revealFeeReserveSats: revealFeeSats,
           postageSats,
           tipValueSats: args.tip?.value,
-          walletType: args.walletType,
           changeDustLimitSats,
           network: args.network,
         });

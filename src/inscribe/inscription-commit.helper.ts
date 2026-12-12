@@ -6,9 +6,8 @@ import { getMinimumUtxoSize } from '../cat21-script/address-format.js';
 
 import { CAT21_LOCK_TIME, assertCat21LockTime } from '../cat21-protocol/cat21-lock-time.js';
 import { CAT21_POSTAGE_SATS } from '../cat21-protocol/cat21-postage.js';
-import { resolveCat21MintInputSequence } from '../cat21-protocol/cat21-sequence.js';
+import { INSCRIBE_COMMIT_INPUT_SEQUENCE } from '../cat21-protocol/cat21-sequence.js';
 import { Network, toScureNetwork } from '../network.js';
-import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { failInscribe } from './inscribe-errors.js';
 
 /**
@@ -31,12 +30,10 @@ import { failInscribe } from './inscribe-errors.js';
  *
  *   2. The commit transaction has:
  *        - 1 funding input (caller-supplied UTXO; user's wallet
- *          signs). Sequence is wallet-specific via
- *          `resolveCat21MintInputSequence(walletType)`: 0xfffffffd for
- *          cat21wallet (RBF allowed; our wallet preserves
- *          lockTime=21 through replacement), 0xfffffffe for every
- *          third-party wallet (RBF disabled; locks accelerate UIs
- *          out, the 2024 Xverse incident defence).
+ *          signs). Sequence `INSCRIBE_COMMIT_INPUT_SEQUENCE`
+ *          (0xfffffffe) for every wallet: the commit never signals
+ *          RBF, because a replaced commit strands the pre-signed
+ *          reveal (see `cat21-sequence.ts`).
  *        - Output 0: the commit P2TR address holding
  *          `postage + revealFeeReserve + tipValueSats` (the last
  *          term only when `tipValueSats > 0` on the reveal). The
@@ -167,21 +164,6 @@ export interface InscribeCommitArgs {
    * before. Must be a non-negative integer.
    */
   tipValueSats?: number;
-  /**
-   * Which wallet will sign the commit PSBT. Drives the funding
-   * input's sequence number via `resolveCat21MintInputSequence`:
-   *   - `cat21wallet`: 0xfffffffd (RBF-allowed; our wallet preserves
-   *     `lockTime=21` through any replacement).
-   *   - any other wallet (default): 0xfffffffe (non-RBF; locks
-   *     third-party accelerate UIs out of touching the marker,
-   *     defending against the 2024 Xverse incident where an
-   *     accelerator dropped `lockTime=21` and burned a CAT-21 mint).
-   *
-   * Defaults to a non-cat21wallet sentinel so any standalone caller
-   * (regtest specs, third-party SDK consumers) gets the safer
-   * non-RBF sequence without having to know about the rule.
-   */
-  walletType?: KnownOrdinalWalletType;
   /** Per-address-type change dust limit; below this the change is absorbed into the fee. */
   changeDustLimitSats?: number;
   /**
@@ -318,23 +300,12 @@ export function buildInscribeCommitPsbt(args: InscribeCommitArgs): InscribeCommi
   // trivially satisfied no matter when the tx lands. The field is
   // repurposed protocol-marker data; cat21-ord reads it structurally.
   const tx = new btc.Transaction({ allowUnknownOutputs: false, lockTime: CAT21_LOCK_TIME });
-  // Default to a non-cat21wallet sentinel so the sequence resolves to
-  // the safer non-RBF value (0xfffffffe). Standalone callers get the
-  // correct behaviour without having to learn the per-wallet rule.
-  //
-  // NOTE: this is a DIFFERENT reason for RBF-off than the mint case.
-  // On mint, a third-party accelerate would drop `lockTime=21` and
-  // kill the mint (no cat is produced). On inscribe commit, an RBF
-  // replacement gives the commit a new txid, so the pre-signed reveal
-  // (which spends the ORIGINAL commit txid) no longer has an input and
-  // the commit output waits for a reveal re-signed against the new
-  // txid. Only the ephemeral key can sign that, and the caller holds it
-  // only if it persisted `successResult.ephemeral` or the key on
-  // `InscribeRevealPendingError`. Both cases warrant RBF-off for
-  // third-party wallets; the "mint" in the resolver's name refers to the
-  // CAT-flow rule, but the same value happens to protect us here.
-  // cat21wallet resolves to RBF-on (0xfffffffd) here too.
-  const sequence = resolveCat21MintInputSequence(args.walletType ?? KnownOrdinalWalletType.xverse);
+  // Never RBF, for every wallet: an RBF replacement gives the commit a new
+  // txid, so the pre-signed reveal (which spends the ORIGINAL commit txid)
+  // no longer has an input, and only the ephemeral key could sign a new
+  // one. The same 0xfffffffe also keeps a third-party accelerate UI from
+  // dropping `lockTime=21`, the CAT-21 mint marker this commit carries.
+  const sequence = INSCRIBE_COMMIT_INPUT_SEQUENCE;
 
   // Funding input shape mirrors the cat21 mint adapter: witnessUtxo
   // for SegWit, nonWitnessUtxo for P2PKH legacy, plus per-address-

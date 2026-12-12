@@ -261,7 +261,7 @@ export const CORE_POLICY_MAPPING: readonly MappingRow[] = [
   {
     id: 'RBF-01',
     source: 'MAX_BIP125_RBF_SEQUENCE{0xfffffffd}, util/rbf.h:12; SignalsOptInRBF, util/rbf.cpp:9-16',
-    code: 'CAT21_WALLET_INPUT_SEQUENCE = 0xfffffffd, CAT21_OTHER_WALLET_MINT_INPUT_SEQUENCE = 0xfffffffe, resolveCat21MintInputSequence (cat21-protocol/cat21-sequence.ts:13,27,50-54); mint cat21-mint.helper.ts:128; commit inscription-commit.helper.ts:337; transfer cat21-transfer.helper.ts:156; offer cat21-offer.helper.ts:134; reveal REVEAL_INPUT_SEQUENCE = 0xffffffff (inscription-reveal.helper.ts:137,213)',
+    code: 'CAT21_WALLET_INPUT_SEQUENCE = 0xfffffffd, CAT21_OTHER_WALLET_MINT_INPUT_SEQUENCE = 0xfffffffe, resolveCat21MintInputSequence (cat21-protocol/cat21-sequence.ts:13,27,50-54); mint cat21-mint.helper.ts:128; commit INSCRIBE_COMMIT_INPUT_SEQUENCE = 0xfffffffe for every wallet (cat21-protocol/cat21-sequence.ts, inscription-commit.helper.ts); transfer cat21-transfer.helper.ts:156; offer cat21-offer.helper.ts:134; reveal REVEAL_INPUT_SEQUENCE = 0xffffffff (inscription-reveal.helper.ts:137,213)',
     variants: 'every wallet type; mint, commit, transfer, offer, reveal',
     status: 'match',
     tests: [
