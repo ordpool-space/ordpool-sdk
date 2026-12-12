@@ -1026,6 +1026,8 @@ export interface StockOrdInscription {
   content_length?: number | null;
   /** Parent inscription ids (ord provenance). Present + non-empty on a child. */
   parents?: string[];
+  /** Child inscription ids ord links to this inscription, in inscription order. */
+  children?: string[];
   /** Charms on the inscription (e.g. 'vindicated', 'cursed'). */
   charms?: string[];
   /** Current satpoint `<txid>:<vout>:<offset>`. */

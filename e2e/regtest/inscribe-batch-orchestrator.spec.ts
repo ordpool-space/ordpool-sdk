@@ -29,6 +29,8 @@ import { esploraInscribeTransport } from '../../src/inscribe/inscribe-package-br
 import { Network, toScureNetwork } from '../../src/network';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import { createInscribeTransactions } from '../../src/inscribe/inscription.service.helper';
+import { InscribeInputError } from '../../src/inscribe/inscribe-errors';
+import { ORD_TAGS } from '../../src/inscribe/inscription-envelope';
 import {
   fundUninscribed,
   getStockOrdInscription,
@@ -83,11 +85,11 @@ async function runBatch(batch: Parameters<InscribeMintOrchestrator['setBatch']>[
   return runBatchWith(batch, f);
 }
 
-async function runBatchWith(
-  batch: Parameters<InscribeMintOrchestrator['setBatch']>[0],
-  f: { fundingAddr: string; fundingPubkey: Uint8Array; utxo: { txid: string; vout: number; value: number } },
-  extra: { ordBaseUrl?: string; ordinalsPublicKey?: string; ordinalsAddress?: string } = {},
-) {
+type FundingCoin = { fundingAddr: string; fundingPubkey: Uint8Array; utxo: { txid: string; vout: number; value: number } };
+type WalletExtra = { ordBaseUrl?: string; ordinalsPublicKey?: string; ordinalsAddress?: string };
+
+/** An orchestrator over one funding coin, with its wallet and fee rate set and the batch handed over. */
+async function orchestratorFor(batch: Parameters<InscribeMintOrchestrator['setBatch']>[0], f: FundingCoin, extra: WalletExtra = {}) {
   const deps: InscribeOrchestratorDeps = {
     getUtxos: async () => [{ ...f.utxo, status: { confirmed: true } }],
     // The funding-safety scan is the consumer's own IO; this spec is about the
@@ -119,6 +121,15 @@ async function runBatchWith(
   });
   o.setFeeRate(FEE_RATE);
   o.setBatch(batch);
+  return { o, signingSteps, states };
+}
+
+async function runBatchWith(
+  batch: Parameters<InscribeMintOrchestrator['setBatch']>[0],
+  f: FundingCoin,
+  extra: WalletExtra = {},
+) {
+  const { o, signingSteps, states } = await orchestratorFor(batch, f, extra);
   await new Promise<void>((resolve) => {
     const unsub = o.subscribe((s) => {
       if (s.simulations.length > 0 && s.simulations[0].preview !== null) {
@@ -135,6 +146,37 @@ async function runBatchWith(
   await waitForElectrsSync(tip);
   await waitForOrdStockSync(tip);
   return { o, result, preview, signingSteps, states };
+}
+
+/** Inscribe a parent onto `home` (a Core wallet taproot address) and wait until ord shows it there. */
+async function inscribeParentAt(home: { address: string }, label: string) {
+  const pf = await fundUninscribed();
+  const parent = createInscribeTransactions({
+    paymentOutput: { ...pf.utxo, status: { confirmed: true } },
+    paymentPublicKey: pf.fundingPubkey,
+    paymentAddress: pf.fundingAddr,
+    recipientAddress: home.address,
+    body: enc(label),
+    contentType: 'text/plain',
+    feeRatePerVbyte: FEE_RATE,
+    network: Network.Regtest,
+  });
+  const signedCommit = JSON.parse(rpc(
+    '-rpcwallet=ordpool-e2e', '-named', 'walletprocesspsbt',
+    `psbt=${Buffer.from(parent.commitPsbt).toString('base64')}`, 'sign=true', 'finalize=true',
+  )) as { hex: string; complete: boolean };
+  expect(signedCommit.complete).toBe(true);
+  expect(await postTx(signedCommit.hex)).toBe(parent.commitTxid);
+  mineBlocks(1);
+  await waitForTxConfirmed(parent.commitTxid);
+  const parentRevealTxid = await postTx(parent.revealHex);
+  const parentTip = mineBlocks(1);
+  await waitForElectrsSync(parentTip);
+  await waitForOrdStockSync(parentTip);
+  const parentId = `${parentRevealTxid}i0`;
+  const parentBefore = await waitForOrdStockInscription(parentId);
+  expect(parentBefore.address).toBe(home.address);
+  return { parentId, parentRevealTxid, parentBefore };
 }
 
 beforeAll(async () => {
@@ -196,32 +238,7 @@ describe('InscribeMintOrchestrator.setBatch → live commit + reveal', () => {
     // The parent's home is the Core wallet's own taproot address, so the same
     // wallet that signs the commit can sign the reveal's parent input.
     const home = newWalletTaproot();
-    const pf = await fundUninscribed();
-    const parent = createInscribeTransactions({
-      paymentOutput: { ...pf.utxo, status: { confirmed: true } },
-      paymentPublicKey: pf.fundingPubkey,
-      paymentAddress: pf.fundingAddr,
-      recipientAddress: home.address,
-      body: enc('batch parent'),
-      contentType: 'text/plain',
-      feeRatePerVbyte: FEE_RATE,
-      network: Network.Regtest,
-    });
-    const signedCommit = JSON.parse(rpc(
-      '-rpcwallet=ordpool-e2e', '-named', 'walletprocesspsbt',
-      `psbt=${Buffer.from(parent.commitPsbt).toString('base64')}`, 'sign=true', 'finalize=true',
-    )) as { hex: string; complete: boolean };
-    expect(signedCommit.complete).toBe(true);
-    expect(await postTx(signedCommit.hex)).toBe(parent.commitTxid);
-    mineBlocks(1);
-    await waitForTxConfirmed(parent.commitTxid);
-    const parentRevealTxid = await postTx(parent.revealHex);
-    const parentTip = mineBlocks(1);
-    await waitForElectrsSync(parentTip);
-    await waitForOrdStockSync(parentTip);
-    const parentId = `${parentRevealTxid}i0`;
-    const parentBefore = await waitForOrdStockInscription(parentId);
-    expect(parentBefore.address).toBe(home.address);
+    const { parentId, parentRevealTxid, parentBefore } = await inscribeParentAt(home, 'batch parent');
 
     const bodies = ['child one', 'child two'].map(enc);
     const f = await fundUninscribed();
@@ -264,30 +281,7 @@ describe('InscribeMintOrchestrator.setBatch → live commit + reveal', () => {
 
   it('parentIds: the orchestrator finds the parent itself and the batch still links', async () => {
     const home = newWalletTaproot();
-    const pf = await fundUninscribed();
-    const parent = createInscribeTransactions({
-      paymentOutput: { ...pf.utxo, status: { confirmed: true } },
-      paymentPublicKey: pf.fundingPubkey,
-      paymentAddress: pf.fundingAddr,
-      recipientAddress: home.address,
-      body: enc('resolved parent'),
-      contentType: 'text/plain',
-      feeRatePerVbyte: FEE_RATE,
-      network: Network.Regtest,
-    });
-    const signedCommit = JSON.parse(rpc(
-      '-rpcwallet=ordpool-e2e', '-named', 'walletprocesspsbt',
-      `psbt=${Buffer.from(parent.commitPsbt).toString('base64')}`, 'sign=true', 'finalize=true',
-    )) as { hex: string };
-    expect(await postTx(signedCommit.hex)).toBe(parent.commitTxid);
-    mineBlocks(1);
-    await waitForTxConfirmed(parent.commitTxid);
-    const parentRevealTxid = await postTx(parent.revealHex);
-    const parentTip = mineBlocks(1);
-    await waitForElectrsSync(parentTip);
-    await waitForOrdStockSync(parentTip);
-    const parentId = `${parentRevealTxid}i0`;
-    const parentBefore = await waitForOrdStockInscription(parentId);
+    const { parentId, parentRevealTxid, parentBefore } = await inscribeParentAt(home, 'resolved parent');
 
     // Only the id is passed. The orchestrator asks ord where it sits and
     // derives the keys the reveal signs with.
@@ -355,5 +349,150 @@ describe('InscribeMintOrchestrator.setBatch → live commit + reveal', () => {
     expect(reveal.vsize).toBe(preview.revealVsize);
     // The commit output funds the reveal: its fee plus every postage.
     expect(Number(commit.getOutput(0).amount)).toBe(preview.revealFeeSats + preview.postageSats);
+  });
+});
+
+/**
+ * The parent/child proof through the API a consumer uses: setBatch with
+ * parentIds, the orchestrator resolving the parent through ord, both wallet
+ * signatures, and ord's own index as the judge. A single inscription with a
+ * parent is a batch of one. Every value below is read back from stock ord,
+ * never from what the SDK built.
+ */
+describe('parent and child through the orchestrator, judged by ord', () => {
+  /** What ord says about the parent and its children after the reveal is mined. */
+  async function ordView(parentId: string, childIds: string[]) {
+    const parent = await getStockOrdInscription(parentId);
+    const children = await Promise.all(childIds.map(id => waitForOrdStockInscription(id)));
+    return {
+      parent: { address: parent.address, sat: parent.sat, value: parent.value, satpoint: parent.satpoint, children: parent.children },
+      childParents: children.map(c => c.parents),
+    };
+  }
+
+  it('a single inscription with a parent: ord links both ways, the parent is back home on the same sat', async () => {
+    const home = newWalletTaproot();
+    const { parentId, parentBefore } = await inscribeParentAt(home, 'single parent');
+    expect(typeof parentBefore.sat).toBe('number');
+
+    const { o, result, signingSteps } = await runBatchWith({
+      mode: 'same-sat',
+      parentIds: [parentId],
+      inscriptions: [{
+        source: { kind: 'file', body: enc('single child'), contentType: 'text/plain' },
+        note: 'a child of one parent',
+      }],
+    }, await fundUninscribed(), {
+      ordBaseUrl: ORD_STOCK_URL,
+      ordinalsPublicKey: hex.encode(home.internalKey),
+      ordinalsAddress: home.address,
+    });
+
+    expect(o.getSnapshot().state).toBe('success');
+    expect(signingSteps).toEqual([
+      null,
+      { step: 1, of: 2, what: 'commit' },
+      { step: 2, of: 2, what: 'parent-inputs' },
+      null,
+    ]);
+    const childId = `${result.revealTxId}i0`;
+    expect(await ordView(parentId, [childId])).toEqual({
+      parent: {
+        address: home.address,
+        sat: parentBefore.sat,
+        value: parentBefore.value,
+        satpoint: `${result.revealTxId}:0:0`,
+        children: [childId],
+      },
+      childParents: [[parentId]],
+    });
+  });
+
+  it('a batch of two with a parent: ord lists both children on the parent, in order', async () => {
+    const home = newWalletTaproot();
+    const { parentId, parentBefore } = await inscribeParentAt(home, 'batch parent of two');
+
+    const { result } = await runBatchWith({
+      mode: 'separate-outputs',
+      parentIds: [parentId],
+      inscriptions: ['first child', 'second child'].map((text) => ({
+        source: { kind: 'file' as const, body: enc(text), contentType: 'text/plain' },
+      })),
+    }, await fundUninscribed(), {
+      ordBaseUrl: ORD_STOCK_URL,
+      ordinalsPublicKey: hex.encode(home.internalKey),
+      ordinalsAddress: home.address,
+    });
+
+    const childIds = [`${result.revealTxId}i0`, `${result.revealTxId}i1`];
+    expect(await ordView(parentId, childIds)).toEqual({
+      parent: {
+        address: home.address,
+        sat: parentBefore.sat,
+        value: parentBefore.value,
+        satpoint: `${result.revealTxId}:0:0`,
+        children: childIds,
+      },
+      childParents: [[parentId], [parentId]],
+    });
+  });
+
+  /** Hand over a batch, wait until the snapshot reports the refusal, then try to mint anyway. */
+  async function refusedBeforeSigning(batch: Parameters<InscribeMintOrchestrator['setBatch']>[0], extra: WalletExtra) {
+    const { o, signingSteps } = await orchestratorFor(batch, await fundUninscribed(), extra);
+    const userMessage = await new Promise<string>((resolve) => {
+      const unsub = o.subscribe((s) => {
+        if (s.userMessage !== null) {
+          unsub();
+          resolve(s.userMessage);
+        }
+      });
+    });
+    let prompts = 0;
+    const minted = await o.mint((unsigned) => { prompts++; return walletSign(unsigned); }).then(() => 'minted', (e: unknown) => e);
+    return { userMessage, minted, prompts, signingSteps };
+  }
+
+  it('a parent the wallet does not own is refused before anything is signed', async () => {
+    const home = newWalletTaproot();
+    const { parentId } = await inscribeParentAt(home, 'parent owned by someone else');
+    const stranger = schnorr.getPublicKey(schnorr.utils.randomPrivateKey());
+
+    const { userMessage, minted, prompts, signingSteps } = await refusedBeforeSigning({
+      mode: 'same-sat',
+      parentIds: [parentId],
+      inscriptions: [{ source: { kind: 'file', body: enc('orphan'), contentType: 'text/plain' } }],
+    }, { ordBaseUrl: ORD_STOCK_URL, ordinalsPublicKey: hex.encode(stranger), ordinalsAddress: randomP2tr() });
+
+    expect(userMessage).toBe('That parent inscription is not in your wallet, so your wallet cannot sign for it.');
+    expect(minted).toBeInstanceOf(InscribeInputError);
+    expect((minted as InscribeInputError).code).toBe('parent-not-owned');
+    expect({ prompts, signingSteps }).toEqual({ prompts: 0, signingSteps: [null] });
+  });
+
+  it('a child with a pointer of its own is refused before anything is signed', async () => {
+    const home = newWalletTaproot();
+    const { parentId } = await inscribeParentAt(home, 'parent of a refused child');
+
+    const { userMessage, minted, prompts, signingSteps } = await refusedBeforeSigning({
+      mode: 'separate-outputs',
+      parentIds: [parentId],
+      inscriptions: [{
+        source: { kind: 'file', body: enc('refused child'), contentType: 'text/plain' },
+        // The batch writes every child's pointer itself; a second one would curse it.
+        envelopeFields: [{ tag: ORD_TAGS.pointer, value: new Uint8Array([1]) }],
+      }],
+    }, {
+      ordBaseUrl: ORD_STOCK_URL,
+      ordinalsPublicKey: hex.encode(home.internalKey),
+      ordinalsAddress: home.address,
+    });
+
+    expect(userMessage).toBe('The extra field with tag 2 is set twice; ord reads only the first one.');
+    expect(minted).toBeInstanceOf(InscribeInputError);
+    expect((minted as InscribeInputError).code).toBe('envelope-field-not-allowed');
+    expect({ prompts, signingSteps }).toEqual({ prompts: 0, signingSteps: [null] });
+    // Nothing moved: ord still shows the parent where it was, without children.
+    expect((await getStockOrdInscription(parentId)).children ?? []).toEqual([]);
   });
 });
