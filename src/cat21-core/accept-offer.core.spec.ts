@@ -8,6 +8,7 @@ import { toPaymentAddress } from '../wallet/address-types.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { buildCat21BuyOfferPsbt } from '../cat21-offer/cat21-offer.helper.js';
 import { prepareBuyOfferBuyerInput } from '../cat21-offer/cat21-offer-input-adapter.js';
+import { BroadcastOutcomeUnknownError } from '../cat21-broadcast/broadcast-response.js';
 import { BroadcastPort } from './ports.js';
 import { AcceptOfferCoreParams, acceptOffer, assertSettleMatchesOffer, readOfferCatUtxo, validateOffer } from './accept-offer.core.js';
 import { oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
@@ -210,6 +211,21 @@ describe('assertSettleMatchesOffer: the checks ord runs after the seller signed 
     t.addOutput({ script: SELLER_P2TR.script, amount: 546n });
     for (let i = 0; i < outpoints.length; i++) t.updateInput(i, { finalScriptWitness: [new Uint8Array(64).fill(7)] }, true);
     expect(() => assertSettleMatchesOffer(offer, t.hex)).toThrow('3 inputs, the offer has 2');
+  });
+
+  it('a settle broadcast that may have gone out carries the signed settle and its txid', async () => {
+    const settled = btc.Transaction.fromPSBT(offer);
+    settled.finalizeIdx(1);
+    settled.updateInput(0, { finalScriptWitness: [new Uint8Array(64).fill(7)] }, true);
+    const original = new BroadcastOutcomeUnknownError('broadcast HTTP 502: (empty body)');
+    const err = await acceptOffer(params({ walletType: KnownOrdinalWalletType.xpub }), {
+      catUtxoContent: oneCatUtxoPort,
+      broadcast: { broadcast: async () => { throw original; } },
+      promptForSignedPsbt: async () => base64.encode(settled.toPSBT()),
+    }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(BroadcastOutcomeUnknownError);
+    expect((err as BroadcastOutcomeUnknownError).signedTx).toEqual({ txid: settled.id, hex: settled.hex });
+    expect((err as BroadcastOutcomeUnknownError).cause).toBe(original);
   });
 
   it('acceptOffer never broadcasts a settle whose buyer signature changed', async () => {

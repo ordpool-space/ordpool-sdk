@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
@@ -7,13 +7,14 @@ import { CAT21_MINT_POSTAGE_SATS } from '../cat21-mint/cat21-mint.helper.js';
 import { Network } from '../network.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
-import { broadcastWithSpend, spendOfSignedTx } from './broadcast-spend.js';
+import { broadcastSigned, spendOfSignedTx } from './broadcast-spend.js';
 import { executeMint } from './mint.core.js';
 import { BroadcastPort, CoreFundingUtxo, SignPort } from './ports.js';
 import { executeTransfer } from './transfer.core.js';
 
-// Plain NODE unit test. The sign port returns the built transaction's own
-// bytes, so the spend is read from a real transaction of the core's making.
+// Plain NODE unit test. The sign port finalizes the built transaction with a
+// placeholder witness per input (the shape a wallet's signature has), so the
+// spend is read from a real transaction of the core's making.
 
 const PAYMENT_PUB = hex.decode('0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b');
 const ORDINALS_PUB = hex.decode('5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37');
@@ -21,16 +22,22 @@ const PAYMENT_ADDR = btc.p2wpkh(PAYMENT_PUB, btc.NETWORK).address!;
 const ORDINALS_ADDR = btc.p2tr(ORDINALS_PUB, undefined, btc.NETWORK).address!;
 const FUNDING: CoreFundingUtxo = { txid: 'c'.repeat(64), vout: 0, value: 100_000 };
 
+function finalizeWithPlaceholder(tx: btc.Transaction): void {
+  for (let i = 0; i < tx.inputsLength; i++) tx.updateInput(i, { finalScriptWitness: [new Uint8Array(64).fill(7)] }, true);
+}
+
 const rawSign: SignPort = {
   sign: async (psbt) => {
     const tx = btc.Transaction.fromPSBT(psbt, { allowUnknownInputs: true, allowUnknownOutputs: true });
-    const raw = tx.unsignedTx; // no witness yet, so the weight is 4 WU per byte
-    return { hex: hex.encode(raw), weight: raw.length * 4 };
+    finalizeWithPlaceholder(tx);
+    return { hex: tx.hex, weight: tx.weight };
   },
 };
 const okBroadcast: BroadcastPort = { broadcast: async () => ({ txid: 'ok-txid', channel: 'mempool' }) };
 const original = new BroadcastOutcomeUnknownError('broadcast HTTP 502: (empty body)');
-const unknownBroadcast: BroadcastPort = { broadcast: async () => { throw original; } };
+/** Every hex the failing port was handed, in order. */
+const sent: string[] = [];
+const unknownBroadcast: BroadcastPort = { broadcast: async (h) => { sent.push(h); throw original; } };
 const ports = (broadcast: BroadcastPort) => ({
   utxos: { spendableUtxos: async () => [FUNDING] },
   scan: { classify: async () => 'clean' as const },
@@ -59,6 +66,8 @@ describe('executeMint: a broadcast that may have gone out carries its spend', ()
     const ok = await executeMint(mintParams, ports(okBroadcast), { assetSpend: 'after-notice' });
     const err = await caught(executeMint(mintParams, ports(unknownBroadcast), { assetSpend: 'after-notice' }));
     expect(err.spend).toEqual({ feeSats: ok.feeSats, amountSats: CAT21_MINT_POSTAGE_SATS });
+    const hexSent = sent[sent.length - 1];
+    expect(err.signedTx).toEqual({ txid: btc.Transaction.fromRaw(hex.decode(hexSent)).id, hex: hexSent });
     expect(err.message).toBe(original.message);
     expect(err.detail).toBe(original.detail);
     expect(err.cause).toBe(original);
@@ -85,11 +94,11 @@ describe('executeTransfer: a broadcast that may have gone out carries its spend'
   });
 });
 
-describe('broadcastWithSpend', () => {
+describe('broadcastSigned', () => {
   it('passes any other error through as the same instance', async () => {
     const refusal = new Error('broadcast HTTP 400: dust');
     const port: BroadcastPort = { broadcast: async () => { throw refusal; } };
-    await expect(broadcastWithSpend(port, '00', () => ({ feeSats: 1, amountSats: 1 }))).rejects.toBe(refusal);
+    await expect(broadcastSigned(port, '00', () => ({ feeSats: 1, amountSats: 1 }))).rejects.toBe(refusal);
   });
 });
 
@@ -113,5 +122,27 @@ describe('spendOfSignedTx', () => {
     const psbt = build('d'.repeat(64)).toPSBT();
     const other = build('e'.repeat(64));
     expect(spendOfSignedTx(psbt, hex.encode(other.unsignedTx), PAYMENT_ADDR, Network.Mainnet)).toBeNull();
+  });
+});
+
+describe('broadcastSigned: the signed transaction on an unknown outcome', () => {
+  it('a hex that is not a transaction leaves signedTx and spend null; the outcome error still reaches the caller', async () => {
+    const spend = jest.fn(() => ({ feeSats: 1, amountSats: 1 }));
+    const err = await caught(broadcastSigned(unknownBroadcast, 'zz', spend));
+    expect(err.signedTx).toBeNull();
+    expect(err.spend).toBeNull();
+    expect(spend).not.toHaveBeenCalled();
+    expect(err.cause).toBe(original);
+  });
+
+  it('without a spend function the spend is null and the signed transaction is still set', async () => {
+    const tx = new btc.Transaction({ allowUnknownInputs: true, allowUnknownOutputs: true });
+    tx.addInput({ txid: 'f'.repeat(64), index: 0 });
+    tx.addOutputAddress(ORDINALS_ADDR, 1_000n, btc.NETWORK);
+    finalizeWithPlaceholder(tx);
+    const raw = tx.hex;
+    const err = await caught(broadcastSigned(unknownBroadcast, raw));
+    expect(err.signedTx).toEqual({ txid: tx.id, hex: raw });
+    expect(err.spend).toBeNull();
   });
 });

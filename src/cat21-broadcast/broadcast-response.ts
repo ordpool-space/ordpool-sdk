@@ -58,6 +58,12 @@ export class BroadcastNotSentError extends Error {
  */
 export const BROADCAST_OUTCOME_UNKNOWN_LEAD = 'The transaction may have been sent. Check your wallet activity before you try again.';
 
+/** A signed transaction as it goes on the wire, with its txid. */
+export interface SignedTxHex {
+  txid: string;
+  hex: string;
+}
+
 /**
  * What a transaction moves out of the payer's address, read from the signed
  * transaction: `feeSats` is the inputs minus the outputs, `amountSats` the
@@ -84,11 +90,22 @@ export class BroadcastOutcomeUnknownError extends Error {
    */
   readonly spend: BroadcastSpend | null;
 
-  constructor(detail: string, options: { spend?: BroadcastSpend | null; cause?: unknown } = {}) {
+  /**
+   * The transaction that may have gone out, set by the cores that signed it.
+   * Sending the same signed hex again is safe: the node either takes it or
+   * answers that it already has it, so a UI can offer it to copy and resend.
+   */
+  readonly signedTx: SignedTxHex | null;
+
+  constructor(
+    detail: string,
+    options: { spend?: BroadcastSpend | null; signedTx?: SignedTxHex | null; cause?: unknown } = {},
+  ) {
     super(`${BROADCAST_OUTCOME_UNKNOWN_LEAD} (${detail})`, { cause: options.cause });
     this.name = 'BroadcastOutcomeUnknownError';
     this.detail = detail;
     this.spend = options.spend ?? null;
+    this.signedTx = options.signedTx ?? null;
   }
 }
 

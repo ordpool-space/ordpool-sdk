@@ -8,7 +8,19 @@
  * error handling are unchanged.
  */
 
+import type { SignedTxHex } from '../cat21-broadcast/broadcast-response.js';
 import { keepNumbersOnOneLine } from '../format/mempool-format.js';
+
+/**
+ * An inscribe's signed commit and reveal. They belong together: the commit
+ * pays into an output only the reveal (or the ephemeral key) can spend, so a
+ * commit sent without its reveal locks the funds. Show and send them only as a
+ * pair, both together (as a package) or neither.
+ */
+export interface SignedInscribePair {
+  commit: SignedTxHex;
+  reveal: SignedTxHex;
+}
 
 /** What went wrong, stable across releases. */
 export type InscribeErrorCode =
@@ -56,18 +68,25 @@ export class InscribeInputError extends Error {
   readonly userMessage: string;
   /** The values behind the message, for a UI that words it itself. */
   readonly details: Readonly<Record<string, unknown>>;
+  /**
+   * Set on every error raised after both transactions are signed (the package
+   * broadcast's codes and `reveal-pending`); `null` before that.
+   */
+  readonly signedPair: SignedInscribePair | null;
 
   constructor(
     code: InscribeErrorCode,
     message: string,
     userMessage: string,
     details: Record<string, unknown> = {},
+    signedPair: SignedInscribePair | null = null,
   ) {
     super(message);
     this.name = 'InscribeInputError';
     this.code = code;
     this.userMessage = keepNumbersOnOneLine(userMessage);
     this.details = details;
+    this.signedPair = signedPair;
   }
 }
 
@@ -90,6 +109,7 @@ export class InscribeRevealPendingError extends InscribeInputError {
     commitTxId: string;
     revealTxId: string;
     commitAddress: string;
+    commitHex: string;
     revealHex: string;
     ephemeral: { privKey: Uint8Array; pubkeyXonly: Uint8Array };
     reason: string;
@@ -99,6 +119,10 @@ export class InscribeRevealPendingError extends InscribeInputError {
       `commit ${recovery.commitTxId} may be in a mempool, reveal ${recovery.revealTxId} is not: ${recovery.reason}`,
       'Your payment may already be on its way, but the inscription transaction was not accepted. Nothing is lost while the signed transaction is kept: keep this page open and send it again.',
       { commitTxId: recovery.commitTxId, revealTxId: recovery.revealTxId, reason: recovery.reason },
+      {
+        commit: { txid: recovery.commitTxId, hex: recovery.commitHex },
+        reveal: { txid: recovery.revealTxId, hex: recovery.revealHex },
+      },
     );
     this.name = 'InscribeRevealPendingError';
     this.commitTxId = recovery.commitTxId;

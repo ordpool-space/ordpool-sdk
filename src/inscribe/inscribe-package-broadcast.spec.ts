@@ -167,6 +167,37 @@ describe('broadcastCommitAndReveal', () => {
   });
 });
 
+describe('broadcastCommitAndReveal: every error after signing carries the signed pair', () => {
+  const SIGNED_PAIR = { commit: { txid: COMMIT_TXID, hex: 'c0' }, reveal: { txid: REVEAL_TXID, hex: 'e7' } };
+
+  it.each([
+    ['package-check-unavailable', { test: async () => { throw new Error('ECONNREFUSED'); } }],
+    ['package-rejected', { test: async () => REVEAL_REFUSED }],
+    ['package-not-accepted', { submit: async () => [NEITHER] }],
+    ['reveal-pending', { submit: async () => [COMMIT_ONLY], send: async () => { throw new Error('min relay fee not met'); } }],
+  ] as const)('%s', async (code, script) => {
+    const err = await broadcastCommitAndReveal(scripted(script), PAIR).catch(e => e);
+    expect(err).toBeInstanceOf(InscribeInputError);
+    expect(err.code).toBe(code);
+    expect(err.signedPair).toEqual(SIGNED_PAIR);
+  });
+
+  it('a transport whose submit throws may have sent the package: the reveal is resent, never "nothing sent"', async () => {
+    const t = scripted({
+      submit: async () => { throw new Error('socket hang up'); },
+      send: async () => { throw new Error('bad-txns-inputs-missingorspent'); },
+    });
+    const err = await broadcastCommitAndReveal(t, PAIR).catch(e => e);
+    expect(err).toBeInstanceOf(InscribeRevealPendingError);
+    expect(err.signedPair).toEqual(SIGNED_PAIR);
+    expect(t.log).toEqual(['test c0,e7', 'submit c0,e7', 'send e7', 'send e7', 'send e7']);
+  });
+
+  it('errors raised before signing carry no pair', () => {
+    expect(new InscribeInputError('batch-empty', 'empty', 'Add at least one file.').signedPair).toBeNull();
+  });
+});
+
 describe('broadcastCommitAndReveal, retrying after the commit already went out', () => {
   // bitcoind v30.2 with the parent already in its mempool and a valid child:
   // testmempoolaccept refuses the parent and skips the child.

@@ -9,6 +9,7 @@ import { findSignerOrThrow } from '../wallet/signers/index.js';
 import { validateCat21BuyOfferPsbt } from '../cat21-offer/cat21-offer.helper.js';
 import { Cat21OfferValidation } from '../cat21-offer/cat21-offer.types.js';
 import { BroadcastOutcome, BroadcastPort } from './ports.js';
+import { broadcastSigned } from './broadcast-spend.js';
 import { assertCatUtxoMovable, type CatUtxoContent, type CatUtxoContentPort } from './cat-utxo-content.js';
 
 /**
@@ -153,7 +154,7 @@ export async function acceptOffer(
       network: params.network,
       broadcast: (txHex) =>
         from(
-          Promise.resolve().then(() => assertSettleMatchesOffer(params.offerPsbt, txHex)).then(() => ports.broadcast.broadcast(txHex)).then((r) => {
+          Promise.resolve().then(() => assertSettleMatchesOffer(params.offerPsbt, txHex)).then(() => broadcastSigned(ports.broadcast, txHex)).then((r) => {
             channel = r.channel;
             return r.txid;
           }),

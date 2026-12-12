@@ -32,7 +32,7 @@ import {
 import { assertCatUtxoMovable, type CatUtxoContent, type CatUtxoContentPort } from './cat-utxo-content.js';
 import { DroppedSelection, describeFundingPick, FundingPinContent, selectFunding } from './select-funding.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
-import { broadcastWithSpend, spendOfSignedTx } from './broadcast-spend.js';
+import { broadcastSigned, spendOfSignedTx } from './broadcast-spend.js';
 
 
 /**
@@ -396,7 +396,7 @@ export async function executeTransfer(
   assertAssetSpendPermitted(options, plan.pick, plan.recommendation);
   const built = buildTransfer(params, plan.pick, plan.buildFeeSats, false);
   const signed = await ports.sign.sign(built.psbt, 'all');
-  const outcome = await broadcastWithSpend(ports.broadcast, signed.hex, () =>
+  const outcome = await broadcastSigned(ports.broadcast, signed.hex, () =>
     spendOfSignedTx(built.psbt, signed.hex, params.paymentAddress, params.network));
   // Realised miner fee (incl. absorbed sub-dust change) for spend recording.
   return { ...outcome, feeSats: built.finalFeeSats, catUtxoContent: plan.catUtxoContent };

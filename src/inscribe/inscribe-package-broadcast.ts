@@ -27,7 +27,8 @@
  * recognised and finished by checking and sending the reveal alone.
  */
 
-import { InscribeInputError, InscribeRevealPendingError } from './inscribe-errors.js';
+import { InscribeInputError, InscribeRevealPendingError, SignedInscribePair } from './inscribe-errors.js';
+import { parseJson } from './json-body.js';
 
 /** One entry of Core's `testmempoolaccept`, as electrs `POST /txs/test` returns it. */
 export interface PackageAcceptResult {
@@ -96,6 +97,7 @@ export async function broadcastCommitAndReveal(
   pair: SignedCommitAndReveal,
 ): Promise<void> {
   const hexes = [pair.commitHex, pair.revealHex];
+  const signedPair = signedPairOf(pair);
 
   let checks: readonly PackageAcceptResult[];
   try {
@@ -105,6 +107,8 @@ export async function broadcastCommitAndReveal(
       'package-check-unavailable',
       `testmempoolaccept unavailable: ${errText(err)}`,
       'The network could not be reached to check the transactions. Nothing was sent and your funds were not touched; try again.',
+      {},
+      signedPair,
     );
   }
   if (checks[0]?.['reject-reason'] === ALREADY_IN_MEMPOOL) {
@@ -119,10 +123,15 @@ export async function broadcastCommitAndReveal(
       `testmempoolaccept refused the package: ${reasons}`,
       `The node would not accept these transactions (${reasons}), so nothing was sent and your funds were not touched.`,
       { checks },
+      signedPair,
     );
   }
 
-  const outcomes = await transport.submitPackage(hexes);
+  // A transport that throws instead of reporting may have sent the package
+  // before failing, so the throw counts as an unanswered endpoint, never as
+  // "nothing sent".
+  const outcomes = await transport.submitPackage(hexes).catch((err: unknown): PackageSubmitOutcome[] =>
+    [{ endpoint: '(transport)', kind: 'failed', status: -1, body: errText(err) }]);
   const state = packageState(outcomes, pair.commitTxId, pair.revealTxId);
   if (state === 'both') return;
   if (state === 'none') {
@@ -131,10 +140,18 @@ export async function broadcastCommitAndReveal(
       `submitpackage accepted neither transaction: ${describeOutcomes(outcomes)}`,
       'The transactions passed the check but were not accepted when sent. Nothing went out and your funds were not touched; try again.',
       { outcomes },
+      signedPair,
     );
   }
 
   return resendReveal(transport, pair, describeOutcomes(outcomes));
+}
+
+function signedPairOf(pair: SignedCommitAndReveal): SignedInscribePair {
+  return {
+    commit: { txid: pair.commitTxId, hex: pair.commitHex },
+    reveal: { txid: pair.revealTxId, hex: pair.revealHex },
+  };
 }
 
 /** The commit is already in the mempool: check the reveal alone, then send it. */
@@ -296,15 +313,6 @@ function describeOutcomes(outcomes: readonly PackageSubmitOutcome[]): string {
     ? `${o.endpoint}: ${o.result.package_msg} (${Object.values(o.result['tx-results'] ?? {})
       .map(e => `${e.txid.slice(0, 8)}${e.error ? ` ${e.error}` : ' ok'}`).join(', ')})`
     : `${o.endpoint}: HTTP ${o.status} ${o.body}`).join(' | ');
-}
-
-/** `JSON.parse` that returns `undefined` instead of throwing, so a bad body keeps its real status. */
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
 }
 
 function errText(err: unknown): string {

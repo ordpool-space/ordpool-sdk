@@ -1,7 +1,7 @@
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
-import { BroadcastOutcomeUnknownError, BroadcastSpend } from '../cat21-broadcast/broadcast-response.js';
+import { BroadcastOutcomeUnknownError, BroadcastSpend, SignedTxHex } from '../cat21-broadcast/broadcast-response.js';
 import { Network, toScureNetwork } from '../network.js';
 import { BroadcastOutcome, BroadcastPort } from './ports.js';
 
@@ -51,19 +51,38 @@ export function spendOfSignedTx(
 }
 
 /**
- * Broadcasts `signedTxHex`; a `BroadcastOutcomeUnknownError` from the port is
- * thrown again with the same message, the original as `cause` and `spend` set
- * from the transaction. Every other error passes through unchanged.
+ * The signed transaction with its txid, or `null` when the hex does not parse
+ * as a transaction (then no txid can be named for it).
  */
-export async function broadcastWithSpend(
+function signedTxOf(signedTxHex: string): SignedTxHex | null {
+  try {
+    const tx = btc.Transaction.fromRaw(hex.decode(signedTxHex), { allowUnknownInputs: true, allowUnknownOutputs: true });
+    return { txid: tx.id, hex: signedTxHex };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Broadcasts `signedTxHex`. A `BroadcastOutcomeUnknownError` from the port is
+ * thrown again with the same message, the original as `cause`, `signedTx` set
+ * to the transaction and `spend` from `spend` (`null` when omitted, or when the
+ * transaction cannot be read). Every other error passes through unchanged.
+ */
+export async function broadcastSigned(
   port: BroadcastPort,
   signedTxHex: string,
-  spend: () => BroadcastSpend | null,
+  spend: () => BroadcastSpend | null = () => null,
 ): Promise<BroadcastOutcome> {
   try {
     return await port.broadcast(signedTxHex);
   } catch (err) {
     if (!(err instanceof BroadcastOutcomeUnknownError)) throw err;
-    throw new BroadcastOutcomeUnknownError(err.detail, { spend: spend(), cause: err });
+    const signedTx = signedTxOf(signedTxHex);
+    throw new BroadcastOutcomeUnknownError(err.detail, {
+      signedTx,
+      spend: signedTx === null ? null : spend(),
+      cause: err,
+    });
   }
 }
