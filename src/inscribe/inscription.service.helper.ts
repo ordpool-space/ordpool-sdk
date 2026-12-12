@@ -453,20 +453,29 @@ function buildMergedInscriptionEnvelope(
     minimalTagPush?: boolean;
   },
 ): Uint8Array {
-  const autoFields = synthesizeEnvelopeFields(synthSource);
-  // The envelope builder writes `content_type` itself from `contentType`.
-  const builderTags = envelopeArgs.contentType !== undefined ? [ORD_TAGS.content_type] : [];
-  assertEnvelopeFieldsBlessed([...autoFields.map((f) => f.tag), ...builderTags], envelopeArgs.envelopeFields ?? []);
-  const mergedFields: ReadonlyArray<OrdEnvelopeField> = autoFields.length === 0
-    ? (envelopeArgs.envelopeFields ?? [])
-    : [...autoFields, ...(envelopeArgs.envelopeFields ?? [])];
   return buildInscriptionEnvelope({
     revealPubkeyXonly: ephemeralPubkeyXonly,
     contentType: envelopeArgs.contentType,
     body: envelopeArgs.body,
-    fields: mergedFields,
+    fields: mergeEnvelopeFields(synthesizeEnvelopeFields(synthSource), envelopeArgs.contentType, envelopeArgs.envelopeFields),
     minimalTagPush: envelopeArgs.minimalTagPush,
   });
+}
+
+/**
+ * The auto fields followed by the caller's `envelopeFields`, after
+ * `assertEnvelopeFieldsBlessed` refused any caller field ord would curse or
+ * unbind. Single, child and batch envelopes all merge through here.
+ */
+export function mergeEnvelopeFields(
+  autoFields: ReadonlyArray<OrdEnvelopeField>,
+  contentType: string | undefined,
+  callerFields: ReadonlyArray<OrdEnvelopeField> | undefined,
+): ReadonlyArray<OrdEnvelopeField> {
+  // The envelope builder writes `content_type` itself from `contentType`.
+  const builderTags = contentType !== undefined ? [ORD_TAGS.content_type] : [];
+  assertEnvelopeFieldsBlessed([...autoFields.map((f) => f.tag), ...builderTags], callerFields ?? []);
+  return autoFields.length === 0 ? (callerFields ?? []) : [...autoFields, ...(callerFields ?? [])];
 }
 
 /** Validate an optional tip: a non-negative integer value and a non-empty address. */
@@ -1145,7 +1154,7 @@ export function synthesizeBatchEntryFields(args: BatchEntryFieldArgs): OrdEnvelo
 /** The per-inscription envelope inputs of a batch entry. */
 export type BatchEntryFieldArgs = Partial<Pick<CreateInscribeTransactionsArgs,
   'contentEncoding' | 'metadata' | 'metaprotocol' | 'delegate' | 'gallery' | 'title' | 'traits'
-  | 'compressProperties'>> & {
+  | 'compressProperties' | 'rune' | 'note'>> & {
   parents: ReadonlyArray<string>;
   pointer: number;
 };

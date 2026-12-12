@@ -17,7 +17,10 @@ import { childRevealParentIndexes, mergeParentSigAndBroadcast } from '../wallet/
 import { operationNamedDefaults } from '../wallet/signers/operation-named-defaults.js';
 import type { WalletSignerInternalImpls } from '../wallet/wallet.service.types.js';
 
+import { InscribeInputError } from './inscribe-errors.js';
 import { createBatchChildInscribeTransactions } from './inscription-batch.helper.js';
+import { ORD_TAGS, encodeRuneCommitment } from './inscription-envelope.js';
+import type { OrdEnvelopeField } from './inscription-envelope.js';
 import type { BatchParent, CreateBatchChildInscribeTransactionsArgs } from './inscription-batch.helper.js';
 
 const NETWORK = Network.Mainnet;
@@ -66,6 +69,48 @@ function walletSigns(psbt: Uint8Array, indexes: number[]): Uint8Array {
   for (const i of indexes) tx.signIdx(OWNER_PRIV, i);
   return tx.toPSBT(0);
 }
+
+describe('one inscription with a parent keeps the single options: note, rune, extra fields', () => {
+  // A single inscribe with a parent goes out as a batch of one with that parent.
+  const EXTRA_TAG = 21 as OrdEnvelopeField['tag']; // odd and unknown to ord: kept, not cursing
+  const single = (envelopeFields: ReadonlyArray<OrdEnvelopeField>) => build({
+    mode: 'same-sat',
+    inscriptions: [{ body: enc('child'), contentType: 'text/plain', note: 'hello', rune: 123_456n, envelopeFields }],
+    parents: [parent(1, 546)],
+  });
+
+  it('writes the parent, the batch pointer, the rune, the note and the extra field into the envelope', () => {
+    const r = single([{ tag: EXTRA_TAG, value: enc('x') }]);
+    const [parsed] = InscriptionParserService.parse({
+      txid: r.revealTxid,
+      vin: [{ witness: ['00'.repeat(64), hex.encode(r.commit.envelopeScript), '00'] }],
+    });
+    const field = (tag: number) => parsed.fields.filter(f => f.tag === tag).map(f => hex.encode(f.value));
+    expect({
+      parents: parsed.getParents(),
+      pointer: parsed.getPointer(),
+      rune: field(ORD_TAGS.rune),
+      note: field(ORD_TAGS.note),
+      extra: field(EXTRA_TAG),
+    }).toEqual({
+      parents: [parent(1, 546).id],
+      pointer: 546,
+      rune: [hex.encode(encodeRuneCommitment(123_456n))],
+      note: [hex.encode(enc('hello'))],
+      extra: [hex.encode(enc('x'))],
+    });
+  });
+
+  it.each([
+    ['a pointer of its own (the batch writes the pointer)', ORD_TAGS.pointer],
+    ['a second note', ORD_TAGS.note],
+    ['an even tag ord does not take', 22 as OrdEnvelopeField['tag']],
+  ])('refuses %s', (_label, tag) => {
+    const err = (() => { try { single([{ tag, value: enc('7') }]); return null; } catch (e) { return e; } })();
+    expect(err).toBeInstanceOf(InscribeInputError);
+    expect((err as InscribeInputError).code).toBe('envelope-field-not-allowed');
+  });
+});
 
 describe('createBatchChildInscribeTransactions', () => {
   it('spends the parents first and returns each at the same index with its own value', () => {

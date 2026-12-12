@@ -467,6 +467,12 @@ export interface InscribeBatchContent {
     compressProperties?: boolean;
     /** Compress this entry's body, as on a single inscription. */
     compressBody?: boolean;
+    /** Rune-name commitment (tag 0x0d). */
+    rune?: bigint;
+    /** Note (tag 0x0f). */
+    note?: string;
+    /** Further ord tags, checked as on a single inscription; a pointer is refused (the batch writes it). */
+    envelopeFields?: ReadonlyArray<OrdEnvelopeField>;
     /** Where this inscription goes; `separate-outputs` and `satpoints` only. */
     destination?: string;
     /** The wallet UTXO this inscription's sat sits on; `satpoints` mode only. */

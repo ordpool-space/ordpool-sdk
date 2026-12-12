@@ -3,7 +3,7 @@ import { secp256k1 } from '@noble/curves/secp256k1';
 import { getMinimumUtxoSize } from '../cat21-script/address-format.js';
 
 import { buildBatchInscriptionScript } from './inscription-envelope.js';
-import type { BatchEnvelope } from './inscription-envelope.js';
+import type { BatchEnvelope, OrdEnvelopeField } from './inscription-envelope.js';
 import { resolveInscribePostage } from './inscription-commit.helper.js';
 import type { InscribeCommitResult } from './inscription-commit.helper.js';
 import { buildChildInscribeRevealTx } from './inscription-child-reveal.helper.js';
@@ -13,6 +13,7 @@ import { assertRevealOutputsClearDust, assertRevealWithinStandardWeight, deriveR
 import { simulateInscribeFees, type SimulateInscribeFeesArgs, type SimulateInscribeFeesResult } from './inscription-fee.helper.js';
 import {
   assembleInscribeTransactions,
+  mergeEnvelopeFields,
   planInscribeCommit,
   synthesizeBatchEntryFields,
 } from './inscription.service.helper.js';
@@ -60,6 +61,17 @@ export interface BatchInscriptionEntry {
   traits?: InscriptionPropertiesInput['traits'];
   /** Compress `gallery`/`title`/`traits` as `--compress` does. Needs the brotli wasm loaded. */
   compressProperties?: boolean;
+  /** Rune-name commitment (tag 0x0d), as on a single inscription. */
+  rune?: bigint;
+  /** Note (tag 0x0f), as on a single inscription. */
+  note?: string;
+  /**
+   * Further ord tags, after the ones the entry's own fields produce. Refused
+   * like a single inscription's `envelopeFields`: an even tag ord does not
+   * take, or a second value for a tag ord reads once (the batch writes every
+   * entry's pointer itself, so a pointer here is a second one).
+   */
+  envelopeFields?: ReadonlyArray<OrdEnvelopeField>;
   /** Where this inscription goes. `separate-outputs` and `satpoints`; defaults to `recipientAddress`. */
   destination?: string;
   /**
@@ -233,7 +245,7 @@ function layOutBatch(
   const envelopes: BatchEnvelope[] = inscriptions.map((entry, i) => ({
     contentType: entry.contentType,
     body: entry.body,
-    fields: synthesizeBatchEntryFields({
+    fields: mergeEnvelopeFields(synthesizeBatchEntryFields({
       contentEncoding: entry.contentEncoding,
       metadata: entry.metadata,
       metaprotocol: entry.metaprotocol,
@@ -242,9 +254,11 @@ function layOutBatch(
       title: entry.title,
       traits: entry.traits,
       compressProperties: entry.compressProperties,
+      rune: entry.rune,
+      note: entry.note,
       parents: parentIds,
       pointer: pointers[i],
-    }),
+    }), entry.contentType, entry.envelopeFields),
   }));
 
   const ephemeralPrivKey = secp256k1.utils.randomPrivateKey();
