@@ -12,6 +12,7 @@ import { formatRunePile } from '../cat21-mint/rune-amount.js';
 import type { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
 import { ordpoolFamilyMember } from '../family/ordpool-family.js';
 import { formatFiatAmount, formatSatAmount, NBSP } from '../format/mempool-format.js';
+import type { FiatDisplayOptions } from '../format/mempool-format.js';
 import { CandidateFeeRow, classifyCandidateFee, outpointKey } from './candidate-fees.js';
 import { COST_LINE_LABELS } from './cost-line-labels.js';
 import { expertRequiredCause } from './funding-safety.js';
@@ -112,6 +113,11 @@ export interface CoinCardCandidate {
   status?: { confirmed: boolean };
 }
 
+/** A bitcoin price for the coin card: `rate` is one BTC in `currency`. */
+export interface CoinCardFiat extends FiatDisplayOptions {
+  rate: number;
+}
+
 export interface CoinCardOptions {
   /** The rate the coins are priced at, named in "too small at 5 sat/vB". Null names it generically. */
   feeRate: number | null;
@@ -122,10 +128,13 @@ export interface CoinCardOptions {
   /** This coin's row of the flow's `candidateFees`. Absent or null: no fee shown. */
   fee?: CandidateFeeRow | null;
   /**
-   * The live BTC/USD rate. With it the fee line adds the fee in dollars
-   * ("Fee 2,345 sat ($1.10)"); absent or null, the line shows sats only.
+   * The live price of one bitcoin in the currency the page shows, with that
+   * currency (and optionally the locale) as `formatFiatAmount` takes them. With
+   * it the fee line adds the fee in that currency ("Fee 2,345 sat ($1.10)",
+   * "Fee 2,345 sat (€0.97)"), the same amount the page's cost line shows for
+   * the same rate; absent or null, the line shows sats only.
    */
-  usdPerBtc?: number | null;
+  fiat?: CoinCardFiat | null;
   /** The etching txid of a rune when the page has resolved it, for the rune line's link. */
   runeEtchingTxid?: (runeName: string) => string | null;
   /**
@@ -295,8 +304,8 @@ export function coinCardView(candidate: CoinCardCandidate, options: CoinCardOpti
 
   let feeLine: string | null = null;
   if (fee && fee.finalFeeSats != null) {
-    const usd = formatFiatAmount(fee.finalFeeSats, options.usdPerBtc ?? null, { currency: 'USD' });
-    const amount = `Fee${NBSP}${formatSatAmount(fee.finalFeeSats)}${usd === null ? '' : `${NBSP}(${usd})`}`;
+    const fiat = options.fiat ? formatFiatAmount(fee.finalFeeSats, options.fiat.rate, options.fiat) : null;
+    const amount = `Fee${NBSP}${formatSatAmount(fee.finalFeeSats)}${fiat === null ? '' : `${NBSP}(${fiat})`}`;
     feeLine = feeState === 'overpay'
       ? `${amount}, including${NBSP}${formatSatAmount(fee.absorbedSubDustSats ?? 0)} of change too small to send back`
       : amount;

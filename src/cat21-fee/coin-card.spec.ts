@@ -14,7 +14,7 @@ import { describe, expect, it } from '@jest/globals';
 import * as core from '../core.js';
 import * as main from '../index.js';
 import { UtxoAssetDetail } from '../cat21-core/ports.js';
-import { formatSatAmount } from '../format/mempool-format.js';
+import { formatFiatAmount, formatSatAmount } from '../format/mempool-format.js';
 import { CandidateFeeRow } from './candidate-fees.js';
 import {
   COIN_LIST_ARIA_LABEL,
@@ -100,17 +100,28 @@ describe('coinCardView', () => {
   });
 
   it('adds the fee in dollars after the sats when a USD rate is given', () => {
-    const view = coinCardView(coin(), opts({ fee: feeRow({ absorbedSubDustSats: null }), usdPerBtc: 100_000 }));
+    const view = coinCardView(coin(), opts({ fee: feeRow({ absorbedSubDustSats: null }), fiat: { rate: 100_000, currency: 'USD' } }));
     expect(view.feeLine).toBe('Fee\u00a0954\u00a0sat\u00a0($0.95)');
   });
 
   it('puts the dollars on the fee, before the folded change', () => {
-    const view = coinCardView(coin(), opts({ fee: feeRow({ finalFeeSats: 1_200, absorbedSubDustSats: 246 }), usdPerBtc: 100_000 }));
+    const view = coinCardView(coin(), opts({ fee: feeRow({ finalFeeSats: 1_200, absorbedSubDustSats: 246 }), fiat: { rate: 100_000, currency: 'USD' } }));
     expect(view.feeLine).toBe('Fee\u00a01\u00a0200\u00a0sat\u00a0($1.20), including\u00a0246\u00a0sat of change too small to send back');
   });
 
+  it('shows the fee in the currency the page shows, as formatFiatAmount writes it for the cost line', () => {
+    const eur = { rate: 92_000, currency: 'EUR' };
+    expect(coinCardView(coin(), opts({ fee: feeRow({ absorbedSubDustSats: null }), fiat: eur })).feeLine)
+      .toBe(`Fee\u00a0954\u00a0sat\u00a0(${formatFiatAmount(954, eur.rate, eur)})`);
+    expect(coinCardView(coin(), opts({ fee: feeRow({ absorbedSubDustSats: null }), fiat: eur })).feeLine).toBe('Fee\u00a0954\u00a0sat\u00a0(€0.88)');
+    expect(coinCardView(coin(), opts({ fee: feeRow({ absorbedSubDustSats: null }), fiat: { ...eur, locale: 'de-DE' } })).feeLine)
+      .toBe('Fee\u00a0954\u00a0sat\u00a0(0,88\u00a0€)');
+    expect(coinCardView(coin(), opts({ fee: feeRow({ absorbedSubDustSats: null }), fiat: { rate: 15_000_000, currency: 'JPY' } })).feeLine)
+      .toBe('Fee\u00a0954\u00a0sat\u00a0(¥143)');
+  });
+
   it('shows sats only without a rate', () => {
-    expect(coinCardView(coin(), opts({ fee: feeRow({ absorbedSubDustSats: null }), usdPerBtc: null })).feeLine).toBe('Fee\u00a0954\u00a0sat');
+    expect(coinCardView(coin(), opts({ fee: feeRow({ absorbedSubDustSats: null }), fiat: null })).feeLine).toBe('Fee\u00a0954\u00a0sat');
   });
 
   it('claims nothing about over-pay when the fold is not reported', () => {
