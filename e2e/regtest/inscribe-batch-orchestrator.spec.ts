@@ -129,11 +129,18 @@ async function runBatchWith(
   extra: WalletExtra = {},
 ) {
   const { o, signingSteps, states } = await orchestratorFor(batch, f, extra);
-  await new Promise<void>((resolve) => {
+  // A refusal ends the wait with its own words instead of a timeout.
+  await new Promise<void>((resolve, reject) => {
     const unsub = o.subscribe((s) => {
       if (s.simulations.length > 0 && s.simulations[0].preview !== null) {
         unsub();
         resolve();
+      } else if (s.errorMessage !== null) {
+        unsub();
+        reject(new Error(`no preview: ${s.errorMessage}`));
+      } else if (s.simulations.length > 0 && s.simulations[0].simulation === null) {
+        unsub();
+        reject(new Error(`no preview for the funding coin: ${JSON.stringify(s.simulations[0])}`));
       }
     });
   });
