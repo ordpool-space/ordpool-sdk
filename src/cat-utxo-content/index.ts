@@ -9,5 +9,6 @@
  * without the package barrel and its wallet connectors.
  */
 export * from '../cat21-core/cat-utxo-content.js';
+export * from '../cat21-core/bid-cat-bundle.js';
 export { inspectCatUtxoViaOrd } from '../cat21-ord/inspect-cat-utxo.js';
 export type { RuneBalance } from '../cat21-mint/rune-amount.js';

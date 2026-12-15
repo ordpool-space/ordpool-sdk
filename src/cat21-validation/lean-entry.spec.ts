@@ -87,8 +87,9 @@ const built = fs.existsSync(path.join(DIST, 'cat21-validation/index.js'));
       inspectCatUtxoViaOrd: typeof m['inspectCatUtxoViaOrd'],
       offerAcceptRefusal: typeof m['offerAcceptRefusal'],
       compareInscriptionIds: typeof m['compareInscriptionIds'],
+      bidCatBundle: typeof m['bidCatBundle'],
       packages: loaded.filter((k) => /[\\/]node_modules[\\/]/.test(k)),
-    }).toEqual({ inspectCatUtxoViaOrd: 'function', offerAcceptRefusal: 'function', compareInscriptionIds: 'function', packages: [] });
+    }).toEqual({ inspectCatUtxoViaOrd: 'function', offerAcceptRefusal: 'function', compareInscriptionIds: 'function', bidCatBundle: 'function', packages: [] });
   });
 
   it('cat21-validation exposes what a seller backend needs', async () => {

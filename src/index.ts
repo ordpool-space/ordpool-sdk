@@ -107,6 +107,7 @@ export * from './cat21-fee/replacement-fee.js';
 // --- Framework-agnostic orchestration core (ports + async flows) ---
 export * from './cat21-core/ports.js';
 export * from './cat21-core/cat-utxo-content.js';
+export * from './cat21-core/bid-cat-bundle.js';
 export * from './cat21-core/select-funding.js';
 export * from './cat21-core/dedupe-utxos.js';
 export * from './cat21-core/transfer.core.js';

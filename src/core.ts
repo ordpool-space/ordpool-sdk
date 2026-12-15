@@ -162,6 +162,7 @@ export * from './wallet/wallet-identity.js';
 //     of truth all three CAT-21 paths compose) ---
 export * from './cat21-core/ports.js';
 export * from './cat21-core/cat-utxo-content.js';
+export * from './cat21-core/bid-cat-bundle.js';
 export * from './cat21-core/select-funding.js';
 export * from './cat21-core/dedupe-utxos.js';
 export * from './cat21-core/transfer.core.js';
