@@ -32,7 +32,7 @@ import { executeMint } from '../../src/cat21-core/mint.core';
 import { executeTransfer, simulateTransfer } from '../../src/cat21-core/transfer.core';
 import { createOffer } from '../../src/cat21-core/create-offer.core';
 import { acceptOffer, readOfferCatUtxo } from '../../src/cat21-core/accept-offer.core';
-import { CatUtxoRefusedError, offerAcceptRefusal, type CatUtxoContent } from '../../src/cat21-core/cat-utxo-content';
+import { canonicalInscriptionIds, CatUtxoRefusedError, offerAcceptRefusal, type CatUtxoContent } from '../../src/cat21-core/cat-utxo-content';
 import type { BroadcastPort, ContentScanPort, SignPort, UtxosPort } from '../../src/cat21-core/ports';
 import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.service';
 import { Network, toScureNetwork } from '../../src/network';
@@ -202,8 +202,13 @@ describe('sat unit on regtest: an inscription and its cats move together through
 
   it('3. a buyer bids on the unit, the seller accepts, and the buyer holds the inscription and every cat on the sat', async () => {
     const before = await onOutput(`${unitOutpoint.txid}:${unitOutpoint.vout}`);
-    // ord's accept rule: everything on the output is named, the bonus cats included.
-    const named = [...before.cats.map((c) => c.id), inscription];
+    // ord's accept rule: everything on the output is named, the bonus cats
+    // included, each id once. The lockTime-21 reveal is a cat AND the ord
+    // inscription under one id (`<reveal txid>i0`), so the list of what is on
+    // the coin carries that id twice and is deduplicated before it names.
+    expect(before.cats.map((c) => c.id)).toContain(inscription);
+    const named = canonicalInscriptionIds([...before.cats.map((c) => c.id), inscription]);
+    expect(named.length).toBe(before.cats.length);
     const bid = await createOffer(
       {
         walletType: KnownOrdinalWalletType.cat21wallet,

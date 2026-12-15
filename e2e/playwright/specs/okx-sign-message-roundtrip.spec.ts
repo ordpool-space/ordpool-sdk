@@ -142,6 +142,7 @@ test('sign a BIP-322 message via OKX: real extension signs, SDK verifies', async
   const listingMessage = buildListingMessage({
     catNumber: 42,
     cats: [42],
+    inscriptions: [],
     askSats: 21_000,
     payTo: wallet.paymentAddress,
     catTxid: 'ab49227cce490e2137872f7d08924187ee4f4bc7e8b3bda7ac63d7bba1d897df',

@@ -20,7 +20,7 @@ import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
 import { acceptOffer, AcceptOfferCoreParams } from '../cat21-core/accept-offer.core.js';
-import { CatUtxoRefusedError, type CatUtxoAsset, type CatUtxoContent, type CatUtxoContentPort, type CatUtxoRefusalReason } from '../cat21-core/cat-utxo-content.js';
+import { canonicalInscriptionIds, CatUtxoRefusedError, type CatUtxoAsset, type CatUtxoContent, type CatUtxoContentPort, type CatUtxoRefusalReason } from '../cat21-core/cat-utxo-content.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 import { createOffer, CreateOfferCoreParams, simulateCreateOffer } from '../cat21-core/create-offer.core.js';
 import { BroadcastPort, ContentScanPort, CoreFundingUtxo, UtxosPort } from '../cat21-core/ports.js';
@@ -365,6 +365,13 @@ describe('OFA-04 / OFA-11: the seller names every cat and inscription on the out
     expect(outcome).toBeInstanceOf(CatUtxoRefusedError);
     expect(outcome).toMatchObject({ reason, inscriptionIds, message, outpoint: OUTPOINT });
     expect(prompt).not.toHaveBeenCalled();
+  });
+
+  it('a cat and an ord inscription with one id (a lockTime-21 reveal) are one name: named once, the seller is prompted; named twice, refused', async () => {
+    const both = { ...ONE_CAT, assets: [ONE_CAT.assets[0], { ...INSC_SAME_SAT, id: CAT_A }] };
+    expect((await accept(both, [CAT_A])).prompt).toHaveBeenCalledTimes(1);
+    expect((await accept(both, both.assets.map((a) => a.id))).outcome).toMatchObject({ reason: 'duplicate-inscription', inscriptionIds: [CAT_A] });
+    expect((await accept(both, canonicalInscriptionIds(both.assets.map((a) => a.id)))).prompt).toHaveBeenCalledTimes(1);
   });
 
   it('a name passed twice is refused before the UTXO is read, as ord checks the names first', async () => {

@@ -322,7 +322,9 @@ export class Cat21CreateOfferOrchestrator {
    * Name everything the bid is for (ord's repeatable `--inscription`): the id
    * of every cat on the seller's UTXO, bonus cats included, and every ord
    * inscription on it, usually the ids of `catUtxoContent.assets` the buyer
-   * confirmed. Null clears it.
+   * confirmed, through `canonicalInscriptionIds` (a lockTime-21 reveal is a
+   * cat and an ord inscription under one id, which is one name). Null clears
+   * it.
    */
   setExpectedInscriptionIds(ids: readonly string[] | null): void {
     const current = this.snap.expectedInscriptionIds;

@@ -34,7 +34,9 @@ export interface AcceptOfferCoreParams {
   /**
    * ord's repeatable `--inscription`: the id of every cat (its cat21-ord
    * inscription id) and every ord inscription on the seller's UTXO, including
-   * a bonus cat on the cat's sat. The accept is refused when one repeats, when
+   * a bonus cat on the cat's sat, each id once (`canonicalInscriptionIds`: a
+   * lockTime-21 reveal is a cat and an ord inscription under one id). The
+   * accept is refused when one repeats, when
    * the UTXO carries one not listed, or when a listed one is not on it.
    */
   expectedInscriptionIds: readonly string[];
