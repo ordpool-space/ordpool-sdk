@@ -1,5 +1,5 @@
 import { firstValueFrom, from } from 'rxjs';
-import { catUtxoAwareFailure, type CatUtxoContent, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
+import { catUtxoAwareFailure, CatUtxoRefusedError, type CatUtxoContent, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import { base64, hex } from '@scure/base';
 
 import { buildOffer, CreateOfferCoreParams, CreateOfferStatus, simulateCreateOffer } from '../cat21-core/create-offer.core.js';
@@ -110,12 +110,20 @@ export interface CreateOfferSnapshot extends TxFailureSnapshotFields, PreviewSna
   fundingRecommendation: FundingRecommendation<TxnOutput & AnnotatedFundingUtxo>;
   simulation: CreateOfferSimulationView | null;
   /**
-   * Everything that moves with the cat: every cat and ord inscription on the
-   * cat's sat, from the last preview (`CatUtxoContent.assets`). Null until a
-   * preview has read it, and after a failed preview. A page shows it before
-   * the click; an agent reads the same field.
+   * Everything on the seller's UTXO, wherever on it each sits, from the last
+   * preview (`CatUtxoContent.assets`): the list the buyer names in
+   * `setExpectedInscriptionIds`. Kept when the preview refuses the names
+   * (`CatUtxoRefusedError.content`), so the page shows what is on the coin
+   * next to the refusal. Null until a preview has read it, and after a read
+   * that failed. An agent reads the same field.
    */
   catUtxoContent: CatUtxoContent | null;
+  /**
+   * The ids the bid names (`CreateOfferCoreParams.expectedInscriptionIds`).
+   * Null until set; the preview then only reads the UTXO, and `createOffer()`
+   * refuses.
+   */
+  expectedInscriptionIds: readonly string[] | null;
   /**
    * What each candidate coin would cost as the funding input, on the same
    * outpoint key the recommendation uses (`outpointKey`). A picker binds to it
@@ -190,7 +198,7 @@ export class Cat21CreateOfferOrchestrator {
     feeRate: null,
     selectedFundingUtxo: null,
     fundingRecommendation: EMPTY_RECOMMENDATION,
-    simulation: null, catUtxoContent: null,
+    simulation: null, catUtxoContent: null, expectedInscriptionIds: null,
     candidateFees: [],
     fundingRequirementSats: 0,
     fundingPreferredSats: 0,
@@ -265,7 +273,7 @@ export class Cat21CreateOfferOrchestrator {
     this.patch({ previewUpToDate: false });
     {
       this.patch({
-        targetCat: null, priceSats: null, sellerPaymentAddress: null, buyerReceiveAddress: wallet?.ordinalsAddress ?? null,
+        targetCat: null, expectedInscriptionIds: null, priceSats: null, sellerPaymentAddress: null, buyerReceiveAddress: wallet?.ordinalsAddress ?? null,
         selectedFundingUtxo: null, droppedSelection: null, bid: null, ...NO_TX_FAILURE,
       });
     }
@@ -308,6 +316,18 @@ export class Cat21CreateOfferOrchestrator {
   setTargetCat(cat: BuyOfferTargetCat | null): void {
     if (sameInput(cat, this.snap.targetCat)) return;
     this.patch({ targetCat: cat });
+    void this.recompute();
+  }
+  /**
+   * Name everything the bid is for (ord's repeatable `--inscription`): the id
+   * of every cat on the seller's UTXO, bonus cats included, and every ord
+   * inscription on it, usually the ids of `catUtxoContent.assets` the buyer
+   * confirmed. Null clears it.
+   */
+  setExpectedInscriptionIds(ids: readonly string[] | null): void {
+    const current = this.snap.expectedInscriptionIds;
+    if (ids === current || (ids && current && ids.length === current.length && ids.every((id, i) => id === current[i]))) return;
+    this.patch({ expectedInscriptionIds: ids ? [...ids] : null });
     void this.recompute();
   }
   setPriceSats(price: number): void {
@@ -353,6 +373,7 @@ export class Cat21CreateOfferOrchestrator {
     const params = this.params();
     const sim = this.snap.simulation;
     if (!params) throw new Error(this.missingInputError());
+    if (!params.expectedInscriptionIds) throw new Error('No cats or inscriptions named for the seller UTXO');
     if (!sim) {
       if (this.snap.fundingRecommendation.status === 'expert-required') {
         throw new FundingBlockedError(this.snap.fundingRecommendation);
@@ -394,7 +415,7 @@ export class Cat21CreateOfferOrchestrator {
 
   reset(): void {
     this.patch({
-      targetCat: null, priceSats: null, sellerPaymentAddress: null,
+      targetCat: null, expectedInscriptionIds: null, priceSats: null, sellerPaymentAddress: null,
       buyerReceiveAddress: this.wallet?.ordinalsAddress ?? null,
       feeRate: null, selectedFundingUtxo: null, simulation: null, catUtxoContent: null, bid: null, ...NO_TX_FAILURE,
       resolvedFundingUtxo: null, resolvedFundingStatus: 'scanning', droppedSelection: null,
@@ -478,7 +499,7 @@ export class Cat21CreateOfferOrchestrator {
       // funds" for what is a code or network fault, so the user tops up an
       // address that was never the problem. Consumers gate their banner on
       // `state === 'error'`, so the message has to travel with the state.
-      this.patch({ simulation: null, catUtxoContent: null,
+      this.patch({ simulation: null, catUtxoContent: err instanceof CatUtxoRefusedError ? err.content : null,
         fundingRecommendation: EMPTY_RECOMMENDATION, candidateFees: [],
         fundingRequirementSats: 0, fundingPreferredSats: 0,
         resolvedFundingUtxo: null, resolvedFundingStatus: null, droppedSelection: null,
@@ -492,7 +513,7 @@ export class Cat21CreateOfferOrchestrator {
   /** Build the core params, or null when a required input is missing. */
   private params(): CreateOfferCoreParams | null {
     const w = this.wallet;
-    const { targetCat, priceSats, sellerPaymentAddress, buyerReceiveAddress, feeRate, selectedFundingUtxo } = this.snap;
+    const { targetCat, expectedInscriptionIds, priceSats, sellerPaymentAddress, buyerReceiveAddress, feeRate, selectedFundingUtxo } = this.snap;
     if (!w || !targetCat || !priceSats || !sellerPaymentAddress || !buyerReceiveAddress || !feeRate) return null;
     return {
       walletType: w.type,
@@ -502,6 +523,7 @@ export class Cat21CreateOfferOrchestrator {
       buyerReceiveAddress,
       sellerPaymentAddress,
       targetCat: { txid: targetCat.txid, vout: targetCat.vout, value: targetCat.value, scriptPubKey: targetCat.scriptPubKey },
+      expectedInscriptionIds,
       priceSats,
       feeRatePerVbyte: feeRate,
       selectedFundingUtxo: selectedFundingUtxo ? toCoreFundingPin(selectedFundingUtxo) : undefined,

@@ -13,10 +13,13 @@ import {
 import { BuyOfferTargetCat } from './cat21-offer.types.js';
 import { changeDustFloor } from '../cat21-script/address-format.js';
 import { outpointKey } from '../cat21-fee/candidate-fees.js';
-import { oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
+import { ONE_CAT_ID, oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 
-/** A satpoint for a sat in these fixtures: one satpoint per sat, the same sat the same satpoint (`<txid>:<vout>:<offset>`). */
-const satpointOf = (sat: number): string => `${'f'.repeat(64)}:0:${sat}`;
+/**
+ * A satpoint for a sat in these fixtures: one satpoint per sat, the same sat the same satpoint (`<txid>:<vout>:<offset>`).
+ * The coin starts at sat 1_000_000, so the cat's sat 1_000_000 sits at offset 0 and sat 1_000_400 at offset 400.
+ */
+const satpointOf = (sat: number): string => `${'f'.repeat(64)}:0:${sat % 1_000_000}`;
 
 // Node unit test. Real keys so buildOffer/simulateCreateOffer
 // actually build a PSBT. Pins the framework-agnostic create-offer (buyer bid)
@@ -60,7 +63,7 @@ const SAME_SAT_SET = {
     { kind: 'cat' as const, id: 'a'.repeat(64) + 'i0', number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
     { kind: 'inscription' as const, id: 'c'.repeat(64) + 'i0', number: 7, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
   ],
-  runeNames: [],
+  runeNames: [], runeBalances: null,
 };
 const deps = (over: Partial<CreateOfferOrchestratorDeps> = {}): CreateOfferOrchestratorDeps => ({
   catUtxoContent: oneCatUtxoPort,
@@ -89,6 +92,7 @@ const flush = () => new Promise<void>((r) => setTimeout(r, 0));
 
 /** Set every input a valid bid needs (buyerReceiveAddress defaults from wallet). */
 function fillInputs(o: Cat21CreateOfferOrchestrator): void {
+  o.setExpectedInscriptionIds([ONE_CAT_ID]);
   o.setTargetCat(targetCat);
   o.setSellerPaymentAddress(SELLER_PAYMENT_ADDR);
   o.setPriceSats(21_000);
@@ -125,8 +129,23 @@ describe('Cat21CreateOfferOrchestrator (framework-agnostic)', () => {
     const o = new Cat21CreateOfferOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => SAME_SAT_SET } }));
     await o.setWallet(wallet);
     fillInputs(o);
+    o.setExpectedInscriptionIds(SAME_SAT_SET.assets.map((a) => a.id));
     const s = await waitFor(o, (x) => x.simulation !== null);
     expect(s.catUtxoContent?.assets).toEqual(SAME_SAT_SET.assets);
+  });
+
+  it('the ord inscription on the cat\'s sat not named: refused, and the snapshot still lists what is on the coin', async () => {
+    const o = new Cat21CreateOfferOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => SAME_SAT_SET } }));
+    await o.setWallet(wallet);
+    fillInputs(o);
+    o.setExpectedInscriptionIds([SAME_SAT_SET.assets[0].id]);
+    const s = await waitFor(o, (x) => x.state === 'error');
+    expect({ failureCode: s.failureCode, errorMessage: s.errorMessage, assets: s.catUtxoContent?.assets, simulation: s.simulation }).toEqual({
+      failureCode: 'cat-utxo-refused',
+      errorMessage: `unexpected outgoing inscription ${SAME_SAT_SET.assets[1].id}`,
+      assets: SAME_SAT_SET.assets,
+      simulation: null,
+    });
   });
 
   it('recommendation candidates are lifted to TxnOutput — carry status + the scan bucket (picker-ready)', async () => {
@@ -155,6 +174,7 @@ describe('Cat21CreateOfferOrchestrator (framework-agnostic)', () => {
     await expect(o.createOffer()).rejects.toThrow('No wallet connected');
     await o.setWallet(wallet);
     await expect(o.createOffer()).rejects.toThrow('No target cat selected');
+    o.setExpectedInscriptionIds([ONE_CAT_ID]);
     o.setTargetCat(targetCat);
     await expect(o.createOffer()).rejects.toThrow('No seller payment address');
     o.setSellerPaymentAddress(SELLER_PAYMENT_ADDR);

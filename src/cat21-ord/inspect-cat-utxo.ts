@@ -1,4 +1,5 @@
 import type { CatUtxoAsset, CatUtxoContent } from '../cat21-core/cat-utxo-content.js';
+import { readRuneBalances } from '../cat21-mint/rune-amount.js';
 import { classifyOutpoint } from '../wallet/xpub/classify-outpoint.js';
 import { cat21OrdFetchReader } from './cats-at-output.js';
 
@@ -40,5 +41,6 @@ export async function inspectCatUtxoViaOrd(
     indexed: c.indexed,
     assets,
     runeNames: c.runes ? Object.keys(c.runes) : [],
+    runeBalances: readRuneBalances(c.runes),
   };
 }

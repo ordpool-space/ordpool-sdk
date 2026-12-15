@@ -15,8 +15,11 @@ import { changeDustFloor } from '../cat21-script/address-format.js';
 import { outpointKey } from '../cat21-fee/candidate-fees.js';
 import { oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 
-/** A satpoint for a sat in these fixtures: one satpoint per sat, the same sat the same satpoint (`<txid>:<vout>:<offset>`). */
-const satpointOf = (sat: number): string => `${'f'.repeat(64)}:0:${sat}`;
+/**
+ * A satpoint for a sat in these fixtures: one satpoint per sat, the same sat the same satpoint (`<txid>:<vout>:<offset>`).
+ * The coin starts at sat 1_000_000, so the cat's sat 1_000_000 sits at offset 0 and sat 1_000_400 at offset 400.
+ */
+const satpointOf = (sat: number): string => `${'f'.repeat(64)}:0:${sat % 1_000_000}`;
 
 // Node unit test. Real keys so buildTransfer actually builds a
 // PSBT. Pins the framework-agnostic transfer orchestration: state machine,
@@ -52,7 +55,7 @@ const SAME_SAT_SET = {
     { kind: 'cat' as const, id: 'a'.repeat(64) + 'i0', number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
     { kind: 'inscription' as const, id: 'c'.repeat(64) + 'i0', number: 7, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
   ],
-  runeNames: [],
+  runeNames: [], runeBalances: null,
 };
 const deps = (over: Partial<TransferOrchestratorDeps> = {}): TransferOrchestratorDeps => ({
   catUtxoContent: oneCatUtxoPort,
@@ -243,7 +246,7 @@ describe('Cat21TransferOrchestrator (framework-agnostic)', () => {
   it('a cat UTXO that also carries runes ends the preview in state error, the sentence naming the runes', async () => {
     const o = new Cat21TransferOrchestrator(deps({
       catUtxoContent: {
-        inspectCatUtxo: async () => ({ indexed: true, assets: [{ kind: 'cat', id: 'a'.repeat(64) + 'i0', number: 1, satpoint: satpointOf(1), sat: 1 }], runeNames: ['UNCOMMON•GOODS'] }),
+        inspectCatUtxo: async () => ({ indexed: true, assets: [{ kind: 'cat', id: 'a'.repeat(64) + 'i0', number: 1, satpoint: satpointOf(1), sat: 1 }], runeNames: ['UNCOMMON•GOODS'], runeBalances: null }),
       },
     }));
     await o.setWallet(wallet);
@@ -255,7 +258,7 @@ describe('Cat21TransferOrchestrator (framework-agnostic)', () => {
     expect({ state: s.state, failureCode: s.failureCode, userMessage: s.userMessage, simulation: s.simulation }).toEqual({
       state: 'error',
       failureCode: 'cat-utxo-refused',
-      userMessage: `This coin also carries runes (UNCOMMON•GOODS). Moving it would move them too.`,
+      userMessage: `This coin also carries runes (UNCOMMON•GOODS, amount unknown). Moving it would move them too.`,
       simulation: null,
     });
   });

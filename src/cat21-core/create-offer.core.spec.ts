@@ -9,7 +9,7 @@ import { ContentScanPort, CoreFundingUtxo, OfferCreateSignPort, UtxosPort } from
 import { CreateOfferCoreParams, createOffer, simulateCreateOffer } from './create-offer.core.js';
 import { changeDustFloor } from '../cat21-script/address-format.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
-import { oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
+import { ONE_CAT_ID, oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
 
 // Plain NODE unit test — no jsdom.
 
@@ -31,6 +31,7 @@ const params = (over: Partial<CreateOfferCoreParams> = {}): CreateOfferCoreParam
   buyerReceiveAddress: BUYER_RECEIVE,
   sellerPaymentAddress: SELLER_PAYMENT,
   targetCat: { txid: 'a'.repeat(64), vout: 0, value: 546, scriptPubKey: SELLER_CAT_SCRIPT },
+  expectedInscriptionIds: [ONE_CAT_ID],
   priceSats: 21_000,
   feeRatePerVbyte: 10,
   ...over,

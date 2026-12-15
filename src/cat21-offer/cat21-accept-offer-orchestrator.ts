@@ -1,5 +1,5 @@
 import { acceptOffer as acceptOfferCore, AcceptOfferCoreParams, readOfferCatUtxo } from '../cat21-core/accept-offer.core.js';
-import { catUtxoAwareFailure, type CatUtxoContent, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
+import { catUtxoAwareFailure, offerAcceptRefusal, type CatUtxoContent, type CatUtxoContentPort, type CatUtxoRefusal } from '../cat21-core/cat-utxo-content.js';
 import { BroadcastOutcome } from '../cat21-core/ports.js';
 import { CatOutpoint } from '../cat21-share/cat-outpoint.js';
 import { Network } from '../network.js';
@@ -38,9 +38,10 @@ export interface AcceptOfferWalletContext {
 export interface AcceptOfferOrchestratorDeps {
   broadcast(signedTxHex: string): Promise<BroadcastOutcome>;
   /**
-   * Reads the cat UTXO before the seller signs; a UTXO carrying cats on other
-   * sats, ord inscriptions or runes is refused (`CatUtxoRefusedError`).
-   * `UtxoContentScanner` implements it.
+   * Reads the cat UTXO before the seller signs. ord's accept rule applies to
+   * it (`offerAcceptRefusal`): unknown content, runes, nothing on it, or
+   * anything not named in `setExpectedInscriptionIds` is refused
+   * (`CatUtxoRefusedError`). `UtxoContentScanner` implements it.
    */
   catUtxoContent: CatUtxoContentPort;
   network: Network;
@@ -64,6 +65,12 @@ export interface AcceptOfferSnapshot extends TxFailureSnapshotFields {
   pastedOffer: string | null;
   floorPriceSats: number | null;
   expectedCatUtxo: CatOutpoint | null;
+  /**
+   * ord's repeatable `--inscription`: every cat and ord inscription the seller
+   * hands over (`setExpectedInscriptionIds`). Null until set; `acceptOffer()`
+   * refuses to start without it.
+   */
+  expectedInscriptionIds: readonly string[] | null;
   expectedSellerPaymentAddress: PaymentAddress | null;
   preview: AcceptOfferPreview | null;
   /**
@@ -76,13 +83,21 @@ export interface AcceptOfferSnapshot extends TxFailureSnapshotFields {
   unverifiedPreview: Cat21BuyOfferPreview | null;
   validationResult: Cat21OfferValidation | null;
   /**
-   * What the seller hands over with the cat: every cat and ord inscription on
-   * the cat's sat (`readOfferCatUtxo`). Read once the offer is `parsed`; null
-   * until the read lands. A refused UTXO (something on another sat, runes,
-   * unknown content) ends in `state: 'error'` with `failureCode:
-   * 'cat-utxo-refused'`. The page shows the list before the seller signs.
+   * Everything on the seller's UTXO, wherever on it each sits
+   * (`readOfferCatUtxo`): the list the seller names. Read once the offer is
+   * `parsed`; null until the read lands. A UTXO ord's accept refuses before
+   * looking at names (unknown content, runes, nothing on it) ends in
+   * `state: 'error'` with `failureCode: 'cat-utxo-refused'`.
    */
   catUtxoContent: CatUtxoContent | null;
+  /**
+   * ord's accept rule applied to `catUtxoContent` and
+   * `expectedInscriptionIds` (`offerAcceptRefusal`), so a page shows a
+   * missing, unexpected or repeated name before the click and an agent reads
+   * the same reason and ids. Null while either input is missing and when the
+   * names match. `acceptOffer()` applies the same rule again on a fresh read.
+   */
+  acceptRefusal: CatUtxoRefusal | null;
   successTxId: string | null;
   channel: BroadcastOutcome['channel'] | null;
 }
@@ -108,11 +123,13 @@ export class Cat21AcceptOfferOrchestrator {
     pastedOffer: null,
     floorPriceSats: null,
     expectedCatUtxo: null,
+    expectedInscriptionIds: null,
     expectedSellerPaymentAddress: null,
     preview: null,
     unverifiedPreview: null,
     validationResult: null,
     catUtxoContent: null,
+    acceptRefusal: null,
     errorMessage: null,
     userMessage: null,
     failureCode: null,
@@ -209,6 +226,19 @@ export class Cat21AcceptOfferOrchestrator {
   }
 
   /**
+   * Name everything the seller hands over (ord's repeatable `--inscription`):
+   * the id of every cat, bonus cats included, and every ord inscription on
+   * the seller's UTXO. Usually the ids of `catUtxoContent.assets` the seller
+   * confirmed. Null clears it.
+   */
+  setExpectedInscriptionIds(ids: readonly string[] | null): void {
+    const current = this.snap.expectedInscriptionIds;
+    if (ids === current || (ids && current && ids.length === current.length && ids.every((id, i) => id === current[i]))) return;
+    const expectedInscriptionIds = ids ? [...ids] : null;
+    this.patch({ expectedInscriptionIds, acceptRefusal: acceptRefusalOf(this.snap.catUtxoContent, expectedInscriptionIds) });
+  }
+
+  /**
    * Set the address the seller expects the payment output (output 1) at.
    * Branded `PaymentAddress` (SDK HARD RULE "Never derive a payment address
    * from an on-chain lookup"): pass a value from the connected wallet or the
@@ -232,11 +262,12 @@ export class Cat21AcceptOfferOrchestrator {
     const wallet = this.wallet;
     const preview = this.snap.preview;
     const expectedCat = this.snap.expectedCatUtxo;
+    const expectedIds = this.snap.expectedInscriptionIds;
     const expectedAddr = this.snap.expectedSellerPaymentAddress;
     const floor = this.snap.floorPriceSats;
     if (!wallet) throw new Error('No wallet connected');
     if (!preview || this.snap.state !== 'parsed') throw new Error('No validated offer to accept');
-    if (!expectedCat || !expectedAddr || floor === null) throw new Error('Offer form incomplete');
+    if (!expectedCat || !expectedIds || !expectedAddr || floor === null) throw new Error('Offer form incomplete');
 
     this.patch({ state: 'accepting', ...NO_TX_FAILURE, successTxId: null, channel: null });
     try {
@@ -247,6 +278,7 @@ export class Cat21AcceptOfferOrchestrator {
         ordinalsPublicKey: wallet.ordinalsPublicKey,
         offerPsbt: preview.psbtBytes,
         expectedSellerUtxo: { txid: expectedCat.txid, vout: expectedCat.vout },
+        expectedInscriptionIds: expectedIds,
         floorPriceSats: floor,
         expectedSellerPaymentAddress: expectedAddr,
       };
@@ -319,11 +351,12 @@ export class Cat21AcceptOfferOrchestrator {
         unverifiedPreview: null,
         preview: { psbtBytes, catUtxo: expectedCat, pricePaidSats: validation.pricePaidSats, postageSats: validation.postageSats, sellerInputValueSats: validation.sellerInputValueSats },
         catUtxoContent: null,
+        acceptRefusal: null,
         state: 'parsed',
       });
       void this.readCatUtxo(expectedCat);
     } else {
-      this.patch({ validationResult: validation, ...NO_TX_FAILURE, preview: null, unverifiedPreview: null, catUtxoContent: null, state: 'invalid' });
+      this.patch({ validationResult: validation, ...NO_TX_FAILURE, preview: null, unverifiedPreview: null, catUtxoContent: null, acceptRefusal: null, state: 'invalid' });
     }
   }
 
@@ -333,10 +366,10 @@ export class Cat21AcceptOfferOrchestrator {
     try {
       const content = await readOfferCatUtxo({ expectedSellerUtxo: cat }, this.deps.catUtxoContent);
       if (seq !== this.readSeq || this.snap.state !== 'parsed') return;
-      this.patch({ catUtxoContent: content });
+      this.patch({ catUtxoContent: content, acceptRefusal: acceptRefusalOf(content, this.snap.expectedInscriptionIds) });
     } catch (err) {
       if (seq !== this.readSeq || this.snap.state !== 'parsed') return;
-      this.patch({ catUtxoContent: null, state: 'error', ...catUtxoAwareFailure(err, sendFailure, errorMessage(err)) });
+      this.patch({ catUtxoContent: null, acceptRefusal: null, state: 'error', ...catUtxoAwareFailure(err, sendFailure, errorMessage(err)) });
     }
   }
 
@@ -346,10 +379,12 @@ export class Cat21AcceptOfferOrchestrator {
       preview: null, unverifiedPreview: null,
       validationResult: null,
       catUtxoContent: null,
+      acceptRefusal: null,
       // Reset floor to null so the "explicit floor required" gate fires again
       // on the next paste. Human-UI opt-out keeps 0 across resets.
       floorPriceSats: this.humanUiOptOut ? 0 : null,
       expectedCatUtxo: null,
+      expectedInscriptionIds: null,
       expectedSellerPaymentAddress: null,
       // A wallet swap must not leave a prior accept's success/error/txid on the
       // snapshot under the new wallet; return to a clean idle.
@@ -372,3 +407,16 @@ export class Cat21AcceptOfferOrchestrator {
   }
 }
 
+/**
+ * ord's accept rule for the snapshot: null until both the content and the
+ * names are there. A name that is not an inscription id reads as no refusal
+ * here; `acceptOffer()` throws on it.
+ */
+function acceptRefusalOf(content: CatUtxoContent | null, ids: readonly string[] | null): CatUtxoRefusal | null {
+  if (!content || !ids) return null;
+  try {
+    return offerAcceptRefusal(content, ids);
+  } catch {
+    return null;
+  }
+}

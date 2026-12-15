@@ -10,15 +10,15 @@ import { validateCat21BuyOfferPsbt } from '../cat21-offer/cat21-offer.helper.js'
 import { Cat21OfferValidation } from '../cat21-offer/cat21-offer.types.js';
 import { BroadcastOutcome, BroadcastPort } from './ports.js';
 import { broadcastSigned } from './broadcast-spend.js';
-import { assertCatUtxoMovable, type CatUtxoContent, type CatUtxoContentPort } from './cat-utxo-content.js';
+import { assertOfferAcceptable, readOfferAcceptContent, type CatUtxoContent, type CatUtxoContentPort } from './cat-utxo-content.js';
 
 /**
  * Everything the accept-offer core needs. The SELLER accepts a buyer-built
  * buy-offer PSBT: validate it against the seller's intent, sign input 0 (their
  * cat) with SIGHASH_ALL, broadcast. There is NO coin selection here — the buyer
  * already funded the offer — so this flow carries no UtxosPort/ContentScanPort.
- * It reads the cat UTXO itself (`CatUtxoContentPort`): ord's accept refuses an
- * outgoing output with runes or more than the one inscription, and so do we.
+ * It reads the cat UTXO itself (`CatUtxoContentPort`) and applies ord's accept
+ * rule to it (`offerAcceptRefusal`): the seller names everything on it.
  */
 export interface AcceptOfferCoreParams {
   walletType: KnownOrdinalWalletType;
@@ -31,6 +31,13 @@ export interface AcceptOfferCoreParams {
   offerPsbt: Uint8Array;
   /** The seller's cat UTXO the offer must spend at input 0. */
   expectedSellerUtxo: { txid: string; vout: number };
+  /**
+   * ord's repeatable `--inscription`: the id of every cat (its cat21-ord
+   * inscription id) and every ord inscription on the seller's UTXO, including
+   * a bonus cat on the cat's sat. The accept is refused when one repeats, when
+   * the UTXO carries one not listed, or when a listed one is not on it.
+   */
+  expectedInscriptionIds: readonly string[];
   /** Minimum acceptable net price in sats. */
   floorPriceSats: number;
   /** Where the seller must be paid (output 1). */
@@ -110,15 +117,16 @@ function finalSignature(input: TxInput): Uint8Array | undefined {
 }
 
 /**
- * What the seller hands over with the cat: every cat and ord inscription on
- * the cat's sat, read from the seller's UTXO. Throws `CatUtxoRefusedError`
- * when the UTXO must not move (something on another sat, runes, unknown
- * content). The accept screen shows the list before the seller signs; an
- * agent receives the same list.
+ * What the seller would hand over: every cat and ord inscription on the
+ * seller's UTXO, wherever on it each sits. Throws `CatUtxoRefusedError` on
+ * what ord's accept refuses before it looks at the names (unknown content,
+ * runes, nothing on it). The accept screen lists these before the seller
+ * names them; an agent receives the same list. `acceptOffer` checks the
+ * names.
  */
 export function readOfferCatUtxo(params: Pick<AcceptOfferCoreParams, 'expectedSellerUtxo'>, port: CatUtxoContentPort): Promise<CatUtxoContent> {
   const { txid, vout } = params.expectedSellerUtxo;
-  return assertCatUtxoMovable(port, `${txid}:${vout}`);
+  return readOfferAcceptContent(port, `${txid}:${vout}`);
 }
 
 /**
@@ -140,7 +148,8 @@ export async function acceptOffer(
     const detail = validation.detail ? ` — ${validation.detail}` : '';
     throw new Error(`Offer rejected: ${validation.reason}${detail}`);
   }
-  const catUtxoContent = await readOfferCatUtxo(params, ports.catUtxoContent);
+  const { txid, vout } = params.expectedSellerUtxo;
+  const catUtxoContent = await assertOfferAcceptable(ports.catUtxoContent, `${txid}:${vout}`, params.expectedInscriptionIds);
 
   const signer = findSignerOrThrow(params.walletType);
   const prompt = ports.promptForSignedPsbt;

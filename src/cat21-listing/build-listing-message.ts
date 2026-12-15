@@ -1,3 +1,4 @@
+import { canonicalInscriptionIds } from '../cat21-core/inscription-id.js';
 import { Network } from '../network.js';
 import { Cat21Listing, MAX_ASK_SATS } from './cat21-listing.types.js';
 
@@ -6,13 +7,13 @@ import { Cat21Listing, MAX_ASK_SATS } from './cat21-listing.types.js';
  * order, or separator changes so old signatures don't accidentally
  * verify against a new-shape message (or vice versa).
  *
- * v3 (2026-07-22): the load-bearing identifier for a listing is the
- * cat UTXO (`catTxid:catVout`) plus the FULL set of cats that ride
- * on it. `cats` line added; `catNumber` stays as the presentational
- * headline (lowest number in the bundle). Hard break from v2 —
- * v2 signatures never verify under v3.
+ * v4: the load-bearing identifier for a listing is the cat UTXO
+ * (`catTxid:catVout`) plus everything on it: the `cats` line and the
+ * `inscriptions` line (every ord inscription id, possibly none).
+ * `catNumber` stays as the presentational headline (lowest number in the
+ * bundle). A v3 signature never verifies under v4.
  */
-export const CAT21_LISTING_MESSAGE_VERSION = 'v3';
+export const CAT21_LISTING_MESSAGE_VERSION = 'v4';
 
 /**
  * The fields the listing message covers, in the fixed canonical
@@ -23,7 +24,7 @@ export const CAT21_LISTING_MESSAGE_VERSION = 'v3';
  */
 export type ListingMessageFields = Pick<
   Cat21Listing,
-  'catNumber' | 'cats' | 'network' | 'askSats' | 'payTo' | 'catTxid' | 'catVout' | 'ordinalsAddress' | 'signedAt'
+  'catNumber' | 'cats' | 'inscriptions' | 'network' | 'askSats' | 'payTo' | 'catTxid' | 'catVout' | 'ordinalsAddress' | 'signedAt'
 >;
 
 /**
@@ -56,10 +57,11 @@ function networkTag(n: Network): string {
  * Example message the seller sees in their wallet:
  *
  * ```
- * cat21-ask:v3
+ * cat21-ask:v4
  * network=mainnet
  * catNumber=42
  * cats=42,100,500
+ * inscriptions=6fb976ab49dcec017f1e201e84395983204ae1a7c2abf7ced0a85d692e442799i0
  * askSats=21000
  * payTo=bc1qcr8te4kr609gcawutmrza0j4xv80jy8zeqchgx
  * catTxid=ab49227cce490e2137872f7d08924187ee4f4bc7e8b3bda7ac63d7bba1d897df
@@ -96,6 +98,7 @@ export function buildListingMessage(fields: ListingMessageFields): string {
   // ascending, deduped, non-negative integers, non-empty, catNumber
   // must be a member (the headline is IN the bundle).
   const catsLine = serializeCats(fields.cats, fields.catNumber);
+  const inscriptionsLine = serializeInscriptionIds(fields.inscriptions);
   // networkTag throws on unknown enum values — surface before the message emits.
   const networkLine = networkTag(fields.network);
   return [
@@ -103,6 +106,7 @@ export function buildListingMessage(fields: ListingMessageFields): string {
     `network=${networkLine}`,
     `catNumber=${fields.catNumber}`,
     `cats=${catsLine}`,
+    `inscriptions=${inscriptionsLine}`,
     `askSats=${fields.askSats}`,
     `payTo=${fields.payTo}`,
     `catTxid=${fields.catTxid}`,
@@ -163,6 +167,27 @@ export function parseCatsList(csv: string): number[] {
   // well-formed input; it only normalises a hand-rolled non-canonical
   // line back to the set the message represents.
   return Array.from(new Set(nums)).sort((a, b) => a - b);
+}
+
+/**
+ * Canonicalise + validate the `inscriptions` line: every ord inscription id
+ * on the UTXO, each in ord's spelling, once, in ord's order
+ * (`canonicalInscriptionIds`), comma-separated. Empty for a UTXO without
+ * one. Throws on a string that is not an inscription id.
+ */
+export function serializeInscriptionIds(ids: readonly string[]): string {
+  if (!Array.isArray(ids)) throw new Error('inscriptions must be an array of inscription ids');
+  return canonicalInscriptionIds(ids).join(',');
+}
+
+/**
+ * Parse the `inscriptions=` line of a canonical listing message back into
+ * the canonical id list. Inverse of `serializeInscriptionIds`; an empty line
+ * is an empty list.
+ */
+export function parseInscriptionIdsList(csv: string): string[] {
+  if (typeof csv !== 'string') throw new Error('inscriptions line must be a string');
+  return csv === '' ? [] : canonicalInscriptionIds(csv.split(','));
 }
 
 function assertPositiveInt(n: number, name: string): void {

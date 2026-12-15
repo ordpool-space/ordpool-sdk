@@ -8,23 +8,32 @@
  * - `wallet send`: "cannot send ... output contains additional inscriptions"
  *   (`cat21-ord/src/wallet/transaction_builder.rs:214-225`) and refuses an
  *   output carrying runes (`src/wallet.rs:1032-1037`).
- * - `wallet offer accept`: refuses an outgoing output with runes
- *   (`src/subcommand/wallet/offer/accept.rs:59-64`) or with more than one
- *   inscription (`:66-75`).
+ * - `wallet offer accept` follows its own rule, `offerAcceptRefusal` below,
+ *   which a buy-offer and its accept apply.
  *
- * An offer on a cat or an inscription is an offer on its SAT. Everything on
- * the cat's sat (its bonus cats, an ord inscription on the same sat) is one
- * unit: no transaction can separate it, so it moves together and is never
- * refused. Every transfer and offer we build carries `nLockTime=21` and mints
- * a bonus cat onto the sat the moved cat already sits on (output 0, offset
- * 0), so a cat that has been moved once shares its sat with its bonus cat for
- * good. cat21-ord's accept counts them as several inscriptions and refuses;
- * we do not (deliberate deviation OFA-04 in `docs/ord-wallet-parity-mapping.md`).
+ * For a transfer, everything on the cat's sat (its bonus cats, an ord
+ * inscription on the same sat) is one unit: no transaction can separate it,
+ * so it moves together and is never refused. Every transfer and offer we
+ * build carries `nLockTime=21` and mints a bonus cat onto the sat the moved
+ * cat already sits on (output 0, offset 0), so a cat that has been moved once
+ * shares its sat with its bonus cat for good.
  *
  * Anything on ANOTHER sat of the same output is the "additional" content ord
- * refuses: a cat or an ord inscription on another sat, and any rune. Moving it
- * anyway hands it to the recipient or buyer without anyone having said so.
+ * refuses on a transfer: a cat or an ord inscription on another sat, and any
+ * rune. Moving it anyway hands it to the recipient without anyone having said
+ * so.
  * A rare sat is not refused: ord does not refuse it either.
+ *
+ * Accepting an offer follows ord's `wallet offer accept`
+ * (`src/subcommand/wallet/offer/accept.rs`, ord 5a0d2d77): the seller names
+ * every inscription the outgoing input carries (`--inscription`, repeatable),
+ * and the accept is refused when a name repeats, when the input carries
+ * nothing, when it carries one that was not named, or when a named one is not
+ * on it. Under cat21-ord a cat counts as an inscription with its cat21-ord
+ * inscription id, so a cat and its bonus cat are two names. One rule goes
+ * beyond ord, which does not look at the position: an item that does not sit
+ * at offset 0 of the coin is refused (deliberate deviation OFA-14 in
+ * `docs/ord-wallet-parity-mapping.md`).
  *
  * "Same sat" is decided by the satpoint (`<txid>:<vout>:<offset>`), as ord's
  * accept decides it (SatPoint from the wallet's inscription map): it needs no
@@ -41,8 +50,12 @@
  */
 
 import { catUtxoRefusedFailure, type TxFailureFieldsSet } from '../cat21-broadcast/tx-failure-message.js';
+import { formatRunePile, type RuneBalance } from '../cat21-mint/rune-amount.js';
 import { OrdHttpStatusError } from '../cat21-ord/ord-http-status-error.js';
+import { compareInscriptionIds, normalizeInscriptionId } from './inscription-id.js';
 import { errorMessage } from '../wallet/wallet-error.js';
+
+export { canonicalInscriptionIds, compareInscriptionIds } from './inscription-id.js';
 
 /** One cat or ord inscription on the cat UTXO, with where on the output it sits. */
 export interface CatUtxoAsset {
@@ -70,6 +83,12 @@ export interface CatUtxoContent {
   assets: CatUtxoAsset[];
   /** Rune names on the output, in ord's spelling. */
   runeNames: string[];
+  /**
+   * How much of each rune in `runeNames` sits on the output, from ord's
+   * `/output` `runes` map (`readRuneBalances`). Null when ord reported no
+   * runes map; a name without an entry has an unreadable amount.
+   */
+  runeBalances: Record<string, RuneBalance> | null;
 }
 
 /** The satpoint of the moved unit: the cats' satpoint. Null when there is no cat. */
@@ -96,7 +115,17 @@ export type CatUtxoRefusalReason =
   /** An ord inscription on another sat than the cat (ord: additional inscriptions). */
   | 'additional-inscriptions'
   /** Runes on the output (ord: output contains runes). */
-  | 'runes';
+  | 'runes'
+  /** Accept: an expected id was passed more than once (ord: "inscription X passed more than once"). */
+  | 'duplicate-inscription'
+  /** Accept: the outgoing input carries no cat and no inscription (ord: "outgoing input contains no inscriptions"). */
+  | 'no-inscriptions'
+  /** Accept: the outgoing input carries a cat or an inscription that was not named (ord: "unexpected outgoing inscription"). */
+  | 'unexpected-inscriptions'
+  /** Accept: a named id is not on the outgoing input (ord: "outgoing input ... does not contain inscription"). */
+  | 'missing-inscriptions'
+  /** Accept: a cat or an inscription on the input does not sit at offset 0 (no ord counterpart: deliberate deviation OFA-14). */
+  | 'offset-not-zero';
 
 /**
  * Why the content is unknown, for `content-unknown` only. Each one is still a
@@ -118,6 +147,14 @@ export interface CatUtxoRefusal {
   content: CatUtxoContent | null;
   /** Set exactly when `reason` is `content-unknown`, else null. */
   unknownCause: CatUtxoUnknownCause | null;
+  /**
+   * The ids the reason is about, in ord's order (`compareInscriptionIds`): the
+   * repeated id on `duplicate-inscription`, the ones not named on
+   * `unexpected-inscriptions`, the named ones not on the input on
+   * `missing-inscriptions`, the ones away from offset 0 on
+   * `offset-not-zero`. Empty on every other reason.
+   */
+  inscriptionIds: string[];
 }
 
 /**
@@ -125,17 +162,83 @@ export interface CatUtxoRefusal {
  * cat's sat (one unit) and nothing ord would refuse to move with it.
  */
 export function catUtxoRefusal(content: CatUtxoContent): CatUtxoRefusal | null {
-  if (!content.indexed) return { reason: 'content-unknown', content, unknownCause: { kind: 'not-indexed' } };
-  if (content.assets.some((a) => a.satpoint === null)) return { reason: 'content-unknown', content, unknownCause: { kind: 'unplaced' } };
+  const unknown = contentUnknownRefusal(content);
+  if (unknown) return unknown;
   const cats = content.assets.filter((a) => a.kind === 'cat');
-  if (cats.length === 0) return { reason: 'no-cat', content, unknownCause: null };
+  if (cats.length === 0) return refusal('no-cat', content);
   const satpoint = cats[0].satpoint;
-  if (cats.some((c) => c.satpoint !== satpoint)) return { reason: 'multiple-cats', content, unknownCause: null };
+  if (cats.some((c) => c.satpoint !== satpoint)) return refusal('multiple-cats', content);
   if (content.assets.some((a) => a.kind === 'inscription' && a.satpoint !== satpoint)) {
-    return { reason: 'additional-inscriptions', content, unknownCause: null };
+    return refusal('additional-inscriptions', content);
   }
-  if (content.runeNames.length > 0) return { reason: 'runes', content, unknownCause: null };
+  if (content.runeNames.length > 0) return refusal('runes', content);
   return null;
+}
+
+/**
+ * ord's `wallet offer accept` rule applied to the seller's outgoing input, in
+ * ord's order (`accept.rs`, ord 5a0d2d77): a repeated name, an unreadable
+ * input, runes, an input with nothing on it, anything on it that was not
+ * named, a named id that is not on it. Then the check ord does not make: an
+ * item that does not sit at offset 0. Null means the accept may go on.
+ *
+ * `expectedInscriptionIds` is ord's repeatable `--inscription`: every cat
+ * (its cat21-ord inscription id) and every ord inscription on the input,
+ * wherever on the output it sits. Nothing comes along unnamed, also not a
+ * bonus cat on the same sat. Ids are compared as ord parses them, so the case
+ * of the txid's hex does not matter. Throws on a string that is not an
+ * inscription id.
+ */
+export function offerAcceptRefusal(content: CatUtxoContent, expectedInscriptionIds: readonly string[]): CatUtxoRefusal | null {
+  return duplicateInscriptionRefusal(expectedInscriptionIds, content)
+    ?? offerAcceptContentRefusal(content)
+    ?? namedInscriptionsRefusal(content, new Set(expectedInscriptionIds.map(normalizeInscriptionId)));
+}
+
+/** ord checks the names before it reads anything: the first id passed twice. */
+function duplicateInscriptionRefusal(expectedInscriptionIds: readonly string[], content: CatUtxoContent | null): CatUtxoRefusal | null {
+  const seen = new Set<string>();
+  for (const raw of expectedInscriptionIds) {
+    const id = normalizeInscriptionId(raw);
+    if (seen.has(id)) return refusal('duplicate-inscription', content, [id]);
+    seen.add(id);
+  }
+  return null;
+}
+
+/** The part of ord's accept rule that needs no names: runes, an unreadable input, an input with nothing on it. */
+function offerAcceptContentRefusal(content: CatUtxoContent): CatUtxoRefusal | null {
+  const unknown = contentUnknownRefusal(content);
+  if (unknown) return unknown;
+  if (content.runeNames.length > 0) return refusal('runes', content);
+  if (content.assets.length === 0) return refusal('no-inscriptions', content);
+  return null;
+}
+
+function namedInscriptionsRefusal(content: CatUtxoContent, expected: ReadonlySet<string>): CatUtxoRefusal | null {
+  const onInput = new Set(content.assets.map((a) => normalizeInscriptionId(a.id)));
+  const unexpected = [...onInput].filter((id) => !expected.has(id));
+  if (unexpected.length > 0) return refusal('unexpected-inscriptions', content, unexpected.sort(compareInscriptionIds));
+  const missing = [...expected].filter((id) => !onInput.has(id));
+  if (missing.length > 0) return refusal('missing-inscriptions', content, missing.sort(compareInscriptionIds));
+  const awayFromStart = content.assets.filter((a) => satpointOffset(a.satpoint) !== 0).map((a) => normalizeInscriptionId(a.id));
+  if (awayFromStart.length > 0) return refusal('offset-not-zero', content, [...new Set(awayFromStart)].sort(compareInscriptionIds));
+  return null;
+}
+
+/** The offset of a satpoint (`<txid>:<vout>:<offset>`); NaN when it has none. */
+function satpointOffset(satpoint: string | null): number {
+  return satpoint === null ? NaN : Number(satpoint.slice(satpoint.lastIndexOf(':') + 1));
+}
+
+function contentUnknownRefusal(content: CatUtxoContent): CatUtxoRefusal | null {
+  if (!content.indexed) return { ...refusal('content-unknown', content), unknownCause: { kind: 'not-indexed' } };
+  if (content.assets.some((a) => a.satpoint === null)) return { ...refusal('content-unknown', content), unknownCause: { kind: 'unplaced' } };
+  return null;
+}
+
+function refusal(reason: CatUtxoRefusalReason, content: CatUtxoContent | null, inscriptionIds: string[] = []): CatUtxoRefusal {
+  return { reason, content, unknownCause: null, inscriptionIds };
 }
 
 /**
@@ -149,14 +252,31 @@ export class CatUtxoRefusedError extends Error {
   /** Why the content is unknown, on `content-unknown`; null on every other reason. */
   readonly unknownCause: CatUtxoUnknownCause | null;
 
+  /** The ids the reason is about (`CatUtxoRefusal.inscriptionIds`); empty unless the reason names ids. */
+  readonly inscriptionIds: string[];
+  /**
+   * The sentence a person reads in a confirmation dialog. Equal to `message`,
+   * except on the accept refusals, whose `message` keeps ord's wording and
+   * whose sentence names the cats by number.
+   */
+  readonly userMessage: string;
+
   constructor(outpoint: string, refusal: CatUtxoRefusal) {
-    super(catUtxoRefusalMessage(refusal));
+    super(catUtxoRefusalMessage(refusal, outpoint));
     this.name = 'CatUtxoRefusedError';
     this.reason = refusal.reason;
     this.content = refusal.content;
     this.outpoint = outpoint;
     this.unknownCause = refusal.unknownCause;
+    this.inscriptionIds = refusal.inscriptionIds;
+    this.userMessage = catUtxoRefusalSentence(refusal) ?? this.message;
   }
+}
+
+/** "UNCOMMON•GOODS 1 000", or the name with "amount unknown" when ord gave no readable amount. */
+function runeLine(name: string, balances: Record<string, RuneBalance> | null): string {
+  const balance = balances?.[name];
+  return balance ? `${name} ${formatRunePile(balance)}` : `${name}, amount unknown`;
 }
 
 /** "Cat #12", "inscription <id>": how a line names one asset. */
@@ -171,7 +291,7 @@ export function catUtxoAssetLabel(a: CatUtxoAsset): string {
  * outpoint at the start of a sentence reads as noise. The outpoint stays on
  * `CatUtxoRefusedError.outpoint` for code and agents.
  */
-function catUtxoRefusalMessage(refusal: CatUtxoRefusal): string {
+function catUtxoRefusalMessage(refusal: CatUtxoRefusal, outpoint: string): string {
   const c = refusal.content;
   const satpoint = c ? catUtxoSatpoint(c) : null;
   const onCatSat = (c?.assets ?? []).filter((a) => a.satpoint === satpoint);
@@ -197,7 +317,46 @@ function catUtxoRefusalMessage(refusal: CatUtxoRefusal): string {
     case 'additional-inscriptions':
       return `This coin carries ${onCatSat.map(catUtxoAssetLabel).join(', ')} and, on another sat, ${elsewhere.map(catUtxoAssetLabel).join(', ')}. Moving it would move all of them.`;
     case 'runes':
-      return `This coin also carries runes (${c?.runeNames.join(', ')}). Moving it would move them too.`;
+      return `This coin also carries runes (${(c?.runeNames ?? []).map((name) => runeLine(name, c?.runeBalances ?? null)).join(', ')}). Moving it would move them too.`;
+    // The accept refusals keep ord's own wording (accept.rs, ord 5a0d2d77).
+    case 'duplicate-inscription':
+      return `inscription ${refusal.inscriptionIds.join(', ')} passed more than once`;
+    case 'no-inscriptions':
+      return 'outgoing input contains no inscriptions';
+    case 'unexpected-inscriptions':
+      return `unexpected outgoing inscription ${refusal.inscriptionIds.join(', ')}`;
+    case 'missing-inscriptions':
+      return `outgoing input ${outpoint} does not contain inscription ${refusal.inscriptionIds.join(', ')}`;
+    // No ord counterpart (OFA-14); worded in ord's style.
+    case 'offset-not-zero':
+      return `outgoing input ${outpoint} carries inscription ${refusal.inscriptionIds.join(', ')} away from offset 0`;
+  }
+}
+
+/**
+ * The dialog sentence for an accept refusal, naming each id as a cat number
+ * where the content knows it. Null on the other reasons, whose message
+ * already is that sentence.
+ */
+function catUtxoRefusalSentence(refusal: CatUtxoRefusal): string | null {
+  const name = (id: string): string => {
+    const asset = refusal.content?.assets.find((a) => a.id.toLowerCase() === id);
+    return asset ? catUtxoAssetLabel(asset) : `inscription ${id}`;
+  };
+  const names = refusal.inscriptionIds.map(name).join(', ');
+  switch (refusal.reason) {
+    case 'duplicate-inscription':
+      return `${names} is named twice. Name each cat and inscription once.`;
+    case 'no-inscriptions':
+      return 'This coin carries no cat and no inscription.';
+    case 'unexpected-inscriptions':
+      return `This coin also carries ${names}, which ${refusal.inscriptionIds.length === 1 ? 'is' : 'are'} not named. Moving it would move ${refusal.inscriptionIds.length === 1 ? 'it' : 'them'} too.`;
+    case 'missing-inscriptions':
+      return `This coin does not carry ${names}.`;
+    case 'offset-not-zero':
+      return `${names} ${refusal.inscriptionIds.length === 1 ? 'does' : 'do'} not sit on the first sat of this coin. A coin like this cannot be traded for now.`;
+    default:
+      return null;
   }
 }
 
@@ -208,6 +367,42 @@ function catUtxoRefusalMessage(refusal: CatUtxoRefusal): string {
  * read: every asset on the cat's sat, which moves with it.
  */
 export async function assertCatUtxoMovable(port: CatUtxoContentPort, outpoint: string): Promise<CatUtxoContent> {
+  return checkedRead(port, outpoint, catUtxoRefusal);
+}
+
+/**
+ * Reads the seller's outgoing input for an accept and throws
+ * `CatUtxoRefusedError` on what ord's accept refuses without the names: an
+ * unreadable input, runes, an input with nothing on it. Returns every cat and
+ * ord inscription on it, wherever it sits, so a page lists what the seller
+ * would hand over and an agent receives the same list. The names are checked
+ * by `assertOfferAcceptable`.
+ */
+export async function readOfferAcceptContent(port: CatUtxoContentPort, outpoint: string): Promise<CatUtxoContent> {
+  return checkedRead(port, outpoint, offerAcceptContentRefusal);
+}
+
+/**
+ * Reads the seller's outgoing input and applies ord's whole accept rule
+ * (`offerAcceptRefusal`) with the seller's names. Throws
+ * `CatUtxoRefusedError` with the reason and the ids it is about; returns what
+ * was read.
+ */
+export async function assertOfferAcceptable(
+  port: CatUtxoContentPort,
+  outpoint: string,
+  expectedInscriptionIds: readonly string[],
+): Promise<CatUtxoContent> {
+  const duplicate = duplicateInscriptionRefusal(expectedInscriptionIds, null);
+  if (duplicate) throw new CatUtxoRefusedError(outpoint, duplicate);
+  return checkedRead(port, outpoint, (content) => offerAcceptRefusal(content, expectedInscriptionIds));
+}
+
+async function checkedRead(
+  port: CatUtxoContentPort,
+  outpoint: string,
+  rule: (content: CatUtxoContent) => CatUtxoRefusal | null,
+): Promise<CatUtxoContent> {
   let content: CatUtxoContent;
   try {
     content = await port.inspectCatUtxo(outpoint);
@@ -215,10 +410,10 @@ export async function assertCatUtxoMovable(port: CatUtxoContentPort, outpoint: s
     const unknownCause: CatUtxoUnknownCause = err instanceof OrdHttpStatusError
       ? { kind: 'http-status', status: err.status, detail: err.message }
       : { kind: 'read-failed', detail: errorMessage(err) };
-    throw new CatUtxoRefusedError(outpoint, { reason: 'content-unknown', content: null, unknownCause });
+    throw new CatUtxoRefusedError(outpoint, { ...refusal('content-unknown', null), unknownCause });
   }
-  const refusal = catUtxoRefusal(content);
-  if (refusal) throw new CatUtxoRefusedError(outpoint, refusal);
+  const refused = rule(content);
+  if (refused) throw new CatUtxoRefusedError(outpoint, refused);
   return content;
 }
 
@@ -228,6 +423,6 @@ export async function assertCatUtxoMovable(port: CatUtxoContentPort, outpoint: s
  * move); anything else goes to `otherwise`.
  */
 export function catUtxoAwareFailure(err: unknown, otherwise: (raw: string) => TxFailureFieldsSet, raw: string): TxFailureFieldsSet {
-  if (err instanceof CatUtxoRefusedError) return catUtxoRefusedFailure(err.message);
+  if (err instanceof CatUtxoRefusedError) return catUtxoRefusedFailure(err.message, err.userMessage);
   return otherwise(raw);
 }

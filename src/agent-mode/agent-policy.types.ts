@@ -16,7 +16,11 @@ export interface AgentPolicy {
   dailyCapSats: number;
   /** Fee-rate ceiling in sat/vB. Defends against fee runaway during congestion. */
   maxFeeRateSatPerVbyte: number;
-  /** Minimum acceptable price when the agent might sell a cat we own. */
+  /**
+   * Minimum acceptable price when the agent might sell a cat we own. It
+   * applies per deal, that is per seller coin, however many cats ride on it:
+   * the extra cats on a coin (bonus cats) are usually worthless.
+   */
   floorPriceSatsPerCat: number;
   /**
    * Counterparty allowlist. Empty array = allow any counterparty.

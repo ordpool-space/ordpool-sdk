@@ -7,10 +7,12 @@
  *            from stock ord and cat21-ord;
  *         2. that output transfers; the result names every asset with that sat, and the transfer
  *            mints one more bonus cat onto it;
- *         3. a buyer's bid on it is accepted by the seller, and the buyer then holds the inscription
- *            and every cat on the sat, read from both indexes, not from a return value;
- *         4. an output with a cat and an inscription on DIFFERENT sats is refused, and the refusal
- *            names both before anything is signed.
+ *         3. a buyer's bid on it, naming the inscription and every cat on the output, is accepted
+ *            by the seller, who names the same; the buyer then holds the inscription and every
+ *            cat on the sat, read from both indexes, not from a return value;
+ *         4. an output with a cat and an inscription on DIFFERENT sats: a transfer is refused,
+ *            naming both; the accept rule refuses the inscription as unexpected when only the
+ *            cat is named, and for its offset (OFA-14) when both are named.
  *
  * LOAD-BEARING for the sat rule (mapping rows OFA-04 and SEND-02 in
  * docs/ord-wallet-parity-mapping.md): the only spec that builds the shape our
@@ -30,7 +32,7 @@ import { executeMint } from '../../src/cat21-core/mint.core';
 import { executeTransfer, simulateTransfer } from '../../src/cat21-core/transfer.core';
 import { createOffer } from '../../src/cat21-core/create-offer.core';
 import { acceptOffer, readOfferCatUtxo } from '../../src/cat21-core/accept-offer.core';
-import { CatUtxoRefusedError, type CatUtxoContent } from '../../src/cat21-core/cat-utxo-content';
+import { CatUtxoRefusedError, offerAcceptRefusal, type CatUtxoContent } from '../../src/cat21-core/cat-utxo-content';
 import type { BroadcastPort, ContentScanPort, SignPort, UtxosPort } from '../../src/cat21-core/ports';
 import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.service';
 import { Network, toScureNetwork } from '../../src/network';
@@ -200,6 +202,8 @@ describe('sat unit on regtest: an inscription and its cats move together through
 
   it('3. a buyer bids on the unit, the seller accepts, and the buyer holds the inscription and every cat on the sat', async () => {
     const before = await onOutput(`${unitOutpoint.txid}:${unitOutpoint.vout}`);
+    // ord's accept rule: everything on the output is named, the bonus cats included.
+    const named = [...before.cats.map((c) => c.id), inscription];
     const bid = await createOffer(
       {
         walletType: KnownOrdinalWalletType.cat21wallet,
@@ -209,6 +213,7 @@ describe('sat unit on regtest: an inscription and its cats move together through
         buyerReceiveAddress: buyer.ordinals,
         sellerPaymentAddress: seller.payment,
         targetCat: { ...unitOutpoint, scriptPubKey: seller.ordinalsScript },
+        expectedInscriptionIds: named,
         priceSats: PRICE_SATS,
         feeRatePerVbyte: FEE_RATE,
       },
@@ -227,6 +232,7 @@ describe('sat unit on regtest: an inscription and its cats move together through
       ordinalsPublicKey: hex.encode(seller.xonly),
       offerPsbt: bid.offerPsbt,
       expectedSellerUtxo: { txid: unitOutpoint.txid, vout: unitOutpoint.vout },
+      expectedInscriptionIds: named,
       floorPriceSats: PRICE_SATS,
       expectedSellerPaymentAddress: toPaymentAddress(seller.payment),
     };
@@ -255,7 +261,7 @@ describe('sat unit on regtest: an inscription and its cats move together through
     expect(new Set(held.cats.map((c) => c.sat))).toEqual(new Set([unitSat]));
   });
 
-  it('4. a cat and an ord inscription on DIFFERENT sats of one output are refused, and the refusal names both before anything is signed', async () => {
+  it('4. a cat and an ord inscription on DIFFERENT sats of one output: a transfer is refused naming both, an accept refuses the inscription away from offset 0', async () => {
     // A plain cat (mint) and a stock-ord inscription without a cat, both at the
     // seller's ordinals address, merged into one output by a lockTime-0 tx: the
     // cat lands at offset 0, the inscription at offset 546.
@@ -302,8 +308,16 @@ describe('sat unit on regtest: an inscription and its cats move together through
       ['inscription', inscribedCoin.inscriptionId, both.inscriptions[0].sat],
     ].sort());
 
-    // The accept side refuses the same output before the seller is asked.
-    await expect(readOfferCatUtxo({ expectedSellerUtxo: { txid: mergeTxid, vout: 0 } }, scanner))
-      .rejects.toMatchObject({ reason: 'additional-inscriptions' });
+    // The accept side lists both. Named only the cat, ord's rule refuses the
+    // inscription as unexpected; named both, the inscription at offset 546 is
+    // refused for its position (OFA-14), and the cat at offset 0 is not.
+    const shown = await readOfferCatUtxo({ expectedSellerUtxo: { txid: mergeTxid, vout: 0 } }, scanner);
+    expect(shown.assets.map((a) => a.id).sort()).toEqual([both.cats[0].id, inscribedCoin.inscriptionId].sort());
+    expect(offerAcceptRefusal(shown, [both.cats[0].id])).toMatchObject({
+      reason: 'unexpected-inscriptions', inscriptionIds: [inscribedCoin.inscriptionId],
+    });
+    expect(offerAcceptRefusal(shown, [both.cats[0].id, inscribedCoin.inscriptionId])).toMatchObject({
+      reason: 'offset-not-zero', inscriptionIds: [inscribedCoin.inscriptionId],
+    });
   });
 });

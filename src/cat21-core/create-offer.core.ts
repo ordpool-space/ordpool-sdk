@@ -23,7 +23,7 @@ import {
   OfferCreateSignPort,
   UtxosPort,
 } from './ports.js';
-import { assertCatUtxoMovable, type CatUtxoContent, type CatUtxoContentPort } from './cat-utxo-content.js';
+import { assertOfferAcceptable, readOfferAcceptContent, type CatUtxoContent, type CatUtxoContentPort } from './cat-utxo-content.js';
 import { DroppedSelection, describeFundingPick, FundingPinContent, selectFunding } from './select-funding.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 
@@ -46,6 +46,16 @@ export interface CreateOfferCoreParams {
   sellerPaymentAddress: string;
   /** The cat being bought — the seller's cat UTXO (its whole value is preserved). */
   targetCat: { txid: string; vout: number; value: number; scriptPubKey: Uint8Array };
+  /**
+   * Everything the buyer bids on, named as the seller names it on accept
+   * (ord's repeatable `--inscription`): the id of every cat on the seller's
+   * UTXO, bonus cats included, and every ord inscription on it. The offer is
+   * refused when one repeats, when the UTXO carries one not listed, or when a
+   * listed one is not on it. Null only to preview what is on the UTXO
+   * (`simulateCreateOffer` then names it in `catUtxoContent`); `createOffer`
+   * refuses null.
+   */
+  expectedInscriptionIds: readonly string[] | null;
   priceSats: number;
   feeRatePerVbyte: number;
   /**
@@ -138,7 +148,7 @@ export interface CreateOfferArtifact {
   buyerFundingUtxo: CoreFundingUtxo;
   feeSats: number;
   changeSats: number;
-  /** Everything the buyer receives with the cat: every asset on the cat's sat. */
+  /** Everything the buyer receives: every cat and ord inscription on the seller's UTXO, each named in `expectedInscriptionIds`. */
   catUtxoContent: CatUtxoContent;
 }
 
@@ -208,14 +218,18 @@ export function buildOffer(
 }
 
 /**
- * Reads the cat UTXO first (`assertCatUtxoMovable`: refused when anything sits
- * on another sat, or runes, or the content is unknown), then plans the funding.
+ * Reads the cat UTXO first and applies ord's accept rule to it, the rule the
+ * seller's accept will apply (`assertOfferAcceptable`; without names only the
+ * part that needs none, `readOfferAcceptContent`), then plans the funding.
  */
 async function planOffer(
   params: CreateOfferCoreParams,
   ports: { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort },
 ): Promise<OfferPlan & { catUtxoContent: CatUtxoContent }> {
-  const catUtxoContent = await assertCatUtxoMovable(ports.catUtxoContent, `${params.targetCat.txid}:${params.targetCat.vout}`);
+  const outpoint = `${params.targetCat.txid}:${params.targetCat.vout}`;
+  const catUtxoContent = params.expectedInscriptionIds
+    ? await assertOfferAcceptable(ports.catUtxoContent, outpoint, params.expectedInscriptionIds)
+    : await readOfferAcceptContent(ports.catUtxoContent, outpoint);
   return { ...await planOfferFunding(params, ports), catUtxoContent };
 }
 
@@ -383,6 +397,7 @@ export async function createOffer(
   ports: { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort; signOffer: OfferCreateSignPort },
   options: ExecuteFundingOptions,
 ): Promise<CreateOfferArtifact> {
+  if (!params.expectedInscriptionIds) throw new Error('Name every cat and inscription on the seller UTXO (expectedInscriptionIds) before creating the offer');
   const plan = await planOffer(params, ports);
   assertPinnedFundingHeld(params.selectedFundingUtxo, plan);
   // 'asset-notice' executes: a coin will be spent and it carries assets, which

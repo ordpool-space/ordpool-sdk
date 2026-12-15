@@ -44,6 +44,14 @@ export interface Cat21Listing {
    */
   cats: number[];
   /**
+   * Every ord inscription on the same UTXO, by inscription id, in ord's
+   * spelling and order (`canonicalInscriptionIds`); empty when there is
+   * none. cat21-ord does not see ord inscriptions, so `cats` alone does not
+   * say everything the buyer receives. Together with the cats' ids they are
+   * the names an offer on the UTXO passes (`expectedInscriptionIds`).
+   */
+  inscriptions: string[];
+  /**
    * Bitcoin network the seller signed against. Load-bearing for
    * anti-replay: without this field, an attacker with a legit
    * testnet listing could replay the raw bytes to mainnet (or vice

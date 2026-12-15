@@ -1,7 +1,13 @@
 import type { CatUtxoContent, CatUtxoContentPort } from './cat-utxo-content.js';
 
-/** A satpoint for a sat in these fixtures: one satpoint per sat, the same sat the same satpoint (`<txid>:<vout>:<offset>`). */
-const satpointOf = (sat: number): string => `${'f'.repeat(64)}:0:${sat}`;
+/**
+ * A satpoint for a sat in these fixtures: one satpoint per sat, the same sat the same satpoint (`<txid>:<vout>:<offset>`).
+ * The coin starts at sat 1_000_000, so the cat's sat 1_000_000 sits at offset 0 and sat 1_000_400 at offset 400.
+ */
+const satpointOf = (sat: number): string => `${'f'.repeat(64)}:0:${sat % 1_000_000}`;
+
+/** The one cat `oneCatUtxoPort` answers with: the id a seller or buyer names for it. */
+export const ONE_CAT_ID = 'a'.repeat(64) + 'i0';
 
 /**
  * Test port: every cat UTXO holds exactly one cat and nothing else, both
@@ -12,7 +18,7 @@ const satpointOf = (sat: number): string => `${'f'.repeat(64)}:0:${sat}`;
 export const oneCatUtxoPort: CatUtxoContentPort = {
   inspectCatUtxo: async (): Promise<CatUtxoContent> => ({
     indexed: true,
-    assets: [{ kind: 'cat', id: 'a'.repeat(64) + 'i0', number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 }],
-    runeNames: [],
+    assets: [{ kind: 'cat', id: ONE_CAT_ID, number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 }],
+    runeNames: [], runeBalances: null,
   }),
 };

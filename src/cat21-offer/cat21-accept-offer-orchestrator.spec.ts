@@ -13,7 +13,7 @@ import {
   AcceptOfferWalletContext,
   Cat21AcceptOfferOrchestrator,
 } from './cat21-accept-offer-orchestrator.js';
-import { oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
+import { ONE_CAT_ID, oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 
 // Node unit test. Builds a REAL buyer-signed offer so the paste
 // reaches `parsed`. Pins the framework-agnostic accept-offer orchestration:
@@ -84,6 +84,7 @@ const deps = (over: Partial<AcceptOfferOrchestratorDeps> = {}): AcceptOfferOrche
 
 /** Set the seller's intent so the validator runs (cat + payout address + floor). */
 function fillIntent(o: Cat21AcceptOfferOrchestrator): void {
+  o.setExpectedInscriptionIds([ONE_CAT_ID]);
   o.setExpectedCatUtxo({ txid: CAT.txid, vout: CAT.vout });
   o.setExpectedSellerPaymentAddress(toPaymentAddress(SELLER_PAYMENT));
   o.setFloorPriceSats(PRICE);
@@ -153,6 +154,7 @@ describe('Cat21AcceptOfferOrchestrator (framework-agnostic)', () => {
 
   it('floor above the offer price => invalid (wrong-price)', () => {
     const o = new Cat21AcceptOfferOrchestrator(deps());
+    o.setExpectedInscriptionIds([ONE_CAT_ID]);
     o.setExpectedCatUtxo({ txid: CAT.txid, vout: CAT.vout });
     o.setExpectedSellerPaymentAddress(toPaymentAddress(SELLER_PAYMENT));
     o.setFloorPriceSats(PRICE + 1);

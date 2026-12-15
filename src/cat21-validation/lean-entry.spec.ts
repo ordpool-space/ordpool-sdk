@@ -76,6 +76,21 @@ const built = fs.existsSync(path.join(DIST, 'cat21-validation/index.js'));
     }).toEqual({ coinCardView: 'function', fundingNoticeView: 'function', formatSatAmount: 'function', peers: [], walletFiles: [] });
   });
 
+  it('cat-utxo-content loads through require with no package at all, and carries the coin read and the offer rule', () => {
+    const CJS = path.resolve(__dirname, '../../dist-cjs');
+    const entry = path.join(CJS, 'cat-utxo-content/index.js');
+    const before = new Set(Object.keys(require.cache));
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const m = require(entry) as Record<string, unknown>;
+    const loaded = Object.keys(require.cache).filter((k) => !before.has(k));
+    expect({
+      inspectCatUtxoViaOrd: typeof m['inspectCatUtxoViaOrd'],
+      offerAcceptRefusal: typeof m['offerAcceptRefusal'],
+      compareInscriptionIds: typeof m['compareInscriptionIds'],
+      packages: loaded.filter((k) => /[\\/]node_modules[\\/]/.test(k)),
+    }).toEqual({ inspectCatUtxoViaOrd: 'function', offerAcceptRefusal: 'function', compareInscriptionIds: 'function', packages: [] });
+  });
+
   it('cat21-validation exposes what a seller backend needs', async () => {
     const m = await import(path.join(DIST, 'cat21-validation/index.js'));
     expect({

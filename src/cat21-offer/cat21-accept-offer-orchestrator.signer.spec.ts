@@ -22,10 +22,13 @@ import {
   AcceptOfferWalletContext,
   Cat21AcceptOfferOrchestrator,
 } from './cat21-accept-offer-orchestrator.js';
-import { oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
+import { ONE_CAT_ID, oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 
-/** A satpoint for a sat in these fixtures: one satpoint per sat, the same sat the same satpoint (`<txid>:<vout>:<offset>`). */
-const satpointOf = (sat: number): string => `${'f'.repeat(64)}:0:${sat}`;
+/**
+ * A satpoint for a sat in these fixtures: one satpoint per sat, the same sat the same satpoint (`<txid>:<vout>:<offset>`).
+ * The coin starts at sat 1_000_000, so the cat's sat 1_000_000 sits at offset 0 and sat 1_000_400 at offset 400.
+ */
+const satpointOf = (sat: number): string => `${'f'.repeat(64)}:0:${sat % 1_000_000}`;
 
 const SELLER_KEY = hex.decode('030000000000000000000000000000000000000000000000000000000000000002');
 const SELLER_P2TR = btc.p2tr(SELLER_KEY.slice(1, 33), undefined, btc.NETWORK);
@@ -71,7 +74,7 @@ const SAME_SAT_SET = {
     { kind: 'cat' as const, id: 'a'.repeat(64) + 'i0', number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
     { kind: 'inscription' as const, id: 'c'.repeat(64) + 'i0', number: 7, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
   ],
-  runeNames: [],
+  runeNames: [], runeBalances: null,
 };
 const deps = (over: Partial<AcceptOfferOrchestratorDeps> = {}): AcceptOfferOrchestratorDeps => ({
   catUtxoContent: oneCatUtxoPort,
@@ -82,6 +85,7 @@ const deps = (over: Partial<AcceptOfferOrchestratorDeps> = {}): AcceptOfferOrche
 
 function parsed(o: Cat21AcceptOfferOrchestrator): void {
   o.setWallet(wallet);
+  o.setExpectedInscriptionIds([ONE_CAT_ID]);
   o.setExpectedCatUtxo({ txid: CAT.txid, vout: CAT.vout });
   o.setExpectedSellerPaymentAddress(toPaymentAddress(SELLER_PAYMENT));
   o.setFloorPriceSats(PRICE);
@@ -118,20 +122,39 @@ describe('Cat21AcceptOfferOrchestrator — seller sign + broadcast (signer mocke
     expect(o.getSnapshot().channel).toBe('mempool');
   });
 
-  it('acceptOffer() on a cat UTXO with cats on two sats: refused before the signer, the sentence names the cats', async () => {
+  it('acceptOffer() with a second cat on the UTXO not named: refused before the signer, the sentence names Cat #2, the error keeps ord\'s wording', async () => {
     const ids = ['a'.repeat(64) + 'i0', 'b'.repeat(64) + 'i0'];
     const o = new Cat21AcceptOfferOrchestrator(deps({
-      catUtxoContent: { inspectCatUtxo: async () => ({ indexed: true, assets: [{ kind: 'cat', id: ids[0], number: 1, satpoint: satpointOf(1), sat: 1 }, { kind: 'cat', id: ids[1], number: 2, satpoint: satpointOf(2), sat: 2 }], runeNames: [] }) },
+      catUtxoContent: { inspectCatUtxo: async () => ({ indexed: true, assets: [{ kind: 'cat', id: ids[0], number: 1, satpoint: satpointOf(1), sat: 1 }, { kind: 'cat', id: ids[1], number: 2, satpoint: satpointOf(2), sat: 2 }], runeNames: [], runeBalances: null }) },
     }));
     parsed(o);
-    await expect(o.acceptOffer()).rejects.toMatchObject({ reason: 'multiple-cats' });
+    await expect(o.acceptOffer()).rejects.toMatchObject({ reason: 'unexpected-inscriptions', inscriptionIds: [ids[1]] });
     expect(mockSignOfferAccept).not.toHaveBeenCalled();
     const s = o.getSnapshot();
-    expect({ state: s.state, failureCode: s.failureCode, userMessage: s.userMessage }).toEqual({
+    expect({ state: s.state, failureCode: s.failureCode, userMessage: s.userMessage, errorMessage: s.errorMessage }).toEqual({
       state: 'error',
       failureCode: 'cat-utxo-refused',
-      userMessage: `This coin carries Cat #1 and, on another sat, Cat #2. Moving it would move all of them.`,
+      userMessage: 'This coin also carries Cat #2, which is not named. Moving it would move it too.',
+      errorMessage: `unexpected outgoing inscription ${ids[1]}`,
     });
+  });
+
+  it('acceptOffer() after the read landed signs only with the seller\'s names, never the ids it read: an unnamed inscription is refused', async () => {
+    const otherSat = { ...SAME_SAT_SET, assets: [SAME_SAT_SET.assets[0], { ...SAME_SAT_SET.assets[1], satpoint: satpointOf(1_000_400), sat: 1_000_400 }] };
+    const o = new Cat21AcceptOfferOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => otherSat } }));
+    parsed(o);
+    for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+    expect(o.getSnapshot().catUtxoContent?.assets).toEqual(otherSat.assets);
+    await expect(o.acceptOffer()).rejects.toMatchObject({ reason: 'unexpected-inscriptions', inscriptionIds: [otherSat.assets[1].id] });
+    expect(mockSignOfferAccept).not.toHaveBeenCalled();
+  });
+
+  it('acceptOffer() without names: refused as an incomplete form, the signer is never reached', async () => {
+    const o = new Cat21AcceptOfferOrchestrator(deps());
+    parsed(o);
+    o.setExpectedInscriptionIds(null);
+    await expect(o.acceptOffer()).rejects.toThrow('Offer form incomplete');
+    expect(mockSignOfferAccept).not.toHaveBeenCalled();
   });
 
   it('a parsed offer reads the seller\'s cat UTXO: the snapshot names everything on the cat\'s sat before the seller signs', async () => {
@@ -143,9 +166,24 @@ describe('Cat21AcceptOfferOrchestrator — seller sign + broadcast (signer mocke
     expect(mockSignOfferAccept).not.toHaveBeenCalled();
   });
 
-  it('a parsed offer on a cat UTXO with an inscription on another sat ends in cat-utxo-refused before any click', async () => {
+  it('an ord inscription on another sat, not named: the snapshot names it in acceptRefusal before any click; named, it is refused for its offset', async () => {
     const otherSat = { ...SAME_SAT_SET, assets: [SAME_SAT_SET.assets[0], { ...SAME_SAT_SET.assets[1], satpoint: satpointOf(1_000_400), sat: 1_000_400 }] };
     const o = new Cat21AcceptOfferOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => otherSat } }));
+    parsed(o);
+    for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+    const before = o.getSnapshot();
+    expect({ state: before.state, assets: before.catUtxoContent?.assets, reason: before.acceptRefusal?.reason, ids: before.acceptRefusal?.inscriptionIds }).toEqual({
+      state: 'parsed', assets: otherSat.assets, reason: 'unexpected-inscriptions', ids: [otherSat.assets[1].id],
+    });
+    o.setExpectedInscriptionIds([otherSat.assets[0].id, otherSat.assets[1].id]);
+    expect(o.getSnapshot().acceptRefusal).toMatchObject({ reason: 'offset-not-zero', inscriptionIds: [otherSat.assets[1].id] });
+    o.setExpectedInscriptionIds([otherSat.assets[0].id]);
+    expect(o.getSnapshot().acceptRefusal).toMatchObject({ reason: 'unexpected-inscriptions' });
+    expect(mockSignOfferAccept).not.toHaveBeenCalled();
+  });
+
+  it('a parsed offer on a cat UTXO with runes ends in cat-utxo-refused before any click', async () => {
+    const o = new Cat21AcceptOfferOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => ({ ...SAME_SAT_SET, runeNames: ['UNCOMMON•GOODS'], runeBalances: null }) } }));
     parsed(o);
     for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
     const s = o.getSnapshot();

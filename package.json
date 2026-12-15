@@ -71,6 +71,11 @@
       "types": "./dist/rune/index.d.ts",
       "default": "./dist/rune/index.js"
     },
+    "./cat-utxo-content": {
+      "types": "./dist/cat-utxo-content/index.d.ts",
+      "require": "./dist-cjs/cat-utxo-content/index.js",
+      "default": "./dist/cat-utxo-content/index.js"
+    },
     "./network": {
       "types": "./dist/network.d.ts",
       "require": "./dist-cjs/network.js",

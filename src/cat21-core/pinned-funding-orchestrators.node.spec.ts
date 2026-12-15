@@ -35,7 +35,7 @@ import {
 import * as mainEntry from '../index.js';
 import * as coreEntry from '../core.js';
 import { ContentScanPort, UtxoClassification } from './ports.js';
-import { oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
+import { ONE_CAT_ID, oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
 
 const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
 const ORDINALS_XONLY = '5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37';
@@ -166,6 +166,7 @@ const HARNESSES: Array<() => Harness> = [
       async start() {
         o = new Cat21CreateOfferOrchestrator({ catUtxoContent: oneCatUtxoPort, getUtxos, scan, network: Network.Mainnet, fundingTopology: 'derive' });
         await o.setWallet(wallet);
+        o.setExpectedInscriptionIds([ONE_CAT_ID]);
         o.setTargetCat({
           catNumber: 42,
           txid: 'f'.repeat(64),
@@ -242,6 +243,7 @@ describe('an execute call that races the recompute after a new pin', () => {
         getUtxos: async () => [PIN, OTHER], scan, network: Network.Mainnet, fundingTopology: 'derive',
       });
       await o.setWallet(wallet);
+      o.setExpectedInscriptionIds([ONE_CAT_ID]);
       o.setTargetCat({
         catNumber: 42, txid: 'f'.repeat(64), vout: 0, value: 546,
         scriptPubKey: btc.p2tr(hex.decode(SELLER_XONLY), undefined, btc.NETWORK).script,
@@ -354,6 +356,7 @@ describe('a pin whose coin gains assets after it was picked', () => {
     ['Cat21CreateOfferOrchestrator (separate address)', async (scan) => {
       const o = new Cat21CreateOfferOrchestrator({ catUtxoContent: oneCatUtxoPort, getUtxos: async () => [COIN], scan, network: Network.Mainnet, fundingTopology: 'derive' });
       await o.setWallet(wallet);
+      o.setExpectedInscriptionIds([ONE_CAT_ID]);
       o.setTargetCat({ catNumber: 42, txid: 'f'.repeat(64), vout: 0, value: 546, scriptPubKey: btc.p2tr(hex.decode(SELLER_XONLY), undefined, btc.NETWORK).script });
       o.setSellerPaymentAddress(PAYMENT_ADDR);
       o.setPriceSats(21_000);
@@ -443,6 +446,7 @@ describe('a pin made on a failed scan, after a retry scan finds an inscription',
     ['Cat21CreateOfferOrchestrator.createOffer', async (scan) => {
       const o = new Cat21CreateOfferOrchestrator({ catUtxoContent: oneCatUtxoPort, getUtxos: async () => [COIN], scan, network: Network.Mainnet, fundingTopology: 'derive' });
       await o.setWallet(wallet);
+      o.setExpectedInscriptionIds([ONE_CAT_ID]);
       o.setTargetCat({ catNumber: 42, txid: 'f'.repeat(64), vout: 0, value: 546, scriptPubKey: btc.p2tr(hex.decode(SELLER_XONLY), undefined, btc.NETWORK).script });
       o.setSellerPaymentAddress(PAYMENT_ADDR);
       o.setPriceSats(21_000);

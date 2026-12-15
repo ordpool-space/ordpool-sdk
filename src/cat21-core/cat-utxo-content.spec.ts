@@ -1,18 +1,20 @@
 /**
  * @jest-environment node
  *
- * Covers:  catUtxoRefusal, assertCatUtxoMovable, inspectCatUtxoViaOrd, and the
- *          check inside simulateTransfer and simulateCreateOffer (acceptOffer:
- *          accept-offer.core.spec)
+ * Covers:  catUtxoRefusal, assertCatUtxoMovable, inspectCatUtxoViaOrd,
+ *          compareInscriptionIds, readOfferAcceptContent, and the check inside
+ *          simulateTransfer and simulateCreateOffer (ord's accept rule through
+ *          acceptOffer: ord-wallet-parity.contract.spec, OFA-04 / OFA-11)
  * Faked:   the cat UTXO port (its answer is the case under test); for
  *          inspectCatUtxoViaOrd, `fetch`, answering the captured cat21-ord
  *          bodies (`cats-at-output.fixtures.ts`) and ord `/output` shapes
  *          (`utxo-content.fixtures.ts`)
- * Proves:  everything on the cat's sat (bonus cats, an ord inscription on the
- *          same sat) moves as one unit and is named in the result; anything
- *          on another sat, runes, no cat or unknown content is refused before
- *          any coin is chosen or anything is signed (ord `wallet send`,
- *          `offer accept`)
+ * Proves:  a transfer moves everything on the cat's sat (bonus cats, an ord
+ *          inscription on the same sat) as one unit and names it in the
+ *          result; anything on another sat, runes, no cat or unknown content
+ *          is refused before any coin is chosen or anything is signed (ord
+ *          `wallet send`). A bid names everything on the seller's UTXO, as
+ *          ord's `offer accept` does.
  */
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { hex } from '@scure/base';
@@ -32,12 +34,17 @@ import {
   assertCatUtxoMovable,
   catUtxoRefusal,
   catUtxoAwareFailure,
+  compareInscriptionIds,
+  readOfferAcceptContent,
 } from './cat-utxo-content.js';
 import { simulateTransfer } from './transfer.core.js';
 import { simulateCreateOffer } from './create-offer.core.js';
 
-/** A satpoint for a sat in these fixtures: one satpoint per sat, the same sat the same satpoint (`<txid>:<vout>:<offset>`). */
-const satpointOf = (sat: number): string => `${'f'.repeat(64)}:0:${sat}`;
+/**
+ * A satpoint for a sat in these fixtures: one satpoint per sat, the same sat the same satpoint (`<txid>:<vout>:<offset>`).
+ * The coin starts at sat 1_000_000, so the cat's sat 1_000_000 sits at offset 0 and sat 1_000_400 at offset 400.
+ */
+const satpointOf = (sat: number): string => `${'f'.repeat(64)}:0:${sat % 1_000_000}`;
 
 const CAT_A = 'a'.repeat(64) + 'i0';
 const CAT_B = 'b'.repeat(64) + 'i0';
@@ -47,7 +54,7 @@ const SAT = 1_000_000;
 const cat = (id: string, sat: number, number: number | null = null): CatUtxoAsset => ({ kind: 'cat', id, number, satpoint: satpointOf(sat), sat });
 const insc = (id: string, sat: number): CatUtxoAsset => ({ kind: 'inscription', id, number: 7, satpoint: satpointOf(sat), sat });
 const oneCat = (over: Partial<CatUtxoContent> = {}): CatUtxoContent => ({
-  indexed: true, assets: [cat(CAT_A, SAT, 1)], runeNames: [], ...over,
+  indexed: true, assets: [cat(CAT_A, SAT, 1)], runeNames: [], runeBalances: null, ...over,
 });
 /** The cat plus `extra` assets. */
 const withAssets = (...extra: CatUtxoAsset[]): CatUtxoContent => oneCat({ assets: [cat(CAT_A, SAT, 1), ...extra] });
@@ -78,7 +85,7 @@ describe('catUtxoRefusal', () => {
       { kind: 'cat', id: CAT_A, number: 1, satpoint: satpointOf(0), sat: null },
       { kind: 'inscription', id: INSCRIPTION, number: 7, satpoint: satpointOf(546), sat: null },
     ] }), 'additional-inscriptions'],
-    ['runes besides the cat', oneCat({ runeNames: ['UNCOMMON•GOODS'] }), 'runes'],
+    ['runes besides the cat', oneCat({ runeNames: ['UNCOMMON•GOODS'], runeBalances: null }), 'runes'],
     ['no cat', oneCat({ assets: [] }), 'no-cat'],
     ['only an ord inscription, no cat', oneCat({ assets: [insc(INSCRIPTION, SAT)] }), 'no-cat'],
     ['an index has not caught up', oneCat({ indexed: false }), 'content-unknown'],
@@ -98,7 +105,7 @@ describe('assertCatUtxoMovable', () => {
     ['the read got no answer', new Error('Failed to fetch'), 'This coin could not be read, so it cannot be moved safely. Try again.', { kind: 'read-failed', detail: 'Failed to fetch' }],
     ['an index answered 503', new OrdHttpStatusError('cat21-ord x answered 503', 503, 'x'), 'This coin could not be read (the index answered 503), so it cannot be moved safely. Try again.', { kind: 'http-status', status: 503, detail: 'cat21-ord x answered 503' }],
     ['cats on two sats', withAssets(cat(CAT_B, SAT + 61, 2)), 'This coin carries Cat #1 and, on another sat, Cat #2. Moving it would move all of them.', null],
-    ['runes', oneCat({ runeNames: ['UNCOMMON•GOODS'] }), 'This coin also carries runes (UNCOMMON•GOODS). Moving it would move them too.', null],
+    ['runes', oneCat({ runeNames: ['UNCOMMON•GOODS'], runeBalances: null }), 'This coin also carries runes (UNCOMMON•GOODS, amount unknown). Moving it would move them too.', null],
   ])('the refusal sentence for %s names no outpoint and carries its cause', async (_name, answer, sentence, unknownCause) => {
     const port: CatUtxoContentPort = answer instanceof Error
       ? { inspectCatUtxo: async () => { throw answer; } }
@@ -229,7 +236,7 @@ describe('inspectCatUtxoViaOrd', () => {
           { kind: 'cat', id: cat21OrdCatInscriptionFixture.id, number: cat21OrdCatInscriptionFixture.number, satpoint: cat21OrdCatInscriptionFixture.satpoint, sat: cat21OrdCatInscriptionFixture.sat },
           { kind: 'inscription', id: ordInscriptionFixture.id, number: ordInscriptionFixture.number, satpoint: `${OUT}:0`, sat: ordInscriptionFixture.sat },
         ],
-        runeNames: ['UNCOMMON•GOODS'],
+        runeNames: ['UNCOMMON•GOODS'], runeBalances: { 'UNCOMMON•GOODS': { amount: '1', divisibility: 0, symbol: '⧉' } },
       });
   });
 
@@ -274,7 +281,7 @@ const ports = (catUtxoContent: CatUtxoContentPort) => ({
   scan: { classify: async () => 'clean' as const },
   catUtxoContent,
 });
-const RUNES_TOO = oneCat({ runeNames: ['UNCOMMON•GOODS'] });
+const RUNES_TOO = oneCat({ runeNames: ['UNCOMMON•GOODS'], runeBalances: null });
 
 describe('simulateTransfer reads the cat UTXO first', () => {
   const transfer = (port: CatUtxoContentPort) => simulateTransfer({
@@ -312,7 +319,7 @@ describe('simulateTransfer reads the cat UTXO first', () => {
 });
 
 describe('simulateCreateOffer reads the seller cat UTXO first', () => {
-  const offer = (port: CatUtxoContentPort) => simulateCreateOffer({
+  const offer = (port: CatUtxoContentPort, expectedInscriptionIds: readonly string[] | null) => simulateCreateOffer({
     walletType: KnownOrdinalWalletType.cat21wallet,
     network: Network.Mainnet,
     paymentPublicKey: PAYMENT_PUB,
@@ -320,23 +327,71 @@ describe('simulateCreateOffer reads the seller cat UTXO first', () => {
     buyerReceiveAddress: ORDINALS.address!,
     sellerPaymentAddress: PAYMENT_ADDR,
     targetCat: { ...CAT_UTXO, scriptPubKey: ORDINALS.script },
+    expectedInscriptionIds,
     priceSats: 21_000,
     feeRatePerVbyte: 10,
   }, ports(port));
 
-  it('refuses a seller UTXO with cats on two sats', async () => {
-    await expect(offer(portAnswering(withAssets(cat(CAT_B, SAT + 1, 2)))))
-      .rejects.toMatchObject({ reason: 'multiple-cats' });
+  it('refuses cats on two sats even when the buyer names both: the second is away from offset 0 (OFA-14)', async () => {
+    await expect(offer(portAnswering(withAssets(cat(CAT_B, SAT + 1, 2))), [CAT_A, CAT_B]))
+      .rejects.toMatchObject({ reason: 'offset-not-zero', inscriptionIds: [CAT_B] });
   });
 
-  it('builds with a bonus cat and an ord inscription on the cat\'s sat, and names both to the buyer', async () => {
+  it('without names it lists cats on two sats, so the buyer sees both', async () => {
+    const content = withAssets(cat(CAT_B, SAT + 1, 2));
+    const sim = await offer(portAnswering(content), null);
+    expect(sim.catUtxoContent.assets).toEqual(content.assets);
+  });
+
+  it('refuses cats on two sats when the buyer names one', async () => {
+    await expect(offer(portAnswering(withAssets(cat(CAT_B, SAT + 1, 2))), [CAT_A]))
+      .rejects.toMatchObject({ reason: 'unexpected-inscriptions', inscriptionIds: [CAT_B] });
+  });
+
+  it('builds with a bonus cat and an ord inscription on the cat\'s sat when all three are named, and names them to the buyer', async () => {
     const content = withAssets(cat(CAT_B, SAT, 2), insc(INSCRIPTION, SAT));
-    const sim = await offer(portAnswering(content));
+    const sim = await offer(portAnswering(content), [CAT_A, CAT_B, INSCRIPTION]);
     expect(sim.status).toBe('ready');
     expect(sim.catUtxoContent.assets).toEqual(content.assets);
   });
 
-  it('builds when the seller UTXO holds one cat', async () => {
-    await expect(offer(portAnswering(oneCat()))).resolves.toMatchObject({ status: 'ready' });
+  it('builds when the seller UTXO holds one cat, named', async () => {
+    await expect(offer(portAnswering(oneCat()), [CAT_A])).resolves.toMatchObject({ status: 'ready' });
+  });
+
+  it('without names it still refuses runes on the seller UTXO', async () => {
+    await expect(offer(portAnswering(oneCat({ runeNames: ['UNCOMMON•GOODS'], runeBalances: null })), null)).rejects.toMatchObject({ reason: 'runes' });
+  });
+});
+
+describe('readOfferAcceptContent: the part of ord\'s accept rule that needs no names', () => {
+  const OUTPOINT = `${'9'.repeat(64)}:0`;
+
+  it('returns everything on the UTXO, wherever on it each sits', async () => {
+    const content = withAssets(cat(CAT_B, SAT + 61, 2), insc(INSCRIPTION, SAT + 400));
+    const port = portAnswering(content);
+    await expect(readOfferAcceptContent(port, OUTPOINT)).resolves.toEqual(content);
+    expect(port.asked).toEqual([OUTPOINT]);
+  });
+
+  it.each<[string, CatUtxoContent, string]>([
+    ['nothing on it', oneCat({ assets: [] }), 'no-inscriptions'],
+    ['runes on it', oneCat({ runeNames: ['UNCOMMON•GOODS'], runeBalances: null }), 'runes'],
+    ['an index behind', oneCat({ indexed: false }), 'content-unknown'],
+  ])('refuses %s', async (_name, content, reason) => {
+    await expect(readOfferAcceptContent(portAnswering(content), OUTPOINT)).rejects.toMatchObject({ reason });
+  });
+});
+
+describe('compareInscriptionIds: ord\'s order of inscription ids', () => {
+  it('orders by the txid bytes in internal order, which is the displayed hex read from the end', () => {
+    const endsLow = 'ff' + '00'.repeat(31) + 'i0';
+    const endsHigh = '00'.repeat(31) + 'ff' + 'i0';
+    expect([endsHigh, endsLow].sort(compareInscriptionIds)).toEqual([endsLow, endsHigh]);
+  });
+
+  it('orders one txid\'s ids by the index as a number', () => {
+    const txid = 'd'.repeat(64);
+    expect([`${txid}i10`, `${txid}i2`].sort(compareInscriptionIds)).toEqual([`${txid}i2`, `${txid}i10`]);
   });
 });

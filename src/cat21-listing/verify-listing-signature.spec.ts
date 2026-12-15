@@ -40,6 +40,7 @@ const TXID = 'ab49227cce490e2137872f7d08924187ee4f4bc7e8b3bda7ac63d7bba1d897df';
 const baseFields = (): ListingMessageFields => ({
   catNumber: 42,
   cats: [42],
+  inscriptions: [],
   network: Network.Mainnet,
   askSats: 21_000,
   payTo: PAY_ADDR,

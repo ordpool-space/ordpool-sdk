@@ -20,7 +20,7 @@ import { estimateMakeOfferBeforeConnect, estimateTransferBeforeConnect } from '.
 import { simulateCreateOffer } from './create-offer.core.js';
 import { ContentScanPort, UtxosPort } from './ports.js';
 import { simulateTransfer } from './transfer.core.js';
-import { oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
+import { ONE_CAT_ID, oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
 import type { CatUtxoContentPort } from './cat-utxo-content.js';
 
 const wallet = preConnectWallet(Network.Mainnet);
@@ -80,6 +80,7 @@ describe('estimateMakeOfferBeforeConnect', () => {
         txid: '9'.repeat(64), vout: 1, value: catValueSats,
         scriptPubKey: btc.p2tr(dummy.xOnlyDummyPublicKey, undefined, btc.NETWORK).script,
       },
+      expectedInscriptionIds: [ONE_CAT_ID],
       priceSats,
       feeRatePerVbyte: rate,
     }, holdingThePreConnectCoin());

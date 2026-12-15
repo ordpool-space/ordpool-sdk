@@ -7,7 +7,9 @@ import {
   buildListingMessage,
   ListingMessageFields,
   parseCatsList,
+  parseInscriptionIdsList,
   serializeCats,
+  serializeInscriptionIds,
 } from './build-listing-message.js';
 import { MAX_ASK_SATS } from './cat21-listing.types.js';
 
@@ -19,6 +21,7 @@ const TXID = 'ab49227cce490e2137872f7d08924187ee4f4bc7e8b3bda7ac63d7bba1d897df';
 const baseFields = (): ListingMessageFields => ({
   catNumber: 42,
   cats: [42],
+  inscriptions: [],
   network: Network.Mainnet,
   askSats: 21_000,
   payTo: PAY_ADDR,
@@ -32,7 +35,7 @@ describe('buildListingMessage — canonical human-readable listing message for B
 
   describe('version', () => {
     it('exposes the current message version constant (bump when format changes)', () => {
-      expect(CAT21_LISTING_MESSAGE_VERSION).toBe('v3');
+      expect(CAT21_LISTING_MESSAGE_VERSION).toBe('v4');
     });
   });
 
@@ -41,10 +44,11 @@ describe('buildListingMessage — canonical human-readable listing message for B
     it('produces the exact multi-line byte sequence expected — prefix, field order, separator all locked', () => {
       const msg = buildListingMessage(baseFields());
       const expected = [
-        'cat21-ask:v3',
+        'cat21-ask:v4',
         'network=mainnet',
         'catNumber=42',
         'cats=42',
+        'inscriptions=',
         'askSats=21000',
         'payTo=bc1qcr8te4kr609gcawutmrza0j4xv80jy8zeqchgx',
         'catTxid=ab49227cce490e2137872f7d08924187ee4f4bc7e8b3bda7ac63d7bba1d897df',
@@ -70,6 +74,7 @@ describe('buildListingMessage — canonical human-readable listing message for B
         payTo: PAY_ADDR,
         catTxid: TXID,
         cats: [42],
+        inscriptions: [],
         askSats: 21_000,
         catNumber: 42,
       };
@@ -78,7 +83,7 @@ describe('buildListingMessage — canonical human-readable listing message for B
 
     it('produces a message where every line except the first is a `key=value` pair', () => {
       const lines = buildListingMessage(baseFields()).split('\n');
-      expect(lines[0]).toBe('cat21-ask:v3');
+      expect(lines[0]).toBe('cat21-ask:v4');
       for (const line of lines.slice(1)) {
         expect(line).toMatch(/^[a-zA-Z]+=/);
       }
@@ -248,6 +253,30 @@ describe('buildListingMessage — canonical human-readable listing message for B
       const msg = buildListingMessage({ ...baseFields(), catNumber: 42, cats: [0, 42, 100], askSats: 21_000 });
       expect(msg).toContain('catNumber=42');
       expect(msg).toContain('cats=0,42,100');
+    });
+  });
+
+  describe('inscriptions bundle (v4: every ord inscription on the UTXO, by id)', () => {
+    // Two ids whose ord order (txid bytes in internal order) differs from the displayed strings.
+    const ENDS_HIGH = '00'.repeat(31) + 'ff' + 'i0';
+    const ENDS_LOW = 'ff' + '00'.repeat(31) + 'i0';
+
+    it('emits the ids in ord\'s order, each once and in lower case', () => {
+      const msg = buildListingMessage({ ...baseFields(), inscriptions: [ENDS_HIGH, ENDS_LOW.toUpperCase().replace('I0', 'i0'), ENDS_HIGH] });
+      expect(msg.split('\n')[4]).toBe(`inscriptions=${ENDS_LOW},${ENDS_HIGH}`);
+    });
+
+    it('signs a different message when an inscription is added: the bundle is covered', () => {
+      expect(buildListingMessage({ ...baseFields(), inscriptions: [ENDS_LOW] })).not.toBe(buildListingMessage(baseFields()));
+    });
+
+    it('rejects a string that is not an inscription id', () => {
+      expect(() => buildListingMessage({ ...baseFields(), inscriptions: ['cat #42'] })).toThrow('invalid inscription id cat #42');
+    });
+
+    it('parseInscriptionIdsList is the inverse of serializeInscriptionIds, and an empty line is no inscription', () => {
+      expect(parseInscriptionIdsList(serializeInscriptionIds([ENDS_HIGH, ENDS_LOW]))).toEqual([ENDS_LOW, ENDS_HIGH]);
+      expect(parseInscriptionIdsList('')).toEqual([]);
     });
   });
 

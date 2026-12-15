@@ -143,12 +143,13 @@ export function sendFailure(raw: string): TxFailureFieldsSet {
 }
 
 /**
- * The cat UTXO carries more than the one cat (`CatUtxoRefusedError`). Nothing
- * was signed. The refusal's own text names what is on the coin, so it is the
- * sentence the person reads; `MESSAGES` holds the fallback for an empty one.
+ * The cat UTXO must not move as asked (`CatUtxoRefusedError`). Nothing was
+ * signed. `raw` is the refusal's own text (ord's wording on an accept
+ * refusal); `sentence` is what the person reads, naming what is on the coin.
+ * `MESSAGES` holds the fallback for an empty one.
  */
-export const catUtxoRefusedFailure = (raw: string): TxFailureFieldsSet =>
-  ({ errorMessage: raw, userMessage: raw || MESSAGES['cat-utxo-refused'], failureCode: 'cat-utxo-refused' });
+export const catUtxoRefusedFailure = (raw: string, sentence: string): TxFailureFieldsSet =>
+  ({ errorMessage: raw, userMessage: sentence || raw || MESSAGES['cat-utxo-refused'], failureCode: 'cat-utxo-refused' });
 
 /** The wallet's coins could not be loaded. Nothing was signed; the text is not read. */
 export const coinsUnavailableFailure = (raw: string): TxFailureFieldsSet => failureOf('coins-unavailable', raw);

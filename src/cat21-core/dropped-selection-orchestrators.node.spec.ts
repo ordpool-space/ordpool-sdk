@@ -25,7 +25,7 @@ import { Cat21TransferOrchestrator } from '../cat21-transfer/cat21-transfer-orch
 import { Cat21CreateOfferOrchestrator } from '../cat21-offer/cat21-create-offer-orchestrator.js';
 import { DroppedSelection } from './select-funding.js';
 import { ContentScanPort, UtxoClassification } from './ports.js';
-import { oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
+import { ONE_CAT_ID, oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
 
 const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
 const ORDINALS_XONLY = '5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37';
@@ -205,6 +205,7 @@ function createOfferHarness(): Harness {
         paymentAddress: PAYMENT_ADDR,
         paymentPublicKey: PAYMENT_PUB,
       });
+      o.setExpectedInscriptionIds([ONE_CAT_ID]);
       o.setTargetCat({
         catNumber: 42,
         txid: 'f'.repeat(64),
