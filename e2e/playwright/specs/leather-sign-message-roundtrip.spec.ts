@@ -140,7 +140,7 @@ test('sign a BIP-322 message via Leather: real extension signs, SDK verifies', a
     network: Network.Mainnet,
     signedAt: 1_756_944_000,
   });
-  expect(listingMessage.split('\n').length).toBe(10);
+  expect(listingMessage.split('\n').length).toBe(11);
   const listingKnownPages = new Set(context.pages());
   const listingPromise = harness.evaluate(
     (args) => window.ordpoolSdkHarness.signMessage(args),
