@@ -120,15 +120,25 @@ function finalSignature(input: TxInput): Uint8Array | undefined {
 
 /**
  * What the seller would hand over: every cat and ord inscription on the
- * seller's UTXO, wherever on it each sits. Throws `CatUtxoRefusedError` on
- * what ord's accept refuses before it looks at the names (unknown content,
- * runes, nothing on it). The accept screen lists these before the seller
- * names them; an agent receives the same list. `acceptOffer` checks the
- * names.
+ * seller's UTXO, wherever on it each sits.
+ *
+ * `expectedInscriptionIds` is required, so no caller gets the listing by
+ * forgetting the names. With the names, the whole offer rule applies
+ * (`assertOfferAcceptable`) and anything not named, missing, repeated or
+ * away from offset 0 throws `CatUtxoRefusedError`. With an explicit `null`
+ * the read only lists the coin for a person or agent to name: it throws on
+ * what needs no names (unknown content, runes, nothing on it) and decides
+ * nothing else. `acceptOffer` always applies the whole rule.
  */
-export function readOfferCatUtxo(params: Pick<AcceptOfferCoreParams, 'expectedSellerUtxo'>, port: CatUtxoContentPort): Promise<CatUtxoContent> {
+export function readOfferCatUtxo(
+  params: Pick<AcceptOfferCoreParams, 'expectedSellerUtxo'> & { expectedInscriptionIds: readonly string[] | null },
+  port: CatUtxoContentPort,
+): Promise<CatUtxoContent> {
   const { txid, vout } = params.expectedSellerUtxo;
-  return readOfferAcceptContent(port, `${txid}:${vout}`);
+  const outpoint = `${txid}:${vout}`;
+  return params.expectedInscriptionIds === null
+    ? readOfferAcceptContent(port, outpoint)
+    : assertOfferAcceptable(port, outpoint, params.expectedInscriptionIds);
 }
 
 /**

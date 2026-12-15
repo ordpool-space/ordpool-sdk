@@ -366,7 +366,9 @@ export class Cat21AcceptOfferOrchestrator {
   private async readCatUtxo(cat: CatOutpoint): Promise<void> {
     const seq = ++this.readSeq;
     try {
-      const content = await readOfferCatUtxo({ expectedSellerUtxo: cat }, this.deps.catUtxoContent);
+      // Lists the coin for the seller to name; the names are checked in
+      // `acceptRefusal` and again by `acceptOffer()`.
+      const content = await readOfferCatUtxo({ expectedSellerUtxo: cat, expectedInscriptionIds: null }, this.deps.catUtxoContent);
       if (seq !== this.readSeq || this.snap.state !== 'parsed') return;
       this.patch({ catUtxoContent: content, acceptRefusal: acceptRefusalOf(content, this.snap.expectedInscriptionIds) });
     } catch (err) {

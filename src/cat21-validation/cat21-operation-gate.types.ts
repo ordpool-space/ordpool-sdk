@@ -65,6 +65,15 @@ export interface Cat21CreateOfferIntent {
   priceSats: number;
   /** Where the seller payment lands (typically the wallet's own address). */
   paymentAddress: string;
+  /**
+   * ord's repeatable `--inscription`: the id of every cat (cat21-ord id,
+   * bonus cats included) and every ord inscription on the cat's UTXO, each
+   * once. Required: the offer rule (`offerAcceptRefusal`) refuses a coin
+   * carrying anything not named. The gate checks the shape (a non-empty
+   * array of inscription ids, no id twice, the intent's cat among them);
+   * the coin's content is checked when the offer is built or accepted.
+   */
+  expectedInscriptionIds: string[];
 }
 
 /**
@@ -77,6 +86,15 @@ export interface Cat21AcceptOfferIntent {
   expectedCatId: string;
   expectedPriceSats: number;
   expectedSellerUtxo: { txid: string; vout: number };
+  /**
+   * ord's repeatable `--inscription`: the id of every cat (cat21-ord id,
+   * bonus cats included) and every ord inscription on the cat's UTXO, each
+   * once. Required: the offer rule (`offerAcceptRefusal`) refuses a coin
+   * carrying anything not named. The gate checks the shape (a non-empty
+   * array of inscription ids, no id twice, the intent's cat among them);
+   * the coin's content is checked when the offer is built or accepted.
+   */
+  expectedInscriptionIds: string[];
 }
 
 /**
@@ -103,6 +121,15 @@ export interface Cat21BuyIntent {
   /** Seller's payout address, from the listing. Where the BTC lands. */
   sellerPaymentAddress: string;
   feeRate: number;
+  /**
+   * ord's repeatable `--inscription`: the id of every cat (cat21-ord id,
+   * bonus cats included) and every ord inscription on the cat's UTXO, each
+   * once. Required: the offer rule (`offerAcceptRefusal`) refuses a coin
+   * carrying anything not named. The gate checks the shape (a non-empty
+   * array of inscription ids, no id twice, the intent's cat among them);
+   * the coin's content is checked when the offer is built or accepted.
+   */
+  expectedInscriptionIds: string[];
 }
 
 /**
@@ -250,6 +277,13 @@ export type Cat21GateRejectReason =
   | 'price-not-integer'
   | 'price-above-cap'
 
+  // Named items (create_offer, accept_offer, buy): ord's --inscription list
+  | 'expected-inscription-ids-not-an-array'
+  | 'expected-inscription-ids-empty'
+  | 'expected-inscription-id-malformed'
+  | 'expected-inscription-id-duplicate'
+  | 'expected-inscription-ids-missing-cat'
+
   // Accept-offer specifics
   | 'expected-cat-id-malformed'
   | 'expected-price-not-finite-number'
@@ -283,12 +317,16 @@ export type Cat21GateResources =
       paymentScript: Uint8Array;
       catTxid: string;
       catIndex: number;
+      /** `expectedInscriptionIds` in ord's spelling and order (`canonicalInscriptionIds`). */
+      expectedInscriptionIds: string[];
     }
   | {
       kind: 'accept_offer';
       offerPsbtBytes: Uint8Array;
       catTxid: string;
       catIndex: number;
+      /** `expectedInscriptionIds` in ord's spelling and order (`canonicalInscriptionIds`). */
+      expectedInscriptionIds: string[];
     }
   | {
       kind: 'buy';
@@ -296,6 +334,8 @@ export type Cat21GateResources =
       sellerPaymentScript: Uint8Array;
       catTxid: string;
       catIndex: number;
+      /** `expectedInscriptionIds` in ord's spelling and order (`canonicalInscriptionIds`). */
+      expectedInscriptionIds: string[];
     };
 
 export type Cat21OperationGateResult =

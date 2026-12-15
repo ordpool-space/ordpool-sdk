@@ -316,7 +316,9 @@ describe('sat unit on regtest: an inscription and its cats move together through
     // The accept side lists both. Named only the cat, ord's rule refuses the
     // inscription as unexpected; named both, the inscription at offset 546 is
     // refused for its position (OFA-14), and the cat at offset 0 is not.
-    const shown = await readOfferCatUtxo({ expectedSellerUtxo: { txid: mergeTxid, vout: 0 } }, scanner);
+    const shown = await readOfferCatUtxo({ expectedSellerUtxo: { txid: mergeTxid, vout: 0 }, expectedInscriptionIds: null }, scanner);
+    await expect(readOfferCatUtxo({ expectedSellerUtxo: { txid: mergeTxid, vout: 0 }, expectedInscriptionIds: [both.cats[0].id] }, scanner))
+      .rejects.toMatchObject({ reason: 'unexpected-inscriptions', inscriptionIds: [inscribedCoin.inscriptionId] });
     expect(shown.assets.map((a) => a.id).sort()).toEqual([both.cats[0].id, inscribedCoin.inscriptionId].sort());
     expect(offerAcceptRefusal(shown, [both.cats[0].id])).toMatchObject({
       reason: 'unexpected-inscriptions', inscriptionIds: [inscribedCoin.inscriptionId],

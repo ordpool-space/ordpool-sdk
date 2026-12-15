@@ -17,6 +17,7 @@ import * as btc from '@scure/btc-signer';
 
 import { addressesEquivalent, allowlistContainsAddress, changeDustFloor } from '../cat21-script/address-format.js';
 import { BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE } from '../cat21-fee/min-relay-fee.js';
+import { canonicalInscriptionIds, normalizeInscriptionId } from '../cat21-core/inscription-id.js';
 import { Network, toScureNetwork } from '../network.js';
 
 import type {
@@ -163,6 +164,8 @@ function validateCreateOffer(
 ): Cat21OperationGateResult {
   const cat = parseCatId(intent.catId);
   if (!cat.ok) return reject('cat-id-malformed', intent.catId);
+  const names = validateExpectedInscriptionIds(intent.expectedInscriptionIds, intent.catId);
+  if (!names.ok) return names.result;
 
   const price = validatePrice(intent.priceSats, config);
   if (!price.ok) return price.result;
@@ -182,6 +185,7 @@ function validateCreateOffer(
     paymentScript: payment.script,
     catTxid: cat.txid,
     catIndex: cat.index,
+    expectedInscriptionIds: names.ids,
   });
 }
 
@@ -191,6 +195,8 @@ function validateBuy(
 ): Cat21OperationGateResult {
   const cat = parseCatId(intent.catId);
   if (!cat.ok) return reject('cat-id-malformed', intent.catId);
+  const names = validateExpectedInscriptionIds(intent.expectedInscriptionIds, intent.catId);
+  if (!names.ok) return names.result;
 
   // bidSats is the buyer's outflow to the seller; reuse the same
   // price validation (positive, under maxPriceSats) as create-offer.
@@ -220,6 +226,7 @@ function validateBuy(
     sellerPaymentScript: payment.script,
     catTxid: cat.txid,
     catIndex: cat.index,
+    expectedInscriptionIds: names.ids,
   });
 }
 
@@ -229,6 +236,8 @@ function validateAcceptOffer(
 ): Cat21OperationGateResult {
   const cat = parseCatId(intent.expectedCatId);
   if (!cat.ok) return reject('expected-cat-id-malformed', intent.expectedCatId);
+  const names = validateExpectedInscriptionIds(intent.expectedInscriptionIds, intent.expectedCatId);
+  if (!names.ok) return names.result;
 
   const priceCheck = validateExpectedPrice(intent.expectedPriceSats);
   if (!priceCheck.ok) return priceCheck.result;
@@ -269,7 +278,46 @@ function validateAcceptOffer(
     offerPsbtBytes: psbtBytes,
     catTxid: cat.txid,
     catIndex: cat.index,
+    expectedInscriptionIds: names.ids,
   });
+}
+
+/**
+ * The shape of ord's `--inscription` list: a non-empty array (ord requires
+ * at least one), every entry an inscription id, no id twice (ord refuses a
+ * repeated name rather than dropping it, and so does `offerAcceptRefusal`;
+ * two spellings of one id are the same id), and the intent's own cat among
+ * them, since a coin carrying that cat unnamed is always refused. Returns
+ * the ids in ord's spelling and order.
+ */
+function validateExpectedInscriptionIds(
+  raw: unknown,
+  catId: string,
+): { ok: true; ids: string[] } | { ok: false; result: Cat21OperationGateResult } {
+  if (!Array.isArray(raw)) return { ok: false, result: reject('expected-inscription-ids-not-an-array', safeStringify(raw)) };
+  if (raw.length === 0) return { ok: false, result: reject('expected-inscription-ids-empty') };
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    let id: string;
+    try {
+      id = normalizeInscriptionId(entry as string);
+    } catch {
+      return { ok: false, result: reject('expected-inscription-id-malformed', safeStringify(entry)) };
+    }
+    if (seen.has(id)) return { ok: false, result: reject('expected-inscription-id-duplicate', id) };
+    seen.add(id);
+  }
+  if (!seen.has(catNameOf(catId))) return { ok: false, result: reject('expected-inscription-ids-missing-cat', catId) };
+  return { ok: true, ids: canonicalInscriptionIds([...seen]) };
+}
+
+/** The cat id in ord's spelling; an id ord cannot parse is no name at all, so it is never among the names. */
+function catNameOf(catId: string): string {
+  try {
+    return normalizeInscriptionId(catId);
+  } catch {
+    return '';
+  }
 }
 
 /**

@@ -12,6 +12,7 @@ import { BroadcastOutcomeUnknownError } from '../cat21-broadcast/broadcast-respo
 import { BroadcastPort } from './ports.js';
 import { AcceptOfferCoreParams, acceptOffer, assertSettleMatchesOffer, readOfferCatUtxo, validateOffer } from './accept-offer.core.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
+import type { CatUtxoContentPort } from './cat-utxo-content.js';
 
 /**
  * A satpoint for a sat in these fixtures: one satpoint per sat, the same sat the same satpoint (`<txid>:<vout>:<offset>`).
@@ -253,22 +254,30 @@ describe('readOfferCatUtxo: what the seller hands over', () => {
     { kind: 'cat' as const, id: 'a'.repeat(64) + 'i0', number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
     { kind: 'inscription' as const, id: 'c'.repeat(64) + 'i0', number: 7, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
   ];
+  const port = (on: typeof assets, runeNames: string[] = []): CatUtxoContentPort => ({ inspectCatUtxo: async () => ({ indexed: true, assets: on, runeNames, runeBalances: null }) });
+  const otherSat = [assets[0], { ...assets[1], satpoint: satpointOf(1_000_400), sat: 1_000_400 }];
 
-  it('returns every asset on the UTXO, a same-sat ord inscription included', async () => {
+  it('with every item named: returns every asset on the UTXO, read at the seller\'s outpoint', async () => {
     const asked: string[] = [];
-    const content = await readOfferCatUtxo(params(), { inspectCatUtxo: async (o) => { asked.push(o); return { indexed: true, assets, runeNames: [], runeBalances: null }; } });
+    const content = await readOfferCatUtxo(
+      { ...params(), expectedInscriptionIds: assets.map((a) => a.id) },
+      { inspectCatUtxo: async (o) => { asked.push(o); return { indexed: true, assets, runeNames: [], runeBalances: null }; } },
+    );
     expect(asked).toEqual([`${CAT.txid}:${CAT.vout}`]);
     expect(content.assets).toEqual(assets);
   });
 
-  it('returns an ord inscription on another sat than the cat too: the seller names it', async () => {
-    const otherSat = [assets[0], { ...assets[1], satpoint: satpointOf(1_000_400), sat: 1_000_400 }];
-    const content = await readOfferCatUtxo(params(), { inspectCatUtxo: async () => ({ indexed: true, assets: otherSat, runeNames: [], runeBalances: null }) });
+  it('with only the cat named: refuses the unnamed inscription, as before the names a coin with more than the cat never passed', async () => {
+    await expect(readOfferCatUtxo(params(), port(assets))).rejects.toMatchObject({ reason: 'unexpected-inscriptions', inscriptionIds: [assets[1].id] });
+  });
+
+  it('with an explicit null: lists everything, an ord inscription on another sat included, so the seller can name it', async () => {
+    const content = await readOfferCatUtxo({ ...params(), expectedInscriptionIds: null }, port(otherSat));
     expect(content.assets).toEqual(otherSat);
   });
 
-  it('refuses a UTXO with runes, as ord\'s accept does before it looks at the names', async () => {
-    await expect(readOfferCatUtxo(params(), { inspectCatUtxo: async () => ({ indexed: true, assets, runeNames: ['UNCOMMON•GOODS'], runeBalances: null }) }))
+  it('with an explicit null: still refuses a UTXO with runes, as ord\'s accept does before it looks at the names', async () => {
+    await expect(readOfferCatUtxo({ ...params(), expectedInscriptionIds: null }, port(assets, ['UNCOMMON•GOODS'])))
       .rejects.toMatchObject({ reason: 'runes' });
   });
 });

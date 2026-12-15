@@ -9,6 +9,7 @@ import type {
   Cat21BuyIntent,
   Cat21CreateOfferIntent,
   Cat21MintIntent,
+  Cat21Operation,
   Cat21OperationGateConfig,
   Cat21TransferIntent,
 } from './cat21-operation-gate.types.js';
@@ -37,6 +38,7 @@ function createOfferIntent(over: Partial<Cat21CreateOfferIntent> = {}): Cat21Cre
     catId: VALID_CAT_ID,
     priceSats: 21_000,
     paymentAddress: MAINNET_ADDR,
+    expectedInscriptionIds: [VALID_CAT_ID],
     ...over,
   };
 }
@@ -46,6 +48,7 @@ function buyIntent(over: Partial<Cat21BuyIntent> = {}): Cat21BuyIntent {
     bidSats: 21_000,
     sellerPaymentAddress: MAINNET_ADDR,
     feeRate: 5,
+    expectedInscriptionIds: [VALID_CAT_ID],
     ...over,
   };
 }
@@ -56,6 +59,7 @@ function acceptOfferIntent(over: Partial<Cat21AcceptOfferIntent> = {}): Cat21Acc
     // SDK's `validateCat21BuyOfferPsbt` does the deeper parse later.
     offerPsbt: '70736274ff00',
     expectedCatId: VALID_CAT_ID,
+    expectedInscriptionIds: [VALID_CAT_ID],
     expectedPriceSats: 21_000,
     expectedSellerUtxo: {
       txid: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
@@ -427,7 +431,7 @@ describe('validateCat21Operation — buy', () => {
   it('accepts a valid buy on a high-vout cat', () => {
     const result = validateCat21Operation({
       config: mainnetConfig,
-      operation: { kind: 'buy', intent: buyIntent({ catId: VALID_CAT_ID_HI_VOUT }) },
+      operation: { kind: 'buy', intent: buyIntent({ catId: VALID_CAT_ID_HI_VOUT, expectedInscriptionIds: [VALID_CAT_ID_HI_VOUT] }) },
     });
     if (!result.ok) throw new Error(`expected ok, got ${result.reason}`);
     if (result.resources.kind !== 'buy') throw new Error('narrowing');
@@ -902,5 +906,39 @@ describe('validateCat21Operation — address equivalence (BIP173 case-insensitiv
       },
     });
     expect(result.ok).toBe(true);
+  });
+});
+
+describe('validateCat21Operation: expectedInscriptionIds (ord\'s --inscription list) on create_offer, accept_offer and buy', () => {
+  const BONUS_CAT = 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210i0';
+  // ord's order: the txid bytes in internal order, the displayed hex read from the end.
+  const ENDS_LOW = 'ff' + '00'.repeat(31) + 'i0';
+  const operationWith = (kind: 'create_offer' | 'accept_offer' | 'buy', expectedInscriptionIds: unknown): Cat21Operation => {
+    const names = { expectedInscriptionIds: expectedInscriptionIds as string[] };
+    if (kind === 'create_offer') return { kind, intent: createOfferIntent(names) };
+    if (kind === 'accept_offer') return { kind, intent: acceptOfferIntent(names) };
+    return { kind, intent: buyIntent(names) };
+  };
+  const KINDS = ['create_offer', 'accept_offer', 'buy'] as const;
+
+  it.each(KINDS)('%s: the cat and its bonus cat pass, handed back in ord\'s spelling and order', (kind) => {
+    const result = validateCat21Operation({ config: mainnetConfig, operation: operationWith(kind, [BONUS_CAT, VALID_CAT_ID.toUpperCase().replace('I0', 'i0'), ENDS_LOW]) });
+    expect(result.ok && result.resources.kind === kind && 'expectedInscriptionIds' in result.resources ? result.resources.expectedInscriptionIds : result)
+      .toEqual([ENDS_LOW, BONUS_CAT, VALID_CAT_ID]);
+  });
+
+  it.each<[string, unknown, string, string | undefined]>([
+    ['missing (an intent built before the field existed)', undefined, 'expected-inscription-ids-not-an-array', 'undefined'],
+    ['not an array', VALID_CAT_ID, 'expected-inscription-ids-not-an-array', VALID_CAT_ID],
+    ['empty (ord requires at least one --inscription)', [], 'expected-inscription-ids-empty', undefined],
+    ['an entry that is not an inscription id', [VALID_CAT_ID, 'cat #42'], 'expected-inscription-id-malformed', 'cat #42'],
+    ['an entry that is not a string', [VALID_CAT_ID, 42], 'expected-inscription-id-malformed', '42'],
+    ['one id twice (refused as ord refuses it, not dropped)', [VALID_CAT_ID, BONUS_CAT, VALID_CAT_ID], 'expected-inscription-id-duplicate', VALID_CAT_ID],
+    ['one id in two spellings', [VALID_CAT_ID, VALID_CAT_ID.toUpperCase().replace('I0', 'i0')], 'expected-inscription-id-duplicate', VALID_CAT_ID],
+    ['names without the intent\'s own cat', [BONUS_CAT], 'expected-inscription-ids-missing-cat', VALID_CAT_ID],
+  ])('%s: refused on every kind', (_name, names, reason, detail) => {
+    for (const kind of KINDS) {
+      expect(validateCat21Operation({ config: mainnetConfig, operation: operationWith(kind, names) })).toEqual({ ok: false, reason, detail });
+    }
   });
 });
