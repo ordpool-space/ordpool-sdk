@@ -1055,10 +1055,10 @@ export async function getStockOrdInscription(id: string): Promise<StockOrdInscri
  * `/output/<txid:vout>` JSON (empty when the output carries none). Used to
  * guarantee a funding UTXO sits on an un-inscribed sat before an inscription is
  * built on it: inscribing a sat that already carries one is a reinscription,
- * which stock ord curses (post-jubilee: the `vindicated` charm). The shared
- * `ordpool-e2e` pool can hand out such a sat (inscribe specs deposit reveal
- * outputs to SDK addresses whose WIF lives in that wallet), so a blessing test
- * must re-fund until this returns empty.
+ * which stock ord curses (post-jubilee: the `vindicated` charm). Inscribe
+ * specs deposit reveal outputs to addresses of the shared `ordpool-e2e`
+ * wallet; {@link lockFundingWalletAssetCoins} keeps Core from spending them
+ * as money, and {@link fundUninscribed} checks its new coin with this.
  */
 export async function getStockOrdOutputInscriptions(outpoint: string): Promise<string[]> {
   const res = await fetch(`${ORD_STOCK_URL}/output/${outpoint}`, {
@@ -1579,33 +1579,94 @@ export function ordStockWalletOutputs(walletName: string): Array<{ output: strin
   return JSON.parse(ordStockWalletCli(walletName, 'outputs')) as Array<{ output: string; amount: number; inscriptions?: string[] }>;
 }
 
+/** One output as ord's `POST /outputs` reports it; stock ord names `inscriptions` and `runes`, cat21-ord under `--index-cat21` names `cats`. */
+interface OrdBatchOutput {
+  outpoint: string;
+  indexed?: boolean;
+  inscriptions?: string[] | null;
+  cats?: string[] | null;
+  runes?: Record<string, unknown> | null;
+}
+
+/** `POST /outputs` on one ord: every outpoint's answer, in request order. Throws on a status other than 200. */
+async function ordBatchOutputs(baseUrl: string, outpoints: string[]): Promise<OrdBatchOutput[]> {
+  const res = await fetch(`${baseUrl}/outputs`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify(outpoints),
+  });
+  if (!res.ok) throw new Error(`${baseUrl}/outputs returned ${res.status}: ${await res.text()}`);
+  return (await res.json()) as OrdBatchOutput[];
+}
+
+/** True when ord reports anything on the output, or has not indexed it. */
+function carriesAnything(o: OrdBatchOutput | undefined): boolean {
+  if (!o || o.indexed === false) return true;
+  return (o.inscriptions?.length ?? 0) > 0 || (o.cats?.length ?? 0) > 0 || Object.keys(o.runes ?? {}).length > 0;
+}
+
+/**
+ * Locks, persistently, every confirmed coin of the shared funding wallet
+ * that carries an inscription (stock ord), a cat (cat21-ord) or a rune, or
+ * that either index has not indexed, so Bitcoin Core's coin selection
+ * (`sendtoaddress`, `fundrawtransaction`, `walletcreatefundedpsbt`) never
+ * spends one as plain money.
+ *
+ * Specs park assets on addresses of this wallet (an inscribed parent, a
+ * seeded cat, a rune), and Core does not know what a sat carries. A send
+ * that picks such a coin hands the asset to the recipient as payment: an
+ * ord wallet funded that way locks the coin as non-cardinal and answers
+ * "Insufficient funds", an inscription built on it is a reinscription.
+ * A locked coin still signs as an explicit PSBT input; only automatic
+ * selection skips it. Waits until both indexes reach the tip first.
+ *
+ * The regtest Jest setup runs it before every spec file; a helper that
+ * funds from the wallet after something was parked in the same file runs
+ * it again.
+ */
+export async function lockFundingWalletAssetCoins(): Promise<void> {
+  const tip = Number(rpc('getblockcount'));
+  await waitForOrdSync(tip);
+  await waitForOrdStockSync(tip);
+  const locked = new Set(rpcJson<Array<{ txid: string; vout: number }>>(RPC_WALLET_ARG, 'listlockunspent').map((u) => `${u.txid}:${u.vout}`));
+  const outpoints = rpcListUnspent(1).map((u) => `${u.txid}:${u.vout}`).filter((o) => !locked.has(o));
+  if (outpoints.length === 0) return;
+  const [stock, cat21] = await Promise.all([ordBatchOutputs(ORD_STOCK_URL, outpoints), ordBatchOutputs(ORD_URL, outpoints)]);
+  const toLock = outpoints.filter((_, i) => carriesAnything(stock[i]) || carriesAnything(cat21[i]));
+  if (toLock.length === 0) return;
+  const transactions = toLock.map((o) => {
+    const [txid, vout] = o.split(':');
+    return { txid, vout: Number(vout) };
+  });
+  rpc(RPC_WALLET_ARG, '-named', 'lockunspent', 'unlock=false', `transactions=${JSON.stringify(transactions)}`, 'persistent=true');
+}
+
 /**
  * A fresh 1 BTC P2WPKH UTXO in the `ordpool-e2e` wallet whose first sat
- * carries no inscription, for building SDK inscriptions that stock ord must
- * index as blessed. Inscribing onto an already-inscribed sat is a
- * reinscription, and the pool can hand one out (see
- * {@link getStockOrdOutputInscriptions}), so this re-funds until it gets a
- * clean one. Sign the SDK commit with `walletprocesspsbt` on `ordpool-e2e`.
+ * carries nothing, for building SDK inscriptions that stock ord must index
+ * as blessed. The coins carrying an asset are locked first
+ * ({@link lockFundingWalletAssetCoins}), so the send spends plain money
+ * only; the new coin is checked on stock ord and refused if it carries an
+ * inscription. Sign the SDK commit with `walletprocesspsbt` on `ordpool-e2e`.
  */
 export async function fundUninscribed(): Promise<{
   fundingAddr: string;
   fundingPubkey: Uint8Array;
   utxo: { txid: string; vout: number; value: number };
 }> {
-  for (let attempt = 0; attempt < 8; attempt++) {
-    const fundingAddr = rpc(RPC_WALLET_ARG, 'getnewaddress', '', 'bech32');
-    const fundingPubkey = new Uint8Array(Buffer.from(JSON.parse(rpc(RPC_WALLET_ARG, 'getaddressinfo', fundingAddr)).pubkey, 'hex'));
-    rpc(RPC_WALLET_ARG, 'sendtoaddress', fundingAddr, '1.0');
-    const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
-    await waitForOrdStockSync(tip);
-    const utxo = await waitForUtxoAt(fundingAddr, 100_000_000);
-    if ((await getStockOrdOutputInscriptions(`${utxo.txid}:${utxo.vout}`)).length === 0) {
-      return { fundingAddr, fundingPubkey, utxo: { txid: utxo.txid, vout: utxo.vout, value: utxo.value } };
-    }
-    // The pool handed us a previously-inscribed sat; discard and try again.
+  await lockFundingWalletAssetCoins();
+  const fundingAddr = rpc(RPC_WALLET_ARG, 'getnewaddress', '', 'bech32');
+  const fundingPubkey = new Uint8Array(Buffer.from(JSON.parse(rpc(RPC_WALLET_ARG, 'getaddressinfo', fundingAddr)).pubkey, 'hex'));
+  rpc(RPC_WALLET_ARG, 'sendtoaddress', fundingAddr, '1.0');
+  const tip = mineBlocks(1);
+  await waitForElectrsSync(tip);
+  await waitForOrdStockSync(tip);
+  const utxo = await waitForUtxoAt(fundingAddr, 100_000_000);
+  const onIt = await getStockOrdOutputInscriptions(`${utxo.txid}:${utxo.vout}`);
+  if (onIt.length > 0) {
+    throw new Error(`fundUninscribed: ${utxo.txid}:${utxo.vout} carries ${onIt.join(', ')} although every asset coin of the funding wallet was locked`);
   }
-  throw new Error('no un-inscribed 1 BTC funding UTXO after 8 attempts');
+  return { fundingAddr, fundingPubkey, utxo: { txid: utxo.txid, vout: utxo.vout, value: utxo.value } };
 }
 
 /**

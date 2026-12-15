@@ -494,10 +494,10 @@ export declare function getStockOrdInscription(id: string): Promise<StockOrdInsc
  * `/output/<txid:vout>` JSON (empty when the output carries none). Used to
  * guarantee a funding UTXO sits on an un-inscribed sat before an inscription is
  * built on it: inscribing a sat that already carries one is a reinscription,
- * which stock ord curses (post-jubilee: the `vindicated` charm). The shared
- * `ordpool-e2e` pool can hand out such a sat (inscribe specs deposit reveal
- * outputs to SDK addresses whose WIF lives in that wallet), so a blessing test
- * must re-fund until this returns empty.
+ * which stock ord curses (post-jubilee: the `vindicated` charm). Inscribe
+ * specs deposit reveal outputs to addresses of the shared `ordpool-e2e`
+ * wallet; {@link lockFundingWalletAssetCoins} keeps Core from spending them
+ * as money, and {@link fundUninscribed} checks its new coin with this.
  */
 export declare function getStockOrdOutputInscriptions(outpoint: string): Promise<string[]>;
 /** Stock ord's `/output/<outpoint>` JSON, the fields the specs read. */
@@ -684,12 +684,32 @@ export declare function ordStockWalletOutputs(walletName: string): Array<{
     inscriptions?: string[];
 }>;
 /**
+ * Locks, persistently, every confirmed coin of the shared funding wallet
+ * that carries an inscription (stock ord), a cat (cat21-ord) or a rune, or
+ * that either index has not indexed, so Bitcoin Core's coin selection
+ * (`sendtoaddress`, `fundrawtransaction`, `walletcreatefundedpsbt`) never
+ * spends one as plain money.
+ *
+ * Specs park assets on addresses of this wallet (an inscribed parent, a
+ * seeded cat, a rune), and Core does not know what a sat carries. A send
+ * that picks such a coin hands the asset to the recipient as payment: an
+ * ord wallet funded that way locks the coin as non-cardinal and answers
+ * "Insufficient funds", an inscription built on it is a reinscription.
+ * A locked coin still signs as an explicit PSBT input; only automatic
+ * selection skips it. Waits until both indexes reach the tip first.
+ *
+ * The regtest Jest setup runs it before every spec file; a helper that
+ * funds from the wallet after something was parked in the same file runs
+ * it again.
+ */
+export declare function lockFundingWalletAssetCoins(): Promise<void>;
+/**
  * A fresh 1 BTC P2WPKH UTXO in the `ordpool-e2e` wallet whose first sat
- * carries no inscription, for building SDK inscriptions that stock ord must
- * index as blessed. Inscribing onto an already-inscribed sat is a
- * reinscription, and the pool can hand one out (see
- * {@link getStockOrdOutputInscriptions}), so this re-funds until it gets a
- * clean one. Sign the SDK commit with `walletprocesspsbt` on `ordpool-e2e`.
+ * carries nothing, for building SDK inscriptions that stock ord must index
+ * as blessed. The coins carrying an asset are locked first
+ * ({@link lockFundingWalletAssetCoins}), so the send spends plain money
+ * only; the new coin is checked on stock ord and refused if it carries an
+ * inscription. Sign the SDK commit with `walletprocesspsbt` on `ordpool-e2e`.
  */
 export declare function fundUninscribed(): Promise<{
     fundingAddr: string;

@@ -48,6 +48,9 @@ module.exports = {
     '^base58-js$': '<rootDir>/node_modules/base58-js/index.js',
   },
 
+  // Locks the funding wallet's asset-bearing coins before each spec file,
+  // so Core never spends an earlier spec's inscription, cat or rune as money.
+  setupFilesAfterEnv: ['<rootDir>/e2e/regtest/lock-funding-assets.setup.ts'],
   testTimeout: TEST_TIMEOUT_MS,
   maxWorkers: 1,
   passWithNoTests: false,
