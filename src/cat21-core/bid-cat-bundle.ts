@@ -49,13 +49,21 @@ export function bidCatBundle(content: CatUtxoContent, headlineCatId: string): Bi
   if (cats.size === 0) return { ok: false, reason: 'no-cats', catIds: [] };
   const headline = headlineIdOf(headlineCatId);
   if (headline === null || !cats.has(headline)) return { ok: false, reason: 'headline-cat-not-on-coin', catIds: [headlineCatId] };
-  const unnumbered = [...cats].filter(([, number]) => number === null).map(([id]) => id);
+  const numbered = new Map<string, number>();
+  const unnumbered: string[] = [];
+  for (const [id, number] of cats) {
+    if (number === null) unnumbered.push(id);
+    else numbered.set(id, number);
+  }
   if (unnumbered.length > 0) return { ok: false, reason: 'cat-number-unknown', catIds: unnumbered };
-  const numbers = [...cats.values()] as number[];
+  const headlineCatNumber = numbered.get(headline);
+  // The headline is on the coin (checked above) and every cat on it is
+  // numbered here, so the lookup always finds it; the check narrows the type.
+  if (headlineCatNumber === undefined) throw new Error(`bidCatBundle: headline ${headline} is on the coin but has no number`);
   return {
     ok: true,
-    cats: [...new Set(numbers)].sort((a, b) => a - b),
-    headlineCatNumber: cats.get(headline) as number,
+    cats: [...new Set(numbered.values())].sort((a, b) => a - b),
+    headlineCatNumber,
   };
 }
 
