@@ -14,7 +14,7 @@ function messageSigningWallets(): string {
  * Every WalletSigner MUST expose `signMessage` (interface contract);
  * wallets whose signMessage RPC isn't wired yet return this stub so
  * the picker can still surface them for OTHER cat flows (mint /
- * transfer / offer) without breaking the type contract. The listing
+ * transfer / bid) without breaking the type contract. The ask
  * flow catches the error and surfaces "your wallet doesn't support
  * message signing yet — use cat21-wallet / xverse / leather / unisat
  * / okx to list on the orderbook".

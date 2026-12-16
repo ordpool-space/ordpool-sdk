@@ -5,7 +5,7 @@ import * as fs from 'node:fs';
 
 import { closeLeftoverExtensionPages } from '../approval-popup';
 import { approveCat21WalletConnectPopup, approveCat21WalletSignPopup } from '../cat21wallet-sign-popup';
-import { buildListingMessage } from '../../../src/cat21-listing/build-listing-message';
+import { buildAskMessage } from '../../../src/cat21-ask/build-ask-message';
 import { Network } from '../../../src/network';
 import { onboardCat21Wallet } from '../onboard-cat21wallet';
 import { installLeatherOfflineRoutes } from '../leather-offline-routes';
@@ -118,12 +118,12 @@ test('sign a BIP-322 message via Cat21 Wallet: real extension signs, SDK verifie
   expect(result.reason).toBeNull();
   expect(result.verified).toBe(true);
 
-  // ── The REAL listing message: multi-line, exactly what the shipping
-  // sell flow signs (build-listing-message.ts joins 10 fields with \n).
+  // ── The REAL ask message: multi-line, exactly what the shipping
+  // sell flow signs (build-ask-message.ts joins 10 fields with \n).
   // A wallet that normalizes newlines (CRLF conversion, trailing trim,
-  // or a UI rejecting them) would produce unverifiable listing
+  // or a UI rejecting them) would produce unverifiable ask
   // signatures while the single-line roundtrip above stays green.
-  const listingMessage = buildListingMessage({
+  const askMessage = buildAskMessage({
     catNumber: 42,
     cats: [42],
     inscriptions: [],
@@ -135,19 +135,19 @@ test('sign a BIP-322 message via Cat21 Wallet: real extension signs, SDK verifie
     network: Network.Mainnet,
     signedAt: 1_756_944_000,
   });
-  expect(listingMessage.split('\n').length).toBe(11);
-  const listingKnownPages = new Set(context.pages());
-  const listingPromise = harness.evaluate(
+  expect(askMessage.split('\n').length).toBe(11);
+  const askKnownPages = new Set(context.pages());
+  const askPromise = harness.evaluate(
     (args) => window.ordpoolSdkHarness.signMessage(args),
-    { walletType: 'cat21wallet' as const, address: wallet.ordinalsAddress, message: listingMessage },
+    { walletType: 'cat21wallet' as const, address: wallet.ordinalsAddress, message: askMessage },
   );
   await approveCat21WalletSignPopup({
     context,
-    knownPages: listingKnownPages,
-    screenshot: p => shot(p, '03a-listing-sign-approval'),
+    knownPages: askKnownPages,
+    screenshot: p => shot(p, '03a-ask-sign-approval'),
   });
-  const listingResult = await listingPromise;
-  console.log(`[cat21wallet-sign-message] listing verified=${listingResult.verified} reason=${listingResult.reason}`);
-  expect(listingResult.reason).toBeNull();
-  expect(listingResult.verified).toBe(true);
+  const askResult = await askPromise;
+  console.log(`[cat21wallet-sign-message] ask verified=${askResult.verified} reason=${askResult.reason}`);
+  expect(askResult.reason).toBeNull();
+  expect(askResult.verified).toBe(true);
 });

@@ -110,8 +110,8 @@ describe('Honest wallet coverage (audit gate)', () => {
     const SPEC_SUFFIX_BY_CAPABILITY: Record<string, string> = {
       [WalletCapability.Cat21Mint]: 'mint-roundtrip',
       [WalletCapability.Cat21Transfer]: 'transfer-roundtrip',
-      [WalletCapability.Cat21OfferCreate]: 'create-offer-roundtrip',
-      [WalletCapability.Cat21OfferAccept]: 'accept-offer-roundtrip',
+      [WalletCapability.Cat21BidCreate]: 'create-bid-roundtrip',
+      [WalletCapability.Cat21BidAccept]: 'accept-bid-roundtrip',
       [WalletCapability.Inscription]: 'inscribe-roundtrip',
       [WalletCapability.InscriptionParentChild]: 'inscribe-child-roundtrip',
       [WalletCapability.SignMessage]: 'sign-message-roundtrip',
@@ -150,8 +150,8 @@ describe('Honest wallet coverage (audit gate)', () => {
     const SPEC_SUFFIX_BY_CAPABILITY: Record<string, string> = {
       [WalletCapability.Cat21Mint]: 'mint-roundtrip',
       [WalletCapability.Cat21Transfer]: 'transfer-roundtrip',
-      [WalletCapability.Cat21OfferCreate]: 'create-offer-roundtrip',
-      [WalletCapability.Cat21OfferAccept]: 'accept-offer-roundtrip',
+      [WalletCapability.Cat21BidCreate]: 'create-bid-roundtrip',
+      [WalletCapability.Cat21BidAccept]: 'accept-bid-roundtrip',
       [WalletCapability.Inscription]: 'inscribe-roundtrip',
       [WalletCapability.InscriptionParentChild]: 'inscribe-child-roundtrip',
       [WalletCapability.SignMessage]: 'sign-message-roundtrip',

@@ -56,10 +56,10 @@ export interface Cat21TransferIntent {
 }
 
 /**
- * Intent shape for `cat21_create_offer`. Does NOT broadcast — emits
- * a structured listing the agent forwards to a marketplace.
+ * Intent shape for `cat21_create_ask`. Does NOT broadcast — emits
+ * a structured ask the agent forwards to an orderbook.
  */
-export interface Cat21CreateOfferIntent {
+export interface Cat21CreateAskIntent {
   catId: string;
   /** Price in sats the seller asks. */
   priceSats: number;
@@ -68,66 +68,66 @@ export interface Cat21CreateOfferIntent {
   /**
    * ord's repeatable `--inscription`: the id of every cat (cat21-ord id,
    * bonus cats included) and every ord inscription on the cat's UTXO, each
-   * once. Required: the offer rule (`offerAcceptRefusal`) refuses a coin
+   * once. Required: the bid rule (`bidAcceptRefusal`) refuses a coin
    * carrying anything not named. The gate checks the shape (a non-empty
    * array of inscription ids, no id twice, the intent's cat among them);
-   * the coin's content is checked when the offer is built or accepted.
+   * the coin's content is checked when the bid is built or accepted.
    */
   expectedInscriptionIds: string[];
 }
 
 /**
- * Intent shape for `cat21_accept_offer`. Seller signs an inbound buy
+ * Intent shape for `cat21_accept_bid`. Seller signs an inbound buy
  * PSBT after asserting all four expected fields match.
  */
-export interface Cat21AcceptOfferIntent {
+export interface Cat21AcceptBidIntent {
   /** Inbound PSBT bytes (base64 OR hex; the gate detects which). */
-  offerPsbt: string;
+  bidPsbt: string;
   expectedCatId: string;
   expectedPriceSats: number;
   expectedSellerUtxo: { txid: string; vout: number };
   /**
    * ord's repeatable `--inscription`: the id of every cat (cat21-ord id,
    * bonus cats included) and every ord inscription on the cat's UTXO, each
-   * once. Required: the offer rule (`offerAcceptRefusal`) refuses a coin
+   * once. Required: the bid rule (`bidAcceptRefusal`) refuses a coin
    * carrying anything not named. The gate checks the shape (a non-empty
    * array of inscription ids, no id twice, the intent's cat among them);
-   * the coin's content is checked when the offer is built or accepted.
+   * the coin's content is checked when the bid is built or accepted.
    */
   expectedInscriptionIds: string[];
 }
 
 /**
- * Intent shape for `cat21_buy` — the BUYER side of the marketplace.
+ * Intent shape for `cat21_place_bid` — the BUYER side of the orderbook.
  *
- * The buyer bids on a listed cat: the wallet builds a buy-offer PSBT
- * (`buildCat21BuyOfferPsbt`), funds it with the buyer's own UTXOs,
+ * The buyer bids on a listed cat: the wallet builds a bid PSBT
+ * (`buildCat21BidPsbt`), funds it with the buyer's own UTXOs,
  * signs the buyer inputs (SIGHASH_ALL, inputs 1..N — NOT input 0, the
  * seller's cat), and POSTs the half-signed PSBT as a bid. It does NOT
  * broadcast; the seller broadcasts on accept. Bidding at exactly the
  * ask price is "buy at asking price".
  *
- * `sellerPaymentAddress` MUST come from the listing (the ask-link's
- * `payTo` param or the listing GET), NEVER from an on-chain owner
+ * `sellerPaymentAddress` MUST come from the ask (the ask-link's
+ * `payTo` param or the ask GET), NEVER from an on-chain owner
  * lookup — that's the 2026-07-18 payment-address-provenance rule.
  * The buyer's own receive (ordinals) + change (payment) addresses are
  * resolved by the wallet from its keychain, not carried here.
  */
-export interface Cat21BuyIntent {
+export interface Cat21PlaceBidIntent {
   /** Inscription id of the cat to bid on (`<txid>i<index>`). */
   catId: string;
-  /** Net sats offered to the seller (output 1 will be bidSats + the seller's cat-UTXO value). */
+  /** Net sats bid to the seller (output 1 will be bidSats + the seller's cat-UTXO value). */
   bidSats: number;
-  /** Seller's payout address, from the listing. Where the BTC lands. */
+  /** Seller's payout address, from the ask. Where the BTC lands. */
   sellerPaymentAddress: string;
   feeRate: number;
   /**
    * ord's repeatable `--inscription`: the id of every cat (cat21-ord id,
    * bonus cats included) and every ord inscription on the cat's UTXO, each
-   * once. Required: the offer rule (`offerAcceptRefusal`) refuses a coin
+   * once. Required: the bid rule (`bidAcceptRefusal`) refuses a coin
    * carrying anything not named. The gate checks the shape (a non-empty
    * array of inscription ids, no id twice, the intent's cat among them);
-   * the coin's content is checked when the offer is built or accepted.
+   * the coin's content is checked when the bid is built or accepted.
    */
   expectedInscriptionIds: string[];
 }
@@ -146,9 +146,9 @@ export interface Cat21BuyIntent {
 export type Cat21Operation =
   | { kind: 'mint'; intent: Cat21MintIntent }
   | { kind: 'transfer'; intent: Cat21TransferIntent }
-  | { kind: 'create_offer'; intent: Cat21CreateOfferIntent }
-  | { kind: 'accept_offer'; intent: Cat21AcceptOfferIntent }
-  | { kind: 'buy'; intent: Cat21BuyIntent };
+  | { kind: 'create_ask'; intent: Cat21CreateAskIntent }
+  | { kind: 'accept_bid'; intent: Cat21AcceptBidIntent }
+  | { kind: 'place_bid'; intent: Cat21PlaceBidIntent };
 
 /* ──────────────────────────  Config shapes  ────────────────────────── */
 
@@ -171,7 +171,7 @@ export interface Cat21OperationGateConfig {
   maxFeeRatePerVbyte?: number;
 
   /**
-   * Hard ceiling on price-related values (mint tip, offer price).
+   * Hard ceiling on price-related values (mint tip, ask price, bid amount).
    * When unset, only positivity is enforced. Suggested wallet value:
    * 21 * 1e8 * 10 (21 BTC × 10) so a fat-finger 21000000000 doesn't
    * empty the wallet.
@@ -200,19 +200,19 @@ export interface Cat21OperationGateConfig {
   allowedRecipients?: ReadonlyArray<string>;
 
   /**
-   * Positive counterparty allowlist for `create_offer`'s
-   * `paymentAddress` and (future) accept-offer destinations. Same
+   * Positive counterparty allowlist for `create_ask`'s
+   * `paymentAddress` and (future) accept-bid destinations. Same
    * semantics as `allowedRecipients`.
    */
   allowedCounterparties?: ReadonlyArray<string>;
 
   /**
-   * Maximum size in decoded bytes of an inbound `offerPsbt` on
-   * `accept_offer`. Default 128 KiB (real offers are ~600 bytes).
+   * Maximum size in decoded bytes of an inbound `bidPsbt` on
+   * `accept_bid`. Default 128 KiB (real bids are ~600 bytes).
    * DoS guard against an agent flooding the wallet with a giant
    * PSBT to OOM the popup's PSBT parser.
    */
-  maxOfferPsbtBytes?: number;
+  maxBidPsbtBytes?: number;
 
   /**
    * Positive allowlist on the operation kind itself. When set and
@@ -220,15 +220,15 @@ export interface Cat21OperationGateConfig {
    * other kind is rejected with `operation-kind-not-allowed`.
    *
    * Use case: an agent identity is provisioned with "mint only" or
-   * "no offer creation". The wallet builds a config carrying just
+   * "no ask creation". The wallet builds a config carrying just
    * `['mint']` and feeds it to every gate call from that agent;
-   * transfer / offer attempts fail closed with a typed reason
+   * transfer / bid attempts fail closed with a typed reason
    * (no silent acceptance).
    *
    * When unset or empty array → all four kinds accepted (default
    * permissive).
    */
-  allowedOperations?: ReadonlyArray<'mint' | 'transfer' | 'create_offer' | 'accept_offer' | 'buy'>;
+  allowedOperations?: ReadonlyArray<'mint' | 'transfer' | 'create_ask' | 'accept_bid' | 'place_bid'>;
 }
 
 /* ──────────────────────────  Result shapes  ────────────────────────── */
@@ -268,31 +268,31 @@ export type Cat21GateRejectReason =
   | 'tip-value-below-dust'
   | 'tip-value-above-cap'
 
-  // Cat id (transfer, create_offer)
+  // Cat id (transfer, create_ask)
   | 'cat-id-malformed'
 
-  // Price (create_offer)
+  // Price (create_ask)
   | 'price-not-finite-number'
   | 'price-not-positive'
   | 'price-not-integer'
   | 'price-above-cap'
 
-  // Named items (create_offer, accept_offer, buy): ord's --inscription list
+  // Named items (create_ask, accept_bid, place_bid): ord's --inscription list
   | 'expected-inscription-ids-not-an-array'
   | 'expected-inscription-ids-empty'
   | 'expected-inscription-id-malformed'
   | 'expected-inscription-id-duplicate'
   | 'expected-inscription-ids-missing-cat'
 
-  // Accept-offer specifics
+  // Accept-bid specifics
   | 'expected-cat-id-malformed'
   | 'expected-price-not-finite-number'
   | 'expected-price-not-positive'
   | 'expected-price-not-integer'
   | 'expected-seller-utxo-malformed'
-  | 'offer-psbt-malformed'
-  | 'offer-psbt-missing-magic-bytes'
-  | 'offer-psbt-too-large';
+  | 'bid-psbt-malformed'
+  | 'bid-psbt-missing-magic-bytes'
+  | 'bid-psbt-too-large';
 
 /**
  * Pre-decoded resources the gate hands the downstream caller on
@@ -313,7 +313,7 @@ export type Cat21GateResources =
       catIndex: number;
     }
   | {
-      kind: 'create_offer';
+      kind: 'create_ask';
       paymentScript: Uint8Array;
       catTxid: string;
       catIndex: number;
@@ -321,15 +321,15 @@ export type Cat21GateResources =
       expectedInscriptionIds: string[];
     }
   | {
-      kind: 'accept_offer';
-      offerPsbtBytes: Uint8Array;
+      kind: 'accept_bid';
+      bidPsbtBytes: Uint8Array;
       catTxid: string;
       catIndex: number;
       /** `expectedInscriptionIds` in ord's spelling and order (`canonicalInscriptionIds`). */
       expectedInscriptionIds: string[];
     }
   | {
-      kind: 'buy';
+      kind: 'place_bid';
       /** Seller payout scriptPubKey decoded from sellerPaymentAddress. */
       sellerPaymentScript: Uint8Array;
       catTxid: string;

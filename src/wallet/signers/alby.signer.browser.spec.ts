@@ -128,7 +128,7 @@ describe('albySigner.signSingleFundingInput', () => {
  * per-input signing flow. Alby's `webbtc.signPsbt` signs EVERY input in
  * the PSBT with one Taproot key (verified against background.bundle.js;
  * no `toSignInputs` / `signInputs` knob), so `alby.signer.ts` refuses
- * transfer / offer-accept / offer-create up front rather than hand Alby a
+ * transfer / bid-accept / bid-create up front rather than hand Alby a
  * PSBT it would over-sign. This proves OUR adapter errors with the exact
  * message and does NOT reach the wallet — it says nothing about Alby itself.
  *
@@ -172,12 +172,12 @@ describe('albySigner rejects per-input flows (Alby has no per-input signing knob
     });
 
     await expect(firstValueFrom(result$)).rejects.toThrow(
-      'Alby does not support per-input signing yet (no toSignInputs / signInputs knob in current webbtc API). Use Xverse, Leather, Unisat, or CAT-21 wallet for transfer / offer flows.',
+      'Alby does not support per-input signing yet (no toSignInputs / signInputs knob in current webbtc API). Use Xverse, Leather, Unisat, or CAT-21 wallet for transfer / bid flows.',
     );
   });
 
-  it('signOfferAccept errors with the "no per-input signing" message', async () => {
-    const result$ = albySigner.signOfferAccept({
+  it('signBidAccept errors with the "no per-input signing" message', async () => {
+    const result$ = albySigner.signBidAccept({
       psbtBytes: new Uint8Array([0x70, 0x73, 0x62, 0x74, 0xff, 0x01]),
       ordinalsAddress: 'bc1pordinals',
       ordinalsPublicKey: '02'.padEnd(66, '0'),
@@ -186,12 +186,12 @@ describe('albySigner rejects per-input flows (Alby has no per-input signing knob
     });
 
     await expect(firstValueFrom(result$)).rejects.toThrow(
-      'Alby does not support per-input signing yet (no toSignInputs / signInputs knob in current webbtc API). Use Xverse, Leather, Unisat, or CAT-21 wallet for transfer / offer flows.',
+      'Alby does not support per-input signing yet (no toSignInputs / signInputs knob in current webbtc API). Use Xverse, Leather, Unisat, or CAT-21 wallet for transfer / bid flows.',
     );
   });
 
-  it('signOfferCreatePsbt errors with the offer-create "no per-input signing" message', async () => {
-    const result$ = albySigner.signOfferCreatePsbt({
+  it('signBidCreatePsbt errors with the bid-create "no per-input signing" message', async () => {
+    const result$ = albySigner.signBidCreatePsbt({
       psbtBytes: new Uint8Array([0x70, 0x73, 0x62, 0x74, 0xff, 0x01]),
       paymentAddress: 'bc1qpayment',
       fundingInputCount: 1,
@@ -199,7 +199,7 @@ describe('albySigner rejects per-input flows (Alby has no per-input signing knob
     });
 
     await expect(firstValueFrom(result$)).rejects.toThrow(
-      'Alby does not support per-input signing yet (no toSignInputs / signInputs knob in current webbtc API). Use Xverse, Leather, Unisat, or CAT-21 wallet for offer-create.',
+      'Alby does not support per-input signing yet (no toSignInputs / signInputs knob in current webbtc API). Use Xverse, Leather, Unisat, or CAT-21 wallet for bid-create.',
     );
   });
 });

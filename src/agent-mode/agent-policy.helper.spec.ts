@@ -35,15 +35,15 @@ describe('AgentActionKind — wallet RPC method names verbatim', () => {
     const validKinds: AgentActionKind[] = [
       'cat21_mint',
       'cat21_transfer',
-      'cat21_create_offer',
-      'cat21_accept_offer',
-      'cat21_buy',
+      'cat21_create_ask',
+      'cat21_accept_bid',
+      'cat21_place_bid',
     ];
     for (const kind of validKinds) {
       const decision = evaluateAgentPolicy(basePolicy, {
         ...baseAction,
         kind,
-        // accept-offer needs a price >= floor to pass; the others ignore it
+        // accept-bid needs a price >= floor to pass; the others ignore it
         receivePriceSats: basePolicy.floorPriceSatsPerCat,
       });
       expect(decision).toEqual({ allowed: true });
@@ -111,37 +111,37 @@ describe('evaluateAgentPolicy', () => {
     if (!decision.allowed) expect(decision.reason).toBe('fee-rate-above-ceiling');
   });
 
-  it('denies cat21_accept_offer below floor price', () => {
+  it('denies cat21_accept_bid below floor price', () => {
     const decision = evaluateAgentPolicy(basePolicy, {
       ...baseAction,
-      kind: 'cat21_accept_offer',
+      kind: 'cat21_accept_bid',
       receivePriceSats: basePolicy.floorPriceSatsPerCat - 1,
     });
     expect(decision.allowed).toBe(false);
     if (!decision.allowed) expect(decision.reason).toBe('price-below-floor');
   });
 
-  it('allows cat21_accept_offer at exactly floor price', () => {
+  it('allows cat21_accept_bid at exactly floor price', () => {
     expect(
       evaluateAgentPolicy(basePolicy, {
         ...baseAction,
-        kind: 'cat21_accept_offer',
+        kind: 'cat21_accept_bid',
         receivePriceSats: basePolicy.floorPriceSatsPerCat,
       })
     ).toEqual({ allowed: true });
   });
 
-  it('treats cat21_accept_offer without receivePriceSats as 0 (denies if floor > 0)', () => {
+  it('treats cat21_accept_bid without receivePriceSats as 0 (denies if floor > 0)', () => {
     const decision = evaluateAgentPolicy(basePolicy, {
       ...baseAction,
-      kind: 'cat21_accept_offer',
+      kind: 'cat21_accept_bid',
       // receivePriceSats omitted
     });
     expect(decision.allowed).toBe(false);
     if (!decision.allowed) expect(decision.reason).toBe('price-below-floor');
   });
 
-  it('does NOT apply floor-price gate to non-accept-offer actions', () => {
+  it('does NOT apply floor-price gate to non-accept-bid actions', () => {
     expect(
       evaluateAgentPolicy(basePolicy, { ...baseAction, kind: 'cat21_mint' })
     ).toEqual({ allowed: true });
@@ -227,9 +227,9 @@ describe('evaluateAgentPolicy', () => {
   it.each([
     'cat21_mint',
     'cat21_transfer',
-    'cat21_create_offer',
-    'cat21_accept_offer',
-    'cat21_buy',
+    'cat21_create_ask',
+    'cat21_accept_bid',
+    'cat21_place_bid',
   ] as const)(
     'FAILS CLOSED: %s with a configured allowlist but NO counterparty address is denied',
     (kind) => {
@@ -276,12 +276,12 @@ describe('evaluateAgentPolicy', () => {
       if (!decision.allowed) expect(decision.reason).toBe('spend-above-daily-cap');
     });
 
-    it('fee-rate deny precedes floor-price deny on a cat21_accept_offer that trips both', () => {
+    it('fee-rate deny precedes floor-price deny on a cat21_accept_bid that trips both', () => {
       const decision = evaluateAgentPolicy(
         { ...basePolicy, maxFeeRateSatPerVbyte: 1, floorPriceSatsPerCat: 1_000_000 },
         {
           ...baseAction,
-          kind: 'cat21_accept_offer',
+          kind: 'cat21_accept_bid',
           feeRateSatPerVbyte: 100,
           receivePriceSats: 1,
         }
@@ -306,7 +306,7 @@ describe('evaluateAgentPolicy', () => {
           allowedCounterparties: ['bc1qknownbuyer'],
         },
         {
-          kind: 'cat21_accept_offer',
+          kind: 'cat21_accept_bid',
           spendSats: 1_000_000,
           spentTodaySats: 1_000_000,
           feeRateSatPerVbyte: 1_000,
@@ -318,7 +318,7 @@ describe('evaluateAgentPolicy', () => {
       expect(decision).toEqual({ allowed: false, reason: 'agent-disabled' });
     });
 
-    it('floor-price deny precedes counterparty deny on a cat21_accept_offer that trips both', () => {
+    it('floor-price deny precedes counterparty deny on a cat21_accept_bid that trips both', () => {
       const decision = evaluateAgentPolicy(
         {
           ...basePolicy,
@@ -327,7 +327,7 @@ describe('evaluateAgentPolicy', () => {
         },
         {
           ...baseAction,
-          kind: 'cat21_accept_offer',
+          kind: 'cat21_accept_bid',
           receivePriceSats: 1,
           counterpartyAddresses: ['bc1qstranger'],
         }
@@ -349,12 +349,12 @@ describe('evaluateAgentPolicy', () => {
     });
   });
 
-  describe('Round-2 Finding 2 — floor-price gate also fires on cat21_create_offer (autonomous-undercut defence)', () => {
+  describe('Round-2 Finding 2 — floor-price gate also fires on cat21_create_ask (autonomous-undercut defence)', () => {
 
-    it('denies cat21_create_offer when listing price is below floor', () => {
+    it('denies cat21_create_ask when ask price is below floor', () => {
       const result = evaluateAgentPolicy(
         { ...basePolicy, floorPriceSatsPerCat: 100_000 },
-        { ...baseAction, kind: 'cat21_create_offer', receivePriceSats: 50_000 }
+        { ...baseAction, kind: 'cat21_create_ask', receivePriceSats: 50_000 }
       );
       expect(result).toEqual({
         allowed: false,
@@ -363,28 +363,28 @@ describe('evaluateAgentPolicy', () => {
       });
     });
 
-    it('allows cat21_create_offer when listing price equals floor', () => {
+    it('allows cat21_create_ask when ask price equals floor', () => {
       expect(
         evaluateAgentPolicy(
           { ...basePolicy, floorPriceSatsPerCat: 100_000 },
-          { ...baseAction, kind: 'cat21_create_offer', receivePriceSats: 100_000 }
+          { ...baseAction, kind: 'cat21_create_ask', receivePriceSats: 100_000 }
         )
       ).toEqual({ allowed: true });
     });
 
-    it('allows cat21_create_offer when listing price exceeds floor', () => {
+    it('allows cat21_create_ask when ask price exceeds floor', () => {
       expect(
         evaluateAgentPolicy(
           { ...basePolicy, floorPriceSatsPerCat: 100_000 },
-          { ...baseAction, kind: 'cat21_create_offer', receivePriceSats: 250_000 }
+          { ...baseAction, kind: 'cat21_create_ask', receivePriceSats: 250_000 }
         )
       ).toEqual({ allowed: true });
     });
 
-    it('treats cat21_create_offer without receivePriceSats as 0 (denies if floor > 0)', () => {
+    it('treats cat21_create_ask without receivePriceSats as 0 (denies if floor > 0)', () => {
       const result = evaluateAgentPolicy(
         { ...basePolicy, floorPriceSatsPerCat: 1 },
-        { ...baseAction, kind: 'cat21_create_offer' /* receivePriceSats omitted */ }
+        { ...baseAction, kind: 'cat21_create_ask' /* receivePriceSats omitted */ }
       );
       expect(result.allowed).toBe(false);
       if (!result.allowed) expect(result.reason).toBe('price-below-floor');
@@ -408,14 +408,14 @@ describe('evaluateAgentPolicy', () => {
     });
   });
 
-  describe('Finding #12 — cat21_accept_offer + counterparty allowlist combined', () => {
+  describe('Finding #12 — cat21_accept_bid + counterparty allowlist combined', () => {
 
-    it('on cat21_accept_offer, denies a price-above-floor offer from an unknown buyer', () => {
+    it('on cat21_accept_bid, denies a price-above-floor bid from an unknown buyer', () => {
       const decision = evaluateAgentPolicy(
         { ...basePolicy, allowedCounterparties: ['bc1qknownbuyer'] },
         {
           ...baseAction,
-          kind: 'cat21_accept_offer',
+          kind: 'cat21_accept_bid',
           receivePriceSats: basePolicy.floorPriceSatsPerCat + 1_000,
           counterpartyAddresses: ['bc1qstranger'],
         }
@@ -424,13 +424,13 @@ describe('evaluateAgentPolicy', () => {
       if (!decision.allowed) expect(decision.reason).toBe('counterparty-not-allowed');
     });
 
-    it('on cat21_accept_offer, allows a price-above-floor offer from a known buyer', () => {
+    it('on cat21_accept_bid, allows a price-above-floor bid from a known buyer', () => {
       expect(
         evaluateAgentPolicy(
           { ...basePolicy, allowedCounterparties: ['bc1qknownbuyer'] },
           {
             ...baseAction,
-            kind: 'cat21_accept_offer',
+            kind: 'cat21_accept_bid',
             receivePriceSats: basePolicy.floorPriceSatsPerCat + 1_000,
             counterpartyAddresses: ['bc1qknownbuyer'],
           }
@@ -486,10 +486,10 @@ describe('evaluateAgentPolicy', () => {
       });
     });
 
-    it('rejects on action.receivePriceSats = NaN for offer flows', () => {
+    it('rejects on action.receivePriceSats = NaN for trade flows', () => {
       const decision = evaluateAgentPolicy(basePolicy, {
         ...baseAction,
-        kind: 'cat21_accept_offer',
+        kind: 'cat21_accept_bid',
         receivePriceSats: NaN,
       });
       expect(decision).toEqual({
@@ -499,9 +499,9 @@ describe('evaluateAgentPolicy', () => {
       });
     });
 
-    it('receivePriceSats absent (undefined) on mint/transfer is fine — shape guard only fires on offer flows', () => {
+    it('receivePriceSats absent (undefined) on mint/transfer is fine — shape guard only fires on trade flows', () => {
       // baseAction is 'cat21_mint' with no receivePriceSats. The
-      // guard should NOT fire on absent price for non-offer flows.
+      // guard should NOT fire on absent price for non-trade flows.
       expect(evaluateAgentPolicy(basePolicy, baseAction)).toEqual({ allowed: true });
     });
 
@@ -550,12 +550,12 @@ describe('evaluateAgentPolicyCaps: caps bind regardless of enabled (both signing
     if (!decision.allowed) expect(decision.reason).toBe('fee-rate-above-ceiling');
   });
 
-  it('ignores enabled: a disabled policy STILL enforces the floor price on create-offer', () => {
+  it('ignores enabled: a disabled policy STILL enforces the floor price on create-ask', () => {
     const decision = evaluateAgentPolicyCaps(
       { ...basePolicy, enabled: false, floorPriceSatsPerCat: 50_000 },
       {
         ...baseAction,
-        kind: 'cat21_create_offer',
+        kind: 'cat21_create_ask',
         receivePriceSats: 21_000,
         counterpartyAddresses: ['bc1qbuyer'],
       }

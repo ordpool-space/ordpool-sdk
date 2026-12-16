@@ -46,7 +46,7 @@ export type OrdinalsAddress = string & { readonly [OrdinalsBrand]: true };
 
 /**
  * A Bitcoin address that belongs to a wallet's PAYMENT-signing key.
- * Anything that receives ordinary BTC — offer payments, change
+ * Anything that receives ordinary BTC — bid payments, change
  * outputs, fee-paying UTXOs.
  */
 export type PaymentAddress = string & { readonly [PaymentBrand]: true };

@@ -165,8 +165,8 @@ describe('InscribeMintOrchestrator: sourcing the padding coin', () => {
     const o = new InscribeMintOrchestrator(deps());
     await settle(o, content());
     const s = await waitFor(o, (x) => x.simulations.length > 0);
-    const offered = s.simulations.map((row) => row.utxo.txid);
-    expect(offered).toEqual([coin('a', 100_000).txid]);
+    const bid = s.simulations.map((row) => row.utxo.txid);
+    expect(bid).toEqual([coin('a', 100_000).txid]);
     expect(s.fundingRecommendation.candidates.map((c) => c.txid)).not.toContain(coin('c', 250).txid);
   });
 

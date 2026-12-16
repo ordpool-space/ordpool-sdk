@@ -15,7 +15,7 @@ interface UnisatRpc extends UnisatFamilyRpc {
    * Sign a message under the currently-selected address. `type =
    * 'bip322-simple'` returns a base64 BIP-322 witness (what we want);
    * `'ecdsa'` returns the older Sparrow-format ECDSA sig that
-   * verifyListingSignature does NOT accept.
+   * verifyAskSignature does NOT accept.
    */
   signMessage(message: string, type?: 'ecdsa' | 'bip322-simple'): Promise<string>;
 }

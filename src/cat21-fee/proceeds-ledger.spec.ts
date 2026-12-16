@@ -1,6 +1,6 @@
 /**
  * @test-kind unit
- * Real:   buildProceedsLedger, validateCat21BuyOfferPsbt's result shape, the /core, main and /funding-view barrels
+ * Real:   buildProceedsLedger, validateCat21BidPsbt's result shape, the /core, main and /funding-view barrels
  * Faked:  nothing
  * Proves: the seller's headline is the price alone, the rows are the price then the cat's sats
  *         marked as coming back, the counted rows add up to the headline, and the cat's sats
@@ -14,10 +14,10 @@ import * as main from '../index.js';
 import { buildProceedsLedger } from './proceeds-ledger.js';
 
 describe('buildProceedsLedger', () => {
-  const offer = { ok: true as const, pricePaidSats: 21_000, postageSats: 600, sellerInputValueSats: 9_000, buyerAddresses: [] };
+  const bid = { ok: true as const, pricePaidSats: 21_000, postageSats: 600, sellerInputValueSats: 9_000, buyerAddresses: [] };
 
   it('heads with the price and lists the price, then the cat’s sats that come back', () => {
-    expect(buildProceedsLedger(offer)).toEqual({
+    expect(buildProceedsLedger(bid)).toEqual({
       totalSats: 21_000,
       rows: [
         { label: 'Price', sats: 21_000 },

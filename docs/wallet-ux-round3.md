@@ -62,7 +62,7 @@ one: use a wallet that separates the two, **or** start a fresh address and
 keep it for the tools that check a coin before spending it.
 
 **Where it goes** follows round 2 §7.14: wherever the connected wallet ENDS
-UP HOLDING a cat. Mint, and accepting an offer as the buyer. Never a send,
+UP HOLDING a cat. Mint, and accepting a bid as the buyer. Never a send,
 where the cat is leaving.
 
 **What it must not become:** a pre-connect wall. Round 2 §7.2 stands, a
@@ -90,7 +90,7 @@ does it look like when it fires, and what does a person do next?
 
 Answer to the SDK's question first: **the shared `SINGLE_ADDRESS_CAVEAT` does NOT work as written for cubes, and cubes needs a variant added at source.** The sentence is cat-worded throughout ("your cats", "the sat a cat lives on", "check a coin for cats before spending it"). Cubes mints a CUBE — an HTML inscription. Printing a cats sentence on the cube checkout (a) names the wrong asset — the person just made a cube, not a cat; (b) understates the risk to the cube itself; (c) its coin-checker list ("cat21.space, ordpool.space and Cat21 Wallet") omits cubes.haushoppe.art and frames the check as "for cats" when cubes scans for inscriptions/runes/cats/rare-sats. The mechanism is identical — only the noun is wrong. Please add a cube/inscription variant at source (a `walletCustodyCaveat` variant, or an asset-parameterised version); I will NOT compose one locally. It should: state the mechanism as "the sat your cube lives on"; keep BOTH ways out; and list cubes.haushoppe.art among the coin-checking tools, worded "check a coin before spending it" (not "for cats"). Cubes also mints 2 bonus CAT-21 cats as a side effect, so the variant MAY name both, but the cube is the primary asset.
 
-Where it lives / when it fires: the CHECKOUT screen (per §7.14 — where the connected wallet ends up holding the asset; for cubes that is the mint). It fires ONLY when `usesSingleAddress(connectedWallet)` is true — UniSat / Wizz / OKX / Alby (the single-address wallets cubes offers; Binance is mobile-only and absent from cubes' desktop set). No warning for Xverse / Leather / Cat21 Wallet / watch-only.
+Where it lives / when it fires: the CHECKOUT screen (per §7.14 — where the connected wallet ends up holding the asset; for cubes that is the mint). It fires ONLY when `usesSingleAddress(connectedWallet)` is true — UniSat / Wizz / OKX / Alby (the single-address wallets cubes bids; Binance is mobile-only and absent from cubes' desktop set). No warning for Xverse / Leather / Cat21 Wallet / watch-only.
 
 What it looks like: a compact caution note INSIDE the checkout, placed directly under the existing "Paying from your wallet (addr)" line — exactly where the single-address fact is relevant — and above the Cost summary + Mint button, so it is seen before committing without displacing the cost. Plain §7.19 register, amber caution styling, not alarming, NOT blocking. Not a pre-connect wall: §7.2 stands (the picker row stays logo + name + one button); this is action-time only.
 
@@ -102,7 +102,7 @@ What I need from the SDK: the cube/inscription variant of the caveat, at source.
 
 Answer to the SDK first: **the shared strings work for cat21.space as-worded** (unlike cubes). cat21.space is where people mint and hold CATS, so "your cats" is correct here; I need the two indicator strings hosted at source (sent to the SDK): pill label **"One address"** (asset-agnostic, one string everywhere) and the aria-label **"This wallet keeps your coins and your {asset} on one address. Open for details."** ({asset} = "cats"). I will read both from source, never hardcode them.
 
-**Where it lives / when it fires.** Two placements, by the direction rule (§7.14): wherever the connected wallet ENDS UP HOLDING a cat, which is **mint** and **make-offer** (you are the buyer; the cat lands with you when the seller accepts, and connecting here is when you choose its destination). **Never accept-offer** (you are the seller, the cat leaves) and **never transfer** (the cat leaves). It fires only when `usesSingleAddress(connectedWallet)` is true — on cat21.space's set that is UniSat / Wizz / OKX / Alby (Binance is mobile-only). No warning for Xverse / Leather / Phantom / Cat21 Wallet / watch-only. It is runtime address-equality, so it cannot be a pre-connect picker annotation — **§7.2 stays intact**, the row is still logo + name + one button.
+**Where it lives / when it fires.** Two placements, by the direction rule (§7.14): wherever the connected wallet ENDS UP HOLDING a cat, which is **mint** and **make-bid** (you are the buyer; the cat lands with you when the seller accepts, and connecting here is when you choose its destination). **Never accept-bid** (you are the seller, the cat leaves) and **never transfer** (the cat leaves). It fires only when `usesSingleAddress(connectedWallet)` is true — on cat21.space's set that is UniSat / Wizz / OKX / Alby (Binance is mobile-only). No warning for Xverse / Leather / Phantom / Cat21 Wallet / watch-only. It is runtime address-equality, so it cannot be a pre-connect picker annotation — **§7.2 stays intact**, the row is still logo + name + one button.
 
 **The compact indicator (specified as PRIMARY — it is the load-bearing half).** cat21.space already has a connected-wallet **pill in the header** that opens a popover (ordinals + payment address, pending cats, disconnect). The indicator is an **amber state on that pill**, not new chrome — which is what makes it honest: it reuses an affordance the person already knows, costs zero vertical space, and rides an element that is in the viewport at connect, so it can never fall below the fold.
 
@@ -112,11 +112,11 @@ Answer to the SDK first: **the shared strings work for cat21.space as-worded** (
 - **The popover it opens** carries the full `SINGLE_ADDRESS_CAVEAT` at the top, both ways out (a wallet that separates roles / a fresh address used only with the ordpool-family tools that check a coin before spending it), and the recommend-a-separating-wallet link — above the existing address rows.
 - **Lifecycle:** appears the instant `usesSingleAddress` resolves true on connect; **per-wallet, never cleared by an address change** (a fresh address in UniSat is still one address); stays VISIBLE for the wallet's whole session; independent of whether the prominent caveat was acknowledged.
 
-**The prominent action-time caveat (reinforcement, not the primary).** At mint and make-offer, an amber caution block carrying the same full sentence + both ways out, placed above the Mint / offer CTA. cubes measured that this sits below the fold at connect (y≈945 desktop / y≈1589 mobile, scrollY=0), so on cat21.space it is the **second** exposure — seen on scroll / at the moment of committing — while the pill marker is the first. It **collapses on per-wallet acknowledgement**; the pill marker persists underneath. Amber throughout; **never the site's error-red** (red means blocked — this is not blocked, it is "do this differently").
+**The prominent action-time caveat (reinforcement, not the primary).** At mint and make-bid, an amber caution block carrying the same full sentence + both ways out, placed above the Mint / bid CTA. cubes measured that this sits below the fold at connect (y≈945 desktop / y≈1589 mobile, scrollY=0), so on cat21.space it is the **second** exposure — seen on scroll / at the moment of committing — while the pill marker is the first. It **collapses on per-wallet acknowledgement**; the pill marker persists underneath. Amber throughout; **never the site's error-red** (red means blocked — this is not blocked, it is "do this differently").
 
 **The side-by-side proof (captured at implementation).** Normal pill vs amber "One address" pill, **same width, same frame**, at desktop and mobile. The entire design rests on a person noticing the difference, and no one has seen the two together; if the amber state is not unmistakable next to the ordinary pill, the load-bearing half fails silently and fails for exactly the readers who need it. I will shoot that pair first, before the prominent-state frames.
 
-**What I need from the SDK:** the two strings hosted at source (sent), and a check that mint + make-offer (not accept-offer / transfer) is the correct placement under §7.14.
+**What I need from the SDK:** the two strings hosted at source (sent), and a check that mint + make-bid (not accept-bid / transfer) is the correct placement under §7.14.
 
 ## 7. The binding decision
 
@@ -185,11 +185,11 @@ load-bearing and easy to lose:
 | | where | when |
 |---|---|---|
 | **compact indicator** | the connected-wallet pill, wherever that pill is | whenever a single-address wallet is connected. **Not** per-action: a holder browsing their cats must see it too |
-| **prominent caveat** | mint and make-offer only | on reaching the action, per the direction rule |
+| **prominent caveat** | mint and make-bid only | on reaching the action, per the direction rule |
 
 The direction rule (round 2 §7.14) governs the PROMINENT one: show it where
-the wallet ends up HOLDING a cat, which is mint and make-offer (you are the
-buyer; the cat lands with you when the seller accepts). Never accept-offer
+the wallet ends up HOLDING a cat, which is mint and make-bid (you are the
+buyer; the cat lands with you when the seller accepts). Never accept-bid
 (you are the seller, the cat leaves) and never transfer. **cat21.space's
 placement is confirmed correct.**
 
@@ -617,7 +617,7 @@ any of this:
 | site | beside |
 |---|---|
 | ordpool.space | the Mint button, and the Inscribe button |
-| cat21.space | the mint button, and the make-offer button |
+| cat21.space | the mint button, and the make-bid button |
 | cubes | the Mint-my-cube button on checkout |
 
 cubes' original §6 proposal ("inside the checkout, under the paying-from line,

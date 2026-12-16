@@ -4,12 +4,12 @@
  *   - **Ask permalink** — a seller publishes "I want to sell cat #N for X sats"
  *     as `/cat/N?ask=X`. Rendered by the cat detail page; anyone can view.
  *   - **Buy permalink** — a buyer clicks an ask link and lands on the
- *     make-offer surface prefilled with `catNumber` + `askPrice`. The
+ *     make-bid surface prefilled with `catNumber` + `askPrice`. The
  *     `fromAsk` flag surfaces a "responding to an ask" banner so the
  *     buyer knows the price came from the seller, not their own guess.
- *   - **Accept-offer permalink** — after the buyer signs the offer PSBT
+ *   - **Accept-bid permalink** — after the buyer signs the bid PSBT
  *     they hand the seller a one-click link:
- *     `/dashboard/trade/accept?offer=<base64>&catTxid=<txid>&catVout=<n>`.
+ *     `/dashboard/trade/accept?bid=<base64>&catTxid=<txid>&catVout=<n>`.
  *     Seller opens it, floor is auto-set to 0 (they consented by
  *     clicking the link), signs, cat moves on-chain.
  *
@@ -19,7 +19,7 @@
  * — share the same query names so a permalink minted by one is
  * consumable by the other.
  *
- * See workspace HARD RULE "Offers can be shared in the wild" in
+ * See workspace HARD RULE "Bids and asks are public, share them anywhere" in
  * `/Work/ordpool/CLAUDE.md` and its SDK companion. Distribution is
  * *not* the security boundary; the sniping-proof PSBT structure is.
  *
@@ -35,22 +35,22 @@ export const CAT21_QUERY_KEYS = {
   ask: 'ask',
   /**
    * `?payTo=<address>` — seller's PAYMENT address (from the seller's
-   * own wallet). Carried in ask + buy-offer permalinks so the buyer
+   * own wallet). Carried in ask + bid permalinks so the buyer
    * NEVER has to derive it from an on-chain owner lookup — the on-
    * chain owner is the seller's ORDINALS address (that's where cats
    * live). See the HARD RULE "Never derive a payment address from an
    * on-chain lookup" in the SDK CLAUDE.md.
    */
   payTo: 'payTo',
-  /** `?catNumber=<n>` — pre-fill for make-offer or transfer. */
+  /** `?catNumber=<n>` — pre-fill for make-bid or transfer. */
   catNumber: 'catNumber',
   /** `?askPrice=<sats>` — buyer-side landing knows what the seller asked. */
   askPrice: 'askPrice',
   /** `?fromAsk=1` — buyer-side banner "responding to an ask". */
   fromAsk: 'fromAsk',
-  /** `?offer=<base64>` — the buyer-signed PSBT bytes to hand the seller. */
-  offer: 'offer',
-  /** `?catTxid=<64-hex>` — one half of the cat outpoint (matches offer input 0). */
+  /** `?bid=<base64>` — the buyer-signed PSBT bytes to hand the seller. */
+  bid: 'bid',
+  /** `?catTxid=<64-hex>` — one half of the cat outpoint (matches bid input 0). */
   catTxid: 'catTxid',
   /** `?catVout=<uint>` — other half of the cat outpoint. */
   catVout: 'catVout',
@@ -66,9 +66,9 @@ export interface AskQueryArgs {
   /**
    * Seller's PAYMENT address — the address the buyer's PSBT should
    * route the payment output to. Optional in the type so legacy /
-   * "make-me-an-offer" ask links still parse, but ALWAYS include it
+   * "make-me-a-bid" ask links still parse, but ALWAYS include it
    * when the seller's wallet is connected (the sell-modal on
-   * cat21.space does this). Without it, the buyer's make-offer page
+   * cat21.space does this). Without it, the buyer's make-bid page
    * has no way to know where to send the sats without asking out-of-
    * band — the deep-link's whole point collapses.
    *
@@ -88,7 +88,7 @@ export interface AskQueryArgs {
    * transferred it) and any Buy action on the loaded page must
    * refuse to build a PSBT.
    *
-   * Optional in the type so legacy "make me an offer" ask links
+   * Optional in the type so legacy "make me a bid" ask links
    * (no bound intent, no stale check) still parse; strongly
    * recommended when the seller's wallet is connected at
    * sell-modal-open time.
@@ -108,7 +108,7 @@ export interface ParsedAskQuery {
   /**
    * Cat UTXO the seller's intent was pinned to. Consumer compares
    * against the current on-chain outpoint to detect stale links
-   * (cat has moved since link creation → offer void). See
+   * (cat has moved since link creation → ask void). See
    * `AskQueryArgs.catOutpoint` for the semantics.
    */
   catOutpoint: CatOutpoint | null;
@@ -164,13 +164,13 @@ export function parseAskQueryParams(
   };
 }
 
-// ---------- Buy-offer permalink (ask → make-offer landing) ----------
+// ---------- Bid permalink (ask → make-bid landing) ----------
 
-export interface BuyOfferQueryArgs {
+export interface BidQueryArgs {
   /** Cat the buyer wants to bid on. */
   catNumber: number;
   /** Ask price from the seller's link, in sats. Optional — a plain
-   *  "make me an offer" link is fine too. */
+   *  "make me a bid" link is fine too. */
   askSats?: number;
   /**
    * Seller's PAYMENT address forwarded from the ask permalink. See
@@ -179,26 +179,26 @@ export interface BuyOfferQueryArgs {
   sellerPaymentAddress?: string;
   /**
    * Cat UTXO outpoint forwarded from the ask permalink. Pins the
-   * seller's intent to a specific UTXO — the make-offer page
+   * seller's intent to a specific UTXO — the make-bid page
    * compares against the on-chain lookup and refuses to build a
    * PSBT if the cat has moved. See `AskQueryArgs.catOutpoint`.
    */
   catOutpoint?: CatOutpoint;
 }
 
-export interface ParsedBuyOfferQuery {
+export interface ParsedBidQuery {
   catNumber: number | null;
   askSats: number | null;
   fromAsk: boolean;
   /** Branded — see `ParsedAskQuery.sellerPaymentAddress`. */
   sellerPaymentAddress: PaymentAddress | null;
-  /** Cat UTXO the seller pinned the offer to; null if not supplied.
+  /** Cat UTXO the seller pinned the ask to; null if not supplied.
    *  See `AskQueryArgs.catOutpoint` for the staleness semantics. */
   catOutpoint: CatOutpoint | null;
 }
 
 /** Validate the cat number and seed a query-param map with it. Shared by the
- *  buy-offer and transfer permalink builders. */
+ *  bid and transfer permalink builders. */
 function baseCatNumberParams(catNumber: number): Record<string, string> {
   if (!Number.isInteger(catNumber) || catNumber < 0) {
     throw new Error(`catNumber must be a non-negative integer; got ${catNumber}`);
@@ -206,7 +206,7 @@ function baseCatNumberParams(catNumber: number): Record<string, string> {
   return { [CAT21_QUERY_KEYS.catNumber]: String(catNumber) };
 }
 
-export function buildBuyOfferQueryParams(args: BuyOfferQueryArgs): Record<string, string> {
+export function buildBidQueryParams(args: BidQueryArgs): Record<string, string> {
   const params: Record<string, string> = baseCatNumberParams(args.catNumber);
   if (args.askSats !== undefined) {
     if (!Number.isInteger(args.askSats) || args.askSats <= 0) {
@@ -222,9 +222,9 @@ export function buildBuyOfferQueryParams(args: BuyOfferQueryArgs): Record<string
   return params;
 }
 
-export function parseBuyOfferQueryParams(
+export function parseBidQueryParams(
   query: URLSearchParams | Record<string, string | null>,
-): ParsedBuyOfferQuery {
+): ParsedBidQuery {
   return {
     catNumber: parseIntParam(readParam(query, CAT21_QUERY_KEYS.catNumber), (n) => n >= 0),
     askSats: parseIntParam(readParam(query, CAT21_QUERY_KEYS.askPrice), (n) => n > 0),
@@ -234,40 +234,40 @@ export function parseBuyOfferQueryParams(
   };
 }
 
-// ---------- Accept-offer permalink (buyer → seller one-click) ----------
+// ---------- Accept-bid permalink (buyer → seller one-click) ----------
 
-export interface AcceptOfferQueryArgs {
+export interface AcceptBidQueryArgs {
   /** Buyer-signed PSBT bytes, already base64-encoded. */
-  offerBase64: string;
+  bidBase64: string;
   /**
-   * Cat outpoint the offer targets (matches offer input 0). Optional
+   * Cat outpoint the bid targets (matches bid input 0). Optional
    * — without it the accept page falls back to the seller's cat-picker.
    * Include it whenever the buyer knows the outpoint (typical for the
-   * make-offer success flow) so the seller gets a true one-click accept.
+   * make-bid success flow) so the seller gets a true one-click accept.
    */
   catOutpoint?: CatOutpoint;
 }
 
-export function buildAcceptOfferQueryParams(args: AcceptOfferQueryArgs): Record<string, string> {
-  if (!args.offerBase64 || typeof args.offerBase64 !== 'string') {
-    throw new Error('offerBase64 must be a non-empty string');
+export function buildAcceptBidQueryParams(args: AcceptBidQueryArgs): Record<string, string> {
+  if (!args.bidBase64 || typeof args.bidBase64 !== 'string') {
+    throw new Error('bidBase64 must be a non-empty string');
   }
   const params: Record<string, string> = {
-    [CAT21_QUERY_KEYS.offer]: args.offerBase64,
+    [CAT21_QUERY_KEYS.bid]: args.bidBase64,
   };
   writeCatOutpointParams(params, args.catOutpoint);
   return params;
 }
 
-export function parseAcceptOfferQueryParams(
+export function parseAcceptBidQueryParams(
   query: URLSearchParams | Record<string, string | null>,
-): { offerBase64: string | null; catOutpoint: CatOutpoint | null; bundleComplete: boolean } {
-  const offerBase64 = readParam(query, CAT21_QUERY_KEYS.offer);
+): { bidBase64: string | null; catOutpoint: CatOutpoint | null; bundleComplete: boolean } {
+  const bidBase64 = readParam(query, CAT21_QUERY_KEYS.bid);
   const catOutpoint = parseCatOutpointParams(query);
   return {
-    offerBase64,
+    bidBase64,
     catOutpoint,
-    bundleComplete: !!offerBase64 && !!catOutpoint,
+    bundleComplete: !!bidBase64 && !!catOutpoint,
   };
 }
 

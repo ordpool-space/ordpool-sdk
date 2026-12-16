@@ -41,7 +41,7 @@ export interface ComputePsbtVsizeArgs {
   network: typeof btc.NETWORK;
   /**
    * Input indices whose signature will be provided by another party
-   * (e.g. the seller's input 0 in a buyer-initiated offer). scure
+   * (e.g. the seller's input 0 in a buyer-initiated bid). scure
    * refuses `.vsize` on any unfinalized input, so we attach a
    * `DUMMY_TAPROOT_KEYPATH_WITNESS` there instead of trying to sign
    * with our dummy key (wrong key → `finalize/taproot: unknown input`).
@@ -92,7 +92,7 @@ export function vsizeWithMaxSignatures(tx: btc.Transaction): number {
  * scure's `.vsize` throws "Transaction is not finalized" on any input
  * that isn't finalized; this helper handles both the "we're the signer
  * of everything" case (mint, transfer) and the "we're the buyer, seller
- * signs later" case (buy-offer create).
+ * signs later" case (bid create).
  */
 export function computePsbtVsize(args: ComputePsbtVsizeArgs): number {
   const tx = btc.Transaction.fromPSBT(args.psbt);

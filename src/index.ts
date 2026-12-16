@@ -112,19 +112,19 @@ export * from './cat21-core/select-funding.js';
 export * from './cat21-core/dedupe-utxos.js';
 export * from './cat21-core/transfer.core.js';
 export * from './cat21-core/mint.core.js';
-export * from './cat21-core/create-offer.core.js';
+export * from './cat21-core/create-bid.core.js';
 export * from './cat21-core/cat-pre-connect-estimates.js';
 export * from './cat21-core/inscribe.core.js';
-export * from './cat21-core/accept-offer.core.js';
+export * from './cat21-core/accept-bid.core.js';
 
-// --- cat21 offer (ord-style buyer-initiated PSBT builder + seller-side validator) ---
-export * from './cat21-offer/cat21-offer.helper.js';
-export * from './cat21-offer/cat21-offer.types.js';
-export * from './cat21-offer/offer-counterparties.js';
-export * from './cat21-offer/cat21-offer-input-adapter.js';
-export * from './cat21-offer/cat21-create-offer-orchestrator.js';
-export * from './cat21-offer/cat21-accept-offer-orchestrator.js';
-export * from './cat21-offer/decode-pasted-psbt.js';
+// --- cat21 bid (ord-style buyer-initiated PSBT builder + seller-side validator) ---
+export * from './cat21-bid/cat21-bid.helper.js';
+export * from './cat21-bid/cat21-bid.types.js';
+export * from './cat21-bid/bid-counterparties.js';
+export * from './cat21-bid/cat21-bid-input-adapter.js';
+export * from './cat21-bid/cat21-create-bid-orchestrator.js';
+export * from './cat21-bid/cat21-accept-bid-orchestrator.js';
+export * from './cat21-bid/decode-pasted-psbt.js';
 
 // --- cat21 transfer (move a cat to another address; mints a fresh cat on the same ordinal) ---
 export * from './cat21-transfer/cat21-transfer.helper.js';
@@ -141,15 +141,15 @@ export * from './cat21-broadcast/tx-failure-message.js';
 //     outpoint shape). ---
 export * from './cat21-share/index.js';
 
-// --- cat21 listing (public "cat orderbook" listing shape). Historical
-//     per-listing BIP-322 helpers are retained; the CREATE listing
+// --- cat21 ask (public "cat orderbook" ask shape). Historical
+//     per-ask BIP-322 helpers are retained; the CREATE ask
 //     flow now authenticates via the session-token layer below. ---
-export * from './cat21-listing/cat21-listing.types.js';
-export * from './cat21-listing/build-listing-message.js';
-export * from './cat21-listing/verify-listing-signature.js';
+export * from './cat21-ask/cat21-ask.types.js';
+export * from './cat21-ask/build-ask-message.js';
+export * from './cat21-ask/verify-ask-signature.js';
 
 // --- CAT-21 session-token capability layer (BIP-322-authed session
-//     for marketplace mutations). ---
+//     for orderbook mutations). ---
 export * from './cat21-session/session-message.js';
 export * from './wallet/verify-bip322-signature.js';
 

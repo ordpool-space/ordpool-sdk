@@ -4,8 +4,8 @@
  * alongside their orchestrators and extend this shape:
  *
  *   - `Cat21Holding` (transfer): `CatOutpoint & { catNumber; value }`
- *   - `BuyOfferTargetCat` (offer-create): `CatOutpoint & { catNumber; value; scriptPubKey }`
- *   - `ParsedOffer.catUtxo` (offer-accept): re-uses `CatOutpoint`
+ *   - `BidTargetCat` (bid-create): `CatOutpoint & { catNumber; value; scriptPubKey }`
+ *   - `ParsedBid.catUtxo` (bid-accept): re-uses `CatOutpoint`
  *
  * The URL-permalink layer (`permalink.helper.ts`) uses only the
  * bare shape — cat number + value are consumer-side enrichments.

@@ -16,7 +16,7 @@
  *
  * LOAD-BEARING for the sat rule (mapping rows OFA-04 and SEND-02 in
  * docs/ord-wallet-parity-mapping.md): the only spec that builds the shape our
- * own architecture produces and pushes it through transfer, offer and accept
+ * own architecture produces and pushes it through transfer, bid and accept
  * with the REAL content port. The unit specs fake that port and cannot see a
  * rule that reads the wrong index or the wrong field. Do not delete it as
  * redundant with cat-utxo-content.spec.
@@ -30,9 +30,9 @@ import * as btc from '@scure/btc-signer';
 import { createInscribeTransactions } from '../../src/inscribe/inscription.service.helper';
 import { executeMint } from '../../src/cat21-core/mint.core';
 import { executeTransfer, simulateTransfer } from '../../src/cat21-core/transfer.core';
-import { createOffer } from '../../src/cat21-core/create-offer.core';
-import { acceptOffer, readOfferCatUtxo } from '../../src/cat21-core/accept-offer.core';
-import { canonicalInscriptionIds, CatUtxoRefusedError, offerAcceptRefusal, type CatUtxoContent } from '../../src/cat21-core/cat-utxo-content';
+import { createBid } from '../../src/cat21-core/create-bid.core';
+import { acceptBid, readBidCatUtxo } from '../../src/cat21-core/accept-bid.core';
+import { canonicalInscriptionIds, CatUtxoRefusedError, bidAcceptRefusal, type CatUtxoContent } from '../../src/cat21-core/cat-utxo-content';
 import type { BroadcastPort, ContentScanPort, SignPort, UtxosPort } from '../../src/cat21-core/ports';
 import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.service';
 import { Network, toScureNetwork } from '../../src/network';
@@ -106,7 +106,7 @@ async function confirm(txid: string): Promise<void> {
   await waitForOrdStockSync(tip);
 }
 
-describe('sat unit on regtest: an inscription and its cats move together through transfer, offer and accept', () => {
+describe('sat unit on regtest: an inscription and its cats move together through transfer, bid and accept', () => {
   const seller = party();
   const buyer = party();
   let scanner: UtxoContentScanner;
@@ -209,7 +209,7 @@ describe('sat unit on regtest: an inscription and its cats move together through
     expect(before.cats.map((c) => c.id)).toContain(inscription);
     const named = canonicalInscriptionIds([...before.cats.map((c) => c.id), inscription]);
     expect(named.length).toBe(before.cats.length);
-    const bid = await createOffer(
+    const bid = await createBid(
       {
         walletType: KnownOrdinalWalletType.cat21wallet,
         network: net,
@@ -224,7 +224,7 @@ describe('sat unit on regtest: an inscription and its cats move together through
       },
       {
         utxos, scan, catUtxoContent: scanner,
-        signOffer: { signBuyerInputs: async (psbt, idx) => signAll(buyer.priv, psbt, idx).toPSBT() },
+        signBid: { signBuyerInputs: async (psbt, idx) => signAll(buyer.priv, psbt, idx).toPSBT() },
       },
       { assetSpend: 'refuse' },
     );
@@ -235,16 +235,16 @@ describe('sat unit on regtest: an inscription and its cats move together through
       network: net,
       ordinalsAddress: seller.ordinals,
       ordinalsPublicKey: hex.encode(seller.xonly),
-      offerPsbt: bid.offerPsbt,
+      bidPsbt: bid.bidPsbt,
       expectedSellerUtxo: { txid: unitOutpoint.txid, vout: unitOutpoint.vout },
       expectedInscriptionIds: named,
       floorPriceSats: PRICE_SATS,
       expectedSellerPaymentAddress: toPaymentAddress(seller.payment),
     };
-    const shown = await readOfferCatUtxo(acceptParams, scanner);
+    const shown = await readBidCatUtxo(acceptParams, scanner);
     expect(new Set(shown.assets.map((a) => a.sat))).toEqual(new Set([unitSat]));
 
-    const accepted = await acceptOffer(acceptParams, {
+    const accepted = await acceptBid(acceptParams, {
       broadcast,
       catUtxoContent: scanner,
       promptForSignedPsbt: async (unsigned) => {
@@ -316,14 +316,14 @@ describe('sat unit on regtest: an inscription and its cats move together through
     // The accept side lists both. Named only the cat, ord's rule refuses the
     // inscription as unexpected; named both, the inscription at offset 546 is
     // refused for its position (OFA-14), and the cat at offset 0 is not.
-    const shown = await readOfferCatUtxo({ expectedSellerUtxo: { txid: mergeTxid, vout: 0 }, expectedInscriptionIds: null }, scanner);
-    await expect(readOfferCatUtxo({ expectedSellerUtxo: { txid: mergeTxid, vout: 0 }, expectedInscriptionIds: [both.cats[0].id] }, scanner))
+    const shown = await readBidCatUtxo({ expectedSellerUtxo: { txid: mergeTxid, vout: 0 }, expectedInscriptionIds: null }, scanner);
+    await expect(readBidCatUtxo({ expectedSellerUtxo: { txid: mergeTxid, vout: 0 }, expectedInscriptionIds: [both.cats[0].id] }, scanner))
       .rejects.toMatchObject({ reason: 'unexpected-inscriptions', inscriptionIds: [inscribedCoin.inscriptionId] });
     expect(shown.assets.map((a) => a.id).sort()).toEqual([both.cats[0].id, inscribedCoin.inscriptionId].sort());
-    expect(offerAcceptRefusal(shown, [both.cats[0].id])).toMatchObject({
+    expect(bidAcceptRefusal(shown, [both.cats[0].id])).toMatchObject({
       reason: 'unexpected-inscriptions', inscriptionIds: [inscribedCoin.inscriptionId],
     });
-    expect(offerAcceptRefusal(shown, [both.cats[0].id, inscribedCoin.inscriptionId])).toMatchObject({
+    expect(bidAcceptRefusal(shown, [both.cats[0].id, inscribedCoin.inscriptionId])).toMatchObject({
       reason: 'offset-not-zero', inscriptionIds: [inscribedCoin.inscriptionId],
     });
   });

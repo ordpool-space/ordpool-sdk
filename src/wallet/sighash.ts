@@ -17,7 +17,7 @@
  * Non-Taproot inputs (P2PKH / P2SH-P2WPKH / P2WPKH) always carry
  * explicit `sighashType: SIGHASH_ALL` in the PSBT and are enforced
  * by the post-build asserts in `cat21-mint.helper.ts` /
- * `cat21-transfer.helper.ts` / `cat21-offer.helper.ts`. This
+ * `cat21-transfer.helper.ts` / `cat21-bid.helper.ts`. This
  * constant is exclusively for Taproot-capable signing paths.
  */
 export const BIP341_KEYPATH_SIGHASHES: readonly number[] = [0x00, 0x01];
@@ -29,7 +29,7 @@ export const BIP341_KEYPATH_SIGHASHES: readonly number[] = [0x00, 0x01];
  * a Taproot key-path input is commonly encoded as SIGHASH_DEFAULT (0x00)
  * in the PSBT, and the two commit to identical wire bytes (see
  * `BIP341_KEYPATH_SIGHASHES`). Otherwise — a non-Taproot input (P2WPKH /
- * P2SH), or an explicit non-ALL sighash (e.g. offer SINGLE|ANYONECANPAY)
+ * P2SH), or an explicit non-ALL sighash (e.g. bid SINGLE|ANYONECANPAY)
  * — whitelist exactly that value. SIGHASH_DEFAULT (0x00) is a Taproot-only
  * concept, so it must NOT appear in a P2WPKH input's whitelist.
  *

@@ -81,7 +81,7 @@ let currentFees = { ...DEFAULT_FEES };
 // just minted a cat at a known outpoint POSTs the REAL cat number here via
 // /admin/output, so the backend's getCatsAtOutput is checked against the
 // actual minted cat instead of a constant (breaks the stub-vs-stub
-// circularity the marketplace assertion otherwise has).
+// circularity the orderbook assertion otherwise has).
 const outputOverrides = new Map();
 
 const EMPTY_STATUS_BODY = JSON.stringify({
@@ -328,7 +328,7 @@ const server = http.createServer((req, res) => {
     jsonResponse(res, EMPTY_STATUS_BODY);
     return;
   }
-  // Stub ord's `/output/<txid>:<vout>` endpoint. Both the marketplace test
+  // Stub ord's `/output/<txid>:<vout>` endpoint. Both the orderbook test
   // (Node fetch) and the cat21-indexer backend (ordClient.getCatsAtOutput)
   // query this to read the cats bundle on a UTXO. A spec that just minted a
   // cat registers the REAL number for its outpoint via /admin/output, so the

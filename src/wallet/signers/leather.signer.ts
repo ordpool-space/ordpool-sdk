@@ -29,7 +29,7 @@ interface LeatherSignMessageParams {
   message: string;
   /**
    * Which key signs. `'p2tr'` selects the taproot / ordinals key, the one
-   * BIP-322 for CAT-21 listings needs (cats live on the ordinals key per
+   * BIP-322 for CAT-21 asks needs (cats live on the ordinals key per
    * ordinal theory).
    */
   paymentType: 'p2tr' | 'p2wpkh';

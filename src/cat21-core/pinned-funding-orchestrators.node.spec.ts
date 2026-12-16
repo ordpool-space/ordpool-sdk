@@ -1,7 +1,7 @@
 /**
  * @test-kind unit
  * Real:   InscribeMintOrchestrator, Cat21MintOrchestrator, Cat21TransferOrchestrator,
- *         Cat21CreateOfferOrchestrator, the cores, selectFunding, recommendFunding, describeFundingPick,
+ *         Cat21CreateBidOrchestrator, the cores, selectFunding, recommendFunding, describeFundingPick,
  *         assertPinnedFundingResolved, FundingSelectionChangedError
  * Faked:  the orchestrators' getUtxos / scan / broadcast deps, answering in the ports' own declared types
  *         (`TxnOutput`, `UtxoClassification`); the inscribe transport is recordingInscribeTransport
@@ -9,7 +9,7 @@
  *         longer covers after a fee change: it throws FundingSelectionChangedError (reason
  *         `below-requirement`, the fallback named in the recommendation) before any signer or prompt runs,
  *         even though the snapshot would let the CTA proceed on the asset-notice fallback; transfer and
- *         create-offer, which spend the previewed coin, refuse a preview that predates a new pin with a
+ *         create-bid, which spend the previewed coin, refuse a preview that predates a new pin with a
  *         typed FundingPreviewStaleError that its guard tells apart from a changed selection; mint and
  *         inscribe clear a preview-stale refusal also when the next recompute ends in its early return.
  */
@@ -24,7 +24,7 @@ import { recordingInscribeTransport } from '../testing/inscribe-transport.js';
 import { InscribeMintOrchestrator } from '../inscribe/inscribe-mint-orchestrator.js';
 import { Cat21MintOrchestrator } from '../cat21-mint/cat21-mint-orchestrator.js';
 import { Cat21TransferOrchestrator } from '../cat21-transfer/cat21-transfer-orchestrator.js';
-import { Cat21CreateOfferOrchestrator } from '../cat21-offer/cat21-create-offer-orchestrator.js';
+import { Cat21CreateBidOrchestrator } from '../cat21-bid/cat21-create-bid-orchestrator.js';
 import {
   FundingPreviewStaleError,
   FundingPreviewStaleErrorJson,
@@ -160,11 +160,11 @@ const HARNESSES: Array<() => Harness> = [
     };
   },
   () => {
-    let o!: Cat21CreateOfferOrchestrator;
+    let o!: Cat21CreateBidOrchestrator;
     return {
-      name: 'Cat21CreateOfferOrchestrator.createOffer',
+      name: 'Cat21CreateBidOrchestrator.createBid',
       async start() {
-        o = new Cat21CreateOfferOrchestrator({ catUtxoContent: oneCatUtxoPort, getUtxos, scan, network: Network.Mainnet, fundingTopology: 'derive' });
+        o = new Cat21CreateBidOrchestrator({ catUtxoContent: oneCatUtxoPort, getUtxos, scan, network: Network.Mainnet, fundingTopology: 'derive' });
         await o.setWallet(wallet);
         o.setExpectedInscriptionIds([ONE_CAT_ID]);
         o.setTargetCat({
@@ -180,7 +180,7 @@ const HARNESSES: Array<() => Harness> = [
       },
       pin: () => o.setSelectedFundingUtxo(PIN),
       setFeeRate: (r) => o.setFeeRate(r),
-      execute: (prompt) => o.createOffer(prompt),
+      execute: (prompt) => o.createBid(prompt),
       until: (pred) => settle(o, pred),
       snapshot: () => o.getSnapshot(),
     };
@@ -238,8 +238,8 @@ describe('an execute call that races the recompute after a new pin', () => {
       await settle(o, (v) => v.status === 'ready' && v.resolvedTxid === PIN.txid);
       return { pin: () => o.setSelectedFundingUtxo(OTHER), run: (p: (u: { base64: string; hex: string }) => Promise<string>) => o.transfer(p) };
     }],
-    ['Cat21CreateOfferOrchestrator.createOffer', async () => {
-      const o = new Cat21CreateOfferOrchestrator({ catUtxoContent: oneCatUtxoPort,
+    ['Cat21CreateBidOrchestrator.createBid', async () => {
+      const o = new Cat21CreateBidOrchestrator({ catUtxoContent: oneCatUtxoPort,
         getUtxos: async () => [PIN, OTHER], scan, network: Network.Mainnet, fundingTopology: 'derive',
       });
       await o.setWallet(wallet);
@@ -252,7 +252,7 @@ describe('an execute call that races the recompute after a new pin', () => {
       o.setPriceSats(21_000);
       o.setFeeRate(LOW);
       await settle(o, (v) => v.status === 'ready' && v.resolvedTxid === PIN.txid);
-      return { pin: () => o.setSelectedFundingUtxo(OTHER), run: (p: (u: { base64: string; hex: string }) => Promise<string>) => o.createOffer(p) };
+      return { pin: () => o.setSelectedFundingUtxo(OTHER), run: (p: (u: { base64: string; hex: string }) => Promise<string>) => o.createBid(p) };
     }],
   ] as const)('%s refuses to spend the previously priced coin, before any prompt', async (_name, make) => {
     const h = await make();
@@ -353,8 +353,8 @@ describe('a pin whose coin gains assets after it was picked', () => {
       await settle(o, (v) => v.status === 'asset-notice');
       return { pick: () => o.setSelectedFundingUtxo(pickerRow()), refresh: () => o.refreshUtxos(), run: (p) => o.transfer(p), view: () => ({ status: o.getSnapshot().resolvedFundingStatus, resolvedTxid: o.getSnapshot().resolvedFundingUtxo?.txid ?? null, dropped: o.getSnapshot().droppedSelection?.reason ?? null }), until: (pred) => settle(o, pred) };
     }],
-    ['Cat21CreateOfferOrchestrator (separate address)', async (scan) => {
-      const o = new Cat21CreateOfferOrchestrator({ catUtxoContent: oneCatUtxoPort, getUtxos: async () => [COIN], scan, network: Network.Mainnet, fundingTopology: 'derive' });
+    ['Cat21CreateBidOrchestrator (separate address)', async (scan) => {
+      const o = new Cat21CreateBidOrchestrator({ catUtxoContent: oneCatUtxoPort, getUtxos: async () => [COIN], scan, network: Network.Mainnet, fundingTopology: 'derive' });
       await o.setWallet(wallet);
       o.setExpectedInscriptionIds([ONE_CAT_ID]);
       o.setTargetCat({ catNumber: 42, txid: 'f'.repeat(64), vout: 0, value: 546, scriptPubKey: btc.p2tr(hex.decode(SELLER_XONLY), undefined, btc.NETWORK).script });
@@ -362,7 +362,7 @@ describe('a pin whose coin gains assets after it was picked', () => {
       o.setPriceSats(21_000);
       o.setFeeRate(LOW);
       await settle(o, (v) => v.status === 'asset-notice');
-      return { pick: () => o.setSelectedFundingUtxo(pickerRow()), refresh: () => o.refreshUtxos(), run: (p) => o.createOffer(p), view: () => ({ status: o.getSnapshot().resolvedFundingStatus, resolvedTxid: o.getSnapshot().resolvedFundingUtxo?.txid ?? null, dropped: o.getSnapshot().droppedSelection?.reason ?? null }), until: (pred) => settle(o, pred) };
+      return { pick: () => o.setSelectedFundingUtxo(pickerRow()), refresh: () => o.refreshUtxos(), run: (p) => o.createBid(p), view: () => ({ status: o.getSnapshot().resolvedFundingStatus, resolvedTxid: o.getSnapshot().resolvedFundingUtxo?.txid ?? null, dropped: o.getSnapshot().droppedSelection?.reason ?? null }), until: (pred) => settle(o, pred) };
     }],
   ];
 
@@ -443,8 +443,8 @@ describe('a pin made on a failed scan, after a retry scan finds an inscription',
       await settle(o, (v) => v.status === 'expert-required');
       return { pick: () => o.setSelectedFundingUtxo(pickerRow()), rescan: () => o.rescanFunding(), run: (p) => o.transfer(p), view: () => viewOf(o.getSnapshot()), until: (pred) => settle(o, pred) };
     }],
-    ['Cat21CreateOfferOrchestrator.createOffer', async (scan) => {
-      const o = new Cat21CreateOfferOrchestrator({ catUtxoContent: oneCatUtxoPort, getUtxos: async () => [COIN], scan, network: Network.Mainnet, fundingTopology: 'derive' });
+    ['Cat21CreateBidOrchestrator.createBid', async (scan) => {
+      const o = new Cat21CreateBidOrchestrator({ catUtxoContent: oneCatUtxoPort, getUtxos: async () => [COIN], scan, network: Network.Mainnet, fundingTopology: 'derive' });
       await o.setWallet(wallet);
       o.setExpectedInscriptionIds([ONE_CAT_ID]);
       o.setTargetCat({ catNumber: 42, txid: 'f'.repeat(64), vout: 0, value: 546, scriptPubKey: btc.p2tr(hex.decode(SELLER_XONLY), undefined, btc.NETWORK).script });
@@ -452,7 +452,7 @@ describe('a pin made on a failed scan, after a retry scan finds an inscription',
       o.setPriceSats(21_000);
       o.setFeeRate(LOW);
       await settle(o, (v) => v.status === 'expert-required');
-      return { pick: () => o.setSelectedFundingUtxo(pickerRow()), rescan: () => o.rescanFunding(), run: (p) => o.createOffer(p), view: () => viewOf(o.getSnapshot()), until: (pred) => settle(o, pred) };
+      return { pick: () => o.setSelectedFundingUtxo(pickerRow()), rescan: () => o.rescanFunding(), run: (p) => o.createBid(p), view: () => viewOf(o.getSnapshot()), until: (pred) => settle(o, pred) };
     }],
   ];
 

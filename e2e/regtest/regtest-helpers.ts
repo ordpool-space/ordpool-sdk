@@ -315,7 +315,7 @@ export async function getTxHex(txid: string): Promise<string> {
  *
  * ord hands a tx's input sats to its outputs in output order, so whatever sits
  * on the input's first sats stays in the change: a coinbase's block-first sat,
- * or an asset an earlier spec sent back to a wallet address (transfer and offer
+ * or an asset an earlier spec sent back to a wallet address (transfer and bid
  * specs do). `sendtoaddress` places the change at random and can hand those
  * sats to the payment.
  */
@@ -511,8 +511,8 @@ export async function getTx(txid: string): Promise<EsploraTx> {
 // Used by the multi-step `cat21-flow-roundtrip` spec for two things:
 //   1. Verifying the cat's current address after each step (the spec
 //      asks ord which address owns inscription <minting_tx>i0).
-//   2. Producing ord's reference buy-offer PSBT for byte-comparison
-//      against the SDK's `buildCat21BuyOfferPsbt` output.
+//   2. Producing ord's reference bid PSBT for byte-comparison
+//      against the SDK's `buildCat21BidPsbt` output.
 //
 // ord serves HTML by default; every query here sends
 // `Accept: application/json` to get structured output. ord recognises
@@ -686,28 +686,28 @@ function ordWalletCli(walletName: string, ...subcommandArgs: string[]): string {
 }
 
 /**
- * Reference buy-offer producer. Asks ord to construct a buyer-side
- * offer for `inscriptionId` at `amountSats`. Returns the PSBT in
+ * Reference bid producer. Asks ord to construct a buyer-side
+ * bid for `inscriptionId` at `amountSats`. Returns the PSBT in
  * base64 form, ready for byte-comparison against the SDK's
- * `buildCat21BuyOfferPsbt` output (modulo the `lockTime=21` we set —
+ * `buildCat21BidPsbt` output (modulo the `lockTime=21` we set —
  * ord uses `LockTime::ZERO`, we set `21` for the cherry-on-top bonus
  * mint).
  *
  * The ord wallet must be initialised (`ordCreateWallet`) and funded
  * before this is called.
  */
-export interface OrdOfferCreateOutput {
+export interface OrdBidCreateOutput {
   psbt: string;          // base64
   inscription: string;   // inscription id
   seller_address: string;
 }
 
-export function ordCreateOffer(
+export function ordCreateBid(
   inscriptionId: string,
   amountSats: number,
   feeRateSatPerVb: number,
   wallet: string,
-): OrdOfferCreateOutput {
+): OrdBidCreateOutput {
   const stdout = ordWalletCli(
     wallet,
     'offer', 'create',
@@ -715,18 +715,18 @@ export function ordCreateOffer(
     '--amount', `${amountSats}sat`,
     '--fee-rate', String(feeRateSatPerVb),
   );
-  return JSON.parse(stdout) as OrdOfferCreateOutput;
+  return JSON.parse(stdout) as OrdBidCreateOutput;
 }
 
 /**
- * The seller side of a buy-offer: `ord wallet offer accept`. ord runs every
+ * The seller side of a bid: `ord wallet offer accept`. ord runs every
  * check it runs before signing (no input specifies a sighash type, exactly one
  * input owned by the wallet carrying `inscriptionId`, buyer inputs finalised,
  * the wallet's balance change equals `amountSats`). `dry-run` stops there and
  * prints the txid it would broadcast; `broadcast` signs the seller input and
  * sends the transaction through the node. A refusal throws with ord's stderr.
  */
-export function ordAcceptOffer(
+export function ordAcceptBid(
   inscriptionId: string,
   amountSats: number,
   psbtBase64: string,
@@ -2066,7 +2066,7 @@ export function makeWatchOnlyTestAccount(
 export interface SeededListedCat {
   txid: string;
   vout: number;
-  /** The cat UTXO's real value. Offer and transfer must PRESERVE this. */
+  /** The cat UTXO's real value. Bid and transfer must PRESERVE this. */
   value: number;
   /** The ordinals address holding it: the `O` a seller owns. */
   sellerOrdinalsAddress: string;
@@ -2087,18 +2087,18 @@ export interface SeededListedCat {
  * Mint a real `nLockTime=21` cat to an address the CALLER chooses, and wait
  * until cat21-ord has indexed it there.
  *
- * For driving an offer page end to end. The point of choosing the owner is
+ * For driving a bid page end to end. The point of choosing the owner is
  * that a seller's ORDINALS address `O` must be DISTINCT from the payment
  * address `P` a seller types in, so a spec can assert the page pays `P` and
- * never `O`. That is the 2026-07-18 regression: `make-offer` took
+ * never `O`. That is the 2026-07-18 regression: `make-bid` took
  * `resolvedSellerAddress` from an ord lookup, which returns the ordinals
  * address, and piped it in as the payment address, so every URL-driven accept
  * broke silently. A fixture that lets O and P coincide cannot catch it.
  *
  * `valueSats` defaults to 546, the mint postage. **Pass something else too.**
- * Offer and transfer PRESERVE the cat UTXO's value rather than normalising it,
+ * Bid and transfer PRESERVE the cat UTXO's value rather than normalising it,
  * so a 546-only test proves nothing about size handling, which is exactly how
- * an offer builder that hardcoded 546 stayed green until it was run at 9000.
+ * a bid builder that hardcoded 546 stayed green until it was run at 9000.
  */
 export async function seedListedCat(
   options: { ordinalsAddress: string; valueSats?: number },

@@ -8,7 +8,7 @@ import { deriveOwnedTaprootInput } from './taproot-owned-input.js';
 
 /**
  * Rare-sat discovery for an inscribe screen: which of a wallet's coins hold a
- * notable sat, and where that sat sits in its coin, so a picker can offer
+ * notable sat, and where that sat sits in its coin, so a picker can bid
  * "inscribe onto this one" and hand the result straight to `satTarget`.
  *
  * The work is one `GET /output/<outpoint>` per coin against an ord with a sat

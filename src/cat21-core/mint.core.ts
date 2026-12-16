@@ -146,7 +146,7 @@ interface MintPlan {
 }
 
 /* jscpd:ignore-start -- per-operation funding-plan and PSBT-build flow, deliberately
-   mirrored across mint/transfer/offer. Each has its own fee math (target, feeBudget)
+   mirrored across mint/transfer/bid. Each has its own fee math (target, feeBudget)
    and plan return shape; a shared abstraction over this money-path fee/funding pipeline
    is what the typed-triple rule prevents, so the parallelism is marked, not extracted. */
 function buildMint(

@@ -125,8 +125,8 @@ services:
   #      verify the SDK-built txs moved the cat where we expected.
   #   2. Reference PSBT producer. `ord wallet offer create` is the
   #      highest-quality reference implementation of the ord-style
-  #      buyer-initiated offer. The spec compares bytes from the SDK's
-  #      `buildCat21BuyOfferPsbt` against ord's output (modulo the
+  #      buyer-initiated bid. The spec compares bytes from the SDK's
+  #      `buildCat21BidPsbt` against ord's output (modulo the
   #      lockTime=21 we set for the cherry-on-top bonus mint).
   #
   # Built from the cat21-ord checkout at the workspace-standard path

@@ -149,7 +149,7 @@ describe('inscribe → real-ord indexing roundtrip on regtest', () => {
     // The reveal output we built is the postage output — 546 sats per
     // CAT-21 convention; the inscribe orchestrator uses the same floor.
     // Pinned exactly (not >0) because every cat21 consumer (explorers,
-    // wallets, offer-validator) assumes 546-sat postage on every cat
+    // wallets, bid-validator) assumes 546-sat postage on every cat
     // UTXO. A drift to any other positive value would silently break
     // the whole convention — sibling inscribe-tip-roundtrip.spec.ts
     // pins the same 546.

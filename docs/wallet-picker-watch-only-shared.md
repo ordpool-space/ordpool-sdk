@@ -17,7 +17,7 @@ Three layers, each proven on regtest, composed into one connect call:
 | Scan / auto-pick | `scanWatchOnly` | `ordpool-sdk` + `/core` | unit (mock probe) + regtest (real electrs) |
 | Connect | `WalletService.connectXpub` | `ordpool-sdk` (main entry) | unit (WalletInfo assembly) |
 | End-to-end signer path | — | — | node-regtest: pasted xpub → scan → build → sign → broadcast (`watch-only-mint-roundtrip.spec.ts`); `createCat21Transaction` calls this exact signer |
-| Orchestrator forwards `promptForSignedPsbt` | — | — | browser (jsdom) positive + negative tests on mint / transfer / create-offer orchestrators |
+| Orchestrator forwards `promptForSignedPsbt` | — | — | browser (jsdom) positive + negative tests on mint / transfer / create-bid orchestrators |
 
 The `signingMode: 'watch-only'` entry means **no key in the browser**: the
 SDK derives the identity from the account PUBLIC key, and the user signs
@@ -84,7 +84,7 @@ The row's action is **not** "Connect" — it is an **export step**. You pass a
 method. The SDK builds the PSBT and invokes your callback with
 `{ base64, hex }`; you render "download / copy this PSBT, sign it in your
 wallet, paste the signed PSBT back", and resolve the callback with the pasted
-signed PSBT. The SDK finalizes + broadcasts (or, for offer-create, returns
+signed PSBT. The SDK finalizes + broadcasts (or, for bid-create, returns
 the partial-signed artifact). Injected browser wallets ignore the callback,
 so you can pass it unconditionally.
 
@@ -97,8 +97,8 @@ const prompt = (unsigned: { base64: string; hex: string }): Observable<string> =
 
 mintOrchestrator.mint(prompt);                       // Cat21MintOrchestrator
 transferOrchestrator.transfer(prompt);               // Cat21TransferOrchestrator
-createOfferOrchestrator.createOffer(prompt);         // Cat21CreateOfferOrchestrator
-acceptOfferOrchestrator.acceptOffer(prompt);         // Cat21AcceptOfferOrchestrator
+createBidOrchestrator.createBid(prompt);         // Cat21CreateBidOrchestrator
+acceptBidOrchestrator.acceptBid(prompt);         // Cat21AcceptBidOrchestrator
 cat21Service.createCat21Transaction(…, prompt);      // the low-level mint entry
 ```
 
@@ -106,7 +106,7 @@ Same bridge the regtest specs drive with `bitcoin-cli walletprocesspsbt`
 standing in for Sparrow / Electrum / Coldcard. **Do not omit the callback for
 a watch-only wallet** — `psbtExportSigner` throws "Watch-only signing requires
 a promptForSignedPsbt callback" without it. The mint orchestrator path is
-proven end to end on regtest; transfer/offer thread the identical callback to
+proven end to end on regtest; transfer/bid thread the identical callback to
 their signers, which are themselves regtest-proven to consume it
 (`psbt-export-*.spec.ts`).
 

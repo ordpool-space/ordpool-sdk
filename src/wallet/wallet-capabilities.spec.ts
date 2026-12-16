@@ -187,8 +187,8 @@ describe('walletsSupporting', () => {
       ]);
   });
 
-  it('offer-accept proven: cat21wallet, leather, unisat, wizz, xverse, okx, xpub (alby offers unsupported)', () => {
-    expect(ids(walletsSupporting(WalletCapability.Cat21OfferAccept, { minSupport: CapabilitySupport.Proven })))
+  it('bid-accept proven: cat21wallet, leather, unisat, wizz, xverse, okx, xpub (alby bids unsupported)', () => {
+    expect(ids(walletsSupporting(WalletCapability.Cat21BidAccept, { minSupport: CapabilitySupport.Proven })))
       .toEqual([
         KnownOrdinalWalletType.cat21wallet,
         KnownOrdinalWalletType.leather,
@@ -317,10 +317,10 @@ describe('user-facing copy in the matrix', () => {
 });
 
 describe('walletActionNotice', () => {
-  // Offer create is the buyer's bid, offer accept the seller's sale (ord
+  // Bid create is the buyer's bid, bid accept the seller's sale (ord
   // `wallet offer create` / `wallet offer accept`, HQ CLAUDE.md ord parity).
-  it('names offer create as the buyer side and offer accept as the seller side', () => {
-    const accept = walletActionNotice(KnownOrdinalWalletType.alby, WalletCapability.Cat21OfferAccept);
+  it('names bid create as the buyer side and bid accept as the seller side', () => {
+    const accept = walletActionNotice(KnownOrdinalWalletType.alby, WalletCapability.Cat21BidAccept);
     expect(accept?.actionPhrase).toBe('sell a cat');
     expect(accept?.reason).toBe(
       "Alby can't sell a cat: it signs all or nothing, and a trade needs each side to sign only its own part.",
@@ -328,26 +328,26 @@ describe('walletActionNotice', () => {
   });
 
   it('says nothing when the wallet can just do it', () => {
-    expect(walletActionNotice(KnownOrdinalWalletType.xverse, WalletCapability.Cat21OfferCreate)).toBeNull();
+    expect(walletActionNotice(KnownOrdinalWalletType.xverse, WalletCapability.Cat21BidCreate)).toBeNull();
   });
 
   it('blocks with the reason and the wallets that can, computed from the matrix', () => {
-    const notice = walletActionNotice(KnownOrdinalWalletType.alby, WalletCapability.Cat21OfferCreate);
+    const notice = walletActionNotice(KnownOrdinalWalletType.alby, WalletCapability.Cat21BidCreate);
 
     expect(notice?.kind).toBe('blocked');
     expect(notice?.message).toBe(
-      "Alby can't make an offer on a cat: it signs all or nothing, and a trade needs each side to sign only its own part."
-      + ' Connect CAT-21 wallet, Xverse, Leather, UniSat, Wizz, OKX or Watch-only (xpub) to make an offer on a cat.',
+      "Alby can't place a bid on a cat: it signs all or nothing, and a trade needs each side to sign only its own part."
+      + ' Connect CAT-21 wallet, Xverse, Leather, UniSat, Wizz, OKX or Watch-only (xpub) to place a bid on a cat.',
     );
   });
 
   it('never offers a wallet that cannot do the action, so a block cannot suggest itself', () => {
     for (const capability of Object.values(WalletCapability)) {
-      const offered = walletsSupporting(capability).map(e => e.wallet);
+      const bid = walletsSupporting(capability).map(e => e.wallet);
       const incapable = WALLET_MATRIX
         .filter(e => capabilityOf(e.wallet, capability).support === CapabilitySupport.Unsupported)
         .map(e => e.wallet);
-      expect(offered.filter(w => incapable.includes(w))).toEqual([]);
+      expect(bid.filter(w => incapable.includes(w))).toEqual([]);
     }
   });
 
@@ -360,7 +360,7 @@ describe('walletActionNotice', () => {
   it('reads the alternatives for the platform it is asked about', () => {
     const mobile = walletActionNotice(
       KnownOrdinalWalletType.alby,
-      WalletCapability.Cat21OfferCreate,
+      WalletCapability.Cat21BidCreate,
       { platform: WalletPlatform.Mobile },
     );
     // Leather is desktop-only, so a mobile user must never be sent to it.
@@ -369,15 +369,15 @@ describe('walletActionNotice', () => {
   });
 
   it('hands back the parts so a narrow surface can render the wallets as a list', () => {
-    const notice = walletActionNotice(KnownOrdinalWalletType.alby, WalletCapability.Cat21OfferCreate);
+    const notice = walletActionNotice(KnownOrdinalWalletType.alby, WalletCapability.Cat21BidCreate);
 
     expect(notice?.reason).toBe(
-      "Alby can't make an offer on a cat: it signs all or nothing, and a trade needs each side to sign only its own part.",
+      "Alby can't place a bid on a cat: it signs all or nothing, and a trade needs each side to sign only its own part.",
     );
     expect(notice?.alternatives).toEqual([
       'CAT-21 wallet', 'Xverse', 'Leather', 'UniSat', 'Wizz', 'OKX', 'Watch-only (xpub)',
     ]);
-    expect(notice?.actionPhrase).toBe('make an offer on a cat');
+    expect(notice?.actionPhrase).toBe('place a bid on a cat');
     // The prose form stays available and stays consistent with the parts.
     expect(notice?.message).toBe(`${notice?.reason} Connect ${notice?.alternatives.slice(0, -1).join(', ')}`
       + ` or ${notice?.alternatives.at(-1)} to ${notice?.actionPhrase}.`);

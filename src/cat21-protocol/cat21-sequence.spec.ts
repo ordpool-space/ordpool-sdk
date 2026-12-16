@@ -3,7 +3,7 @@ import * as btc from '@scure/btc-signer';
 import { describe, expect, it } from '@jest/globals';
 
 import { Network } from '../network.js';
-import { buildCat21BuyOfferPsbt } from '../cat21-offer/cat21-offer.helper.js';
+import { buildCat21BidPsbt } from '../cat21-bid/cat21-bid.helper.js';
 import { buildCat21TransferPsbt } from '../cat21-transfer/cat21-transfer.helper.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import {
@@ -57,21 +57,21 @@ describe('resolveCat21MintInputSequence (single source of truth)', () => {
   describe('cat-flow builders — mint-only RBF-off, everything else RBF-on', () => {
 
     // The 2026-07-25 code review (finding #8) caught that transfer +
-    // offer were incorrectly applying the mint-only per-wallet RBF
+    // bid were incorrectly applying the mint-only per-wallet RBF
     // gate — third-party sellers ended up with 0xfffffffe on the cat
     // input and couldn't bump a stuck fee via their wallet's
     // accelerate UI. The correct rule: mint (and createTransaction
     // which builds mints) is the ONLY flow that needs RBF-off for
     // third-party wallets, because the not-yet-confirmed mint carries
     // the `lockTime=21` marker that would be dropped on a marker-
-    // ignorant RBF replacement. Post-mint flows (transfer, offer)
+    // ignorant RBF replacement. Post-mint flows (transfer, bid)
     // run against cats already on chain; the worst RBF outcome is a
     // missed bonus mint. Third-party sellers CAN bump.
     //
     // What this spec pins:
     //   - mint + createTransaction: sequence == EXPECTED_MINT_SEQUENCE[wallet]
     //     (per-wallet: cat21wallet=RBF-on, others=RBF-off)
-    //   - transfer + offer: sequence == CAT21_WALLET_INPUT_SEQUENCE
+    //   - transfer + bid: sequence == CAT21_WALLET_INPUT_SEQUENCE
     //     (RBF-on for EVERY wallet — no more mint-only gate)
 
     function mintSequence(walletType: KnownOrdinalWalletType): number {
@@ -118,12 +118,12 @@ describe('resolveCat21MintInputSequence (single source of truth)', () => {
       return tx.getInput(0).sequence!;
     }
 
-    function offerSellerSequence(walletType: KnownOrdinalWalletType): number {
-      // Offers ship RBF-on for every wallet (2026-07-25). The
+    function bidSellerSequence(walletType: KnownOrdinalWalletType): number {
+      // Bids ship RBF-on for every wallet (2026-07-25). The
       // walletType arg is still on the type for future use; the
       // sequence-picking no longer branches on it.
       const tx = btc.Transaction.fromPSBT(
-        buildCat21BuyOfferPsbt({
+        buildCat21BidPsbt({
           walletType,
           network: Network.Mainnet,
           sellerInput: {
@@ -184,9 +184,9 @@ describe('resolveCat21MintInputSequence (single source of truth)', () => {
       expect(createTransactionSequence(wallet)).toBe(EXPECTED_MINT_SEQUENCE[wallet]);
     });
 
-    it.each(ALL_WALLET_TYPES)('transfer + offer use RBF-on unconditionally for %s (no mint-only gate)', wallet => {
+    it.each(ALL_WALLET_TYPES)('transfer + bid use RBF-on unconditionally for %s (no mint-only gate)', wallet => {
       expect(transferSequence(wallet)).toBe(CAT21_WALLET_INPUT_SEQUENCE);
-      expect(offerSellerSequence(wallet)).toBe(CAT21_WALLET_INPUT_SEQUENCE);
+      expect(bidSellerSequence(wallet)).toBe(CAT21_WALLET_INPUT_SEQUENCE);
     });
   });
 });

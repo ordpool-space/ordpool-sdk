@@ -460,12 +460,12 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
     id: 'PSBT-06',
     source: 'sats-connect `request(\'signPsbt\', {psbt, signInputs?: Record<address, number[]>, broadcast?})`, result `{psbt, txid?}` (`dist/index.d.ts:583-610`)',
     code: '`wallet/signers/xverse.signer.ts:165-180`; operations `:204-273`',
-    variants: 'Xverse; transfer, buy offer, offer accept, child reveal, padded commit',
+    variants: 'Xverse; transfer, bid, bid accept, child reveal, padded commit',
     status: 'match',
     tests: [
       { file: 'src/wallet/signers/xverse.signer.browser.spec.ts', title: 'routes transfer onto modern signPsbt (not legacy signTransaction)' },
       { file: 'src/wallet/signers/xverse.signer.browser.spec.ts', title: 'routes the padded commit onto modern signPsbt' },
-      { file: 'src/wallet/signers/xverse.signer.browser.spec.ts', title: 'routes offer-create onto modern signPsbt' },
+      { file: 'src/wallet/signers/xverse.signer.browser.spec.ts', title: 'routes bid-create onto modern signPsbt' },
       { file: 'src/wallet/signers/xverse.signer.browser.spec.ts', title: 'routes the child-reveal parent input onto modern signPsbt' },
     ],
   },
@@ -535,8 +535,8 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
     status: 'match',
     tests: [
       { file: 'src/wallet/signers/alby.signer.browser.spec.ts', title: 'signTransfer errors with the' },
-      { file: 'src/wallet/signers/alby.signer.browser.spec.ts', title: 'signOfferAccept errors with the' },
-      { file: 'src/wallet/signers/alby.signer.browser.spec.ts', title: 'signOfferCreatePsbt errors with the offer-create' },
+      { file: 'src/wallet/signers/alby.signer.browser.spec.ts', title: 'signBidAccept errors with the' },
+      { file: 'src/wallet/signers/alby.signer.browser.spec.ts', title: 'signBidCreatePsbt errors with the bid-create' },
     ],
   },
   {
@@ -808,12 +808,12 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   },
   {
     id: 'CAP-01',
-    source: 'ord `wallet offer create` is the buyer\'s bid, `wallet offer accept` the seller\'s sale (HQ CLAUDE.md ord parity table; `cat21-offer/cat21-create-offer-orchestrator.ts:34`)',
+    source: 'ord `wallet offer create` is the buyer\'s bid, `wallet offer accept` the seller\'s sale (HQ CLAUDE.md ord parity table; `cat21-bid/cat21-create-bid-orchestrator.ts:34`)',
     code: '`wallet/wallet-capabilities.ts:398-408` (`ACTION_PHRASE`), Alby caveats `:270-277`',
     variants: 'Xverse, Leather, CAT-21 wallet, UniSat, Wizz, OKX, Phantom, Alby, Binance, xpub',
     status: 'match',
     tests: [
-      { file: 'src/wallet/wallet-capabilities.spec.ts', title: 'names offer create as the buyer side and offer accept as the seller side' },
+      { file: 'src/wallet/wallet-capabilities.spec.ts', title: 'names bid create as the buyer side and bid accept as the seller side' },
     ],
   },
   {
@@ -831,12 +831,12 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'CAP-03',
     source: 'Alby signs every input (PSBT-11)',
-    code: '`wallet/wallet-capabilities.ts:259-287` (Transfer, OfferCreate, OfferAccept, ParentChild Unsupported; Mint, Inscription Proven)',
+    code: '`wallet/wallet-capabilities.ts:259-287` (Transfer, BidCreate, BidAccept, ParentChild Unsupported; Mint, Inscription Proven)',
     variants: 'Alby',
     status: 'match',
     tests: [
       { file: 'src/wallet/wallet-capabilities.spec.ts', title: 'transfer proven: cat21wallet, xverse, leather, unisat, wizz, okx, xpub (alby transfer unsupported: no per-input signing)' },
-      { file: 'src/wallet/wallet-capabilities.spec.ts', title: 'offer-accept proven' },
+      { file: 'src/wallet/wallet-capabilities.spec.ts', title: 'bid-accept proven' },
     ],
   },
   {

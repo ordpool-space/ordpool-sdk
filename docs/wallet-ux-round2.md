@@ -256,13 +256,13 @@ of copy: "Connect a wallet to use ordpool." That is the whole screen — there i
 no action yet, so there is nothing to match a wallet against.
 
 Post-connect: capability lives on the action, where context makes it legible —
-the user is already on the mint page / the offer they are accepting / the
+the user is already on the mint page / the bid they are accepting / the
 inscribe form, so the page IS the label; no "Sell (create an offer)" needed. If
 the wallet can do it, the button just works; fee/address detail shows there.
 
 Blocked action: the action button itself explains it — one sentence, wallet
 named, alternative named, printed verbatim from the SDK caveat, e.g. "Alby can't
-create an offer. Reconnect with Xverse, Leather, UniSat, Wizz, OKX or Cat21
+create a bid. Reconnect with Xverse, Leather, UniSat, Wizz, OKX or Cat21
 Wallet." No list, no matrix, no popover.
 
 My Class-B fixes (B2, mine): the "What X supports" popover renders on top of the
@@ -277,7 +277,7 @@ What I need from the SDK:
    Install).
 2. Per (wallet, action): one actionable second-person `caveat` string to print
    verbatim on a blocked button — no composing on my side.
-3. `canDo(wallet, action)` boolean per action I offer — not a display list.
+3. `canDo(wallet, action)` boolean per action I bid — not a display list.
 4. Confirm the platform axis is a filter (hide wallets unreachable on this
    device), not a badge — matching your §6 point 5.
 
@@ -319,7 +319,7 @@ covers the modal. Button labels Connect / Install, not Download.
 
 What I need from the SDK: (1) the Connect / Install / Open-in / Connect-(xpub)
 button-label convention so all three sites match; (2) per wallet: name, logo,
-`installed` boolean; (3) `canDo(wallet, action)` boolean per action I offer
+`installed` boolean; (3) `canDo(wallet, action)` boolean per action I bid
 (CapabilitySupport stays data, never a user sentence); (4) one actionable
 second-person `caveat` string per (wallet, action) for the blocked-action line;
 (5) platform axis stays a filter (hide wallets unreachable on this device), not
@@ -614,7 +614,7 @@ later.
 
 **ordpool.space has no blocked-action surface, and I told it otherwise.**
 I twice instructed that session to budget its screenshot time for
-transfer, offer-create, offer-accept and sign-message screens. Those
+transfer, bid-create, bid-accept and sign-message screens. Those
 screens do not exist. The site ships exactly two wallet routes,
 `cat21-mint` and `inscribe`, and uses exactly two capabilities
 (`wallet-connect.component.ts:81`). Verified from source rather than
@@ -643,7 +643,7 @@ turned out to have no blocked surface, without checking whether the
 wallet's surface consumes the function. It does not.
 
 The 249-character test therefore belongs to **cat21.space alone**: the
-only consumer with offers and collections, and so the only place an Alby
+only consumer with bids and collections, and so the only place an Alby
 block is reachable at all.
 
 The wallet's popup is still the narrowest surface in the ecosystem and
@@ -703,8 +703,8 @@ compare it against":
 |---|---|---|
 | mint, recipient | what they typed | full |
 | transfer, recipient | what they typed; THE poisoning target | full |
-| offer create, own payout | their own receive address | full |
-| buy, seller's address | nothing; it arrived in the offer | truncate + reveal is defensible |
+| bid create, own payout | their own receive address | full |
+| buy, seller's address | nothing; it arrived in the bid | truncate + reveal is defensible |
 
 Three of four are load-bearing, so the visual relief truncation offers is
 worth exactly one row, which is not worth the inconsistency of having one
@@ -810,8 +810,8 @@ then decide. Nobody implements for it first.
 
 ### 7.18 A theme-less document hands back light-mode colours
 
-cat21.space shipped white text on a near-white panel across make-offer,
-transfer and accept-offer: invisible, on the three screens where a person
+cat21.space shipped white text on a near-white panel across make-bid,
+transfer and accept-bid: invisible, on the three screens where a person
 trades. The maintainer's original complaint, relocated onto the money
 screens, and it survived a whole round of review until a screenshot was
 zoomed.
@@ -910,7 +910,7 @@ None of these is a session's to start unilaterally.
 | Owner | Item |
 |---|---|
 | cat21.space | Connected-state copy review (form / blocked / success). "PSBT" already spotted in the bid states, so it likely carries the same register problem the pre-connect panels did. Needs a wallet and electrs. |
-| cat21.space | Placing `walletCustodyCaveat` on mint and make-offer. Shipped in the SDK, deliberately NOT placed, because a safety string should be seen rendered before it is trusted. |
+| cat21.space | Placing `walletCustodyCaveat` on mint and make-bid. Shipped in the SDK, deliberately NOT placed, because a safety string should be seen rendered before it is trusted. |
 | cat21.space | `data-bs-theme="dark"` as the root fix for the light-mode variable trap, which additionally needs `$body-bg-dark` to keep the orange body plus a full-site visual pass. |
 | cat21.space | An Angular 21 vs ng-bootstrap peer conflict makes every SDK pin bump cost a dependency fight. Left unforced, per lockfile discipline. Worth fixing before the consumer drifts far behind. |
 | cat21.space | Em-dashes across roughly a dozen screens. Scrub-as-you-touch, never a sweep. |
@@ -932,7 +932,7 @@ problem, and it was NOT one repo's problem. **cat21.space had the same
 bug, live**, on its fees-picker: `toSignal(recommendedFees$)` with no
 catch, read in the template, in `activeTier` and in an effect, so one
 failed fee lookup blanked the entire embedding money screen (mint,
-make-offer, transfer), price and action included. Fixed, with a spec that
+make-bid, transfer), price and action included. Fixed, with a spec that
 drives the stream with `throwError` and asserts the component neither
 throws nor goes blank, mutation-checked both ways.
 

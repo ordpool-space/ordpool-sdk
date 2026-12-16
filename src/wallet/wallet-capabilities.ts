@@ -10,7 +10,7 @@ import { KnownOrdinalWallets } from './known-ordinal-wallets.js';
  * render a wallet picker that only offers wallets that can actually serve
  * the current user: filtered by platform (desktop extension vs mobile
  * in-app browser) and by the operation the user is about to perform
- * (mint, transfer, offer, inscription, collection child-inscribe).
+ * (mint, transfer, bid, inscription, collection child-inscribe).
  *
  * The data is curated, not auto-derived: platform availability is a
  * real-world fact about each wallet (verified against official developer
@@ -23,8 +23,8 @@ import { KnownOrdinalWallets } from './known-ordinal-wallets.js';
 export enum WalletCapability {
   Cat21Mint = 'cat21-mint',
   Cat21Transfer = 'cat21-transfer',
-  Cat21OfferCreate = 'cat21-offer-create',
-  Cat21OfferAccept = 'cat21-offer-accept',
+  Cat21BidCreate = 'cat21-bid-create',
+  Cat21BidAccept = 'cat21-bid-accept',
   Inscription = 'inscription',
   InscriptionParentChild = 'inscription-parent-child',
   SignMessage = 'sign-message',
@@ -146,8 +146,8 @@ export const WALLET_MATRIX: readonly WalletMatrixEntry[] = [
     capabilities: {
       [WalletCapability.Cat21Mint]: { support: CapabilitySupport.Proven },
       [WalletCapability.Cat21Transfer]: { support: CapabilitySupport.Proven },
-      [WalletCapability.Cat21OfferCreate]: { support: CapabilitySupport.Proven },
-      [WalletCapability.Cat21OfferAccept]: { support: CapabilitySupport.Proven },
+      [WalletCapability.Cat21BidCreate]: { support: CapabilitySupport.Proven },
+      [WalletCapability.Cat21BidAccept]: { support: CapabilitySupport.Proven },
       [WalletCapability.Inscription]: { support: CapabilitySupport.Proven },
       [WalletCapability.InscriptionParentChild]: { support: CapabilitySupport.Proven },
       [WalletCapability.SignMessage]: { support: CapabilitySupport.Proven },
@@ -162,8 +162,8 @@ export const WALLET_MATRIX: readonly WalletMatrixEntry[] = [
     capabilities: {
       [WalletCapability.Cat21Mint]: { support: CapabilitySupport.Proven },
       [WalletCapability.Cat21Transfer]: { support: CapabilitySupport.Proven },
-      [WalletCapability.Cat21OfferCreate]: { support: CapabilitySupport.Proven },
-      [WalletCapability.Cat21OfferAccept]: { support: CapabilitySupport.Proven },
+      [WalletCapability.Cat21BidCreate]: { support: CapabilitySupport.Proven },
+      [WalletCapability.Cat21BidAccept]: { support: CapabilitySupport.Proven },
       [WalletCapability.Inscription]: { support: CapabilitySupport.Proven },
       [WalletCapability.InscriptionParentChild]: { support: CapabilitySupport.Proven },
       [WalletCapability.SignMessage]: { support: CapabilitySupport.Proven },
@@ -178,8 +178,8 @@ export const WALLET_MATRIX: readonly WalletMatrixEntry[] = [
     capabilities: {
       [WalletCapability.Cat21Mint]: { support: CapabilitySupport.Proven },
       [WalletCapability.Cat21Transfer]: { support: CapabilitySupport.Proven },
-      [WalletCapability.Cat21OfferCreate]: { support: CapabilitySupport.Proven },
-      [WalletCapability.Cat21OfferAccept]: { support: CapabilitySupport.Proven },
+      [WalletCapability.Cat21BidCreate]: { support: CapabilitySupport.Proven },
+      [WalletCapability.Cat21BidAccept]: { support: CapabilitySupport.Proven },
       [WalletCapability.Inscription]: { support: CapabilitySupport.Proven },
       [WalletCapability.InscriptionParentChild]: { support: CapabilitySupport.Proven },
       [WalletCapability.SignMessage]: { support: CapabilitySupport.Proven },
@@ -194,8 +194,8 @@ export const WALLET_MATRIX: readonly WalletMatrixEntry[] = [
     capabilities: {
       [WalletCapability.Cat21Mint]: { support: CapabilitySupport.Proven },
       [WalletCapability.Cat21Transfer]: { support: CapabilitySupport.Proven },
-      [WalletCapability.Cat21OfferCreate]: { support: CapabilitySupport.Proven },
-      [WalletCapability.Cat21OfferAccept]: { support: CapabilitySupport.Proven },
+      [WalletCapability.Cat21BidCreate]: { support: CapabilitySupport.Proven },
+      [WalletCapability.Cat21BidAccept]: { support: CapabilitySupport.Proven },
       [WalletCapability.Inscription]: { support: CapabilitySupport.Proven },
       [WalletCapability.InscriptionParentChild]: { support: CapabilitySupport.Proven, caveat: TAPROOT_ACTIVE_ADDRESS },
       [WalletCapability.SignMessage]: { support: CapabilitySupport.Proven, caveat: TAPROOT_ACTIVE_ADDRESS },
@@ -211,8 +211,8 @@ export const WALLET_MATRIX: readonly WalletMatrixEntry[] = [
     capabilities: {
       [WalletCapability.Cat21Mint]: { support: CapabilitySupport.Proven },
       [WalletCapability.Cat21Transfer]: { support: CapabilitySupport.Proven },
-      [WalletCapability.Cat21OfferCreate]: { support: CapabilitySupport.Proven },
-      [WalletCapability.Cat21OfferAccept]: { support: CapabilitySupport.Proven },
+      [WalletCapability.Cat21BidCreate]: { support: CapabilitySupport.Proven },
+      [WalletCapability.Cat21BidAccept]: { support: CapabilitySupport.Proven },
       [WalletCapability.Inscription]: { support: CapabilitySupport.Proven },
       [WalletCapability.InscriptionParentChild]: { support: CapabilitySupport.Proven, caveat: TAPROOT_ACTIVE_ADDRESS },
       [WalletCapability.SignMessage]: { support: CapabilitySupport.Unsupported },
@@ -228,8 +228,8 @@ export const WALLET_MATRIX: readonly WalletMatrixEntry[] = [
     capabilities: {
       [WalletCapability.Cat21Mint]: { support: CapabilitySupport.Proven },
       [WalletCapability.Cat21Transfer]: { support: CapabilitySupport.Proven },
-      [WalletCapability.Cat21OfferCreate]: { support: CapabilitySupport.Proven },
-      [WalletCapability.Cat21OfferAccept]: { support: CapabilitySupport.Proven },
+      [WalletCapability.Cat21BidCreate]: { support: CapabilitySupport.Proven },
+      [WalletCapability.Cat21BidAccept]: { support: CapabilitySupport.Proven },
       [WalletCapability.Inscription]: { support: CapabilitySupport.Proven },
       [WalletCapability.InscriptionParentChild]: {
         support: CapabilitySupport.Proven,
@@ -248,8 +248,8 @@ export const WALLET_MATRIX: readonly WalletMatrixEntry[] = [
     capabilities: {
       [WalletCapability.Cat21Mint]: { support: CapabilitySupport.Adapter },
       [WalletCapability.Cat21Transfer]: { support: CapabilitySupport.Adapter },
-      [WalletCapability.Cat21OfferCreate]: { support: CapabilitySupport.Adapter },
-      [WalletCapability.Cat21OfferAccept]: { support: CapabilitySupport.Adapter },
+      [WalletCapability.Cat21BidCreate]: { support: CapabilitySupport.Adapter },
+      [WalletCapability.Cat21BidAccept]: { support: CapabilitySupport.Adapter },
       [WalletCapability.Inscription]: { support: CapabilitySupport.Adapter },
       [WalletCapability.InscriptionParentChild]: { support: CapabilitySupport.Adapter },
       [WalletCapability.SignMessage]: { support: CapabilitySupport.Unsupported },
@@ -267,11 +267,11 @@ export const WALLET_MATRIX: readonly WalletMatrixEntry[] = [
         support: CapabilitySupport.Unsupported,
         caveat: "Alby can't send a cat: it signs all or nothing, and sending needs the cat and your fee coins signed apart.",
       },
-      [WalletCapability.Cat21OfferCreate]: {
+      [WalletCapability.Cat21BidCreate]: {
         support: CapabilitySupport.Unsupported,
-        caveat: "Alby can't make an offer on a cat: it signs all or nothing, and a trade needs each side to sign only its own part.",
+        caveat: "Alby can't place a bid on a cat: it signs all or nothing, and a trade needs each side to sign only its own part.",
       },
-      [WalletCapability.Cat21OfferAccept]: {
+      [WalletCapability.Cat21BidAccept]: {
         support: CapabilitySupport.Unsupported,
         caveat: "Alby can't sell a cat: it signs all or nothing, and a trade needs each side to sign only its own part.",
       },
@@ -293,8 +293,8 @@ export const WALLET_MATRIX: readonly WalletMatrixEntry[] = [
     capabilities: {
       [WalletCapability.Cat21Mint]: { support: CapabilitySupport.Adapter },
       [WalletCapability.Cat21Transfer]: { support: CapabilitySupport.Adapter },
-      [WalletCapability.Cat21OfferCreate]: { support: CapabilitySupport.Adapter },
-      [WalletCapability.Cat21OfferAccept]: { support: CapabilitySupport.Adapter },
+      [WalletCapability.Cat21BidCreate]: { support: CapabilitySupport.Adapter },
+      [WalletCapability.Cat21BidAccept]: { support: CapabilitySupport.Adapter },
       [WalletCapability.Inscription]: { support: CapabilitySupport.Adapter },
       [WalletCapability.InscriptionParentChild]: { support: CapabilitySupport.Adapter },
       [WalletCapability.SignMessage]: { support: CapabilitySupport.Unsupported },
@@ -310,8 +310,8 @@ export const WALLET_MATRIX: readonly WalletMatrixEntry[] = [
     capabilities: {
       [WalletCapability.Cat21Mint]: { support: CapabilitySupport.Proven },
       [WalletCapability.Cat21Transfer]: { support: CapabilitySupport.Proven },
-      [WalletCapability.Cat21OfferCreate]: { support: CapabilitySupport.Proven },
-      [WalletCapability.Cat21OfferAccept]: { support: CapabilitySupport.Proven },
+      [WalletCapability.Cat21BidCreate]: { support: CapabilitySupport.Proven },
+      [WalletCapability.Cat21BidAccept]: { support: CapabilitySupport.Proven },
       [WalletCapability.Inscription]: { support: CapabilitySupport.Proven },
       [WalletCapability.InscriptionParentChild]: { support: CapabilitySupport.Proven },
       [WalletCapability.SignMessage]: { support: CapabilitySupport.Unsupported },
@@ -393,15 +393,15 @@ export function walletsForPlatform(platform: WalletPlatform): WalletMatrixEntry[
  *
  * Reads as a verb phrase after "to": "…to sell a cat", "…to inscribe".
  * These are not row labels: on the sell screen the page is already the
- * label, so nothing needs to say "Sell (create an offer)".
+ * label, so nothing needs to say "Sell (accept a bid)".
  */
 const ACTION_PHRASE: Record<WalletCapability, string> = {
   [WalletCapability.Cat21Mint]: 'mint a cat',
   [WalletCapability.Cat21Transfer]: 'send a cat',
-  // Creating an offer is the BUYER's bid (ord `wallet offer create`);
+  // Creating a bid is the BUYER's bid (ord `wallet offer create`);
   // accepting it is the SELLER's sale (ord `wallet offer accept`).
-  [WalletCapability.Cat21OfferCreate]: 'make an offer on a cat',
-  [WalletCapability.Cat21OfferAccept]: 'sell a cat',
+  [WalletCapability.Cat21BidCreate]: 'place a bid on a cat',
+  [WalletCapability.Cat21BidAccept]: 'sell a cat',
   [WalletCapability.Inscription]: 'inscribe',
   [WalletCapability.InscriptionParentChild]: 'add to a collection',
   [WalletCapability.SignMessage]: 'sign a message',
@@ -518,7 +518,7 @@ export function walletActionNotice(
  * as a verdict on that product when it is a property of half the field.
  *
  * Show it wherever the connected wallet ENDS UP HOLDING a cat, which is a
- * mint or an accepted offer, never a send. See the capability table on
+ * mint or an accepted bid, never a send. See the capability table on
  * {@link WalletMatrixEntry.singleAddress}.
  */
 export function walletCustodyCaveat(

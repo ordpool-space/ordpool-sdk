@@ -3,7 +3,7 @@
 `ordpool-sdk` is the domain library for the ordpool family: one layer above
 [`ordpool-parser`](https://github.com/ordpool-space/ordpool-parser), which
 extracts artifacts from raw transactions. The SDK does what needs a network or
-holds side-effecting logic: PSBT builders, the offer validator, the funding
+holds side-effecting logic: PSBT builders, the bid validator, the funding
 policy, REST wrappers, per-wallet signers.
 
 MIT, framework-agnostic (RxJS backs the stateful clients' reactivity; RxJS is
@@ -60,16 +60,16 @@ flows.
 
 <!-- long-rule: the three layers and the four signer methods are the interface, not an illustration -->
 
-1. **Builder** (internal): a pure function producing the PSBT bytes and owning the input layout. `cat21-mint/cat21-mint.helper.ts`, `cat21-transfer/cat21-transfer.helper.ts`, `cat21-offer/cat21-offer.helper.ts`, `inscribe/inscription-commit.helper.ts`.
+1. **Builder** (internal): a pure function producing the PSBT bytes and owning the input layout. `cat21-mint/cat21-mint.helper.ts`, `cat21-transfer/cat21-transfer.helper.ts`, `cat21-bid/cat21-bid.helper.ts`, `inscribe/inscription-commit.helper.ts`.
 2. **Signer method** (internal, on every `WalletSigner`): operation-named, HARDCODED topology. No `signingMap: ReadonlyArray<PsbtSigningTarget>`, no `sigHash` override; topology is the method name.
    - `signSingleFundingInput`: 1 input at paymentAddress, SIGHASH_ALL (mint, inscribe-commit, future RBF / CPFP).
    - `signTransfer`: input 0 = ordinalsAddress, 1..N = paymentAddress, all SIGHASH_ALL. The caller states `fundingInputCount`; positions are derived.
-   - `signOfferAccept`: input 0 = ordinalsAddress, nothing else touched. Buyer inputs come pre-signed.
-   - `signOfferCreatePsbt`: inputs 1..N = paymentAddress, returns partial-sig bytes, no broadcast.
-3. **Orchestrator** (PUBLIC): the only Bitcoin-operation surface a consumer sees. `Cat21Service.createCat21Transaction`, `Cat21TransferOrchestrator.transfer`, `Cat21CreateOfferOrchestrator.createOffer`, `Cat21AcceptOfferOrchestrator.acceptOffer`, `inscribeAndBroadcast`.
+   - `signBidAccept`: input 0 = ordinalsAddress, nothing else touched. Buyer inputs come pre-signed.
+   - `signBidCreatePsbt`: inputs 1..N = paymentAddress, returns partial-sig bytes, no broadcast.
+3. **Orchestrator** (PUBLIC): the only Bitcoin-operation surface a consumer sees. `Cat21Service.createCat21Transaction`, `Cat21TransferOrchestrator.transfer`, `Cat21CreateBidOrchestrator.createBid`, `Cat21AcceptBidOrchestrator.acceptBid`, `inscribeAndBroadcast`.
 
 `WalletSigner` and the per-method arg types (`SignSingleFundingInputArgs`,
-`SignTransferArgs`, `SignOfferAcceptArgs`, `SignOfferCreatePsbtArgs`) are NOT
+`SignTransferArgs`, `SignBidAcceptArgs`, `SignBidCreatePsbtArgs`) are NOT
 exported through `core.ts` or `index.ts`; the `exports` map blocks the deep
 import. `signAndBroadcast` / `signMultiInputAndBroadcast` / `signPsbtOnly`
 remain on each signer for `operationNamedDefaults` delegation and are
@@ -97,15 +97,15 @@ Ref: `e2e/regtest/inscribe-package-broadcast.spec.ts` against bitcoind v30.2: wi
 |---|---|---|---|
 | Mint | `CAT21_POSTAGE_SATS` = 546, a fresh cat we create | the funding input | `funding - 546 - fee`, dust-absorb |
 | Transfer | `catUtxo.value`, the WHOLE incoming UTXO | separate funding inputs, never the cat | `funding - fee`, dust-absorb |
-| Offer | `sellerInput.value`, the WHOLE seller UTXO (ord parity) | buyer funding | `buyerFunding - (price + V + fee)`, dust-absorb. Output 1 = `price + sellerInput.value` |
+| Bid | `sellerInput.value`, the WHOLE seller UTXO (ord parity) | buyer funding | `buyerFunding - (price + V + fee)`, dust-absorb. Output 1 = `price + sellerInput.value` |
 
 - 546 is a conservative cross-address dust floor (taproot 330, segwit 294, p2sh 540). An external tx can mint a cat at any size.
 - Dust-absorb everywhere: change at or above its address's dust floor comes back, sub-dust change becomes a miner tip, tracked as `finalFeeSats`.
-- The accept-side validator nets `output1 - sellerInputValue` and enforces only the price floor. It does NOT pin output 0 to 546: stock ord sets it to the inscription's real postage (`cat21-ord/tests/wallet/offer/create.rs` inscribes 9000 sats and asserts `output[0].value == 9000`), so pinning 546 rejects every valid ord-built offer.
+- The accept-side validator nets `output1 - sellerInputValue` and enforces only the price floor. It does NOT pin output 0 to 546: stock ord sets it to the inscription's real postage (`cat21-ord/tests/wallet/offer/create.rs` inscribes 9000 sats and asserts `output[0].value == 9000`), so pinning 546 rejects every valid ord-built bid.
 - 546 is never a DETECTION rule. Cat membership comes from the cat index (cat21-ord `/address` gives `cat_numbers`, via `catsAtAddress` / `addressHoldsCat`), spendability from `classifyOutpoint` / `makeWatchOnlyProbe`, never from a size heuristic. `CAT21_POSTAGE_SATS` (`src/cat21-protocol/cat21-postage.ts`) is used only by the mint and as a dust-floor fallback.
 - FIFO is load-bearing: the cat must be at input 0 and output 0 must be its landing output, or it lands elsewhere silently. The builders enforce both.
 
-Code: `cat21-mint/cat21-mint.helper.ts`, `cat21-transfer/cat21-transfer.helper.ts`, `cat21-offer/cat21-offer.helper.ts`. Proven at 546/3000/9000/30000 in `e2e/regtest/offer-ord-parity-sizes.spec.ts`.
+Code: `cat21-mint/cat21-mint.helper.ts`, `cat21-transfer/cat21-transfer.helper.ts`, `cat21-bid/cat21-bid.helper.ts`. Proven at 546/3000/9000/30000 in `e2e/regtest/bid-ord-parity-sizes.spec.ts`.
 
 ## RULE: Transfer preserves by default, GROW and SHRINK are opt-ins
 
@@ -119,10 +119,10 @@ Code: `cat21-mint/cat21-mint.helper.ts`, `cat21-transfer/cat21-transfer.helper.t
 ## RULE: Adopt ord's coin selection, do not invent one
 
 - `cat21-fee/ord-coin-select.ts` ports ord's `transaction_builder.rs`: `selectCardinalUtxo` (ord's `select_cardinal_utxo`, best-fit, verified against all six `select_cardinal_utxo_prefer_under` vectors), `estimateTaprootVbytes` / `estimateFeeSats`, `selectOrdParityFunding` (ord's `build_transaction` pipeline, verified against `build_transaction_with_custom_postage`).
-- Transfer and create-offer auto-pick the SMALLEST covering UTXO. `pickLargestFundingUtxoThatCovers` is an opt-in preserve-largest-balance strategy.
+- Transfer and create-bid auto-pick the SMALLEST covering UTXO. `pickLargestFundingUtxoThatCovers` is an opt-in preserve-largest-balance strategy.
 - Fee estimation in production stays `computePsbtVsize` (accurate per input type). ord's taproot-only model is for the byte-parity proofs, not a blanket change for non-taproot wallets.
 - Byte-parity proven against live ord except `nLockTime=21` and the change address: `e2e/regtest/transfer-ord-parity.spec.ts` (vs `ord wallet send --dry-run --postage <target>`, same inputs, sequences, output 0 and the exact change value) and `e2e/regtest/inscribe-ord-parity-roundtrip.spec.ts` (vs `ord wallet inscribe`, plain and metaprotocol, and stock ord blesses our inscription).
-- Not applicable: mint has no ord equivalent (`selectFunding` in `cat21-core/select-funding.ts` selects for content-safety, not value); offer create uses Core's `fundrawtransaction`, so it keeps a structural test.
+- Not applicable: mint has no ord equivalent (`selectFunding` in `cat21-core/select-funding.ts` selects for content-safety, not value); ord's offer create uses Core's `fundrawtransaction`, so it keeps a structural test.
 - Remaining: wire the multi-input `selectOrdParityFunding` for the rare case where no single UTXO covers.
 
 ## RULE: CAT-21 mint sequence is per-wallet
@@ -141,20 +141,20 @@ Code: `cat21-mint/cat21-mint.helper.ts`, `cat21-transfer/cat21-transfer.helper.t
 ## RULE: Never derive a payment address from an on-chain lookup
 
 - A seller's PAYMENT address is knowable only from their own wallet. Never from an ownership lookup, an ord `/output/*`, an electrs `/address/*/utxo`, or any chain source: those return the ORDINALS address.
-- Ask permalink: the seller's device reads `wallet.paymentAddress` and puts it in `payTo=`. The buyer's device parses `sellerPaymentAddress` via `parseBuyOfferQueryParams`; missing means an EMPTY field with a prompt, never an auto-fill.
+- Ask permalink: the seller's device reads `wallet.paymentAddress` and puts it in `payTo=`. The buyer's device parses `sellerPaymentAddress` via `parseBidQueryParams`; missing means an EMPTY field with a prompt, never an auto-fill.
 - Transfer recipients are user-supplied. Buyer receive address is `wallet.ordinalsAddress` (cats land at ordinals). Seller change is `wallet.paymentAddress`.
 - If you write `setSellerPaymentAddress(ord.address)` or `payTo: catOwner`, trace where the value came from. Brand the types (`OrdinalsAddress` vs `PaymentAddress`) and the compiler catches the miscast.
 
-Why: the offer's payment output lands at the wrong address, the seller's validator returns `payment-output-wrong-address`, the Sign button never enables, and the trade fails silently. Where the two addresses coincide it contaminates the seller's ordinal-safety accounting instead.
+Why: the bid's payment output lands at the wrong address, the seller's validator returns `payment-output-wrong-address`, the Sign button never enables, and the trade fails silently. Where the two addresses coincide it contaminates the seller's ordinal-safety accounting instead.
 Ref: `src/cat21-share/permalink.helper.ts` carries the correct flow.
 
-## RULE: Offers are public, share them anywhere
+## RULE: Bids and asks are public, share them anywhere
 
 - Bare base64 of the unsigned-by-buyer PSBT. Query param, fragment, textarea, QR, gist, IPFS: equivalent.
 - Consumers MAY add discovery aids. They MUST NOT design around a leak threat model, and MUST NOT frame a channel choice as "for privacy".
-- Sniping-proofness is structural: once the seller's signature lands, SIGHASH_ALL commits every byte (`buildCat21BuyOfferPsbt`). No partial-PSBT splicing.
+- Sniping-proofness is structural: once the seller's signature lands, SIGHASH_ALL commits every byte (`buildCat21BidPsbt`). No partial-PSBT splicing.
 
-Why: the offer encodes only what lands on-chain when it is accepted, and accepting it costs the taker their own UTXOs at the seller's price.
+Why: a bid encodes only what lands on-chain the moment it is accepted, and an ask only states a price that a buyer still has to fund with their own inputs.
 
 ## RULE: Ship every signer we have code for
 

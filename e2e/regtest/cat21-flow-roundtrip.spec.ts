@@ -3,9 +3,9 @@
  *
  *   1. Wallet A mints a fresh cat (the first cat in regtest, cat #0).
  *   2. A transfers the cat to wallet B.
- *   3. A constructs a buy-offer to buy the cat BACK from B; ord
- *      builds the SAME offer via `wallet offer create` for byte-compare.
- *   4. B accepts the offer (signs input 0, broadcast).
+ *   3. A constructs a bid to buy the cat BACK from B; ord
+ *      builds the SAME bid via `wallet offer create` for byte-compare.
+ *   4. B accepts the bid (signs input 0, broadcast).
  *
  * After every broadcast we ask cat21-ord — running with `--index-cat21`
  * against the same regtest bitcoind — who owns the cat. End state:
@@ -13,8 +13,8 @@
  *
  * The byte-compare step is the highest-signal part of this spec:
  * ord's `wallet offer create` is the reference implementation of the
- * ord-style buyer-initiated offer (cat21-ord/src/subcommand/wallet/
- * offer/create.rs). The SDK's `buildCat21BuyOfferPsbt` should agree
+ * ord-style buyer-initiated bid (cat21-ord/src/subcommand/wallet/
+ * offer/create.rs). The SDK's `buildCat21BidPsbt` should agree
  * with ord on every byte ord's create.rs:52-71 commits to — input 0
  * outpoint, sequence 0xfffffffd, output 0 = 546 to buyer, output 1
  * = priceSats + 546 to seller — modulo the ONE intentional diff:
@@ -34,9 +34,9 @@ import * as btc from '@scure/btc-signer';
 import { CAT21_POSTAGE_SATS } from '../../src/cat21-protocol/cat21-postage';
 import { CAT21_WALLET_INPUT_SEQUENCE } from '../../src/cat21-protocol/cat21-sequence';
 import {
-  buildCat21BuyOfferPsbt,
-  validateCat21BuyOfferPsbt,
-} from '../../src/cat21-offer/cat21-offer.helper';
+  buildCat21BidPsbt,
+  validateCat21BidPsbt,
+} from '../../src/cat21-bid/cat21-bid.helper';
 import { buildCat21MintPsbt } from '../../src/cat21-mint/cat21-mint.helper';
 import { buildCat21TransferPsbt } from '../../src/cat21-transfer/cat21-transfer.helper';
 import { Network, toScureNetwork } from '../../src/network';
@@ -49,7 +49,7 @@ import {
   getFundedAccount,
   getUtxos,
   mineBlocks,
-  ordCreateOffer,
+  ordCreateBid,
   ordCreateWallet,
   postTx,
   rpc,
@@ -76,7 +76,7 @@ function signP2WPKHInputAt(tx: btc.Transaction, index: number, privKey: Uint8Arr
   tx.signIdx(privKey, index, [btc.SigHash.ALL]);
 }
 
-describe('cat21 full ownership flow on regtest: mint → transfer → offer → accept', () => {
+describe('cat21 full ownership flow on regtest: mint → transfer → bid → accept', () => {
 
   const regtestNetwork = toScureNetwork(Network.Regtest);
 
@@ -97,8 +97,8 @@ describe('cat21 full ownership flow on regtest: mint → transfer → offer → 
 
   // The buyer-side ord wallet. In the protocol there are exactly two
   // roles, buyer and seller; this is the BUYER's wallet that calls
-  // `ord wallet offer create` to produce a reference offer PSBT for
-  // byte-compare against the SDK's `buildCat21BuyOfferPsbt`. NOT a
+  // `ord wallet offer create` to produce a reference bid PSBT for
+  // byte-compare against the SDK's `buildCat21BidPsbt`. NOT a
   // "third party" — it stands in for A's keys in the A-buys-from-B
   // direction of the multi-step flow.
   let ordWalletAddress: string;
@@ -111,7 +111,7 @@ describe('cat21 full ownership flow on regtest: mint → transfer → offer → 
   let transferTxid: string;
   let catUtxoAfterTransfer: { txid: string; vout: number };
   let aChangeUtxoAfterTransfer: ElectrsUtxo;
-  let sdkOfferPsbtBytes: Uint8Array;
+  let sdkBidPsbtBytes: Uint8Array;
 
   beforeAll(async () => {
     funded = getFundedAccount();
@@ -172,14 +172,14 @@ describe('cat21 full ownership flow on regtest: mint → transfer → offer → 
     );
 
     // Fund B with 1 BTC (B doesn't need much; it'll pay nothing on the
-    // accept-offer tx since the buyer's inputs cover everything).
+    // accept-bid tx since the buyer's inputs cover everything).
     rpc(
       '-named', '-rpcwallet=ordpool-e2e', 'send',
       `outputs=${JSON.stringify([{ [bAddress]: 1.0 }])}`,
       `options=${JSON.stringify({ inputs: [{ txid: bInput.txid, vout: bInput.vout }] })}`,
     );
 
-    // Fund the ord wallet with 1 BTC so it can build a reference offer.
+    // Fund the ord wallet with 1 BTC so it can build a reference bid.
     rpc(
       '-named', '-rpcwallet=ordpool-e2e', 'send',
       `outputs=${JSON.stringify([{ [ordWalletAddress]: 1.0 }])}`,
@@ -314,8 +314,8 @@ describe('cat21 full ownership flow on regtest: mint → transfer → offer → 
     expect(stillAtA.find(u => u.txid === transferTxid && u.vout === 0)).toBeUndefined();
   });
 
-  it('step 3: A builds a buy-offer to A; SDK PSBT is well-formed', () => {
-    const result = buildCat21BuyOfferPsbt({
+  it('step 3: A builds a bid to A; SDK PSBT is well-formed', () => {
+    const result = buildCat21BidPsbt({
       walletType: KnownOrdinalWalletType.cat21wallet,
       network: Network.Regtest,
       sellerInput: {
@@ -344,13 +344,13 @@ describe('cat21 full ownership flow on regtest: mint → transfer → offer → 
     // A signs their buyer-funding input (index 1) now, BEFORE handing the
     // PSBT to B. This is the buyer-initiated-PSBT contract: every byte
     // except input 0's seller signature is committed to before the seller
-    // sees it. SIGHASH_ALL means the seller can only sign the offer as
+    // sees it. SIGHASH_ALL means the seller can only sign the bid as
     // it stands — no after-the-fact rewrites.
     const txForSigning = btc.Transaction.fromPSBT(result.psbt);
     signP2WPKHInputAt(txForSigning, 1, aPriv);
-    sdkOfferPsbtBytes = txForSigning.toPSBT();
+    sdkBidPsbtBytes = txForSigning.toPSBT();
 
-    const tx = btc.Transaction.fromPSBT(sdkOfferPsbtBytes);
+    const tx = btc.Transaction.fromPSBT(sdkBidPsbtBytes);
     expect(tx.lockTime).toBe(21);
     expect(tx.inputsLength).toBe(2);
     expect(tx.getOutput(0).amount).toBe(BigInt(CAT21_POSTAGE_SATS));
@@ -378,7 +378,7 @@ describe('cat21 full ownership flow on regtest: mint → transfer → offer → 
     // its output. This step pins the same fields against ord's create.rs
     // source directly, so the SDK contract stays guarded even when the
     // docker ord stack isn't in the loop.
-    const sdkTx = btc.Transaction.fromPSBT(sdkOfferPsbtBytes);
+    const sdkTx = btc.Transaction.fromPSBT(sdkBidPsbtBytes);
 
     // version
     expect(sdkTx.version).toBe(2);
@@ -398,7 +398,7 @@ describe('cat21 full ownership flow on regtest: mint → transfer → offer → 
     expect(sdkTx.getOutput(1).amount).toBe(BigInt(PRICE_SATS + CAT21_POSTAGE_SATS));
 
     // The intentional, sole structural diff: lockTime.
-    // ord sets 0; SDK sets 21 so the offer-acceptance tx ALSO mints a
+    // ord sets 0; SDK sets 21 so the bid-acceptance tx ALSO mints a
     // fresh cat onto the same ordinal (the cherry on top — see the
     // wallet HARD RULE #1 "every cat-touching tx we build carries
     // nLockTime=21").
@@ -414,7 +414,7 @@ describe('cat21 full ownership flow on regtest: mint → transfer → offer → 
     //      `--index-cat21` mode and reverses the server's text-layer
     //      rename before serde, so `wallet.get_inscription(id)` can parse
     //      the cat server's `/inscription/<id>` JSON at all.
-    //   2. Offer-create input_weights (cat21-ord 86e4ac5d, upstream PR
+    //   2. Bid-create input_weights (cat21-ord 86e4ac5d, upstream PR
     //      ordinals/ord#4537): the seller's cat UTXO sits at B's address,
     //      which the buyer's Bitcoin Core wallet holds no descriptor for.
     //      Core v24+ rejects an unsolvable pre-selected input in
@@ -423,14 +423,14 @@ describe('cat21 full ownership flow on regtest: mint → transfer → offer → 
     //      "Not solvable pre-selected input COutPoint(<seller>, 0)"; with
     //      it, funding succeeds.
     //
-    // A green run here IS the proof that offer create works on real Core:
-    // ordCreateOffer throws on any non-zero exit, so a regressed fix
+    // A green run here IS the proof that bid create works on real Core:
+    // ordCreateBid throws on any non-zero exit, so a regressed fix
     // fails the test at the call below.
-    const ordOffer = ordCreateOffer(inscriptionId, PRICE_SATS, 1, ORD_WALLET);
-    expect(ordOffer.inscription).toBe(inscriptionId);
+    const ordBid = ordCreateBid(inscriptionId, PRICE_SATS, 1, ORD_WALLET);
+    expect(ordBid.inscription).toBe(inscriptionId);
 
-    const ordTx = btc.Transaction.fromPSBT(base64.decode(ordOffer.psbt));
-    const sdkTx = btc.Transaction.fromPSBT(sdkOfferPsbtBytes);
+    const ordTx = btc.Transaction.fromPSBT(base64.decode(ordBid.psbt));
+    const sdkTx = btc.Transaction.fromPSBT(sdkBidPsbtBytes);
 
     // version: both 2
     expect(ordTx.version).toBe(2);
@@ -473,7 +473,7 @@ describe('cat21 full ownership flow on regtest: mint → transfer → offer → 
     // buyer-change (when change > per-address-type dust). So the
     // expected count is 2 or 3 — anything else is a builder drift.
     // The SDK's optional change lives at output[2] (see
-    // `cat21-offer.helper.ts` line ~218); ord's optional change comes
+    // `cat21-bid.helper.ts` line ~218); ord's optional change comes
     // from `fundrawtransaction` in `wallet offer create`. The
     // byte-compare below pins the load-bearing indices 0 (cat) and
     // 1 (payment); this count check catches any 4th unexpected
@@ -506,11 +506,11 @@ describe('cat21 full ownership flow on regtest: mint → transfer → offer → 
     // spends the same seller UTXO as step 4's SDK settlement, and only
     // one of the two may confirm; allowed:true from bitcoind is the
     // consensus + standardness proof without consuming the UTXO.
-    const ordOffer = ordCreateOffer(inscriptionId, PRICE_SATS, 1, ORD_WALLET);
+    const ordBid = ordCreateBid(inscriptionId, PRICE_SATS, 1, ORD_WALLET);
 
     // 1. The SDK's seller-side validator accepts the stock-ord artifact.
-    const validation = validateCat21BuyOfferPsbt({
-      psbt: base64.decode(ordOffer.psbt),
+    const validation = validateCat21BidPsbt({
+      psbt: base64.decode(ordBid.psbt),
       expectedSellerUtxo: catUtxoAfterTransfer,
       floorPriceSats: PRICE_SATS,
       expectedSellerPaymentAddress: toPaymentAddress(bAddress),
@@ -524,7 +524,7 @@ describe('cat21 full ownership flow on regtest: mint → transfer → offer → 
     // 2. B (seller) signs the cat input. fundrawtransaction appends the
     // buyer's funding inputs in Core-chosen order, so locate the seller
     // input by outpoint, not by index.
-    const tx = btc.Transaction.fromPSBT(base64.decode(ordOffer.psbt));
+    const tx = btc.Transaction.fromPSBT(base64.decode(ordBid.psbt));
     // @scure parses prevout txids back into DISPLAY order (it reverses
     // the wire bytes on read), so compare against the display hex as-is.
     const sellerTxidBytes = hex.decode(catUtxoAfterTransfer.txid);
@@ -548,11 +548,11 @@ describe('cat21 full ownership flow on regtest: mint → transfer → offer → 
     expect(accept[0].allowed).toBe(true);
   });
 
-  it('step 4: B signs the buyer-built offer; cat returns to A', async () => {
+  it('step 4: B signs the buyer-built bid; cat returns to A', async () => {
     // Seller-side validation first — same gate that protects a real
     // wallet's signPsbt callback.
-    const validation = validateCat21BuyOfferPsbt({
-      psbt: sdkOfferPsbtBytes,
+    const validation = validateCat21BidPsbt({
+      psbt: sdkBidPsbtBytes,
       expectedSellerUtxo: catUtxoAfterTransfer,
       floorPriceSats: PRICE_SATS,
       expectedSellerPaymentAddress: toPaymentAddress(bAddress),
@@ -560,9 +560,9 @@ describe('cat21 full ownership flow on regtest: mint → transfer → offer → 
     });
     expect(validation.ok).toBe(true);
 
-    const tx = btc.Transaction.fromPSBT(sdkOfferPsbtBytes);
+    const tx = btc.Transaction.fromPSBT(sdkBidPsbtBytes);
     // A already signed input 1 in step 3. B (seller) signs input 0
-    // here (SIGHASH_ALL — committing to every byte of the offer).
+    // here (SIGHASH_ALL — committing to every byte of the bid).
     signP2WPKHInputAt(tx, 0, bPriv);
     tx.finalize();
 
@@ -586,7 +586,7 @@ describe('cat21 full ownership flow on regtest: mint → transfer → offer → 
     // The cat sat is the SAME ordinal across all three transactions —
     // ord's sat field on the inscription record is set when --index-sats
     // is on (which our compose passes). Pinned as a concrete number
-    // at the mint step; MUST still be that number here (offer-accept
+    // at the mint step; MUST still be that number here (bid-accept
     // returned the cat to A on the same sat that was minted originally).
     expect(inscription.sat).toBe(mintedCatSat);
   });

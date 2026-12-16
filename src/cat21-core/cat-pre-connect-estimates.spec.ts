@@ -1,13 +1,13 @@
 /**
  * @test-kind unit
- * Real:   estimateTransferBeforeConnect, estimateMakeOfferBeforeConnect, and
+ * Real:   estimateTransferBeforeConnect, estimateMakeBidBeforeConnect, and
  *         the connected flows they must agree with (simulateTransfer,
- *         simulateCreateOffer)
+ *         simulateCreateBid)
  * Faked:  the connected flows' UTXO and scan ports: one clean coin, the
  *         pre-connect wallet's own
- * Proves: before a wallet is connected, a transfer and a buy offer are quoted
+ * Proves: before a wallet is connected, a transfer and a bid are quoted
  *         at the fee the connected flow computes for the same wallet, and an
- *         offer's total adds the price and the seller's coin to it
+ *         bid's total adds the price and the seller's coin to it
  */
 import { describe, expect, it } from '@jest/globals';
 import * as btc from '@scure/btc-signer';
@@ -16,8 +16,8 @@ import { getDummyKeypair } from '../cat21-fee/dummy-keypair.js';
 import { preConnectWallet } from '../cat21-fee/pre-connect-funding.js';
 import { Network, toScureNetwork } from '../network.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
-import { estimateMakeOfferBeforeConnect, estimateTransferBeforeConnect } from './cat-pre-connect-estimates.js';
-import { simulateCreateOffer } from './create-offer.core.js';
+import { estimateMakeBidBeforeConnect, estimateTransferBeforeConnect } from './cat-pre-connect-estimates.js';
+import { simulateCreateBid } from './create-bid.core.js';
 import { ContentScanPort, UtxosPort } from './ports.js';
 import { simulateTransfer } from './transfer.core.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
@@ -63,13 +63,13 @@ describe('estimateTransferBeforeConnect', () => {
   });
 });
 
-describe('estimateMakeOfferBeforeConnect', () => {
+describe('estimateMakeBidBeforeConnect', () => {
   it.each([
     [10, 21_000, 546],
     [0.1, 21_000, 546],
     [2.7, 100_000, 9_000],
-  ])('at %p sat/vB, price %p, cat on %p sats: the connected offer\'s fee, plus price and cat', async (rate, priceSats, catValueSats) => {
-    const connected = await simulateCreateOffer({
+  ])('at %p sat/vB, price %p, cat on %p sats: the connected bid\'s fee, plus price and cat', async (rate, priceSats, catValueSats) => {
+    const connected = await simulateCreateBid({
       walletType: KnownOrdinalWalletType.unisat,
       network: Network.Mainnet,
       paymentPublicKey: wallet.paymentPublicKey,
@@ -85,10 +85,10 @@ describe('estimateMakeOfferBeforeConnect', () => {
       feeRatePerVbyte: rate,
     }, holdingThePreConnectCoin());
     if (connected.feeSats === null || connected.changeSats === null) {
-      throw new Error(`the connected offer did not build: ${connected.status}`);
+      throw new Error(`the connected bid did not build: ${connected.status}`);
     }
 
-    expect(estimateMakeOfferBeforeConnect({ feeRatePerVbyte: rate, network: Network.Mainnet, priceSats, catValueSats })).toEqual({
+    expect(estimateMakeBidBeforeConnect({ feeRatePerVbyte: rate, network: Network.Mainnet, priceSats, catValueSats })).toEqual({
       isEstimate: true,
       totalSats: wallet.fundingUtxo.value - connected.changeSats,
       networkFeeSats: connected.feeSats,
@@ -99,13 +99,13 @@ describe('estimateMakeOfferBeforeConnect', () => {
   });
 
   it('price 21 000 for a cat on 546 sats at 10 sat/vB: 21 000 + 546 + the fee', () => {
-    const estimate = estimateMakeOfferBeforeConnect({ feeRatePerVbyte: 10, network: Network.Mainnet, priceSats: 21_000, catValueSats: 546 });
+    const estimate = estimateMakeBidBeforeConnect({ feeRatePerVbyte: 10, network: Network.Mainnet, priceSats: 21_000, catValueSats: 546 });
     expect([estimate.totalSats - estimate.networkFeeSats, estimate.networkFeeSats, estimate.vsize]).toEqual([21_546, 2410, 241]);
   });
 
   it.each([[0, 'priceSats must be positive; got 0'], [-5, 'priceSats must be positive; got -5']])(
     'a price of %p is refused', (priceSats, message) => {
-      expect(() => estimateMakeOfferBeforeConnect({ feeRatePerVbyte: 10, network: Network.Mainnet, priceSats, catValueSats: 546 }))
+      expect(() => estimateMakeBidBeforeConnect({ feeRatePerVbyte: 10, network: Network.Mainnet, priceSats, catValueSats: 546 }))
         .toThrow(message);
     },
   );
@@ -114,7 +114,7 @@ describe('estimateMakeOfferBeforeConnect', () => {
 describe('cat pre-connect estimates through the main entry', () => {
   it('exports both', async () => {
     const main: Record<string, unknown> = await import('../index.js');
-    expect([main['estimateTransferBeforeConnect'], main['estimateMakeOfferBeforeConnect']])
-      .toEqual([estimateTransferBeforeConnect, estimateMakeOfferBeforeConnect]);
+    expect([main['estimateTransferBeforeConnect'], main['estimateMakeBidBeforeConnect']])
+      .toEqual([estimateTransferBeforeConnect, estimateMakeBidBeforeConnect]);
   });
 });

@@ -27,7 +27,7 @@ import {
 ```
 
 - `WalletCapability` — the operation: `Cat21Mint`, `Cat21Transfer`,
-  `Cat21OfferCreate`, `Cat21OfferAccept`, `Inscription`,
+  `Cat21BidCreate`, `Cat21BidAccept`, `Inscription`,
   `InscriptionParentChild`, `SignMessage`.
 - `WalletPlatform` — `Desktop` | `Mobile`.
 - `walletsSupporting(capability, { platform, minSupport })` — the wallets
@@ -61,7 +61,7 @@ injected wallet is present, so:
   detect tells you which are installed.
 - **Mobile, inside a wallet's in-app browser** → exactly one injected
   provider is present; show that wallet.
-- **Mobile, plain browser** → no injected wallet works. Offer deep-links
+- **Mobile, plain browser** → no injected wallet works. Bid deep-links
   that open cat21.space inside a wallet's in-app browser (Xverse:
   `https://connect.xverse.app/browser?url=<cat21.space-url>`; OKX and
   Binance have their own), plus the watch-only path.
@@ -76,8 +76,8 @@ is actually present.
 |---|---|
 | Mint a cat | `Cat21Mint` |
 | Send a cat | `Cat21Transfer` |
-| List a cat for sale | `Cat21OfferCreate` |
-| Buy a listed cat | `Cat21OfferAccept` |
+| Place a bid on a cat | `Cat21BidCreate` |
+| Sell a cat (accept a bid) | `Cat21BidAccept` |
 | Inscribe an artifact | `Inscription` |
 | Add to a collection (parent/child) | `InscriptionParentChild` |
 
@@ -103,7 +103,7 @@ show it:
   toSignInput`. Before offering collections on these wallets, check the
   connected address type; if it is not Taproot, block the action and tell
   the user to switch to Taproot (P2TR) in their wallet and reconnect.
-- **Alby + offers / collections**: both `Cat21OfferCreate` / `Cat21OfferAccept`
+- **Alby + bids / collections**: both `Cat21BidCreate` / `Cat21BidAccept`
   and `InscriptionParentChild` are `Unsupported` on Alby. Its WebBTC `signPsbt`
   signs every input with one Taproot key and has no per-input selection, so it
   cannot leave a counterparty's or the ephemeral commit input alone. In the

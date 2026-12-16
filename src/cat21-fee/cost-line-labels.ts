@@ -1,6 +1,6 @@
 /**
  * The words of the cost line, the one-line total above the ledger that a mint,
- * inscribe, transfer, offer or sale form shows: its lead, the toggle that opens
+ * inscribe, transfer, bid or sale form shows: its lead, the toggle that opens
  * the ledger, that toggle's accessible name, and the link and heading of the
  * coin list a person opens from the ledger to pick the funding coin.
  *
@@ -9,9 +9,9 @@
  * labels are `LEDGER_LABELS`.
  */
 export const COST_LINE_LABELS = {
-  /** The lead when the person spends: mint, inscribe, transfer, a buy offer, buying a listing. */
+  /** The lead when the person spends: mint, inscribe, transfer, a bid, buying an ask. */
   pay: 'You pay',
-  /** The lead when the person is paid: selling a cat, accepting an offer. */
+  /** The lead when the person is paid: selling a cat, accepting a bid. */
   receive: 'You receive',
   /** The toggle that opens the ledger under the line. */
   details: 'Details',
@@ -38,8 +38,8 @@ export const COST_LINE_LABELS = {
    * address types and coins make it exact.
    */
   estimateNote: 'Estimate for a typical coin. The exact price shows once your wallet is connected.',
-  /** The lead on accept-offer while the price is the offer's unchecked claim (`unverifiedPreview`). */
-  receiveClaimed: 'The offer pays',
+  /** The lead on accept-bid while the price is the bid's unchecked claim (`unverifiedPreview`). */
+  receiveClaimed: 'The bid pays',
   /** The note under a line led by `receiveClaimed`. */
-  claimedNote: 'What the offer says. It is checked against your cat once your wallet is connected.',
+  claimedNote: 'What the bid says. It is checked against your cat once your wallet is connected.',
 } as const;

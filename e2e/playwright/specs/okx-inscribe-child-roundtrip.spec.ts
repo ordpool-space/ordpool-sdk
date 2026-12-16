@@ -37,7 +37,7 @@ import { waitForOkxConnectApproval } from '../okx-connect-popup';
  * 1 stripped of the envelope tap-leaf, so a plain witnessUtxo) and signs ONLY
  * input 0 at the ordinals address via signPsbt; the SDK merges that signature
  * into the full PSBT. Same "sign my input, leave the foreign one" shape as the
- * offer flows, and it works on OKX v4.1.0: the [child] logs show both the
+ * bid flows, and it works on OKX v4.1.0: the [child] logs show both the
  * commit and reveal-parent signs completing and a valid child inscription
  * (ordpool-parser confirms the parent link).
  *

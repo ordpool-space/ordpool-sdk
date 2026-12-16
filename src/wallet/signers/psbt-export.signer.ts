@@ -11,7 +11,7 @@ import {
 } from '../wallet.service.types.js';
 import { operationNamedDefaults } from './operation-named-defaults.js';
 import { unsupportedSignMessage } from './unsupported-sign-message.js';
-import { decodePastedPsbt } from '../../cat21-offer/decode-pasted-psbt.js';
+import { decodePastedPsbt } from '../../cat21-bid/decode-pasted-psbt.js';
 
 /**
  * Watch-only signer. Covers any wallet that doesn't inject into the
@@ -90,10 +90,10 @@ const legacy = {
   },
 
   /**
-   * Buyer-side offer-create with a watch-only signer: hand the unsigned
+   * Buyer-side bid-create with a watch-only signer: hand the unsigned
    * PSBT to the user, get back a PSBT that carries buyer-side partial
    * signatures but NO finalization on input 0. Return those bytes; the
-   * orchestrator surfaces them as the offer artifact.
+   * orchestrator surfaces them as the bid artifact.
    */
   signPsbtOnly(input: SignPsbtOnlyInput): Observable<Uint8Array> {
     return promptForSignedBytes(input);

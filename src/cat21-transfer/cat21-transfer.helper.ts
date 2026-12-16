@@ -34,7 +34,7 @@ export interface BuildCat21TransferArgs {
    * chain, so a third-party accelerate UI that RBF-replaces this tx
    * only risks a missed bonus mint, not a cat loss — not worth
    * degrading fee-bump UX to prevent. Kept for API symmetry with the
-   * mint and offer builders.
+   * mint and bid builders.
    */
   walletType: KnownOrdinalWalletType;
   network: Network;

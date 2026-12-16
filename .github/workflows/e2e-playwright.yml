@@ -85,7 +85,7 @@ jobs:
         include:
           # `ext` is the actions/cache key that pins the published .crx
           # version (see playwright-bootstrap.sh). Only the cat21wallet
-          # shard also brings up cat21-ord — its transfer/offer/accept
+          # shard also brings up cat21-ord — its transfer/bid/accept
           # specs poll `/status` on it; every other wallet needs only
           # bitcoind + electrs. Gated by wallet name below (a boolean
           # matrix flag can coerce to the string "false", which is
@@ -206,7 +206,7 @@ jobs:
 
       # cat21-ord source — `docker compose --profile cat21-ord up`
       # below builds the ord image from this checkout. Only the ord
-      # shard (cat21wallet) needs it; its transfer/offer/accept specs
+      # shard (cat21wallet) needs it; its transfer/bid/accept specs
       # poll `/status` on ord.
       #
       # Same PARENT-directory symlink dance as ordpool-electrs above.

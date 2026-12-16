@@ -60,7 +60,7 @@ and removes the subscription-order footguns.
   templates. Wires the four ports to `Cat21Service` + per-wallet signers.
 - **cat21-wallet (React):** `Cat21RpcService` keeps its wallet-only concerns —
   intent invariants, the mode-resolver (autonomous-signing security boundary),
-  agent-policy gate, popup/silent signers, NMH bridge, Bazaar `postBid`,
+  agent-policy gate, popup/silent signers, NMH bridge, Orderbook `postBid`,
   `recordSpend` — and delegates the sequencing to `core.execute`. Its
   content-unaware `pickFundingUtxo` becomes `UtxosPort.spendableUtxos` + the
   core's content-checked selection.

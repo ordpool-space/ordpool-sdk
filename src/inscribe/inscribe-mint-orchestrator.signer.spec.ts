@@ -247,8 +247,8 @@ describe('InscribeMintOrchestrator — a single inscription too heavy to relay',
 
   it('a 349,000-byte body alone is priced and offered', async () => {
     const { s } = await settle(withBody());
-    expect({ userMessage: s.userMessage, simulations: s.simulations.length, offered: s.resolvedFundingUtxo !== null })
-      .toEqual({ userMessage: null, simulations: 1, offered: true });
+    expect({ userMessage: s.userMessage, simulations: s.simulations.length, bid: s.resolvedFundingUtxo !== null })
+      .toEqual({ userMessage: null, simulations: 1, bid: true });
     // The verdict and the preview carry the same measured weight, under the limit.
     const weight = s.revealWeight?.revealWeight ?? 0;
     expect({ verdict: s.revealWeight, preview: s.simulations[0].preview?.revealWeight })

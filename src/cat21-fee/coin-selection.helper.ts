@@ -4,7 +4,7 @@
  * value" WITHOUT the content-safety layer — e.g. a high-volume autonomous
  * bot that has already vetted its own UTXO set.
  *
- * The action orchestrators (mint / transfer / offer / inscribe) do NOT call
+ * The action orchestrators (mint / transfer / bid / inscribe) do NOT call
  * these directly. They select through `FundingRecommendationService` +
  * `recommendFunding`, which force-scans the covering coins for content and
  * auto-picks the best-fit CONTENT-CLEAN coin via ord's `selectCardinalUtxo`

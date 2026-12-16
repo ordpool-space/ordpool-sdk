@@ -2,7 +2,7 @@
  * Bitcoin Core's default minimum relay fee rate, in sat/vByte.
  *
  * A transaction paying below this rate is rejected by a default-configured
- * node's mempool, so it is the floor a fee picker should offer / a fee
+ * node's mempool, so it is the floor a fee picker should bid / a fee
  * estimate should clamp to.
  *
  * Source: Bitcoin Core `DEFAULT_MIN_RELAY_TX_FEE` in `src/policy/policy.h`,

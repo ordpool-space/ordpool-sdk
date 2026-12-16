@@ -68,8 +68,8 @@ exports.waitForOrdSync = waitForOrdSync;
 exports.getOrdInscription = getOrdInscription;
 exports.waitForCatAtAddress = waitForCatAtAddress;
 exports.ordCli = ordCli;
-exports.ordCreateOffer = ordCreateOffer;
-exports.ordAcceptOffer = ordAcceptOffer;
+exports.ordCreateBid = ordCreateBid;
+exports.ordAcceptBid = ordAcceptBid;
 exports.ordWalletSend = ordWalletSend;
 exports.waitForOrdWalletCardinal = waitForOrdWalletCardinal;
 exports.ordCliErrorSays = ordCliErrorSays;
@@ -337,7 +337,7 @@ async function getTxHex(txid) {
  *
  * ord hands a tx's input sats to its outputs in output order, so whatever sits
  * on the input's first sats stays in the change: a coinbase's block-first sat,
- * or an asset an earlier spec sent back to a wallet address (transfer and offer
+ * or an asset an earlier spec sent back to a wallet address (transfer and bid
  * specs do). `sendtoaddress` places the change at random and can hand those
  * sats to the payment.
  */
@@ -461,8 +461,8 @@ async function getTx(txid) {
 // Used by the multi-step `cat21-flow-roundtrip` spec for two things:
 //   1. Verifying the cat's current address after each step (the spec
 //      asks ord which address owns inscription <minting_tx>i0).
-//   2. Producing ord's reference buy-offer PSBT for byte-comparison
-//      against the SDK's `buildCat21BuyOfferPsbt` output.
+//   2. Producing ord's reference bid PSBT for byte-comparison
+//      against the SDK's `buildCat21BidPsbt` output.
 //
 // ord serves HTML by default; every query here sends
 // `Accept: application/json` to get structured output. ord recognises
@@ -590,19 +590,19 @@ function ordCli(...args) {
 function ordWalletCli(walletName, ...subcommandArgs) {
     return ordCli('wallet', '--no-sync', '--name', walletName, '--server-url', IN_CONTAINER_ORD_URL, ...subcommandArgs);
 }
-function ordCreateOffer(inscriptionId, amountSats, feeRateSatPerVb, wallet) {
+function ordCreateBid(inscriptionId, amountSats, feeRateSatPerVb, wallet) {
     const stdout = ordWalletCli(wallet, 'offer', 'create', '--inscription', inscriptionId, '--amount', `${amountSats}sat`, '--fee-rate', String(feeRateSatPerVb));
     return JSON.parse(stdout);
 }
 /**
- * The seller side of a buy-offer: `ord wallet offer accept`. ord runs every
+ * The seller side of a bid: `ord wallet offer accept`. ord runs every
  * check it runs before signing (no input specifies a sighash type, exactly one
  * input owned by the wallet carrying `inscriptionId`, buyer inputs finalised,
  * the wallet's balance change equals `amountSats`). `dry-run` stops there and
  * prints the txid it would broadcast; `broadcast` signs the seller input and
  * sends the transaction through the node. A refusal throws with ord's stderr.
  */
-function ordAcceptOffer(inscriptionId, amountSats, psbtBase64, wallet, mode) {
+function ordAcceptBid(inscriptionId, amountSats, psbtBase64, wallet, mode) {
     const stdout = ordWalletCli(wallet, 'offer', 'accept', '--inscription', inscriptionId, '--amount', `${amountSats}sat`, '--psbt', psbtBase64, ...(mode === 'dry-run' ? ['--dry-run'] : []));
     return JSON.parse(stdout);
 }
@@ -1586,18 +1586,18 @@ function makeWatchOnlyTestAccount(options = {}) {
  * Mint a real `nLockTime=21` cat to an address the CALLER chooses, and wait
  * until cat21-ord has indexed it there.
  *
- * For driving an offer page end to end. The point of choosing the owner is
+ * For driving a bid page end to end. The point of choosing the owner is
  * that a seller's ORDINALS address `O` must be DISTINCT from the payment
  * address `P` a seller types in, so a spec can assert the page pays `P` and
- * never `O`. That is the 2026-07-18 regression: `make-offer` took
+ * never `O`. That is the 2026-07-18 regression: `make-bid` took
  * `resolvedSellerAddress` from an ord lookup, which returns the ordinals
  * address, and piped it in as the payment address, so every URL-driven accept
  * broke silently. A fixture that lets O and P coincide cannot catch it.
  *
  * `valueSats` defaults to 546, the mint postage. **Pass something else too.**
- * Offer and transfer PRESERVE the cat UTXO's value rather than normalising it,
+ * Bid and transfer PRESERVE the cat UTXO's value rather than normalising it,
  * so a 546-only test proves nothing about size handling, which is exactly how
- * an offer builder that hardcoded 546 stayed green until it was run at 9000.
+ * a bid builder that hardcoded 546 stayed green until it was run at 9000.
  */
 async function seedListedCat(options) {
     const valueSats = options.valueSats ?? 546;

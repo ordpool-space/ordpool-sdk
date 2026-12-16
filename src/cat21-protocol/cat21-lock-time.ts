@@ -7,8 +7,8 @@
  *
  * Used by the mint builder (creates a cat from nothing), the
  * transfer builder (carries the existing cat AND mints a fresh one
- * on the same ordinal — the cherry on top), and the buy-offer
- * builder (offer-acceptance tx is also a mint by the same rule).
+ * on the same ordinal — the cherry on top), and the bid
+ * builder (bid-acceptance tx is also a mint by the same rule).
  *
  * The number `21` is data, not a time-lock. See SDK CLAUDE.md
  * HARD RULE "CAT-21 mints — RBF policy (per-wallet)" for the full

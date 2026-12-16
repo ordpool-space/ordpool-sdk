@@ -1,7 +1,7 @@
 /**
  * Inscription ids as ord reads, compares and lists them
  * (`InscriptionId`, `src/inscriptions/inscription_id.rs`). Shared by the
- * offer rule (`offerAcceptRefusal`) and the listing message, so a bundle
+ * bid rule (`bidAcceptRefusal`) and the ask message, so a bundle
  * names its ids in the same spelling and order the rule reports them.
  */
 

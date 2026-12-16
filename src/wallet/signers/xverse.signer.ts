@@ -13,15 +13,15 @@ import {
   SignMessageArgs,
   SignMessageResult,
   SignMultiInputAndBroadcastInput,
-  SignOfferAcceptArgs,
-  SignOfferCreatePsbtArgs,
+  SignBidAcceptArgs,
+  SignBidCreatePsbtArgs,
   SignPsbtOnlyInput,
   SignPaddedSatCommitArgs,
   SignTransferArgs,
   WalletSigner,
   paddedSatCommitSigningPositions,
 } from '../wallet.service.types.js';
-import { childRevealParentIndexes, mergeParentSigAndBroadcast, prepareOfferAcceptWalletFacing } from './child-reveal-finalize.helper.js';
+import { childRevealParentIndexes, mergeParentSigAndBroadcast, prepareBidAcceptWalletFacing } from './child-reveal-finalize.helper.js';
 import { operationNamedDefaults } from './operation-named-defaults.js';
 import { signingTargetsToInputsToSign } from './signing-targets.helper.js';
 import { wrapSignMessage } from './wrap-sign-message.js';
@@ -109,7 +109,7 @@ const legacy = {
   },
 
   signPsbtOnly(input: SignPsbtOnlyInput): Observable<Uint8Array> {
-    return signXverseMultiInput(input, 'Sign CAT-21 buy offer (no broadcast)');
+    return signXverseMultiInput(input, 'Sign CAT-21 bid (no broadcast)');
   },
 };
 
@@ -215,10 +215,10 @@ export const xverseSigner: WalletSigner = {
   },
 
   /**
-   * Transfer, offer-accept, offer-create all route onto modern `signPsbt`
+   * Transfer, bid-accept, bid-create all route onto modern `signPsbt`
    * for the same reason as child-reveal: Xverse's legacy `signTransaction`
    * stalls on a multi-input PSBT (and hard-hangs when an input is foreign,
-   * as both offer PSBTs carry — the seller's unsigned cat input on create,
+   * as both bid PSBTs carry — the seller's unsigned cat input on create,
    * the buyer's pre-signed funding input on accept). Bare `request(
    * 'signPsbt', { signInputs })` signs only the listed indexes and leaves
    * the rest untouched — the marketplace pattern. `signInputs` addresses
@@ -250,21 +250,21 @@ export const xverseSigner: WalletSigner = {
     );
   },
 
-  signOfferAccept: (input: SignOfferAcceptArgs): Observable<{ txId: string }> => {
+  signBidAccept: (input: SignBidAcceptArgs): Observable<{ txId: string }> => {
     // Xverse's modern signPsbt hangs on a PSBT whose input 1 is already
     // buyer-signed, and refuses a Taproot input 0 that carries no
     // tapInternalKey. Reshape to the proven child-reveal form — input 0
     // gains its tapInternalKey, input 1 is stripped to its witnessUtxo —
     // sign ONLY input 0, then merge that sig onto the full buyer-signed PSBT
     // so both inputs finalize.
-    const bare = prepareOfferAcceptWalletFacing(input.psbtBytes, xOnlyBytes(input.ordinalsPublicKey));
+    const bare = prepareBidAcceptWalletFacing(input.psbtBytes, xOnlyBytes(input.ordinalsPublicKey));
     return callXverseSignPsbtModern(bare, { [input.ordinalsAddress]: [0] }).pipe(
       switchMap((signedBare) =>
         mergeParentSigAndBroadcast(signedBare, input.psbtBytes, input.broadcast)),
     );
   },
 
-  signOfferCreatePsbt: (input: SignOfferCreatePsbtArgs): Observable<Uint8Array> => {
+  signBidCreatePsbt: (input: SignBidCreatePsbtArgs): Observable<Uint8Array> => {
     // Xverse (buyer) signs ONLY its funding inputs 1..N; input 0 (the
     // seller's cat) stays unsigned for the seller to sign later. Return the
     // partial PSBT bytes; no broadcast on this path.

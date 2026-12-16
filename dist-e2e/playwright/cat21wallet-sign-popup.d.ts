@@ -19,7 +19,7 @@ interface ApproveCat21WalletSignPopupArgs {
      * Optional content gate. When provided, the helper asserts that the
      * popup URL contains `sign-psbt` and one `signAtIndex=<n>` param
      * per listed index; the `psbt-signer-card` testid must be visible
-     * before the confirm click. Used by the offer + transfer specs to
+     * before the confirm click. Used by the bid + transfer specs to
      * pin WHICH inputs the wallet is about to sign; mint + inscribe
      * (single signing input, no externally-driven index) omit it.
      *

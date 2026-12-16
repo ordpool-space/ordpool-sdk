@@ -1,7 +1,7 @@
 /**
  * Address-format detection and Bitcoin dust-floor helpers.
  *
- * Used across the CAT-21 pipeline (mint, transfer, offer) AND by
+ * Used across the CAT-21 pipeline (mint, transfer, bid) AND by
  * cat21.space's per-address-type dust math in `createTransaction`.
  * Lives in `cat21-script/` because every consumer that constructs
  * scure scripts also needs to detect the address shape it's working
@@ -82,9 +82,9 @@ function witnessV0DustFloor(address: string): number {
  * per-address-type minimum (`getMinimumUtxoSize`), falling back to 546 (the
  * conservative cross-type floor) when the address prefix isn't recognised.
  *
- * This is the EXACT rule the transfer / offer / inscribe builders apply to
+ * This is the EXACT rule the transfer / bid / inscribe builders apply to
  * decide whether to emit change or absorb it into the fee (see
- * `cat21-transfer.helper.ts`, `cat21-offer.helper.ts`,
+ * `cat21-transfer.helper.ts`, `cat21-bid.helper.ts`,
  * `inscription.service.helper.ts`). Coin-selection's change-headroom preferred
  * target must use the SAME floor as the builder, or it either wrongly excludes
  * a coin whose change WOULD be emitted (falling back to a dust-cliff coin that

@@ -2,7 +2,7 @@ import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 
 /**
  * RBF-signalling sequence. Used on every input that comes from a
- * `cat21wallet` signer AND on ALL cat inputs for transfer + offer
+ * `cat21wallet` signer AND on ALL cat inputs for transfer + bid
  * flows regardless of wallet — see the scope note below.
  *
  * Our own accelerate code path is required to preserve `lockTime=21`
@@ -20,7 +20,7 @@ export const CAT21_WALLET_INPUT_SEQUENCE = 0xfffffffd;
  * fee-bump flow would build a replacement without `lockTime=21`,
  * burning the not-yet-confirmed mint.
  *
- * Transfers, offers, and any other post-mint cat-flow do NOT use
+ * Transfers, bids, and any other post-mint cat-flow do NOT use
  * this value — the cat is already on chain, so the worst
  * third-party-RBF outcome is a missed bonus mint, not a cat loss.
  */
@@ -41,7 +41,7 @@ export const CAT21_OTHER_WALLET_MINT_INPUT_SEQUENCE = 0xfffffffe;
 export const INSCRIBE_COMMIT_INPUT_SEQUENCE = 0xfffffffe;
 
 /**
- * MINT-ONLY sequence resolver — do NOT call from transfer / offer /
+ * MINT-ONLY sequence resolver — do NOT call from transfer / bid /
  * any other cat-flow builder. Every cat-flow builder except mint
  * uses `CAT21_WALLET_INPUT_SEQUENCE` (RBF-on) unconditionally.
  *
@@ -58,7 +58,7 @@ export const INSCRIBE_COMMIT_INPUT_SEQUENCE = 0xfffffffe;
  * The SDK's CAT-21 RBF-policy HARD RULE is enforced at exactly ONE
  * place: this function. Renaming it away from the generic
  * `resolveCat21InputSequence` is deliberate — the old name was a
- * footgun; transfer + offer got wired to it and the RBF-off leak
+ * footgun; transfer + bid got wired to it and the RBF-off leak
  * only surfaced in the 2026-07-25 code review (finding #8).
  */
 export function resolveCat21MintInputSequence(walletType: KnownOrdinalWalletType): number {

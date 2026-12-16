@@ -1,6 +1,6 @@
 /**
  * @test-kind unit
- * Real:   executeMint, executeTransfer, createOffer, executeInscribe, selectFunding, recommendFunding,
+ * Real:   executeMint, executeTransfer, createBid, executeInscribe, selectFunding, recommendFunding,
  *         describeFundingPick, the PSBT builders, FundingSelectionChangedError
  * Faked:  UtxosPort, ContentScanPort, SignPort, BroadcastPort, answering in the ports' own declared types
  *         (`CoreFundingUtxo`, `UtxoClassification`); the inscribe transport is recordingInscribeTransport
@@ -18,7 +18,7 @@ import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { ContentScanPort, CoreFundingUtxo, UtxoAssetDetail, UtxoClassification } from '../cat21-core/ports.js';
 import { executeMint } from '../cat21-core/mint.core.js';
 import { executeTransfer } from '../cat21-core/transfer.core.js';
-import { createOffer } from '../cat21-core/create-offer.core.js';
+import { createBid } from '../cat21-core/create-bid.core.js';
 import { executeInscribe } from '../cat21-core/inscribe.core.js';
 import { DroppedSelection, FundingPinContent } from '../cat21-core/select-funding.js';
 import { recordingInscribeTransport } from '../testing/inscribe-transport.js';
@@ -107,8 +107,8 @@ const FLOWS: Flow[] = [
     ),
   },
   {
-    name: 'createOffer',
-    run: (pin, rec) => createOffer(
+    name: 'createBid',
+    run: (pin, rec) => createBid(
       {
         walletType: KnownOrdinalWalletType.cat21wallet,
         network: Network.Mainnet,
@@ -127,7 +127,7 @@ const FLOWS: Flow[] = [
         catUtxoContent: oneCatUtxoPort,
         utxos,
         scan,
-        signOffer: { signBuyerInputs: async (psbt) => { rec.signed.push('sign'); return psbt; } },
+        signBid: { signBuyerInputs: async (psbt) => { rec.signed.push('sign'); return psbt; } },
       },
       { assetSpend: 'after-notice' },
     ),

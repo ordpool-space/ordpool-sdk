@@ -46,7 +46,7 @@ import { launchWalletContext } from '../launch-wallet-context';
  * makes against its mainnet bc1p account verifies against the equivalent
  * regtest scriptPubKey. Because the harness passes the signer's
  * `ordinalsAddress` / `paymentAddress` through verbatim (no per-op
- * mainnet shim for transfer/offer/accept), the spec hands Wizz its
+ * mainnet shim for transfer/bid/accept), the spec hands Wizz its
  * MAINNET bc1p address so its active-account match succeeds; the PSBT
  * itself still carries the bcrt1p bytes.
  *

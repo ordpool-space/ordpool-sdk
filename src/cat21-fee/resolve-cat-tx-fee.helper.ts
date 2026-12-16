@@ -1,5 +1,5 @@
 /**
- * Guess-free fee resolution for a cat-touching tx (mint / transfer / offer).
+ * Guess-free fee resolution for a cat-touching tx (mint / transfer / bid).
  *
  * The miner fee is `vsize x feeRate`, but the vsize depends on the fee: a
  * change output is present only while the leftover clears the dust floor, and a
@@ -19,7 +19,7 @@
  *      ceiling.
  *
  * `feeBudgetSats` is the sats spendable on fee = inputs total - the fixed
- * outputs (cat postage + tip, plus price + preserved value for offers). The
+ * outputs (cat postage + tip, plus price + preserved value for bids). The
  * `simulate` callback MUST accept any fee in `[0, feeBudgetSats]` without
  * throwing (the builder only rejects a fee exceeding the budget). Returns the
  * pass-2 simulation (whose `finalFeeSats` is the realised fee, sub-dust absorb

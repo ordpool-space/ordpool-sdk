@@ -28,7 +28,7 @@
  *          (CON-14), the regtest address shim (NET-06), the toSignInputs row
  *          of the single funding input (PSBT-08, PSBT-09), one popup or a
  *          chain per index (PSBT-02), the network string (NET-04), the
- *          offer-accept signing scope (PSBT-14) and Wizz signing through
+ *          bid-accept signing scope (PSBT-14) and Wizz signing through
  *          window.atom (CON-20)
  */
 import { afterEach, describe, expect, it } from '@jest/globals';
@@ -337,10 +337,10 @@ describe('NET-04: the Leather network string per wallet and app network', () => 
 });
 
 /**
- * A buyer-built offer PSBT: input 0 the seller's cat on its P2TR ordinals
+ * A buyer-built bid PSBT: input 0 the seller's cat on its P2TR ordinals
  * address, input 1 the buyer's P2WPKH funding coin, output 0 the cat.
  */
-function offerPsbt(): Uint8Array {
+function bidPsbt(): Uint8Array {
   const tx = new btc.Transaction({ lockTime: 21 });
   tx.addInput({ txid: '11'.repeat(32), index: 0, sequence: 0xfffffffd, witnessUtxo: { script: btc.p2tr(PUBKEY.slice(1), undefined, MAINNET).script, amount: 546n } });
   tx.addInput({ txid: '22'.repeat(32), index: 1, sequence: 0xfffffffd, witnessUtxo: { script: btc.p2wpkh(PUBKEY, MAINNET).script, amount: 20_000n } });
@@ -348,9 +348,9 @@ function offerPsbt(): Uint8Array {
   return tx.toPSBT(0);
 }
 
-describe('PSBT-14: offer accept, the seller signs input 0 only', () => {
-  const sign = (signer: WalletSigner) => settle(signer.signOfferAccept({
-    psbtBytes: offerPsbt(),
+describe('PSBT-14: bid accept, the seller signs input 0 only', () => {
+  const sign = (signer: WalletSigner) => settle(signer.signBidAccept({
+    psbtBytes: bidPsbt(),
     ordinalsAddress: P2TR_MAIN,
     ordinalsPublicKey: XONLY,
     network: Network.Mainnet,

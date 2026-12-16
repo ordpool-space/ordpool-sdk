@@ -5,9 +5,9 @@ import { Network } from '../network.js';
 
 import { validateCat21Operation } from './cat21-operation-gate.js';
 import type {
-  Cat21AcceptOfferIntent,
-  Cat21BuyIntent,
-  Cat21CreateOfferIntent,
+  Cat21AcceptBidIntent,
+  Cat21PlaceBidIntent,
+  Cat21CreateAskIntent,
   Cat21MintIntent,
   Cat21Operation,
   Cat21OperationGateConfig,
@@ -33,7 +33,7 @@ function mintIntent(over: Partial<Cat21MintIntent> = {}): Cat21MintIntent {
 function transferIntent(over: Partial<Cat21TransferIntent> = {}): Cat21TransferIntent {
   return { catId: VALID_CAT_ID, recipient: MAINNET_ADDR, feeRate: 5, ...over };
 }
-function createOfferIntent(over: Partial<Cat21CreateOfferIntent> = {}): Cat21CreateOfferIntent {
+function createAskIntent(over: Partial<Cat21CreateAskIntent> = {}): Cat21CreateAskIntent {
   return {
     catId: VALID_CAT_ID,
     priceSats: 21_000,
@@ -42,7 +42,7 @@ function createOfferIntent(over: Partial<Cat21CreateOfferIntent> = {}): Cat21Cre
     ...over,
   };
 }
-function buyIntent(over: Partial<Cat21BuyIntent> = {}): Cat21BuyIntent {
+function buyIntent(over: Partial<Cat21PlaceBidIntent> = {}): Cat21PlaceBidIntent {
   return {
     catId: VALID_CAT_ID,
     bidSats: 21_000,
@@ -52,12 +52,12 @@ function buyIntent(over: Partial<Cat21BuyIntent> = {}): Cat21BuyIntent {
     ...over,
   };
 }
-function acceptOfferIntent(over: Partial<Cat21AcceptOfferIntent> = {}): Cat21AcceptOfferIntent {
+function acceptBidIntent(over: Partial<Cat21AcceptBidIntent> = {}): Cat21AcceptBidIntent {
   return {
     // PSBT magic bytes + a one-byte padding, hex-encoded. The gate's
     // structural check accepts as soon as the magic matches; the
-    // SDK's `validateCat21BuyOfferPsbt` does the deeper parse later.
-    offerPsbt: '70736274ff00',
+    // SDK's `validateCat21BidPsbt` does the deeper parse later.
+    bidPsbt: '70736274ff00',
     expectedCatId: VALID_CAT_ID,
     expectedInscriptionIds: [VALID_CAT_ID],
     expectedPriceSats: 21_000,
@@ -415,33 +415,33 @@ describe('validateCat21Operation — transfer', () => {
 
 /* ──────────────────────────  Buy  ────────────────────────── */
 
-describe('validateCat21Operation — buy', () => {
-  it('accepts a valid buy and returns sellerPaymentScript + catTxid + catIndex', () => {
+describe('validateCat21Operation — place_bid', () => {
+  it('accepts a valid place_bid and returns sellerPaymentScript + catTxid + catIndex', () => {
     const result = validateCat21Operation({
       config: mainnetConfig,
-      operation: { kind: 'buy', intent: buyIntent() },
+      operation: { kind: 'place_bid', intent: buyIntent() },
     });
     if (!result.ok) throw new Error(`expected ok, got ${result.reason}`);
-    expect(result.resources.kind).toBe('buy');
-    if (result.resources.kind !== 'buy') throw new Error('narrowing');
+    expect(result.resources.kind).toBe('place_bid');
+    if (result.resources.kind !== 'place_bid') throw new Error('narrowing');
     expect(result.resources.catIndex).toBe(0);
     expect(result.resources.sellerPaymentScript.length).toBeGreaterThan(0);
   });
 
-  it('accepts a valid buy on a high-vout cat', () => {
+  it('accepts a valid place_bid on a high-vout cat', () => {
     const result = validateCat21Operation({
       config: mainnetConfig,
-      operation: { kind: 'buy', intent: buyIntent({ catId: VALID_CAT_ID_HI_VOUT, expectedInscriptionIds: [VALID_CAT_ID_HI_VOUT] }) },
+      operation: { kind: 'place_bid', intent: buyIntent({ catId: VALID_CAT_ID_HI_VOUT, expectedInscriptionIds: [VALID_CAT_ID_HI_VOUT] }) },
     });
     if (!result.ok) throw new Error(`expected ok, got ${result.reason}`);
-    if (result.resources.kind !== 'buy') throw new Error('narrowing');
+    if (result.resources.kind !== 'place_bid') throw new Error('narrowing');
     expect(result.resources.catIndex).toBe(42);
   });
 
   it('rejects a malformed catId', () => {
     const result = validateCat21Operation({
       config: mainnetConfig,
-      operation: { kind: 'buy', intent: buyIntent({ catId: 'not-a-cat' }) },
+      operation: { kind: 'place_bid', intent: buyIntent({ catId: 'not-a-cat' }) },
     });
     expect(result).toMatchObject({ ok: false, reason: 'cat-id-malformed' });
   });
@@ -449,7 +449,7 @@ describe('validateCat21Operation — buy', () => {
   it('rejects zero bidSats', () => {
     const result = validateCat21Operation({
       config: mainnetConfig,
-      operation: { kind: 'buy', intent: buyIntent({ bidSats: 0 }) },
+      operation: { kind: 'place_bid', intent: buyIntent({ bidSats: 0 }) },
     });
     expect(result).toMatchObject({ ok: false, reason: 'price-not-positive' });
   });
@@ -457,7 +457,7 @@ describe('validateCat21Operation — buy', () => {
   it('rejects a non-positive feeRate', () => {
     const result = validateCat21Operation({
       config: mainnetConfig,
-      operation: { kind: 'buy', intent: buyIntent({ feeRate: 0 }) },
+      operation: { kind: 'place_bid', intent: buyIntent({ feeRate: 0 }) },
     });
     expect(result).toMatchObject({ ok: false, reason: 'fee-rate-not-positive' });
   });
@@ -465,36 +465,36 @@ describe('validateCat21Operation — buy', () => {
   it('rejects a sellerPaymentAddress on the wrong network', () => {
     const result = validateCat21Operation({
       config: mainnetConfig,
-      operation: { kind: 'buy', intent: buyIntent({ sellerPaymentAddress: TESTNET_ADDR }) },
+      operation: { kind: 'place_bid', intent: buyIntent({ sellerPaymentAddress: TESTNET_ADDR }) },
     });
     expect(result).toMatchObject({ ok: false });
   });
 
-  it('rejects buy when allowedOperations excludes it', () => {
+  it('rejects place_bid when allowedOperations excludes it', () => {
     const result = validateCat21Operation({
       config: { network: Network.Mainnet, allowedOperations: ['mint'] },
-      operation: { kind: 'buy', intent: buyIntent() },
+      operation: { kind: 'place_bid', intent: buyIntent() },
     });
     expect(result).toMatchObject({ ok: false, reason: 'operation-kind-not-allowed' });
   });
 });
 
-/* ──────────────────────────  Create-offer  ────────────────────────── */
+/* ──────────────────────────  Create-ask  ────────────────────────── */
 
-describe('validateCat21Operation — create_offer', () => {
-  it('accepts a valid create-offer and returns paymentScript + catTxid + catIndex', () => {
+describe('validateCat21Operation — create_ask', () => {
+  it('accepts a valid create-ask and returns paymentScript + catTxid + catIndex', () => {
     const result = validateCat21Operation({
       config: mainnetConfig,
-      operation: { kind: 'create_offer', intent: createOfferIntent() },
+      operation: { kind: 'create_ask', intent: createAskIntent() },
     });
     if (!result.ok) throw new Error(`expected ok, got ${result.reason}`);
-    expect(result.resources.kind).toBe('create_offer');
+    expect(result.resources.kind).toBe('create_ask');
   });
 
   it.each([NaN, Infinity, -Infinity])('rejects non-finite priceSats %s', (val: number) => {
     const result = validateCat21Operation({
       config: mainnetConfig,
-      operation: { kind: 'create_offer', intent: createOfferIntent({ priceSats: val }) },
+      operation: { kind: 'create_ask', intent: createAskIntent({ priceSats: val }) },
     });
     expect(result).toMatchObject({ ok: false, reason: 'price-not-finite-number' });
   });
@@ -502,7 +502,7 @@ describe('validateCat21Operation — create_offer', () => {
   it('rejects non-integer priceSats', () => {
     const result = validateCat21Operation({
       config: mainnetConfig,
-      operation: { kind: 'create_offer', intent: createOfferIntent({ priceSats: 100.5 }) },
+      operation: { kind: 'create_ask', intent: createAskIntent({ priceSats: 100.5 }) },
     });
     expect(result).toMatchObject({ ok: false, reason: 'price-not-integer' });
   });
@@ -510,7 +510,7 @@ describe('validateCat21Operation — create_offer', () => {
   it('rejects zero priceSats', () => {
     const result = validateCat21Operation({
       config: mainnetConfig,
-      operation: { kind: 'create_offer', intent: createOfferIntent({ priceSats: 0 }) },
+      operation: { kind: 'create_ask', intent: createAskIntent({ priceSats: 0 }) },
     });
     expect(result).toMatchObject({ ok: false, reason: 'price-not-positive' });
   });
@@ -522,16 +522,16 @@ describe('validateCat21Operation — create_offer', () => {
     // required (asserted by the zero-price test above).
     const result = validateCat21Operation({
       config: mainnetConfig,
-      operation: { kind: 'create_offer', intent: createOfferIntent({ priceSats: 1 }) },
+      operation: { kind: 'create_ask', intent: createAskIntent({ priceSats: 1 }) },
     });
     if (!result.ok) throw new Error(`expected ok, got ${result.reason}`);
-    expect(result.resources.kind).toBe('create_offer');
+    expect(result.resources.kind).toBe('create_ask');
   });
 
   it('rejects priceSats above maxPriceSats', () => {
     const result = validateCat21Operation({
       config: { ...mainnetConfig, maxPriceSats: 100_000 },
-      operation: { kind: 'create_offer', intent: createOfferIntent({ priceSats: 100_001 }) },
+      operation: { kind: 'create_ask', intent: createAskIntent({ priceSats: 100_001 }) },
     });
     expect(result).toMatchObject({ ok: false, reason: 'price-above-cap' });
   });
@@ -540,8 +540,8 @@ describe('validateCat21Operation — create_offer', () => {
     const result = validateCat21Operation({
       config: mainnetConfig,
       operation: {
-        kind: 'create_offer',
-        intent: createOfferIntent({ paymentAddress: 'oops' }),
+        kind: 'create_ask',
+        intent: createAskIntent({ paymentAddress: 'oops' }),
       },
     });
     expect(result).toMatchObject({
@@ -554,8 +554,8 @@ describe('validateCat21Operation — create_offer', () => {
     const result = validateCat21Operation({
       config: mainnetConfig,
       operation: {
-        kind: 'create_offer',
-        intent: createOfferIntent({ paymentAddress: TESTNET_ADDR }),
+        kind: 'create_ask',
+        intent: createAskIntent({ paymentAddress: TESTNET_ADDR }),
       },
     });
     expect(result).toMatchObject({ ok: false, reason: 'payment-address-wrong-network' });
@@ -564,24 +564,24 @@ describe('validateCat21Operation — create_offer', () => {
   it('rejects paymentAddress absent from allowedCounterparties', () => {
     const result = validateCat21Operation({
       config: { ...mainnetConfig, allowedCounterparties: [MAINNET_TAPROOT] },
-      operation: { kind: 'create_offer', intent: createOfferIntent() },
+      operation: { kind: 'create_ask', intent: createAskIntent() },
     });
     expect(result).toMatchObject({ ok: false, reason: 'payment-address-not-allowed' });
   });
 });
 
-/* ──────────────────────────  Accept-offer  ────────────────────────── */
+/* ──────────────────────────  Accept-bid  ────────────────────────── */
 
-describe('validateCat21Operation — accept_offer', () => {
-  it('accepts a valid accept-offer and returns offerPsbtBytes + catTxid + catIndex', () => {
+describe('validateCat21Operation — accept_bid', () => {
+  it('accepts a valid accept-bid and returns bidPsbtBytes + catTxid + catIndex', () => {
     const result = validateCat21Operation({
       config: mainnetConfig,
-      operation: { kind: 'accept_offer', intent: acceptOfferIntent() },
+      operation: { kind: 'accept_bid', intent: acceptBidIntent() },
     });
     if (!result.ok) throw new Error(`expected ok, got ${result.reason}`);
-    expect(result.resources.kind).toBe('accept_offer');
-    if (result.resources.kind === 'accept_offer') {
-      expect(result.resources.offerPsbtBytes.length).toBeGreaterThan(0);
+    expect(result.resources.kind).toBe('accept_bid');
+    if (result.resources.kind === 'accept_bid') {
+      expect(result.resources.bidPsbtBytes.length).toBeGreaterThan(0);
     }
   });
 
@@ -591,8 +591,8 @@ describe('validateCat21Operation — accept_offer', () => {
     const result = validateCat21Operation({
       config: mainnetConfig,
       operation: {
-        kind: 'accept_offer',
-        intent: acceptOfferIntent({ offerPsbt: '70736274ff0102030405' }),
+        kind: 'accept_bid',
+        intent: acceptBidIntent({ bidPsbt: '70736274ff0102030405' }),
       },
     });
     expect(result.ok).toBe(true);
@@ -601,79 +601,79 @@ describe('validateCat21Operation — accept_offer', () => {
   it('rejects bytes that successfully hex-decode but do not start with the PSBT magic', () => {
     const result = validateCat21Operation({
       config: mainnetConfig,
-      operation: { kind: 'accept_offer', intent: acceptOfferIntent({ offerPsbt: 'deadbeef' }) },
+      operation: { kind: 'accept_bid', intent: acceptBidIntent({ bidPsbt: 'deadbeef' }) },
     });
-    expect(result).toMatchObject({ ok: false, reason: 'offer-psbt-missing-magic-bytes' });
+    expect(result).toMatchObject({ ok: false, reason: 'bid-psbt-missing-magic-bytes' });
   });
 
   it('rejects PSBT bytes that decode but do not start with the magic 0x70 0x73 0x62 0x74 0xff', () => {
     // base64('AAAA') = [0x00, 0x00, 0x00] — decodes but no magic.
     const result = validateCat21Operation({
       config: mainnetConfig,
-      operation: { kind: 'accept_offer', intent: acceptOfferIntent({ offerPsbt: 'AAAA' }) },
+      operation: { kind: 'accept_bid', intent: acceptBidIntent({ bidPsbt: 'AAAA' }) },
     });
-    expect(result).toMatchObject({ ok: false, reason: 'offer-psbt-missing-magic-bytes' });
+    expect(result).toMatchObject({ ok: false, reason: 'bid-psbt-missing-magic-bytes' });
   });
 
   it('accepts PSBT bytes that start with the magic (700a000000 hex = magic+padding)', () => {
     const result = validateCat21Operation({
       config: mainnetConfig,
       operation: {
-        kind: 'accept_offer',
-        intent: acceptOfferIntent({ offerPsbt: '70736274ff00' }),
+        kind: 'accept_bid',
+        intent: acceptBidIntent({ bidPsbt: '70736274ff00' }),
       },
     });
     expect(result.ok).toBe(true);
   });
 
-  it('rejects raw string longer than 2 × maxOfferPsbtBytes (early DoS short-circuit)', () => {
+  it('rejects raw string longer than 2 × maxBidPsbtBytes (early DoS short-circuit)', () => {
     const huge = 'A'.repeat(2 * 1024 + 1);
     const result = validateCat21Operation({
-      config: { ...mainnetConfig, maxOfferPsbtBytes: 1024 },
-      operation: { kind: 'accept_offer', intent: acceptOfferIntent({ offerPsbt: huge }) },
+      config: { ...mainnetConfig, maxBidPsbtBytes: 1024 },
+      operation: { kind: 'accept_bid', intent: acceptBidIntent({ bidPsbt: huge }) },
     });
-    expect(result).toMatchObject({ ok: false, reason: 'offer-psbt-too-large' });
+    expect(result).toMatchObject({ ok: false, reason: 'bid-psbt-too-large' });
   });
 
-  it('rejects decoded PSBT longer than maxOfferPsbtBytes (post-decode check)', () => {
+  it('rejects decoded PSBT longer than maxBidPsbtBytes (post-decode check)', () => {
     // 18 bytes hex = 9 decoded bytes; cap 5 trips post-decode but the
     // string length is still under 2×5=10 chars so the early
     // short-circuit does NOT fire.
     const result = validateCat21Operation({
-      config: { ...mainnetConfig, maxOfferPsbtBytes: 5 },
+      config: { ...mainnetConfig, maxBidPsbtBytes: 5 },
       operation: {
-        kind: 'accept_offer',
-        intent: acceptOfferIntent({ offerPsbt: '70736274ff00000000000000ff0000' }),
+        kind: 'accept_bid',
+        intent: acceptBidIntent({ bidPsbt: '70736274ff00000000000000ff0000' }),
       },
     });
-    expect(result).toMatchObject({ ok: false, reason: 'offer-psbt-too-large' });
+    expect(result).toMatchObject({ ok: false, reason: 'bid-psbt-too-large' });
   });
 
-  it('rejects garbage offerPsbt as offer-psbt-malformed', () => {
+  it('rejects garbage bidPsbt as bid-psbt-malformed', () => {
     const result = validateCat21Operation({
       config: mainnetConfig,
       operation: {
-        kind: 'accept_offer',
-        intent: acceptOfferIntent({ offerPsbt: '???not-base64-or-hex???' }),
+        kind: 'accept_bid',
+        intent: acceptBidIntent({ bidPsbt: '???not-base64-or-hex???' }),
       },
     });
-    expect(result).toMatchObject({ ok: false, reason: 'offer-psbt-malformed' });
+    expect(result).toMatchObject({ ok: false, reason: 'bid-psbt-malformed' });
   });
 
-  it('rejects empty offerPsbt', () => {
+  it('rejects empty bidPsbt', () => {
     const result = validateCat21Operation({
       config: mainnetConfig,
-      operation: { kind: 'accept_offer', intent: acceptOfferIntent({ offerPsbt: '' }) },
+      operation: { kind: 'accept_bid', intent: acceptBidIntent({ bidPsbt: '' }) },
     });
-    expect(result).toMatchObject({ ok: false, reason: 'offer-psbt-malformed' });
+    expect(result).toMatchObject({ ok: false, reason: 'bid-psbt-malformed' });
   });
 
   it('rejects malformed expectedCatId', () => {
     const result = validateCat21Operation({
       config: mainnetConfig,
       operation: {
-        kind: 'accept_offer',
-        intent: acceptOfferIntent({ expectedCatId: 'not-a-cat-id' }),
+        kind: 'accept_bid',
+        intent: acceptBidIntent({ expectedCatId: 'not-a-cat-id' }),
       },
     });
     expect(result).toMatchObject({ ok: false, reason: 'expected-cat-id-malformed' });
@@ -683,8 +683,8 @@ describe('validateCat21Operation — accept_offer', () => {
     const result = validateCat21Operation({
       config: mainnetConfig,
       operation: {
-        kind: 'accept_offer',
-        intent: acceptOfferIntent({ expectedPriceSats: NaN }),
+        kind: 'accept_bid',
+        intent: acceptBidIntent({ expectedPriceSats: NaN }),
       },
     });
     expect(result).toMatchObject({ ok: false, reason: 'expected-price-not-finite-number' });
@@ -694,8 +694,8 @@ describe('validateCat21Operation — accept_offer', () => {
     const result = validateCat21Operation({
       config: mainnetConfig,
       operation: {
-        kind: 'accept_offer',
-        intent: acceptOfferIntent({ expectedPriceSats: 21.5 }),
+        kind: 'accept_bid',
+        intent: acceptBidIntent({ expectedPriceSats: 21.5 }),
       },
     });
     expect(result).toMatchObject({ ok: false, reason: 'expected-price-not-integer' });
@@ -705,8 +705,8 @@ describe('validateCat21Operation — accept_offer', () => {
     const result = validateCat21Operation({
       config: mainnetConfig,
       operation: {
-        kind: 'accept_offer',
-        intent: acceptOfferIntent({ expectedPriceSats: 0 }),
+        kind: 'accept_bid',
+        intent: acceptBidIntent({ expectedPriceSats: 0 }),
       },
     });
     expect(result).toMatchObject({ ok: false, reason: 'expected-price-not-positive' });
@@ -723,8 +723,8 @@ describe('validateCat21Operation — accept_offer', () => {
     const result = validateCat21Operation({
       config: mainnetConfig,
       operation: {
-        kind: 'accept_offer',
-        intent: acceptOfferIntent({
+        kind: 'accept_bid',
+        intent: acceptBidIntent({
           expectedSellerUtxo: badUtxo as { txid: string; vout: number },
         }),
       },
@@ -756,30 +756,30 @@ describe('validateCat21Operation — allowedOperations capability gate', () => {
     });
   });
 
-  it('rejects a create_offer when allowedOperations is ["mint", "transfer"]', () => {
+  it('rejects a create_ask when allowedOperations is ["mint", "transfer"]', () => {
     const result = validateCat21Operation({
       config: { ...mainnetConfig, allowedOperations: ['mint', 'transfer'] },
-      operation: { kind: 'create_offer', intent: createOfferIntent() },
+      operation: { kind: 'create_ask', intent: createAskIntent() },
     });
     expect(result).toMatchObject({
       ok: false,
       reason: 'operation-kind-not-allowed',
-      detail: 'create_offer',
+      detail: 'create_ask',
     });
   });
 
-  it('rejects an accept_offer when allowedOperations omits it', () => {
+  it('rejects an accept_bid when allowedOperations omits it', () => {
     const result = validateCat21Operation({
       config: {
         ...mainnetConfig,
-        allowedOperations: ['mint', 'transfer', 'create_offer'],
+        allowedOperations: ['mint', 'transfer', 'create_ask'],
       },
-      operation: { kind: 'accept_offer', intent: acceptOfferIntent() },
+      operation: { kind: 'accept_bid', intent: acceptBidIntent() },
     });
     expect(result).toMatchObject({
       ok: false,
       reason: 'operation-kind-not-allowed',
-      detail: 'accept_offer',
+      detail: 'accept_bid',
     });
   });
 
@@ -870,12 +870,12 @@ describe('validateCat21Operation — address equivalence (BIP173 case-insensitiv
     expect(result.ok).toBe(true);
   });
 
-  it('allowedCounterparties matches case-insensitively (create_offer)', () => {
+  it('allowedCounterparties matches case-insensitively (create_ask)', () => {
     const result = validateCat21Operation({
       config: { ...mainnetConfig, allowedCounterparties: [MAINNET_ADDR_UPPERCASE] },
       operation: {
-        kind: 'create_offer',
-        intent: createOfferIntent({ paymentAddress: MAINNET_ADDR }),
+        kind: 'create_ask',
+        intent: createAskIntent({ paymentAddress: MAINNET_ADDR }),
       },
     });
     expect(result.ok).toBe(true);
@@ -909,17 +909,17 @@ describe('validateCat21Operation — address equivalence (BIP173 case-insensitiv
   });
 });
 
-describe('validateCat21Operation: expectedInscriptionIds (ord\'s --inscription list) on create_offer, accept_offer and buy', () => {
+describe('validateCat21Operation: expectedInscriptionIds (ord\'s --inscription list) on create_ask, accept_bid and place_bid', () => {
   const BONUS_CAT = 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210i0';
   // ord's order: the txid bytes in internal order, the displayed hex read from the end.
   const ENDS_LOW = 'ff' + '00'.repeat(31) + 'i0';
-  const operationWith = (kind: 'create_offer' | 'accept_offer' | 'buy', expectedInscriptionIds: unknown): Cat21Operation => {
+  const operationWith = (kind: 'create_ask' | 'accept_bid' | 'place_bid', expectedInscriptionIds: unknown): Cat21Operation => {
     const names = { expectedInscriptionIds: expectedInscriptionIds as string[] };
-    if (kind === 'create_offer') return { kind, intent: createOfferIntent(names) };
-    if (kind === 'accept_offer') return { kind, intent: acceptOfferIntent(names) };
+    if (kind === 'create_ask') return { kind, intent: createAskIntent(names) };
+    if (kind === 'accept_bid') return { kind, intent: acceptBidIntent(names) };
     return { kind, intent: buyIntent(names) };
   };
-  const KINDS = ['create_offer', 'accept_offer', 'buy'] as const;
+  const KINDS = ['create_ask', 'accept_bid', 'place_bid'] as const;
 
   it.each(KINDS)('%s: the cat and its bonus cat pass, handed back in ord\'s spelling and order', (kind) => {
     const result = validateCat21Operation({ config: mainnetConfig, operation: operationWith(kind, [BONUS_CAT, VALID_CAT_ID.toUpperCase().replace('I0', 'i0'), ENDS_LOW]) });

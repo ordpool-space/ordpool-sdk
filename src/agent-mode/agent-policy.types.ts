@@ -39,7 +39,7 @@ export interface AgentPolicy {
    *
    * Use case: a wallet provisions an agent identity for a specific
    * job — "mint only" (`['cat21_mint']`) or "trade-only, no minting"
-   * (`['cat21_create_offer', 'cat21_accept_offer']`).
+   * (`['cat21_create_ask', 'cat21_accept_bid']`).
    *
    * When unset or empty array → all four kinds accepted (default
    * permissive). The capability check fires BEFORE per-operation
@@ -51,25 +51,25 @@ export interface AgentPolicy {
 
 /**
  * The four CAT-21 RPC method names — matches the wallet's typed RPC
- * surface (`cat21_mint`, `cat21_transfer`, `cat21_create_offer`,
- * `cat21_accept_offer`) verbatim so the mapping between agent-policy
+ * surface (`cat21_mint`, `cat21_transfer`, `cat21_create_ask`,
+ * `cat21_accept_bid`) verbatim so the mapping between agent-policy
  * `kind` and wallet RPC method is the identity function. No
  * translation layer = no place for the mapping to drift.
  *
  * The literal names also document themselves: a reader of the SDK
- * sees `'cat21_accept_offer'` and knows exactly which wallet RPC
+ * sees `'cat21_accept_bid'` and knows exactly which wallet RPC
  * method the policy is gating, without having to chase an alias.
  */
 export type AgentActionKind =
   | 'cat21_mint'
   | 'cat21_transfer'
-  | 'cat21_create_offer'
-  | 'cat21_accept_offer'
-  | 'cat21_buy';
+  | 'cat21_create_ask'
+  | 'cat21_accept_bid'
+  | 'cat21_place_bid';
 
 export interface AgentActionContext {
   kind: AgentActionKind;
-  /** Sats the agent commits on this action (mint fee+postage, or buy price). */
+  /** Sats the agent commits on this action (mint fee+postage, or bid amount). */
   spendSats: number;
   /** sat/vB the agent intends to pay. */
   feeRateSatPerVbyte: number;
@@ -78,11 +78,11 @@ export interface AgentActionContext {
    * allowlist checks each one.
    *   - `cat21_mint`: the recipient of the fresh cat (its postage), plus the
    *     tip address when the mint carries a tip.
-   *   - `cat21_create_offer`: the buyer we'd accept BTC from (we are the
+   *   - `cat21_create_ask`: the buyer we'd accept BTC from (we are the
    *     seller; this is where the BTC payment lands).
-   *   - `cat21_accept_offer`: the buyer whose PSBT we're signing.
+   *   - `cat21_accept_bid`: the buyer whose PSBT we're signing.
    *   - `cat21_transfer`: the recipient of the cat.
-   *   - `cat21_buy`: the seller being paid.
+   *   - `cat21_place_bid`: the seller being paid.
    * An address listed in `ownAddresses` is not a counterparty and passes.
    * Empty with an allowlist configured fails closed: every action pays at
    * least one party, so an empty list is a malformed intent.
@@ -97,10 +97,10 @@ export interface AgentActionContext {
    */
   ownAddresses: string[];
   /**
-   * For `cat21_accept_offer`: the price we'd receive when the buyer's
+   * For `cat21_accept_bid`: the price we'd receive when the buyer's
    * PSBT confirms.
-   * For `cat21_create_offer`: the listed asking price (what we'd
-   * receive if the listing fills).
+   * For `cat21_create_ask`: the listed asking price (what we'd
+   * receive if the ask fills).
    * Both flows are gated against `floorPriceSatsPerCat` by the same
    * policy branch — set this on both, omit on `cat21_mint` and
    * `cat21_transfer` (which have no price semantic).

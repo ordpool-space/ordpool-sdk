@@ -76,7 +76,7 @@ const built = fs.existsSync(path.join(DIST, 'cat21-validation/index.js'));
     }).toEqual({ coinCardView: 'function', fundingNoticeView: 'function', formatSatAmount: 'function', peers: [], walletFiles: [] });
   });
 
-  it('cat-utxo-content loads through require with no package at all, and carries the coin read and the offer rule', () => {
+  it('cat-utxo-content loads through require with no package at all, and carries the coin read and the bid rule', () => {
     const CJS = path.resolve(__dirname, '../../dist-cjs');
     const entry = path.join(CJS, 'cat-utxo-content/index.js');
     const before = new Set(Object.keys(require.cache));
@@ -85,17 +85,17 @@ const built = fs.existsSync(path.join(DIST, 'cat21-validation/index.js'));
     const loaded = Object.keys(require.cache).filter((k) => !before.has(k));
     expect({
       inspectCatUtxoViaOrd: typeof m['inspectCatUtxoViaOrd'],
-      offerAcceptRefusal: typeof m['offerAcceptRefusal'],
+      bidAcceptRefusal: typeof m['bidAcceptRefusal'],
       compareInscriptionIds: typeof m['compareInscriptionIds'],
       bidCatBundle: typeof m['bidCatBundle'],
       packages: loaded.filter((k) => /[\\/]node_modules[\\/]/.test(k)),
-    }).toEqual({ inspectCatUtxoViaOrd: 'function', offerAcceptRefusal: 'function', compareInscriptionIds: 'function', bidCatBundle: 'function', packages: [] });
+    }).toEqual({ inspectCatUtxoViaOrd: 'function', bidAcceptRefusal: 'function', compareInscriptionIds: 'function', bidCatBundle: 'function', packages: [] });
   });
 
   it('cat21-validation exposes what a seller backend needs', async () => {
     const m = await import(path.join(DIST, 'cat21-validation/index.js'));
     expect({
-      validator: typeof m.validateCat21BuyOfferPsbt,
+      validator: typeof m.validateCat21BidPsbt,
       bip322: typeof m.verifyBip322Signature,
       ceiling: typeof m.MAX_ASK_SATS,
     }).toEqual({ validator: 'function', bip322: 'function', ceiling: 'number' });

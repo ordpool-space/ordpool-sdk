@@ -6,7 +6,7 @@ import { Cat21MintFundingInput } from './cat21-mint.helper.js';
 /**
  * Layer-2 input adapter for the CAT-21 mint pipeline. Thin,
  * positional-args wrapper over the shared `prepareCat21Input`; the
- * mint / transfer / offer / inscribe adapters all delegate to that one
+ * mint / transfer / bid / inscribe adapters all delegate to that one
  * body so the wire-format logic (taproot / P2SH / legacy dispatch)
  * lives in a single place.
  */

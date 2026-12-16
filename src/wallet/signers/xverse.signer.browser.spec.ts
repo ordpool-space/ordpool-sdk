@@ -272,16 +272,16 @@ describe('xverseSigner.signPaddedSatCommit', () => {
   });
 });
 
-describe('xverseSigner.signOfferCreatePsbt', () => {
+describe('xverseSigner.signBidCreatePsbt', () => {
   const requestMock = request as unknown as jest.Mock;
 
   beforeEach(() => { requestMock.mockReset(); });
 
-  it('routes offer-create onto modern signPsbt (not legacy signTransaction): buyer signs ONLY funding inputs 1..N at the payment address (input 0 = seller cat untouched), returns partial-sig bytes, no broadcast', async () => {
+  it('routes bid-create onto modern signPsbt (not legacy signTransaction): buyer signs ONLY funding inputs 1..N at the payment address (input 0 = seller cat untouched), returns partial-sig bytes, no broadcast', async () => {
     requestMock.mockResolvedValue({ status: 'success', result: { psbt: 'c2lnbmVk' } } as never); // base64("signed")
     const bytes = new Uint8Array([0x70, 0x73, 0x62, 0x74, 0xff, 0x20]);
 
-    const signed = await firstValueFrom(xverseSigner.signOfferCreatePsbt({
+    const signed = await firstValueFrom(xverseSigner.signBidCreatePsbt({
       psbtBytes: bytes,
       paymentAddress: 'bcrt1qpay',
       fundingInputCount: 1,

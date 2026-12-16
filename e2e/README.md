@@ -141,7 +141,7 @@ before every `up` and waits until users `mempool` and `cat21` log in over TCP.
 
 ## The content-scan ord wiring (read this before bumping a consumer)
 
-Mint, inscribe, transfer and offer force-scan every covering funding candidate
+Mint, inscribe, transfer and bid force-scan every covering funding candidate
 for content, regardless of size, before auto-picking it
 (`FundingRecommendationService` / `selectFunding` / the `ContentScanPort`). The
 scan reads two ord `/output/<outpoint>` answers:

@@ -11,7 +11,7 @@ import { concatBytes } from '@noble/hashes/utils';
  * with a reason code the caller can log / surface.
  *
  * The reasons intentionally match the shape used by
- * `verifyListingSignature` so backend rejection error codes stay
+ * `verifyAskSignature` so backend rejection error codes stay
  * uniform across every BIP-322 verification path.
  */
 export type VerifyBip322SignatureResult =
@@ -63,7 +63,7 @@ export function verifyBip322Signature(args: {
   const { address, message, signatureBase64 } = args;
 
   // Decode the address to its scriptPubKey. The HRP (`bc`/`tb`/`bcrt`)
-  // implies the network; regtest is accepted so the Bazaar backend can
+  // implies the network; regtest is accepted so the Orderbook backend can
   // verify BIP-322 sessions from a regtest wallet in the E2E suite.
   let scriptPubKey: Uint8Array;
   let xOnlyPubkey: Uint8Array;
@@ -155,12 +155,12 @@ export function verifyBip322Signature(args: {
   return { ok: false, reason: 'signature-does-not-verify' };
 }
 
-// ---------- Internals (shared with verifyListingSignature) ---------------
+// ---------- Internals (shared with verifyAskSignature) ---------------
 
 // regtest (bcrt) shares mainnet's script encoding; only the bech32 HRP
 // differs. @scure/btc-signer ships mainnet (`bc`) and testnet (`tb`) but no
 // regtest constant, so we supply the descriptor. Needed so a verifier (the
-// Bazaar backend) can accept BIP-322 sessions from a regtest wallet in the
+// Orderbook backend) can accept BIP-322 sessions from a regtest wallet in the
 // E2E chain-truth suite. Inert for mainnet callers — a `bc1p…` address never
 // reaches this entry.
 const REGTEST_NETWORK = { bech32: 'bcrt', pubKeyHash: 0x6f, scriptHash: 0xc4, wif: 0xef };

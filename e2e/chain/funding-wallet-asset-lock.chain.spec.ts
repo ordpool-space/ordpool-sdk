@@ -11,7 +11,7 @@
  * LOAD-BEARING: without the lock, a later spec's `sendtoaddress` can pick
  * such a coin and hand the cat to its recipient as payment. An ord wallet
  * funded that way locks the coin as non-cardinal and answers "Insufficient
- * funds" (offer-ord-parity-sizes, E2E regtest run 49518739990).
+ * funds" (bid-ord-parity-sizes, E2E regtest run 49518739990).
  */
 import { describe, expect, it } from '@jest/globals';
 

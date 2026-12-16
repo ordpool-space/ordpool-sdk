@@ -1,7 +1,7 @@
 /**
  * @test-kind unit
- * Real:   executeMint, executeTransfer, createOffer, executeInscribe, the four orchestrators (mint, transfer,
- *         create-offer, inscribe), selectFunding, recommendFunding, the PSBT builders, FundingBlockedError
+ * Real:   executeMint, executeTransfer, createBid, executeInscribe, the four orchestrators (mint, transfer,
+ *         create-bid, inscribe), selectFunding, recommendFunding, the PSBT builders, FundingBlockedError
  * Faked:  UtxosPort, ContentScanPort, SignPort, BroadcastPort and the orchestrators' getUtxos / scan / broadcast deps,
  *         answering in the ports' own declared types (`CoreFundingUtxo`, `TxnOutput`, `UtxoClassification`, a rejected
  *         classify for a failed scan); the inscribe transport is recordingInscribeTransport (ordpool-sdk/testing)
@@ -19,11 +19,11 @@ import { TxnOutput } from '../cat21-mint/cat21.service.types.js';
 import { ContentScanPort, CoreFundingUtxo, UtxoAssetDetail, UtxoClassification } from '../cat21-core/ports.js';
 import { executeMint } from '../cat21-core/mint.core.js';
 import { executeTransfer } from '../cat21-core/transfer.core.js';
-import { createOffer } from '../cat21-core/create-offer.core.js';
+import { createBid } from '../cat21-core/create-bid.core.js';
 import { executeInscribe } from '../cat21-core/inscribe.core.js';
 import { Cat21MintOrchestrator, MintSnapshot } from '../cat21-mint/cat21-mint-orchestrator.js';
 import { Cat21TransferOrchestrator, TransferSnapshot } from '../cat21-transfer/cat21-transfer-orchestrator.js';
-import { Cat21CreateOfferOrchestrator, CreateOfferSnapshot } from '../cat21-offer/cat21-create-offer-orchestrator.js';
+import { Cat21CreateBidOrchestrator, CreateBidSnapshot } from '../cat21-bid/cat21-create-bid-orchestrator.js';
 import { InscribeMintOrchestrator, InscribeSnapshot } from '../inscribe/inscribe-mint-orchestrator.js';
 import { recordingInscribeTransport } from '../testing/inscribe-transport.js';
 import { WalletAddressTopology } from './funding-safety.js';
@@ -232,10 +232,10 @@ describe.each(SCENARIOS)('core flows throw FundingBlockedError, cause $cause', (
     expect({ signed, broadcast }).toEqual({ signed: [], broadcast: [] });
   });
 
-  it('createOffer: typed error, no buyer input signed', async () => {
+  it('createBid: typed error, no buyer input signed', async () => {
     const signed: number[][] = [];
     await expectBlocked(
-      createOffer(
+      createBid(
         {
           walletType: KnownOrdinalWalletType.cat21wallet,
           network: Network.Mainnet,
@@ -253,7 +253,7 @@ describe.each(SCENARIOS)('core flows throw FundingBlockedError, cause $cause', (
           catUtxoContent: oneCatUtxoPort,
           utxos,
           scan: s.scan,
-          signOffer: { signBuyerInputs: async (_psbt, indexes) => { signed.push(indexes); return new Uint8Array([1]); } },
+          signBid: { signBuyerInputs: async (_psbt, indexes) => { signed.push(indexes); return new Uint8Array([1]); } },
         },
         { assetSpend: 'after-notice' },
       ),
@@ -360,8 +360,8 @@ describe.each(SCENARIOS)('orchestrators throw FundingBlockedError, cause $cause'
     expect({ broadcast, state: o.getSnapshot().state }).toEqual({ broadcast: [], state: 'ready' });
   });
 
-  it('Cat21CreateOfferOrchestrator.createOffer: typed error, no bid', async () => {
-    const o = new Cat21CreateOfferOrchestrator({ catUtxoContent: oneCatUtxoPort,
+  it('Cat21CreateBidOrchestrator.createBid: typed error, no bid', async () => {
+    const o = new Cat21CreateBidOrchestrator({ catUtxoContent: oneCatUtxoPort,
       getUtxos: txnPool,
       scan: s.scan,
       network: Network.Mainnet,
@@ -378,8 +378,8 @@ describe.each(SCENARIOS)('orchestrators throw FundingBlockedError, cause $cause'
     o.setSellerPaymentAddress(SELLER_PAYMENT_ADDR);
     o.setPriceSats(21_000);
     o.setFeeRate(10);
-    await settled<CreateOfferSnapshot>(o, (x) => x.fundingRecommendation.status === 'expert-required');
-    await expectBlocked(o.createOffer(), s);
+    await settled<CreateBidSnapshot>(o, (x) => x.fundingRecommendation.status === 'expert-required');
+    await expectBlocked(o.createBid(), s);
     expect({ bid: o.getSnapshot().bid, state: o.getSnapshot().state }).toEqual({ bid: null, state: 'ready' });
   });
 

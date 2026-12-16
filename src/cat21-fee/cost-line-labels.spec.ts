@@ -26,8 +26,8 @@ describe('COST_LINE_LABELS', () => {
       payFromHeading: 'Pay from',
       payEstimate: 'You pay about',
       estimateNote: 'Estimate for a typical coin. The exact price shows once your wallet is connected.',
-      receiveClaimed: 'The offer pays',
-      claimedNote: 'What the offer says. It is checked against your cat once your wallet is connected.',
+      receiveClaimed: 'The bid pays',
+      claimedNote: 'What the bid says. It is checked against your cat once your wallet is connected.',
     });
   });
 

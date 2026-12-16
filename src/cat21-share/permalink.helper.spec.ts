@@ -1,11 +1,11 @@
 import {
-  buildAcceptOfferQueryParams,
+  buildAcceptBidQueryParams,
   buildAskQueryParams,
-  buildBuyOfferQueryParams,
+  buildBidQueryParams,
   buildTransferQueryParams,
-  parseAcceptOfferQueryParams,
+  parseAcceptBidQueryParams,
   parseAskQueryParams,
-  parseBuyOfferQueryParams,
+  parseBidQueryParams,
   parseTransferQueryParams,
 } from './permalink.helper.js';
 
@@ -135,19 +135,19 @@ describe('permalink helpers', () => {
     });
   });
 
-  describe('buy-offer permalink', () => {
-    it('builds bare "make me an offer" params when no askSats is given', () => {
-      const params = buildBuyOfferQueryParams({ catNumber: 42 });
+  describe('bid permalink', () => {
+    it('builds bare "make me a bid" params when no askSats is given', () => {
+      const params = buildBidQueryParams({ catNumber: 42 });
       expect(params).toEqual({ catNumber: '42' });
     });
 
     it('builds full "responding to ask" params when askSats is given', () => {
-      const params = buildBuyOfferQueryParams({ catNumber: 42, askSats: 21000 });
+      const params = buildBidQueryParams({ catNumber: 42, askSats: 21000 });
       expect(params).toEqual({ catNumber: '42', askPrice: '21000', fromAsk: '1' });
     });
 
     it('builds with sellerPaymentAddress forwarded from the ask permalink', () => {
-      const params = buildBuyOfferQueryParams({
+      const params = buildBidQueryParams({
         catNumber: 42,
         askSats: 21000,
         sellerPaymentAddress: REAL_P2WPKH,
@@ -161,7 +161,7 @@ describe('permalink helpers', () => {
     });
 
     it('parses fully-populated params', () => {
-      const parsed = parseBuyOfferQueryParams(
+      const parsed = parseBidQueryParams(
         new URLSearchParams({ catNumber: '42', askPrice: '21000', fromAsk: '1', payTo: REAL_P2WPKH }),
       );
       expect(parsed).toEqual({
@@ -173,8 +173,8 @@ describe('permalink helpers', () => {
       });
     });
 
-    it('parses without askSats — buyer landed on a bare make-offer link', () => {
-      const parsed = parseBuyOfferQueryParams(new URLSearchParams({ catNumber: '42' }));
+    it('parses without askSats — buyer landed on a bare make-bid link', () => {
+      const parsed = parseBidQueryParams(new URLSearchParams({ catNumber: '42' }));
       expect(parsed).toEqual({
         catNumber: 42,
         askSats: null,
@@ -185,14 +185,14 @@ describe('permalink helpers', () => {
     });
 
     it('rejects tampered catNumber at parse time', () => {
-      expect(parseBuyOfferQueryParams({ catNumber: 'abc' })).toEqual({
+      expect(parseBidQueryParams({ catNumber: 'abc' })).toEqual({
         catNumber: null,
         askSats: null,
         fromAsk: false,
         sellerPaymentAddress: null,
         catOutpoint: null,
       });
-      expect(parseBuyOfferQueryParams({ catNumber: '-1' })).toEqual({
+      expect(parseBidQueryParams({ catNumber: '-1' })).toEqual({
         catNumber: null,
         askSats: null,
         fromAsk: false,
@@ -202,18 +202,18 @@ describe('permalink helpers', () => {
     });
 
     it('rejects negative catNumber at build time', () => {
-      expect(() => buildBuyOfferQueryParams({ catNumber: -1 })).toThrow(/non-negative integer/);
-      expect(() => buildBuyOfferQueryParams({ catNumber: 1.5 })).toThrow(/non-negative integer/);
+      expect(() => buildBidQueryParams({ catNumber: -1 })).toThrow(/non-negative integer/);
+      expect(() => buildBidQueryParams({ catNumber: 1.5 })).toThrow(/non-negative integer/);
     });
 
     it('fromAsk only fires on exact string "1" — no truthy-coercion for future-proofing', () => {
-      expect(parseBuyOfferQueryParams({ fromAsk: 'true' }).fromAsk).toBe(false);
-      expect(parseBuyOfferQueryParams({ fromAsk: 'yes' }).fromAsk).toBe(false);
-      expect(parseBuyOfferQueryParams({ fromAsk: '1' }).fromAsk).toBe(true);
+      expect(parseBidQueryParams({ fromAsk: 'true' }).fromAsk).toBe(false);
+      expect(parseBidQueryParams({ fromAsk: 'yes' }).fromAsk).toBe(false);
+      expect(parseBidQueryParams({ fromAsk: '1' }).fromAsk).toBe(true);
     });
 
     it('builds and parses catOutpoint (forwarded from the ask permalink; pins seller intent to a specific UTXO)', () => {
-      const params = buildBuyOfferQueryParams({
+      const params = buildBidQueryParams({
         catNumber: 42,
         askSats: 21000,
         sellerPaymentAddress: REAL_P2WPKH,
@@ -227,63 +227,63 @@ describe('permalink helpers', () => {
         catTxid: REAL_TXID,
         catVout: '0',
       });
-      const parsed = parseBuyOfferQueryParams(new URLSearchParams(params));
+      const parsed = parseBidQueryParams(new URLSearchParams(params));
       expect(parsed.catOutpoint).toEqual({ txid: REAL_TXID, vout: 0 });
     });
   });
 
-  describe('accept-offer permalink', () => {
+  describe('accept-bid permalink', () => {
     it('builds and parses a valid one-click bundle', () => {
-      const params = buildAcceptOfferQueryParams({
-        offerBase64: 'cHNidP8B==',
+      const params = buildAcceptBidQueryParams({
+        bidBase64: 'cHNidP8B==',
         catOutpoint: { txid: REAL_TXID, vout: 0 },
       });
       expect(params).toEqual({
-        offer: 'cHNidP8B==',
+        bid: 'cHNidP8B==',
         catTxid: REAL_TXID,
         catVout: '0',
       });
-      const parsed = parseAcceptOfferQueryParams(new URLSearchParams(params));
-      expect(parsed.offerBase64).toBe('cHNidP8B==');
+      const parsed = parseAcceptBidQueryParams(new URLSearchParams(params));
+      expect(parsed.bidBase64).toBe('cHNidP8B==');
       expect(parsed.catOutpoint).toEqual({ txid: REAL_TXID, vout: 0 });
       expect(parsed.bundleComplete).toBe(true);
     });
 
-    it('builds an offer-only bundle when catOutpoint is omitted (seller picks in the UI)', () => {
-      const params = buildAcceptOfferQueryParams({ offerBase64: 'cHNidP8B==' });
-      expect(params).toEqual({ offer: 'cHNidP8B==' });
-      const parsed = parseAcceptOfferQueryParams(new URLSearchParams(params));
-      expect(parsed.offerBase64).toBe('cHNidP8B==');
+    it('builds a bid-only bundle when catOutpoint is omitted (seller picks in the UI)', () => {
+      const params = buildAcceptBidQueryParams({ bidBase64: 'cHNidP8B==' });
+      expect(params).toEqual({ bid: 'cHNidP8B==' });
+      const parsed = parseAcceptBidQueryParams(new URLSearchParams(params));
+      expect(parsed.bidBase64).toBe('cHNidP8B==');
       expect(parsed.catOutpoint).toBeNull();
       expect(parsed.bundleComplete).toBe(false);
     });
 
     it('rejects uppercase-hex txid by lowercasing on build (invariant: URL is canonical lowercase)', () => {
-      const params = buildAcceptOfferQueryParams({
-        offerBase64: 'x',
+      const params = buildAcceptBidQueryParams({
+        bidBase64: 'x',
         catOutpoint: { txid: REAL_TXID.toUpperCase(), vout: 0 },
       });
       expect(params['catTxid']).toBe(REAL_TXID);
     });
 
-    it('parse reports bundleComplete=false when offer is missing', () => {
-      const parsed = parseAcceptOfferQueryParams({ catTxid: REAL_TXID, catVout: '0' });
-      expect(parsed.offerBase64).toBeNull();
+    it('parse reports bundleComplete=false when bid is missing', () => {
+      const parsed = parseAcceptBidQueryParams({ catTxid: REAL_TXID, catVout: '0' });
+      expect(parsed.bidBase64).toBeNull();
       expect(parsed.catOutpoint).toEqual({ txid: REAL_TXID, vout: 0 });
       expect(parsed.bundleComplete).toBe(false);
     });
 
     it('parse reports bundleComplete=false when catOutpoint is missing', () => {
-      const parsed = parseAcceptOfferQueryParams({ offer: 'cHNidP8B==' });
-      expect(parsed.offerBase64).toBe('cHNidP8B==');
+      const parsed = parseAcceptBidQueryParams({ bid: 'cHNidP8B==' });
+      expect(parsed.bidBase64).toBe('cHNidP8B==');
       expect(parsed.catOutpoint).toBeNull();
       expect(parsed.bundleComplete).toBe(false);
     });
 
     it('rejects a short txid at build time', () => {
       expect(() =>
-        buildAcceptOfferQueryParams({
-          offerBase64: 'x',
+        buildAcceptBidQueryParams({
+          bidBase64: 'x',
           catOutpoint: { txid: 'ab', vout: 0 },
         }),
       ).toThrow(/64-hex/);
@@ -291,22 +291,22 @@ describe('permalink helpers', () => {
 
     it('rejects a non-integer vout at build time', () => {
       expect(() =>
-        buildAcceptOfferQueryParams({
-          offerBase64: 'x',
+        buildAcceptBidQueryParams({
+          bidBase64: 'x',
           catOutpoint: { txid: REAL_TXID, vout: -1 },
         }),
       ).toThrow(/non-negative integer/);
       expect(() =>
-        buildAcceptOfferQueryParams({
-          offerBase64: 'x',
+        buildAcceptBidQueryParams({
+          bidBase64: 'x',
           catOutpoint: { txid: REAL_TXID, vout: 1.5 },
         }),
       ).toThrow(/non-negative integer/);
     });
 
     it('parse defends against tampered non-hex txid', () => {
-      const parsed = parseAcceptOfferQueryParams({
-        offer: 'x',
+      const parsed = parseAcceptBidQueryParams({
+        bid: 'x',
         catTxid: 'zz49227cce490e2137872f7d08924187ee4f4bc7e8b3bda7ac63d7bba1d897df',
         catVout: '0',
       });

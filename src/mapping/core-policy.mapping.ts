@@ -54,8 +54,8 @@ export const CORE_POLICY_MAPPING: readonly MappingRow[] = [
   {
     id: 'DUST-05',
     source: 'P2WSH: (43 + 67) x 3 = 330, policy.cpp:57; a dust output with a non-zero fee is refused, ephemeral_policy.cpp:26-27',
-    code: 'address-format.ts:73-78, 59-char data part (32-byte program) returns 330 (:76); the same floor feeds change, padding (sat-offset.ts:56, inscription-commit.helper.ts:415,428), satSource remainder (inscription-commit.helper.ts:285), reveal outputs (inscription-reveal.helper.ts:113-123), child parent return (inscription-child-reveal.helper.ts:202-203), offer validator (cat21-offer.helper.ts:466-472)',
-    variants: 'P2WSH on every network; change, padding, reveal output, tip, recipient, offer output 0',
+    code: 'address-format.ts:73-78, 59-char data part (32-byte program) returns 330 (:76); the same floor feeds change, padding (sat-offset.ts:56, inscription-commit.helper.ts:415,428), satSource remainder (inscription-commit.helper.ts:285), reveal outputs (inscription-reveal.helper.ts:113-123), child parent return (inscription-child-reveal.helper.ts:202-203), bid validator (cat21-bid.helper.ts:466-472)',
+    variants: 'P2WSH on every network; change, padding, reveal output, tip, recipient, bid output 0',
     status: 'match',
     tests: [
       { file: 'src/mapping/core-policy.contract.spec.ts', title: 'getMinimumUtxoSize and changeDustFloor equal Core v30.2 GetDustThreshold' },
@@ -90,7 +90,7 @@ export const CORE_POLICY_MAPPING: readonly MappingRow[] = [
   {
     id: 'DUST-08',
     source: 'Witness v2..v16: 234 + 3n, at most 354, policy.cpp:57',
-    code: 'getMinimumUtxoSize throws (address-format.ts:60); changeDustFloor returns 546 (:93-99); builder catches fall back to 546 (cat21-mint.helper.ts:158-162, cat21-transfer.helper.ts:131-135,201-205, cat21-offer.helper.ts:113-117,201-205) or to the postage (inscription-commit.helper.ts:466-470); sat-offset.ts:55, inscription-reveal.helper.ts:115, inscription-child-reveal.helper.ts:202 throw',
+    code: 'getMinimumUtxoSize throws (address-format.ts:60); changeDustFloor returns 546 (:93-99); builder catches fall back to 546 (cat21-mint.helper.ts:158-162, cat21-transfer.helper.ts:131-135,201-205, cat21-bid.helper.ts:113-117,201-205) or to the postage (inscription-commit.helper.ts:466-470); sat-offset.ts:55, inscription-reveal.helper.ts:115, inscription-child-reveal.helper.ts:202 throw',
     variants: 'witness v2+; UPPERCASE bech32 of any type',
     status: 'open',
     note: "Not decided in the deviation list. v2+ outputs cannot be built (scure refuses them). An UPPERCASE bech32 address decodes in scure but is not recognised by the prefix match, so its change floor is 546 (Core 294 or 330: overpay up to the floor gap) and the no-catch paths refuse it. Whether a caller reaches the commit fallback with a postage below the change address's threshold is UNBELEGT",
@@ -103,8 +103,8 @@ export const CORE_POLICY_MAPPING: readonly MappingRow[] = [
   {
     id: 'DUST-09',
     source: 'IsDust: txout.nValue < GetDustThreshold(...), policy.cpp:65-68',
-    code: 'change emitted when >= the floor: cat21-mint.helper.ts:172, cat21-transfer.helper.ts:208, cat21-offer.helper.ts:206, inscription-commit.helper.ts:482; refusals are <: inscription-reveal.helper.ts:116, sat-offset.ts:56',
-    variants: 'mint, transfer, offer, commit change; every address type on every network',
+    code: 'change emitted when >= the floor: cat21-mint.helper.ts:172, cat21-transfer.helper.ts:208, cat21-bid.helper.ts:206, inscription-commit.helper.ts:482; refusals are <: inscription-reveal.helper.ts:116, sat-offset.ts:56',
+    variants: 'mint, transfer, bid, commit change; every address type on every network',
     status: 'match',
     tests: [
       { file: 'src/mapping/core-policy.contract.spec.ts', title: 'change at the floor is emitted, one sat below goes to the fee' },
@@ -129,15 +129,15 @@ export const CORE_POLICY_MAPPING: readonly MappingRow[] = [
   {
     id: 'DUST-11',
     source: 'A preserved output below the threshold is dust like any other, policy.cpp:65-68',
-    code: 'Transfer output 0 (PRESERVE and resize) must clear the recipient floor (cat21-transfer.helper.ts:130-147); offer output 0 (seller UTXO value) must clear the buyer receive floor (cat21-offer.helper.ts:112-123); seller validator wrong-postage (cat21-offer.helper.ts:466-472)',
-    variants: 'transfer PRESERVE, GROW, SHRINK; offer settle; every address type on every network',
+    code: 'Transfer output 0 (PRESERVE and resize) must clear the recipient floor (cat21-transfer.helper.ts:130-147); bid output 0 (seller UTXO value) must clear the buyer receive floor (cat21-bid.helper.ts:112-123); seller validator wrong-postage (cat21-bid.helper.ts:466-472)',
+    variants: 'transfer PRESERVE, GROW, SHRINK; bid settle; every address type on every network',
     status: 'match',
     tests: [
-      { file: 'src/mapping/core-policy.contract.spec.ts', title: 'transfer PRESERVE and offer settle refuse one sat under the floor and build at it' },
+      { file: 'src/mapping/core-policy.contract.spec.ts', title: 'transfer PRESERVE and bid settle refuse one sat under the floor and build at it' },
       { file: 'src/cat21-transfer/cat21-transfer.helper.spec.ts', title: 'PRESERVE of a sub-dust cat throws and names GROW' },
       { file: 'src/cat21-transfer/cat21-transfer.helper.spec.ts', title: 'PRESERVE at exactly the recipient dust floor builds' },
       { file: 'src/cat21-transfer/cat21-transfer.helper.spec.ts', title: 'GROW rescues a sub-dust cat' },
-      { file: 'src/cat21-offer/cat21-offer.helper.spec.ts', title: 'refuses a seller UTXO below the buyer receive address' },
+      { file: 'src/cat21-bid/cat21-bid.helper.spec.ts', title: 'refuses a seller UTXO below the buyer receive address' },
     ],
   },
   {
@@ -154,8 +154,8 @@ export const CORE_POLICY_MAPPING: readonly MappingRow[] = [
   {
     id: 'FEE-01',
     source: 'DEFAULT_MIN_RELAY_TX_FEE{100} sat/kvB, policy.h:66; "min relay fee not met", validation.cpp:952-957',
-    code: 'BITCOIN_MIN_RELAY_FEE_SAT_PER_KVB / _PER_VBYTE and isRelayableFeeRate (cat21-fee/min-relay-fee.ts:14,17,24-26); gates cat21-operation-gate.ts:344-348, inscribe-operation-gate.ts:401-405; fee-rate-input.ts:37-38; orchestrators cat21-mint-orchestrator.ts:351, cat21-transfer-orchestrator.ts:324, cat21-create-offer-orchestrator.ts:323, inscribe-mint-orchestrator.ts:716. inscribe-orchestrator.ts:72-74 and inscribe-child-orchestrator.ts:47 take a rate without the check',
-    variants: 'mint, transfer, offer, inscribe; gates, orchestrators, typed input',
+    code: 'BITCOIN_MIN_RELAY_FEE_SAT_PER_KVB / _PER_VBYTE and isRelayableFeeRate (cat21-fee/min-relay-fee.ts:14,17,24-26); gates cat21-operation-gate.ts:344-348, inscribe-operation-gate.ts:401-405; fee-rate-input.ts:37-38; orchestrators cat21-mint-orchestrator.ts:351, cat21-transfer-orchestrator.ts:324, cat21-create-bid-orchestrator.ts:323, inscribe-mint-orchestrator.ts:716. inscribe-orchestrator.ts:72-74 and inscribe-child-orchestrator.ts:47 take a rate without the check',
+    variants: 'mint, transfer, bid, inscribe; gates, orchestrators, typed input',
     status: 'deliberate',
     note: 'D-11: the inscribe and child-inscribe orchestrators accept a rate below 0.1 sat/vB from a direct SDK caller; the testmempoolaccept dry run (inscribe-package-broadcast.ts:15-16,119) refuses such a pair before anything is sent',
     tests: [
@@ -179,8 +179,8 @@ export const CORE_POLICY_MAPPING: readonly MappingRow[] = [
   {
     id: 'FEE-03',
     source: 'GetFee rounds up: EvaluateFeeUp, feerate.cpp:24, feefrac.h:211',
-    code: 'feeSatsAtRate (cat21-fee/fee-sats.ts:17-28): ceil with a 1e-6 sat tolerance for f64 noise; used by mint.core.ts:224,241, create-offer.core.ts:244,257-258, transfer.core.ts:244,254-255, inscription-fee.helper.ts:264',
-    variants: 'mint, transfer, offer, inscribe; every fractional rate from 0.1',
+    code: 'feeSatsAtRate (cat21-fee/fee-sats.ts:17-28): ceil with a 1e-6 sat tolerance for f64 noise; used by mint.core.ts:224,241, create-bid.core.ts:244,257-258, transfer.core.ts:244,254-255, inscription-fee.helper.ts:264',
+    variants: 'mint, transfer, bid, inscribe; every fractional rate from 0.1',
     status: 'match',
     tests: [
       { file: 'src/cat21-fee/fee-sats.spec.ts', title: 'is whole, covers the chosen rate, meets Core, and overpays by less than a sat' },
@@ -223,7 +223,7 @@ export const CORE_POLICY_MAPPING: readonly MappingRow[] = [
     id: 'WEIGHT-02',
     source: 'MIN_STANDARD_TX_NONWITNESS_SIZE{65}, "tx-size-small", policy.h:36, validation.cpp:817-818',
     code: 'no check; the smallest shape we build, a one-input one-output P2WPKH mint, has 82 non-witness bytes',
-    variants: 'mint, transfer, offer, commit, reveal',
+    variants: 'mint, transfer, bid, commit, reveal',
     status: 'match',
     tests: [
       { file: 'src/mapping/core-policy.contract.spec.ts', title: 'the smallest shape has at least MIN_STANDARD_TX_NONWITNESS_SIZE (65) non-witness bytes' },
@@ -242,7 +242,7 @@ export const CORE_POLICY_MAPPING: readonly MappingRow[] = [
     id: 'VER-01',
     source: 'TX_MIN_STANDARD_VERSION{1}, TX_MAX_STANDARD_VERSION{3}, policy.h:148-149, policy.cpp:101-104',
     code: "no builder sets version; scure's DEFAULT_VERSION = 2 (@scure/btc-signer 1.6.0 transaction.js:22)",
-    variants: 'mint, transfer, offer, commit, reveal',
+    variants: 'mint, transfer, bid, commit, reveal',
     status: 'match',
     tests: [
       { file: 'src/mapping/core-policy.contract.spec.ts', title: 'version 2, inside TX_MIN_STANDARD_VERSION..TX_MAX_STANDARD_VERSION and not TRUC' },
@@ -252,7 +252,7 @@ export const CORE_POLICY_MAPPING: readonly MappingRow[] = [
     id: 'VER-02',
     source: 'TRUC_VERSION{3} is exempt from the per-tx min relay check, truc_policy.h:20, validation.cpp:952',
     code: 'no builder makes a v3 tx, so every tx meets the min relay fee on its own',
-    variants: 'mint, transfer, offer, commit, reveal',
+    variants: 'mint, transfer, bid, commit, reveal',
     status: 'match',
     tests: [
       { file: 'src/mapping/core-policy.contract.spec.ts', title: 'version 2, inside TX_MIN_STANDARD_VERSION..TX_MAX_STANDARD_VERSION and not TRUC' },
@@ -261,14 +261,14 @@ export const CORE_POLICY_MAPPING: readonly MappingRow[] = [
   {
     id: 'RBF-01',
     source: 'MAX_BIP125_RBF_SEQUENCE{0xfffffffd}, util/rbf.h:12; SignalsOptInRBF, util/rbf.cpp:9-16',
-    code: 'CAT21_WALLET_INPUT_SEQUENCE = 0xfffffffd, CAT21_OTHER_WALLET_MINT_INPUT_SEQUENCE = 0xfffffffe, resolveCat21MintInputSequence (cat21-protocol/cat21-sequence.ts:13,27,50-54); mint cat21-mint.helper.ts:128; commit INSCRIBE_COMMIT_INPUT_SEQUENCE = 0xfffffffe for every wallet (cat21-protocol/cat21-sequence.ts, inscription-commit.helper.ts); transfer cat21-transfer.helper.ts:156; offer cat21-offer.helper.ts:134; reveal REVEAL_INPUT_SEQUENCE = 0xffffffff (inscription-reveal.helper.ts:137,213)',
-    variants: 'every wallet type; mint, commit, transfer, offer, reveal',
+    code: 'CAT21_WALLET_INPUT_SEQUENCE = 0xfffffffd, CAT21_OTHER_WALLET_MINT_INPUT_SEQUENCE = 0xfffffffe, resolveCat21MintInputSequence (cat21-protocol/cat21-sequence.ts:13,27,50-54); mint cat21-mint.helper.ts:128; commit INSCRIBE_COMMIT_INPUT_SEQUENCE = 0xfffffffe for every wallet (cat21-protocol/cat21-sequence.ts, inscription-commit.helper.ts); transfer cat21-transfer.helper.ts:156; bid cat21-bid.helper.ts:134; reveal REVEAL_INPUT_SEQUENCE = 0xffffffff (inscription-reveal.helper.ts:137,213)',
+    variants: 'every wallet type; mint, commit, transfer, bid, reveal',
     status: 'match',
     tests: [
       { file: 'src/cat21-protocol/cat21-sequence.spec.ts', title: 'exposes the two raw sequence constants' },
       { file: 'src/cat21-protocol/cat21-sequence.spec.ts', title: 'gets its literal mint sequence' },
       { file: 'src/cat21-protocol/cat21-sequence.spec.ts', title: 'mint + createTransaction write the literal mint sequence for' },
-      { file: 'src/cat21-protocol/cat21-sequence.spec.ts', title: 'transfer + offer use RBF-on unconditionally for' },
+      { file: 'src/cat21-protocol/cat21-sequence.spec.ts', title: 'transfer + bid use RBF-on unconditionally for' },
       { file: 'src/inscribe/inscription-commit-reveal.spec.ts', title: 'every reveal input is final (0xffffffff): a lockTime-21 reveal never signals RBF' },
     ],
   },
@@ -321,15 +321,15 @@ export const CORE_POLICY_MAPPING: readonly MappingRow[] = [
   {
     id: 'LOCK-01',
     source: 'IsFinalTx: final if nLockTime < nBlockHeight, else only with every input SEQUENCE_FINAL, tx_verify.cpp:17-37; the mempool checks at tip + 1, validation.cpp:152,820-825',
-    code: 'CAT21_LOCK_TIME = 21, assertCat21LockTime (cat21-protocol/cat21-lock-time.ts:17,26-32); mint cat21-mint.helper.ts:131,183, transfer cat21-transfer.helper.ts:159,220, offer cat21-offer.helper.ts:139,229, commit inscription-commit.helper.ts:320,495, reveal inscription-reveal.helper.ts:206,281',
-    variants: 'mint, transfer, offer, commit, reveal; mainnet, testnets, regtest',
+    code: 'CAT21_LOCK_TIME = 21, assertCat21LockTime (cat21-protocol/cat21-lock-time.ts:17,26-32); mint cat21-mint.helper.ts:131,183, transfer cat21-transfer.helper.ts:159,220, bid cat21-bid.helper.ts:139,229, commit inscription-commit.helper.ts:320,495, reveal inscription-reveal.helper.ts:206,281',
+    variants: 'mint, transfer, bid, commit, reveal; mainnet, testnets, regtest',
     status: 'deliberate',
     note: 'D-11: on a regtest chain whose tip is below height 21 a locktime-21 tx with a non-final sequence is "non-final"; mainnet and the testnets are far above it',
     tests: [
       { file: 'src/mapping/core-policy.contract.spec.ts', title: 'nLockTime 21, a height below every mainnet and testnet tip' },
       { file: 'src/cat21-mint/cat21-mint.helper.spec.ts', title: 'sets lockTime=21 (the protocol marker)' },
       { file: 'src/cat21-transfer/cat21-transfer.helper.spec.ts', title: 'sets lockTime=21 (every cat-touching tx is structurally a CAT-21 mint)' },
-      { file: 'src/cat21-offer/cat21-offer.helper.spec.ts', title: 'sets lockTime=21 (the offer tx is also a CAT-21 mint)' },
+      { file: 'src/cat21-bid/cat21-bid.helper.spec.ts', title: 'sets lockTime=21 (the bid tx is also a CAT-21 mint)' },
     ],
   },
   {
@@ -345,7 +345,7 @@ export const CORE_POLICY_MAPPING: readonly MappingRow[] = [
     id: 'POL-03',
     source: 'MAX_OP_RETURN_RELAY, policy.h:80; datacarrier budget, policy.cpp:144-150',
     code: 'no builder emits an OP_RETURN output (only the BIP322 test helper testing/bip322-signer.ts and the virtual tx in wallet/verify-bip322-signature.ts, neither broadcast)',
-    variants: 'mint, transfer, offer, commit, reveal',
+    variants: 'mint, transfer, bid, commit, reveal',
     status: 'match',
     tests: [
       { file: 'src/mapping/core-policy.contract.spec.ts', title: 'no OP_RETURN output, so the datacarrier budget never applies' },

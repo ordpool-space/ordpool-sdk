@@ -99,7 +99,7 @@ describe('okxSigner.signChildRevealParentInputs', () => {
   // BARE PSBT (input 1 stripped of the ord envelope leaf, so a plain
   // witnessUtxo) and signs ONLY input 0 at the ordinals address via
   // signPsbt; the SDK merges that signature into the full PSBT. Same shape
-  // as the offer flows. Wallet-side proof: the regtest e2e in
+  // as the bid flows. Wallet-side proof: the regtest e2e in
   // okx-inscribe-child-roundtrip.spec.ts.
   let signPsbtMock: jest.Mock;
   const mergeMock = mergeParentSigAndBroadcast as unknown as jest.Mock;

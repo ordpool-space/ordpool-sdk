@@ -1,5 +1,5 @@
 /**
- * What sits on the UTXO a transfer or an offer moves, and whether ord would
+ * What sits on the UTXO a transfer or a bid moves, and whether ord would
  * move it.
  *
  * ord refuses to send or sell an output that carries more than the one thing
@@ -8,12 +8,12 @@
  * - `wallet send`: "cannot send ... output contains additional inscriptions"
  *   (`cat21-ord/src/wallet/transaction_builder.rs:214-225`) and refuses an
  *   output carrying runes (`src/wallet.rs:1032-1037`).
- * - `wallet offer accept` follows its own rule, `offerAcceptRefusal` below,
- *   which a buy-offer and its accept apply.
+ * - `wallet offer accept` follows its own rule, `bidAcceptRefusal` below,
+ *   which a bid and its accept apply.
  *
  * For a transfer, everything on the cat's sat (its bonus cats, an ord
  * inscription on the same sat) is one unit: no transaction can separate it,
- * so it moves together and is never refused. Every transfer and offer we
+ * so it moves together and is never refused. Every transfer and bid we
  * build carries `nLockTime=21` and mints a bonus cat onto the sat the moved
  * cat already sits on (output 0, offset 0), so a cat that has been moved once
  * shares its sat with its bonus cat for good.
@@ -24,7 +24,7 @@
  * so.
  * A rare sat is not refused: ord does not refuse it either.
  *
- * Accepting an offer follows ord's `wallet offer accept`
+ * Accepting a bid follows ord's `wallet offer accept`
  * (`src/subcommand/wallet/offer/accept.rs`, ord 5a0d2d77): the seller names
  * every inscription the outgoing input carries (`--inscription`, repeatable),
  * and the accept is refused when a name repeats, when the input carries
@@ -189,9 +189,9 @@ export function catUtxoRefusal(content: CatUtxoContent): CatUtxoRefusal | null {
  * of the txid's hex does not matter. Throws on a string that is not an
  * inscription id.
  */
-export function offerAcceptRefusal(content: CatUtxoContent, expectedInscriptionIds: readonly string[]): CatUtxoRefusal | null {
+export function bidAcceptRefusal(content: CatUtxoContent, expectedInscriptionIds: readonly string[]): CatUtxoRefusal | null {
   return duplicateInscriptionRefusal(expectedInscriptionIds, content)
-    ?? offerAcceptContentRefusal(content)
+    ?? bidAcceptContentRefusal(content)
     ?? namedInscriptionsRefusal(content, new Set(expectedInscriptionIds.map(normalizeInscriptionId)));
 }
 
@@ -207,7 +207,7 @@ function duplicateInscriptionRefusal(expectedInscriptionIds: readonly string[], 
 }
 
 /** The part of ord's accept rule that needs no names: runes, an unreadable input, an input with nothing on it. */
-function offerAcceptContentRefusal(content: CatUtxoContent): CatUtxoRefusal | null {
+function bidAcceptContentRefusal(content: CatUtxoContent): CatUtxoRefusal | null {
   const unknown = contentUnknownRefusal(content);
   if (unknown) return unknown;
   if (content.runeNames.length > 0) return refusal('runes', content);
@@ -242,7 +242,7 @@ function refusal(reason: CatUtxoRefusalReason, content: CatUtxoContent | null, i
 }
 
 /**
- * Thrown when a transfer or offer would move a cat UTXO ord refuses to move.
+ * Thrown when a transfer or bid would move a cat UTXO ord refuses to move.
  * Carries the reason and the content read, for the notice and for an agent.
  */
 export class CatUtxoRefusedError extends Error {
@@ -376,26 +376,26 @@ export async function assertCatUtxoMovable(port: CatUtxoContentPort, outpoint: s
  * unreadable input, runes, an input with nothing on it. Returns every cat and
  * ord inscription on it, wherever it sits, so a page lists what the seller
  * would hand over and an agent receives the same list. The names are checked
- * by `assertOfferAcceptable`.
+ * by `assertBidAcceptable`.
  */
-export async function readOfferAcceptContent(port: CatUtxoContentPort, outpoint: string): Promise<CatUtxoContent> {
-  return checkedRead(port, outpoint, offerAcceptContentRefusal);
+export async function readBidAcceptContent(port: CatUtxoContentPort, outpoint: string): Promise<CatUtxoContent> {
+  return checkedRead(port, outpoint, bidAcceptContentRefusal);
 }
 
 /**
  * Reads the seller's outgoing input and applies ord's whole accept rule
- * (`offerAcceptRefusal`) with the seller's names. Throws
+ * (`bidAcceptRefusal`) with the seller's names. Throws
  * `CatUtxoRefusedError` with the reason and the ids it is about; returns what
  * was read.
  */
-export async function assertOfferAcceptable(
+export async function assertBidAcceptable(
   port: CatUtxoContentPort,
   outpoint: string,
   expectedInscriptionIds: readonly string[],
 ): Promise<CatUtxoContent> {
   const duplicate = duplicateInscriptionRefusal(expectedInscriptionIds, null);
   if (duplicate) throw new CatUtxoRefusedError(outpoint, duplicate);
-  return checkedRead(port, outpoint, (content) => offerAcceptRefusal(content, expectedInscriptionIds));
+  return checkedRead(port, outpoint, (content) => bidAcceptRefusal(content, expectedInscriptionIds));
 }
 
 async function checkedRead(

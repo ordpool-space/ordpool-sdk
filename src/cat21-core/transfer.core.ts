@@ -158,8 +158,8 @@ interface TransferPlan {
  * of duplicating the prepare-inputs + `buildCat21TransferPsbt` composition.
  */
 /* jscpd:ignore-start -- per-operation funding-plan and PSBT-build flow, deliberately
-   mirrored across mint/transfer/offer. Each has its own fee math (target, feeBudget),
-   its own simulate closure (transfer/mint read finalFeeSats; offer derives it from
+   mirrored across mint/transfer/bid. Each has its own fee math (target, feeBudget),
+   its own simulate closure (transfer/mint read finalFeeSats; bid derives it from
    changeSats) and its own plan return shape (built/buildFeeSats vs feeSats/changeSats).
    A shared abstraction over this money-path fee/funding pipeline is exactly what the
    typed-triple rule prevents, so the structural parallelism is marked, not extracted. */

@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import * as fs from 'node:fs';
 
 import { clickApprovalAndRequireClose, waitForApprovalPopup, closeLeftoverExtensionPages } from '../approval-popup';
-import { buildListingMessage } from '../../../src/cat21-listing/build-listing-message';
+import { buildAskMessage } from '../../../src/cat21-ask/build-ask-message';
 import { Network } from '../../../src/network';
 import { onboardLeather } from '../onboard-leather';
 import { installLeatherOfflineRoutes } from '../leather-offline-routes';
@@ -123,12 +123,12 @@ test('sign a BIP-322 message via Leather: real extension signs, SDK verifies', a
   expect(result.reason).toBeNull();
   expect(result.verified).toBe(true);
 
-  // ── The REAL listing message: multi-line, exactly what the shipping
-  // sell flow signs (build-listing-message.ts joins 10 fields with \n).
+  // ── The REAL ask message: multi-line, exactly what the shipping
+  // sell flow signs (build-ask-message.ts joins 10 fields with \n).
   // A wallet that normalizes newlines (CRLF conversion, trailing trim,
-  // or a UI rejecting them) would produce unverifiable listing
+  // or a UI rejecting them) would produce unverifiable ask
   // signatures while the single-line roundtrip above stays green.
-  const listingMessage = buildListingMessage({
+  const askMessage = buildAskMessage({
     catNumber: 42,
     cats: [42],
     inscriptions: [],
@@ -140,15 +140,15 @@ test('sign a BIP-322 message via Leather: real extension signs, SDK verifies', a
     network: Network.Mainnet,
     signedAt: 1_756_944_000,
   });
-  expect(listingMessage.split('\n').length).toBe(11);
-  const listingKnownPages = new Set(context.pages());
-  const listingPromise = harness.evaluate(
+  expect(askMessage.split('\n').length).toBe(11);
+  const askKnownPages = new Set(context.pages());
+  const askPromise = harness.evaluate(
     (args) => window.ordpoolSdkHarness.signMessage(args),
-    { walletType: 'leather' as const, address: wallet.ordinalsAddress, message: listingMessage },
+    { walletType: 'leather' as const, address: wallet.ordinalsAddress, message: askMessage },
   );
-  await approveSignMessagePopup(context, listingKnownPages);
-  const listingResult = await listingPromise;
-  console.log(`[leather-sign-message] listing verified=${listingResult.verified} reason=${listingResult.reason}`);
-  expect(listingResult.reason).toBeNull();
-  expect(listingResult.verified).toBe(true);
+  await approveSignMessagePopup(context, askKnownPages);
+  const askResult = await askPromise;
+  console.log(`[leather-sign-message] ask verified=${askResult.verified} reason=${askResult.reason}`);
+  expect(askResult.reason).toBeNull();
+  expect(askResult.verified).toBe(true);
 });

@@ -22,8 +22,8 @@ jest.mock('./signers', () => ({
     // Other signer methods aren't invoked in this suite; return empty stubs.
     signSingleFundingInput: jest.fn(),
     signTransfer: jest.fn(),
-    signOfferAccept: jest.fn(),
-    signOfferCreatePsbt: jest.fn(),
+    signBidAccept: jest.fn(),
+    signBidCreatePsbt: jest.fn(),
   })),
 }));
 

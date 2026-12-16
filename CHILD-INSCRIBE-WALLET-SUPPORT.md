@@ -26,7 +26,7 @@ tap-leaf) and asks it to sign **only input 0** (the parent, a Taproot key-path
 spend at the ordinals address). The SDK then merges that input-0 signature onto
 the full reveal (whose input 1 carries the ephemeral script-path witness),
 finalizes both inputs, and broadcasts. So child-inscribe asks the wallet for
-the same "sign my Taproot input, leave the foreign one" shape as the offer
+the same "sign my Taproot input, leave the foreign one" shape as the bid
 flows.
 
 ## Support matrix
@@ -59,7 +59,7 @@ reconnect. This is not something the SDK can do for them; the active type is
 chosen inside the wallet UI.
 
 This requirement is specific to operations that spend a Taproot ordinals input
-(child-inscribe today; transfer/offer follow the same rule). A mint that funds
+(child-inscribe today; transfer/bid follow the same rule). A mint that funds
 from the segwit payment address is unaffected.
 
 ## OKX — operation proven, e2e stability caveat
@@ -80,7 +80,7 @@ reveal-gate plus leftover-page cleanup did not cure it, so the e2e is fixmed
 while the operation stays proven.
 
 **Consumer guidance:** OKX child-inscribe works; if you want to be conservative,
-surface a note that it may need a retry. Mint, transfer, offer, and plain
+surface a note that it may need a retry. Mint, transfer, bid, and plain
 inscribe are all cleanly proven on OKX.
 
 ## Alby — not supported
@@ -89,7 +89,7 @@ Alby's `webbtc.signPsbt` signs **every** input with the account's single
 Taproot key and returns a finalized tx, with no per-input selection. It cannot
 leave the ephemeral commit input for the SDK, so `signChildRevealParentInputs`
 refuses the flow up front rather than corrupting the reveal. This is the same
-single-key limit that blocks Alby offers; Alby mint / transfer / plain inscribe
+single-key limit that blocks Alby bids; Alby mint / transfer / plain inscribe
 (all inputs Alby-owned Taproot) are proven.
 
 ## What the SDK does

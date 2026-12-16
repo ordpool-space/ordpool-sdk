@@ -11,7 +11,7 @@
 import { describe, expect, it } from '@jest/globals';
 
 import {
-  coinsUnavailableFailure, describeTxFailure, NO_TX_FAILURE, offerUnreadableFailure,
+  coinsUnavailableFailure, describeTxFailure, NO_TX_FAILURE, bidUnreadableFailure,
   pricingFailure, sendFailure, txFailureFields,
 } from './tx-failure-message.js';
 
@@ -101,7 +101,7 @@ describe('failures before anything is signed name their kind and never read the 
   it.each([
     [coinsUnavailableFailure, 'coins-unavailable', 'The coins in your wallet could not be loaded. Check your connection and reload the page.'],
     [pricingFailure, 'pricing-failed', 'The fee for your coins could not be worked out. Reload the page to try again.'],
-    [offerUnreadableFailure, 'offer-unreadable', 'This is not a valid offer. Check that you pasted the whole offer, then try again.'],
+    [bidUnreadableFailure, 'bid-unreadable', 'This is not a valid bid. Check that you pasted the whole bid, then try again.'],
   ] as const)('%p -> %s, whatever the text says', (fn, failureCode, userMessage) => {
     expect(fn(nodeText)).toEqual({ errorMessage: nodeText, userMessage, failureCode });
     expect(/sent/i.test(userMessage)).toBe(false);

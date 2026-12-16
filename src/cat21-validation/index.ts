@@ -16,29 +16,29 @@
 export * from './cat21-operation-gate.js';
 export * from './cat21-operation-gate.types.js';
 
-// The buy-offer validator a seller's backend runs before it signs anything.
+// The bid validator a seller's backend runs before it signs anything.
 export {
-  validateCat21BuyOfferPsbt,
-} from '../cat21-offer/cat21-offer.helper.js';
+  validateCat21BidPsbt,
+} from '../cat21-bid/cat21-bid.helper.js';
 
-// Cryptographic buy-offer signature verification + its prevout-map types. A
-// marketplace indexing untrusted bids passes the chain prevouts to the
+// Cryptographic bid signature verification + its prevout-map types. An
+// orderbook indexing untrusted bids passes the chain prevouts to the
 // validator via `prevouts`; this is what proves a bid's signatures are real.
 // Crypto only (@noble + @scure), no connector graph.
 export {
-  verifyOfferInputSignatures,
-  type OfferPrevout,
-  type OfferPrevouts,
-  type OfferSignatureRejectionReason,
-  type OfferSignatureVerification,
-} from '../cat21-offer/verify-offer-input-signatures.js';
+  verifyBidInputSignatures,
+  type BidPrevout,
+  type BidPrevouts,
+  type BidSignatureRejectionReason,
+  type BidSignatureVerification,
+} from '../cat21-bid/verify-bid-input-signatures.js';
 
 // Proof that a message came from the address that claims it. Crypto only.
 export { verifyBip322Signature } from '../wallet/verify-bip322-signature.js';
 
-// The ask ceiling a listing is checked against.
-export { MAX_ASK_SATS } from '../cat21-listing/cat21-listing.types.js';
+// The price ceiling an ask is checked against.
+export { MAX_ASK_SATS } from '../cat21-ask/cat21-ask.types.js';
 
-// The cats on an output, read from cat21-ord: a listing's bundle is checked
+// The cats on an output, read from cat21-ord: an ask's bundle is checked
 // against it. `fetch` only, no connector graph.
 export * from '../cat21-ord/cats-at-output.js';

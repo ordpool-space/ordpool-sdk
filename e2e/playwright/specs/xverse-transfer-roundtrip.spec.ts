@@ -74,7 +74,7 @@ const CAT21_POSTAGE_SATS = 546;
 // mint-RBF defence: no accelerate UI may fire on an unconfirmed mint and
 // drop the `nLockTime=21` marker.
 const MINT_SEQUENCE = 0xfffffffe;
-// Transfer + offer builders use `CAT21_WALLET_INPUT_SEQUENCE` (RBF-on)
+// Transfer + bid builders use `CAT21_WALLET_INPUT_SEQUENCE` (RBF-on)
 // for EVERY wallet — the cat is already on chain, so a marker-less RBF
 // replacement only loses a bonus mint, never the cat. See
 // `src/cat21-protocol/cat21-sequence.ts` + `cat21-transfer.helper.ts`.

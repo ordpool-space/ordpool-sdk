@@ -21,9 +21,9 @@ import { canonicalInscriptionIds, normalizeInscriptionId } from '../cat21-core/i
 import { Network, toScureNetwork } from '../network.js';
 
 import type {
-  Cat21AcceptOfferIntent,
-  Cat21BuyIntent,
-  Cat21CreateOfferIntent,
+  Cat21AcceptBidIntent,
+  Cat21PlaceBidIntent,
+  Cat21CreateAskIntent,
   Cat21GateRejectReason,
   Cat21GateResources,
   Cat21MintIntent,
@@ -36,7 +36,7 @@ import type {
 /* ──────────────────────────  Public entry  ────────────────────────── */
 
 /* jscpd:ignore-start -- agent-policy operation gate, deliberately parallel to the inscribe
-   gate. Each validates its own domain's operations (here mint / transfer / offer / buy /
+   gate. Each validates its own domain's operations (here mint / transfer / ask / place_bid /
    accept; inscribe its own kinds) with its own intent shapes and reject reasons, and the
    per-operation validators share a guard shape by nature of being guards. A shared
    abstraction over two independent security gates would couple them, so the parallel
@@ -62,7 +62,7 @@ export function validateCat21Operation(args: {
     Array.isArray(config.allowedOperations) &&
     config.allowedOperations.length > 0 &&
     !config.allowedOperations.includes(
-      operation.kind as 'mint' | 'transfer' | 'create_offer' | 'accept_offer' | 'buy',
+      operation.kind as 'mint' | 'transfer' | 'create_ask' | 'accept_bid' | 'place_bid',
     )
   ) {
     return reject('operation-kind-not-allowed', operation.kind);
@@ -73,12 +73,12 @@ export function validateCat21Operation(args: {
       return validateMint(operation.intent, config);
     case 'transfer':
       return validateTransfer(operation.intent, config);
-    case 'create_offer':
-      return validateCreateOffer(operation.intent, config);
-    case 'accept_offer':
-      return validateAcceptOffer(operation.intent, config);
-    case 'buy':
-      return validateBuy(operation.intent, config);
+    case 'create_ask':
+      return validateCreateAsk(operation.intent, config);
+    case 'accept_bid':
+      return validateAcceptBid(operation.intent, config);
+    case 'place_bid':
+      return validatePlaceBid(operation.intent, config);
     default: {
       // Exhaustiveness: any new `kind` member trips a TS error here
       // BEFORE it reaches the runtime check.
@@ -158,8 +158,8 @@ function validateTransfer(
   });
 }
 
-function validateCreateOffer(
-  intent: Cat21CreateOfferIntent,
+function validateCreateAsk(
+  intent: Cat21CreateAskIntent,
   config: Cat21OperationGateConfig,
 ): Cat21OperationGateResult {
   const cat = parseCatId(intent.catId);
@@ -181,7 +181,7 @@ function validateCreateOffer(
   }
 
   return success({
-    kind: 'create_offer',
+    kind: 'create_ask',
     paymentScript: payment.script,
     catTxid: cat.txid,
     catIndex: cat.index,
@@ -189,8 +189,8 @@ function validateCreateOffer(
   });
 }
 
-function validateBuy(
-  intent: Cat21BuyIntent,
+function validatePlaceBid(
+  intent: Cat21PlaceBidIntent,
   config: Cat21OperationGateConfig,
 ): Cat21OperationGateResult {
   const cat = parseCatId(intent.catId);
@@ -199,14 +199,14 @@ function validateBuy(
   if (!names.ok) return names.result;
 
   // bidSats is the buyer's outflow to the seller; reuse the same
-  // price validation (positive, under maxPriceSats) as create-offer.
+  // price validation (positive, under maxPriceSats) as create-ask.
   const price = validatePrice(intent.bidSats, config);
   if (!price.ok) return price.result;
 
   const fee = validateFeeRate(intent.feeRate, config);
   if (!fee.ok) return fee.result;
 
-  // sellerPaymentAddress comes from the listing (never an on-chain
+  // sellerPaymentAddress comes from the ask (never an on-chain
   // lookup). Decode it against the active network; on an allowlisted
   // agent, it's the counterparty we'd pay.
   const payment = validateAddress(intent.sellerPaymentAddress, config, 'payment-address');
@@ -222,7 +222,7 @@ function validateBuy(
   }
 
   return success({
-    kind: 'buy',
+    kind: 'place_bid',
     sellerPaymentScript: payment.script,
     catTxid: cat.txid,
     catIndex: cat.index,
@@ -230,8 +230,8 @@ function validateBuy(
   });
 }
 
-function validateAcceptOffer(
-  intent: Cat21AcceptOfferIntent,
+function validateAcceptBid(
+  intent: Cat21AcceptBidIntent,
   config: Cat21OperationGateConfig,
 ): Cat21OperationGateResult {
   const cat = parseCatId(intent.expectedCatId);
@@ -251,31 +251,31 @@ function validateAcceptOffer(
   }
 
   if (
-    typeof intent.offerPsbt === 'string' &&
-    intent.offerPsbt.length > (config.maxOfferPsbtBytes ?? DEFAULT_MAX_OFFER_PSBT_BYTES) * 2
+    typeof intent.bidPsbt === 'string' &&
+    intent.bidPsbt.length > (config.maxBidPsbtBytes ?? DEFAULT_MAX_BID_PSBT_BYTES) * 2
   ) {
     // Reject before base64-decoding when the raw string is already
     // larger than the cap × 2 (base64 expansion factor is ~4/3, but
     // hex is 2x; ×2 covers the worst case). DoS guard against an
     // agent flooding the wallet with a huge PSBT.
     return reject(
-      'offer-psbt-too-large',
-      `${intent.offerPsbt.length} chars > ${(config.maxOfferPsbtBytes ?? DEFAULT_MAX_OFFER_PSBT_BYTES) * 2}`,
+      'bid-psbt-too-large',
+      `${intent.bidPsbt.length} chars > ${(config.maxBidPsbtBytes ?? DEFAULT_MAX_BID_PSBT_BYTES) * 2}`,
     );
   }
-  const psbtBytes = tryDecodePsbt(intent.offerPsbt);
-  if (!psbtBytes) return reject('offer-psbt-malformed');
+  const psbtBytes = tryDecodePsbt(intent.bidPsbt);
+  if (!psbtBytes) return reject('bid-psbt-malformed');
   if (!startsWithPsbtMagic(psbtBytes)) {
-    return reject('offer-psbt-missing-magic-bytes');
+    return reject('bid-psbt-missing-magic-bytes');
   }
-  const cap = config.maxOfferPsbtBytes ?? DEFAULT_MAX_OFFER_PSBT_BYTES;
+  const cap = config.maxBidPsbtBytes ?? DEFAULT_MAX_BID_PSBT_BYTES;
   if (psbtBytes.length > cap) {
-    return reject('offer-psbt-too-large', `${psbtBytes.length} > ${cap}`);
+    return reject('bid-psbt-too-large', `${psbtBytes.length} > ${cap}`);
   }
 
   return success({
-    kind: 'accept_offer',
-    offerPsbtBytes: psbtBytes,
+    kind: 'accept_bid',
+    bidPsbtBytes: psbtBytes,
     catTxid: cat.txid,
     catIndex: cat.index,
     expectedInscriptionIds: names.ids,
@@ -285,7 +285,7 @@ function validateAcceptOffer(
 /**
  * The shape of ord's `--inscription` list: a non-empty array (ord requires
  * at least one), every entry an inscription id, no id twice (ord refuses a
- * repeated name rather than dropping it, and so does `offerAcceptRefusal`;
+ * repeated name rather than dropping it, and so does `bidAcceptRefusal`;
  * two spellings of one id are the same id), and the intent's own cat among
  * them, since a coin carrying that cat unnamed is always refused. Returns
  * the ids in ord's spelling and order.
@@ -321,11 +321,11 @@ function catNameOf(catId: string): string {
 }
 
 /**
- * 128 KiB default cap. Real CAT-21 buy offers are ~600 bytes; this
+ * 128 KiB default cap. Real CAT-21 bids are ~600 bytes; this
  * leaves comfortable headroom while still rejecting a 1 MB DoS blob.
- * Override via `config.maxOfferPsbtBytes`.
+ * Override via `config.maxBidPsbtBytes`.
  */
-const DEFAULT_MAX_OFFER_PSBT_BYTES = 128 * 1024;
+const DEFAULT_MAX_BID_PSBT_BYTES = 128 * 1024;
 
 const PSBT_MAGIC_BYTES = Uint8Array.from([0x70, 0x73, 0x62, 0x74, 0xff]);
 function startsWithPsbtMagic(bytes: Uint8Array): boolean {

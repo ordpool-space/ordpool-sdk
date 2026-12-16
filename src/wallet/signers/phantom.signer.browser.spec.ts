@@ -165,7 +165,7 @@ describe('phantomSigner.signTransfer (cat input 0 + funding inputs 1..N topology
 });
 
 
-describe('phantomSigner.signOfferAccept (seller signs ONLY input 0)', () => {
+describe('phantomSigner.signBidAccept (seller signs ONLY input 0)', () => {
 
   let signPSBTMock: jest.Mock;
 
@@ -187,7 +187,7 @@ describe('phantomSigner.signOfferAccept (seller signs ONLY input 0)', () => {
     const signedBytes = new Uint8Array([0x70, 0x73, 0x62, 0x74, 0xff, 0x07]);
     signPSBTMock.mockResolvedValue(signedBytes as never);
 
-    const result = await firstValueFrom(phantomSigner.signOfferAccept({
+    const result = await firstValueFrom(phantomSigner.signBidAccept({
       psbtBytes: unsignedBytes,
       ordinalsAddress: 'bc1pordinals',
       ordinalsPublicKey: '02'.padEnd(66, '0'),
@@ -207,7 +207,7 @@ describe('phantomSigner.signOfferAccept (seller signs ONLY input 0)', () => {
 });
 
 
-describe('phantomSigner.signOfferCreatePsbt (buyer signs funding inputs only, no broadcast)', () => {
+describe('phantomSigner.signBidCreatePsbt (buyer signs funding inputs only, no broadcast)', () => {
 
   let signPSBTMock: jest.Mock;
 
@@ -229,7 +229,7 @@ describe('phantomSigner.signOfferCreatePsbt (buyer signs funding inputs only, no
     const signedBytes = new Uint8Array([0x70, 0x73, 0x62, 0x74, 0xff, 0x05]);
     signPSBTMock.mockResolvedValue(signedBytes as never);
 
-    const result = await firstValueFrom(phantomSigner.signOfferCreatePsbt({
+    const result = await firstValueFrom(phantomSigner.signBidCreatePsbt({
       psbtBytes: unsignedBytes,
       paymentAddress: 'bc1qpayment',
       fundingInputCount: 1,
@@ -242,7 +242,7 @@ describe('phantomSigner.signOfferCreatePsbt (buyer signs funding inputs only, no
       finalize: false,
     });
 
-    // Offer-create returns the raw partial-sig PSBT bytes (the buy-offer
+    // Bid-create returns the raw partial-sig PSBT bytes (the bid
     // artifact) BY REFERENCE — no broadcast helper is involved.
     expect(result).toBe(signedBytes);
     expect(broadcastSignedPsbtMock).toHaveBeenCalledTimes(0);

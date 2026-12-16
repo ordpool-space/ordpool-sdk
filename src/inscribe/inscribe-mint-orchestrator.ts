@@ -552,7 +552,7 @@ function withoutWalletCoins(content: InscribeContent): InscribeContent {
 
 export class InscribeMintOrchestrator {
   /* jscpd:ignore-start -- per-operation orchestrator state and operational body, deliberately
-     mirrored across the mint / transfer / offer / inscribe orchestrators: the same shape of
+     mirrored across the mint / transfer / bid / inscribe orchestrators: the same shape of
      held state plus setters, setWallet / loadUtxos, recompute, batch and the operation method,
      each driving its own per-operation snapshot and core flow (inscribe on its distinct
      commit+reveal fee model). Per the typed-triple rule these are parallel public surfaces,

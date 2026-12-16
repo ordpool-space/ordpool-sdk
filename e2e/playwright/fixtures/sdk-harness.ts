@@ -28,7 +28,7 @@ import { verifyBip322Signature } from '../../../src/wallet/verify-bip322-signatu
 import { createTransaction } from '../../../src/cat21-mint/cat21.service.helper';
 import { createInscribeTransactions, createChildInscribeTransactions } from '../../../src/inscribe/inscription.service.helper';
 import { buildCat21TransferPsbt } from '../../../src/cat21-transfer/cat21-transfer.helper';
-import { buildCat21BuyOfferPsbt } from '../../../src/cat21-offer/cat21-offer.helper';
+import { buildCat21BidPsbt } from '../../../src/cat21-bid/cat21-bid.helper';
 import { Network, toScureNetwork } from '../../../src/network';
 import { KnownOrdinalWalletType } from '../../../src/wallet/wallet.service.types';
 import type { TxnOutput } from '../../../src/cat21-mint/cat21.service.types';
@@ -65,8 +65,8 @@ declare global {
       runOperation(input: RunOperationInscribeInput): Promise<RunOperationInscribeResult>;
       runOperation(input: RunOperationInscribeChildInput): Promise<RunOperationInscribeChildResult>;
       runOperation(input: RunOperationTransferInput): Promise<RunOperationTransferResult>;
-      runOperation(input: RunOperationCreateOfferInput): Promise<RunOperationCreateOfferResult>;
-      runOperation(input: RunOperationAcceptOfferInput): Promise<RunOperationAcceptOfferResult>;
+      runOperation(input: RunOperationCreateBidInput): Promise<RunOperationCreateBidResult>;
+      runOperation(input: RunOperationAcceptBidInput): Promise<RunOperationAcceptBidResult>;
       runOperation(input: RunOperationInput): Promise<RunOperationResult>;
 
       /**
@@ -353,19 +353,19 @@ export interface RunOperationTransferResult {
 }
 
 /**
- * Cat21 buy-offer create (wallet is the BUYER). The seller already
+ * Cat21 bid create (wallet is the BUYER). The seller already
  * owns a cat at `sellerInput`; the wallet supplies the buyer funding
  * UTXOs and signs them — input 0 (the seller's cat) stays UNSIGNED
  * so the seller can sign it later (SIGHASH_ALL → no byte can change).
  *
- * The harness builds the PSBT via `buildCat21BuyOfferPsbt`,
- * dispatches `signer.signOfferCreatePsbt` (which signs inputs 1..N
+ * The harness builds the PSBT via `buildCat21BidPsbt`,
+ * dispatches `signer.signBidCreatePsbt` (which signs inputs 1..N
  * at paymentAddress only, returns the partial-sig PSBT bytes; no
  * broadcast). The spec finishes the PSBT off-band — seller signs
  * input 0 with their own key, finalize, broadcast.
  */
-export interface RunOperationCreateOfferInput {
-  kind: 'createOffer';
+export interface RunOperationCreateBidInput {
+  kind: 'createBid';
   walletType: `${KnownOrdinalWalletType}`;
   /** Seller's cat UTXO (value=546). Stays unsigned on emit. */
   sellerInput: {
@@ -390,8 +390,8 @@ export interface RunOperationCreateOfferInput {
   feeSats: number;
 }
 
-export interface RunOperationCreateOfferResult {
-  kind: 'createOffer';
+export interface RunOperationCreateBidResult {
+  kind: 'createBid';
   /** Partial-sig PSBT hex: buyer inputs are signed; input 0 (seller) is not. */
   signedPsbtHex: string;
   /**
@@ -406,14 +406,14 @@ export interface RunOperationCreateOfferResult {
 }
 
 /**
- * Cat21 buy-offer accept (wallet is the SELLER). The buyer already
- * built and pre-signed a buy-offer PSBT against the wallet's cat
+ * Cat21 bid accept (wallet is the SELLER). The buyer already
+ * built and pre-signed a bid PSBT against the wallet's cat
  * UTXO at input 0. The wallet signs input 0 with its ordinals key
  * (SIGHASH_ALL), the signer finalizes the now-complete PSBT and
  * emits the wire-tx via the broadcast callback. The spec broadcasts.
  */
-export interface RunOperationAcceptOfferInput {
-  kind: 'acceptOffer';
+export interface RunOperationAcceptBidInput {
+  kind: 'acceptBid';
   walletType: `${KnownOrdinalWalletType}`;
   /** Buyer-pre-signed PSBT bytes, hex. */
   psbtHex: string;
@@ -423,8 +423,8 @@ export interface RunOperationAcceptOfferInput {
   ordinalsPublicKey: string;
 }
 
-export interface RunOperationAcceptOfferResult {
-  kind: 'acceptOffer';
+export interface RunOperationAcceptBidResult {
+  kind: 'acceptBid';
   txHex: string;
   /** Txid computed from the UNSIGNED PSBT; see RunOperationMintResult.expectedTxid. */
   expectedTxid: string;
@@ -435,8 +435,8 @@ export type RunOperationInput =
   | RunOperationInscribeInput
   | RunOperationInscribeChildInput
   | RunOperationTransferInput
-  | RunOperationCreateOfferInput
-  | RunOperationAcceptOfferInput;
+  | RunOperationCreateBidInput
+  | RunOperationAcceptBidInput;
 
 export interface RunOperationMintResult {
   kind: 'mint';
@@ -497,8 +497,8 @@ export type RunOperationResult =
   | RunOperationInscribeResult
   | RunOperationInscribeChildResult
   | RunOperationTransferResult
-  | RunOperationCreateOfferResult
-  | RunOperationAcceptOfferResult;
+  | RunOperationCreateBidResult
+  | RunOperationAcceptBidResult;
 
 const statusEl = () => document.getElementById('status')!;
 const outputEl = () => document.getElementById('output')!;
@@ -833,7 +833,7 @@ function computeTxidFromHex(txHex: string): string {
  * finalized signed form share the same txid as long as the
  * non-witness bytes are identical.
  *
- * `allowUnknownOutputs: true` matches buildCat21BuyOfferPsbt's lenient
+ * `allowUnknownOutputs: true` matches buildCat21BidPsbt's lenient
  * mode for future SDK operations that may emit non-standard scripts.
  */
 function expectedTxidFromUnsignedPsbt(psbtBytes: Uint8Array): string {
@@ -1117,8 +1117,8 @@ async function runOperation(input: RunOperationMintInput): Promise<RunOperationM
 async function runOperation(input: RunOperationInscribeInput): Promise<RunOperationInscribeResult>;
 async function runOperation(input: RunOperationInscribeChildInput): Promise<RunOperationInscribeChildResult>;
 async function runOperation(input: RunOperationTransferInput): Promise<RunOperationTransferResult>;
-async function runOperation(input: RunOperationCreateOfferInput): Promise<RunOperationCreateOfferResult>;
-async function runOperation(input: RunOperationAcceptOfferInput): Promise<RunOperationAcceptOfferResult>;
+async function runOperation(input: RunOperationCreateBidInput): Promise<RunOperationCreateBidResult>;
+async function runOperation(input: RunOperationAcceptBidInput): Promise<RunOperationAcceptBidResult>;
 async function runOperation(input: RunOperationInput): Promise<RunOperationResult>;
 async function runOperation(input: RunOperationInput): Promise<RunOperationResult> {
   if (input.walletType === KnownOrdinalWalletType.phantom) {
@@ -1127,18 +1127,18 @@ async function runOperation(input: RunOperationInput): Promise<RunOperationResul
     );
   }
 
-  // Transfer / createOffer / acceptOffer paths do NOT carry the legacy
+  // Transfer / createBid / acceptBid paths do NOT carry the legacy
   // RunOperationFundingInput fields (paymentPublicKey, etc.) — those
   // are mint+inscribe-only. The new operations carry their own
   // structured inputs. Branch before the shared paymentPublicKey decode.
   if (input.kind === 'transfer') {
     return await runTransferOperation(input);
   }
-  if (input.kind === 'createOffer') {
-    return await runCreateOfferOperation(input);
+  if (input.kind === 'createBid') {
+    return await runCreateBidOperation(input);
   }
-  if (input.kind === 'acceptOffer') {
-    return await runAcceptOfferOperation(input);
+  if (input.kind === 'acceptBid') {
+    return await runAcceptBidOperation(input);
   }
 
   const paymentPubkey = hexToBytes(input.paymentPublicKey);
@@ -1357,7 +1357,7 @@ async function runOperation(input: RunOperationInput): Promise<RunOperationResul
   };
 };
 
-/* ──────────────  transfer / createOffer / acceptOffer  ────────────── */
+/* ──────────────  transfer / createBid / acceptBid  ────────────── */
 
 /**
  * Build the unsigned transfer PSBT, dispatch `signer.signTransfer`,
@@ -1440,19 +1440,19 @@ async function runTransferOperation(
 }
 
 /**
- * Build the unsigned buy-offer PSBT (wallet is the BUYER), dispatch
- * `signer.signOfferCreatePsbt`, return the partial-sig PSBT bytes.
+ * Build the unsigned bid PSBT (wallet is the BUYER), dispatch
+ * `signer.signBidCreatePsbt`, return the partial-sig PSBT bytes.
  *
- * `signOfferCreatePsbt` signs inputs 1..N at paymentAddress only —
+ * `signBidCreatePsbt` signs inputs 1..N at paymentAddress only —
  * input 0 (the seller's cat) stays unsigned so the seller can sign
  * it later. The signer's promise resolves with the signed PSBT bytes
  * directly; there is no broadcast on this path.
  */
-async function runCreateOfferOperation(
-  input: RunOperationCreateOfferInput,
-): Promise<RunOperationCreateOfferResult> {
+async function runCreateBidOperation(
+  input: RunOperationCreateBidInput,
+): Promise<RunOperationCreateBidResult> {
   const signer = findSignerOrThrow(asWalletType(input.walletType));
-  const built = buildCat21BuyOfferPsbt({
+  const built = buildCat21BidPsbt({
     walletType: asWalletType(input.walletType),
     network:    Network.Regtest,
     sellerInput: {
@@ -1476,7 +1476,7 @@ async function runCreateOfferOperation(
     feeSats:   input.feeSats,
   });
 
-  log('createOffer.psbt-built', {
+  log('createBid.psbt-built', {
     bytes: built.psbt.byteLength,
     buyerInputCount: input.buyerInputs.length,
     price: input.priceSats,
@@ -1490,30 +1490,30 @@ async function runCreateOfferOperation(
   const walletSignNetwork = input.walletType === KnownOrdinalWalletType.cat21wallet
     ? Network.Mainnet
     : Network.Regtest;
-  const signedPsbt = await firstValueFrom(signer.signOfferCreatePsbt({
+  const signedPsbt = await firstValueFrom(signer.signBidCreatePsbt({
     psbtBytes:         built.psbt,
     paymentAddress:    input.paymentAddress,
     fundingInputCount: input.buyerInputs.length,
     network:           walletSignNetwork,
   }));
   return {
-    kind: 'createOffer',
+    kind: 'createBid',
     signedPsbtHex: bytesToHex(signedPsbt),
     expectedTxid: expectedTxidFromUnsignedPsbt(built.psbt),
   };
 }
 
 /**
- * Accept a buyer-pre-signed buy-offer PSBT (wallet is the SELLER).
+ * Accept a buyer-pre-signed bid PSBT (wallet is the SELLER).
  *
- * `signOfferAccept` signs ONLY input 0 (the seller's cat UTXO at
+ * `signBidAccept` signs ONLY input 0 (the seller's cat UTXO at
  * ordinalsAddress) and finalizes the now-complete PSBT. Captures
  * the wire-tx via the broadcast callback; the spec broadcasts via
  * local electrs.
  */
-async function runAcceptOfferOperation(
-  input: RunOperationAcceptOfferInput,
-): Promise<RunOperationAcceptOfferResult> {
+async function runAcceptBidOperation(
+  input: RunOperationAcceptBidInput,
+): Promise<RunOperationAcceptBidResult> {
   const signer = findSignerOrThrow(asWalletType(input.walletType));
   const psbtBytes = hexToBytes(input.psbtHex);
 
@@ -1526,7 +1526,7 @@ async function runAcceptOfferOperation(
     : Network.Regtest;
 
   let capturedTxHex: string | undefined;
-  await firstValueFrom(signer.signOfferAccept({
+  await firstValueFrom(signer.signBidAccept({
     psbtBytes,
     ordinalsAddress: input.ordinalsAddress,
     ordinalsPublicKey: input.ordinalsPublicKey,
@@ -1537,10 +1537,10 @@ async function runAcceptOfferOperation(
     },
   }));
   if (!capturedTxHex) {
-    throw new Error('runOperation(acceptOffer): signer never invoked the broadcast callback');
+    throw new Error('runOperation(acceptBid): signer never invoked the broadcast callback');
   }
   return {
-    kind: 'acceptOffer',
+    kind: 'acceptBid',
     txHex: capturedTxHex,
     expectedTxid: expectedTxidFromUnsignedPsbt(psbtBytes),
   };

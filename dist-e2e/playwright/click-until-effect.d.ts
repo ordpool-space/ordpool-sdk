@@ -24,7 +24,7 @@
  *
  * That distinction is load-bearing on a money path. A CTA that does not disable
  * itself while it works would otherwise take a second click and start a second
- * mint, transfer or offer. The check belongs here rather than in the luck of a
+ * mint, transfer or bid. The check belongs here rather than in the luck of a
  * particular button's implementation.
  *
  * ## Precondition: the control must REPEAT its action, not toggle it

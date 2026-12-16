@@ -153,7 +153,7 @@ export class WalletService {
    *                 disable actions that call it.
    *   ready         safe to act on
    *   unreachable   identity known and the provider never appeared. The
-   *                 extension is disabled, removed, or broken. Offer a
+   *                 extension is disabled, removed, or broken. Bid a
    *                 reconnect; do not spin forever.
    *
    * Watch-only (`xpub`) is READY immediately and by definition: there is no
@@ -559,7 +559,7 @@ export class WalletService {
    * caller reading `wallet.ordinalsAddress` and the wallet actually
    * signing, the returned sig is a valid BIP-322 sig against a
    * different key — every downstream verify (backend session guard,
-   * orderbook listing verify) fails with a confusing error even
+   * orderbook ask verify) fails with a confusing error even
    * though the wallet reported success.
    *
    * Two gates catch the drift:
@@ -575,7 +575,7 @@ export class WalletService {
    *      the wallet UI mid-request). ~1 ms schnorr, cheap.
    *
    * Used by the CAT-21 orderbook flow to prove seller ownership,
-   * by the session-token capability layer for marketplace mutations,
+   * by the session-token capability layer for orderbook mutations,
    * and by any future BIP-322 auth surface.
    */
   signMessage(input: SignMessageArgs): Observable<SignMessageResult> {

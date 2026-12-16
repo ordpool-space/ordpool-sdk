@@ -76,7 +76,7 @@ function callCat21WalletSignPsbt(
  * bytes (the wallet renders them in the approval popup); `paymentType: 'p2tr'`
  * forces the ordinals key, under which the BIP-322 ownership proof must sign.
  * `result.signature` is base64 BIP-322 witness bytes (raw or wrapped-witness;
- * verifyListingSignature accepts both).
+ * verifyAskSignature accepts both).
  */
 function callCat21WalletSignMessage(message: string): Promise<string> {
   return (provider().request('signMessage', { message, paymentType: 'p2tr' }) as Promise<Cat21WalletSignMessageResponse>)

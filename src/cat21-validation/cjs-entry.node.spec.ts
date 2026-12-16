@@ -29,7 +29,7 @@ describe('server-facing subpaths ship a CommonJS build', () => {
     const out = execFileSync(
       process.execPath,
       ['-e', `const m=require(${JSON.stringify(file)});
-        process.stdout.write([typeof m.validateCat21BuyOfferPsbt, typeof m.verifyBip322Signature, typeof m.MAX_ASK_SATS].join(','))`],
+        process.stdout.write([typeof m.validateCat21BidPsbt, typeof m.verifyBip322Signature, typeof m.MAX_ASK_SATS].join(','))`],
       { cwd: ROOT, encoding: 'utf8' },
     );
     expect(out).toBe('function,function,number');

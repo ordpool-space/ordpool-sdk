@@ -129,7 +129,7 @@ describe('binanceSigner.signTransfer', () => {
   });
 });
 
-describe('binanceSigner.signOfferCreatePsbt', () => {
+describe('binanceSigner.signBidCreatePsbt', () => {
 
   let signPsbtMock: jest.Mock;
 
@@ -148,7 +148,7 @@ describe('binanceSigner.signOfferCreatePsbt', () => {
     const unsignedBytes = new Uint8Array([0x70, 0x73, 0x62, 0x74, 0xff, 0x02]);
     signPsbtMock.mockResolvedValue('70736274ff0b' as never);
 
-    const signed = await firstValueFrom(binanceSigner.signOfferCreatePsbt({
+    const signed = await firstValueFrom(binanceSigner.signBidCreatePsbt({
       psbtBytes: unsignedBytes,
       paymentAddress: 'bc1qpayment',
       fundingInputCount: 2,

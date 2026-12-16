@@ -7,7 +7,7 @@ import { resolveCatTxFee } from '../cat21-fee/resolve-cat-tx-fee.helper.js';
 import { CAT21_POSTAGE_SATS } from '../cat21-protocol/cat21-postage.js';
 import { Network, toScureNetwork } from '../network.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
-import { CreateOfferCoreParams, buildOffer } from './create-offer.core.js';
+import { CreateBidCoreParams, buildBid } from './create-bid.core.js';
 import { CoreFundingUtxo } from './ports.js';
 import { TransferCoreParams, buildTransfer } from './transfer.core.js';
 
@@ -23,7 +23,7 @@ interface CatTxBeforeConnectEstimate {
 
 export type TransferBeforeConnectEstimate = CatTxBeforeConnectEstimate;
 
-export interface MakeOfferBeforeConnectEstimate extends CatTxBeforeConnectEstimate {
+export interface MakeBidBeforeConnectEstimate extends CatTxBeforeConnectEstimate {
   priceSats: number;
   /** The seller's coin, which the buyer pays and receives back with the cat. */
   catValueSats: number;
@@ -89,10 +89,10 @@ export function estimateTransferBeforeConnect(args: { feeRatePerVbyte: number; n
 }
 
 /**
- * What a buy offer costs the buyer, before a wallet is connected: the price,
+ * What a bid costs the buyer, before a wallet is connected: the price,
  * the seller's coin (paid to the seller and received back with the cat) and
- * the network fee. Built with `buildOffer` and `resolveCatTxFee`, as
- * `simulateCreateOffer` does, for the shared pre-connect wallet as the buyer.
+ * the network fee. Built with `buildBid` and `resolveCatTxFee`, as
+ * `simulateCreateBid` does, for the shared pre-connect wallet as the buyer.
  *
  * `catValueSats` is the value of the coin the cat sits on, which the page
  * knows from the cat it shows; it is required because it is part of the price
@@ -101,18 +101,18 @@ export function estimateTransferBeforeConnect(args: { feeRatePerVbyte: number; n
  * change the size by a few vbytes. Throws on a fee rate or price that is not
  * positive.
  */
-export function estimateMakeOfferBeforeConnect(args: {
+export function estimateMakeBidBeforeConnect(args: {
   feeRatePerVbyte: number;
   network: Network;
   priceSats: number;
   catValueSats: number;
-}): MakeOfferBeforeConnectEstimate {
+}): MakeBidBeforeConnectEstimate {
   if (!(args.priceSats > 0)) throw new Error(`priceSats must be positive; got ${args.priceSats}`);
   const wallet = preConnectWallet(args.network);
   const cat = preConnectCat(args.network);
   const funding = fundingCoin(args.network);
   const scureNetwork = toScureNetwork(args.network);
-  const params: CreateOfferCoreParams = {
+  const params: CreateBidCoreParams = {
     walletType: KnownOrdinalWalletType.xverse,
     network: args.network,
     paymentPublicKey: wallet.paymentPublicKey,
@@ -128,7 +128,7 @@ export function estimateMakeOfferBeforeConnect(args: {
   const budget = funding.value - args.priceSats - args.catValueSats;
   const resolved = resolveCatTxFee({
     simulate: (feeSats) => {
-      const built = buildOffer(params, funding, feeSats, true);
+      const built = buildBid(params, funding, feeSats, true);
       return {
         // Input 0 is the seller's cat, signed later by the seller.
         vsize: computePsbtVsize({ psbt: built.psbt, network: scureNetwork, nonSignableInputs: [0] }),
@@ -138,7 +138,7 @@ export function estimateMakeOfferBeforeConnect(args: {
     feeRatePerVbyte: args.feeRatePerVbyte,
     feeBudgetSats: budget,
   });
-  if (!resolved) throw unfundable('an offer', args.feeRatePerVbyte);
+  if (!resolved) throw unfundable('a bid', args.feeRatePerVbyte);
   return {
     isEstimate: true,
     totalSats: args.priceSats + args.catValueSats + resolved.finalFeeSats,

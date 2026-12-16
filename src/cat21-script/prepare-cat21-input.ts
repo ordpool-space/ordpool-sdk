@@ -11,10 +11,10 @@ import { buildInputScript } from './build-input-script.js';
 
 /**
  * The canonical prepared-PSBT-input shape every CAT-21 Layer-1 builder
- * consumes (mint / transfer / offer / inscribe). scure needs different
+ * consumes (mint / transfer / bid / inscribe). scure needs different
  * fields per address type; this carries them all, optionally. The
  * per-domain input types (`Cat21MintFundingInput`,
- * `Cat21TransferCatInput` / `…FundingInput`, `Cat21OfferBuyerInput`,
+ * `Cat21TransferCatInput` / `…FundingInput`, `Cat21BidBuyerInput`,
  * `InscribeFundingInput`) are aliases of this one shape.
  */
 export interface Cat21PreparedInput {
@@ -44,7 +44,7 @@ export interface PrepareCat21InputArgs {
 }
 
 /**
- * Layer-2 input adapter shared by the mint / transfer / offer / inscribe
+ * Layer-2 input adapter shared by the mint / transfer / bid / inscribe
  * pipelines: turn a raw funding UTXO (`TxnOutput`) plus the wallet's
  * payment details into the prepared PSBT-input shape the Layer-1
  * builders consume.
@@ -100,7 +100,7 @@ export function prepareCat21Input(args: PrepareCat21InputArgs): Cat21PreparedInp
 /**
  * Add a prepared cat21 input to `tx` at the given `sequence`, encoding
  * the per-address-type PSBT fields. Shared by the mint / transfer /
- * offer-buyer builders so the input wire-format dispatch lives in one
+ * bid-buyer builders so the input wire-format dispatch lives in one
  * place.
  *
  *   - Legacy P2PKH (`nonWitnessUtxo` set): `nonWitnessUtxo` +
@@ -110,7 +110,7 @@ export function prepareCat21Input(args: PrepareCat21InputArgs): Cat21PreparedInp
  *     optional `tapInternalKey` (Taproot key-path).
  *
  * `pinSighashAll` writes `sighashType: SIGHASH_ALL` on non-Taproot inputs
- * (mint, transfer). A buy-offer passes false: ord's `wallet offer accept`
+ * (mint, transfer). A bid passes false: ord's `wallet offer accept`
  * refuses any input that specifies a sighash type, ALL included.
  *
  * Taproot inputs OMIT `sighashType`. Per BIP-341 SIGHASH_DEFAULT

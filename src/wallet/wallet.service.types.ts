@@ -63,7 +63,7 @@ export interface WalletConnector {
    * be notified when the user switches accounts or networks inside
    * the wallet's own UI; the standard reaction is to invalidate any
    * cached address/publicKey and re-run `connect()` (or abort an
-   * in-flight mint/transfer/offer flow).
+   * in-flight mint/transfer/bid flow).
    *
    * Optional because not every wallet exposes events. When the
    * method is absent, consumers MUST defend against stale-cache
@@ -151,7 +151,7 @@ export interface PsbtSigningTarget {
 
 /**
  * Input shape for `signMultiInputAndBroadcast` — the multi-address
- * signing variant used by transfer and offer flows where the user
+ * signing variant used by transfer and bid flows where the user
  * signs across BOTH the ordinals address (cat input at index 0) AND
  * the payment address (funding inputs at indexes 1+). See
  * `PsbtSigningTarget` for the per-row contract.
@@ -162,10 +162,10 @@ export interface PsbtSigningTarget {
  *     { address: ordinalsAddress, indexes: [0] },
  *     { address: paymentAddress,  indexes: [1, 2, …] },
  *   ]
- *   offer-create (buyer): [
+ *   bid-create (buyer): [
  *     { address: paymentAddress, indexes: [1, 2, …] },
  *   ]
- *   offer-accept (seller): [
+ *   bid-accept (seller): [
  *     { address: ordinalsAddress, indexes: [0] },
  *   ]
  *
@@ -186,16 +186,16 @@ export interface SignMultiInputAndBroadcastInput {
 }
 
 /**
- * Input shape for `signPsbtOnly` — buyer-side offer-create. The PSBT
+ * Input shape for `signPsbtOnly` — buyer-side bid-create. The PSBT
  * is signed at the addresses + indexes in `signingMap` and returned as
  * raw partial-sig PSBT bytes. NO broadcast — the buyer's signed PSBT
  * is incomplete by design (seller's cat input at index 0 stays
- * unsigned). The buyer ships those bytes as the offer artifact; the
+ * unsigned). The buyer ships those bytes as the bid artifact; the
  * seller signs input 0 and broadcasts via `signMultiInputAndBroadcast`.
  *
  * The returned bytes are still in PSBT format (not wire-format tx) —
  * they carry buyer partial sigs but no `finalScriptWitness` for input
- * 0. `validateCat21BuyOfferPsbt` reads them directly.
+ * 0. `validateCat21BidPsbt` reads them directly.
  */
 export interface SignPsbtOnlyInput {
   psbtBytes: Uint8Array;
@@ -278,12 +278,12 @@ export function paddedSatCommitSigningPositions(
 }
 
 /**
- * Offer-accept (seller) shape — input 0 = the seller's cat UTXO at
+ * Bid-accept (seller) shape — input 0 = the seller's cat UTXO at
  * `ordinalsAddress`, SIGHASH_ALL. All other inputs are buyer-signed
  * and MUST NOT be touched. The signer must restrict its own call to
  * input 0 exactly.
  */
-export interface SignOfferAcceptArgs {
+export interface SignBidAcceptArgs {
   psbtBytes: Uint8Array;
   ordinalsAddress: string;
   /**
@@ -291,7 +291,7 @@ export interface SignOfferAcceptArgs {
    * of the Taproot cat input 0. Address-filter signers use it to shim the
    * wallet-side address; the Xverse override also injects it as input 0's
    * `tapInternalKey` on the bare wallet-facing PSBT (see
-   * `prepareOfferAcceptWalletFacing`).
+   * `prepareBidAcceptWalletFacing`).
    */
   ordinalsPublicKey: string;
   network: Network;
@@ -304,7 +304,7 @@ export interface SignOfferAcceptArgs {
  * has the child's COMMIT input ephemeral-finalized; the wallet signs the
  * PARENT inscription input at index 0 (P2TR key-path at the ordinals
  * address — the key that owns the parent), then the tx is finalized +
- * broadcast. Same one-ordinals-input topology as `signOfferAccept`.
+ * broadcast. Same one-ordinals-input topology as `signBidAccept`.
  */
 export interface SignChildRevealParentInputsArgs {
   /**
@@ -344,12 +344,12 @@ export interface SignChildRevealParentInputsArgs {
 }
 
 /**
- * Offer-create (buyer) shape — input 0 = seller's cat placeholder
+ * Bid-create (buyer) shape — input 0 = seller's cat placeholder
  * (untouched), inputs 1..`fundingInputCount` = buyer's funding UTXOs
  * at `paymentAddress`, all SIGHASH_ALL. Returns the partial-sig
- * PSBT bytes (the buy-offer artifact); no broadcast.
+ * PSBT bytes (the bid artifact); no broadcast.
  */
-export interface SignOfferCreatePsbtArgs {
+export interface SignBidCreatePsbtArgs {
   psbtBytes: Uint8Array;
   paymentAddress: string;
   /** Number of buyer funding inputs at paymentAddress, positioned at indexes 1..count. */
@@ -362,8 +362,8 @@ export interface SignOfferCreatePsbtArgs {
  * BIP-322 message signing — off-chain, no PSBT, no broadcast. Used
  * by the CAT-21 orderbook to prove "this wallet controls this
  * ordinals address" without moving any sats. The message the seller
- * signs is the canonical `buildListingMessage(...)` output; the
- * server verifies via `verifyListingSignature(...)`.
+ * signs is the canonical `buildAskMessage(...)` output; the
+ * server verifies via `verifyAskSignature(...)`.
  *
  * Different call-shape from the PSBT signers: no bytes to hand off,
  * just an address + a string. Every major Bitcoin extension wallet
@@ -390,7 +390,7 @@ export interface SignMessageResult {
    * Base64-encoded BIP-322 "simple" signature witness. Wallet-format-
    * dependent: some return raw 64/65-byte schnorr sigs, some wrap in
    * a serialized witness stack (`numItems || sigLen || sigBytes`).
-   * `verifyListingSignature` accepts both shapes.
+   * `verifyAskSignature` accepts both shapes.
    */
   signature: string;
 }
@@ -399,7 +399,7 @@ export interface SignMessageResult {
  * A wallet signer handles the SIGN side of a wallet integration:
  * given an unsigned PSBT for a known on-chain operation, ask the
  * wallet to sign the inputs at the operation's fixed topology, and
- * emit a txid (or partial-sig PSBT for offer-create) once broadcast.
+ * emit a txid (or partial-sig PSBT for bid-create) once broadcast.
  *
  * # Topology is NOT configurable.
  *
@@ -408,8 +408,8 @@ export interface SignMessageResult {
  *   - `signSingleFundingInput`: 1 input at paymentAddress, SIGHASH_ALL
  *     (mint, inscribe-commit, RBF replacement, CPFP child).
  *   - `signTransfer`: input 0 = ordinalsAddress, inputs 1..N = paymentAddress.
- *   - `signOfferAccept`: input 0 = ordinalsAddress; nothing else.
- *   - `signOfferCreatePsbt`: inputs 1..N = paymentAddress; input 0 untouched.
+ *   - `signBidAccept`: input 0 = ordinalsAddress; nothing else.
+ *   - `signBidCreatePsbt`: inputs 1..N = paymentAddress; input 0 untouched.
  *   - `signPaddedSatCommit`: inputs 0 and 1 = paymentAddress; or, with an
  *     `ordinalsAddress`, inputs 0 and 2 = paymentAddress and 1 = ordinalsAddress.
  *
@@ -421,9 +421,9 @@ export interface SignMessageResult {
  * signer code that ships against a wallet without a runtime API
  * surface is just dormant rather than harmful.
  *
- * # `signOfferCreatePsbt` and watch-only signers.
+ * # `signBidCreatePsbt` and watch-only signers.
  *
- * Buyer-side offer-create produces a sign-only-no-broadcast PSBT.
+ * Buyer-side bid-create produces a sign-only-no-broadcast PSBT.
  * Signers that can't do sign-without-broadcast throw with a clear
  * message; the consumer steers the user to a compatible wallet
  * (xverse / cat21-wallet / leather / unisat / psbt-export today).
@@ -433,8 +433,8 @@ export interface WalletSigner {
 
   signSingleFundingInput(input: SignSingleFundingInputArgs): Observable<{ txId: string }>;
   signTransfer(input: SignTransferArgs): Observable<{ txId: string }>;
-  signOfferAccept(input: SignOfferAcceptArgs): Observable<{ txId: string }>;
-  signOfferCreatePsbt(input: SignOfferCreatePsbtArgs): Observable<Uint8Array>;
+  signBidAccept(input: SignBidAcceptArgs): Observable<{ txId: string }>;
+  signBidCreatePsbt(input: SignBidCreatePsbtArgs): Observable<Uint8Array>;
   signChildRevealParentInputs(input: SignChildRevealParentInputsArgs): Observable<{ txId: string }>;
   signPaddedSatCommit(input: SignPaddedSatCommitArgs): Observable<{ txId: string }>;
   /**

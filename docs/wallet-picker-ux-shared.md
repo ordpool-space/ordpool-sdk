@@ -39,7 +39,7 @@ Concretely:
   `capabilityOf(wallet, capability)`:
   - `Unsupported`: name the wallet, give the reason from the matrix
     `caveat`, and name the alternatives. Example for a connected Alby user
-    on cat21.space: "Offers are not available with Alby: its signPsbt
+    on cat21.space: "Bids are not available with Alby: its signPsbt
     cannot leave the counterparty's input unsigned. Connect Xverse,
     Leather, UniSat, Wizz, OKX, Cat21 Wallet, or use the watch-only path
     to trade." Same pattern for collections (parent/child): plain
@@ -92,8 +92,8 @@ site, in the same place:
 |---|---|
 | `Cat21Mint` | Mint a cat |
 | `Cat21Transfer` | Send a cat |
-| `Cat21OfferCreate` | Sell (create an offer) |
-| `Cat21OfferAccept` | Buy (accept an offer) |
+| `Cat21BidCreate` | Place a bid on a cat |
+| `Cat21BidAccept` | Sell a cat |
 | `Inscription` | Inscribe |
 | `InscriptionParentChild` | Collections (parent/child) |
 | `SignMessage` | Sign a message |

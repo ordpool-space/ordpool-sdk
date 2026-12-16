@@ -1,8 +1,8 @@
 /**
- * Session-token capability layer for cat21 marketplace operations.
+ * Session-token capability layer for cat21 orderbook operations.
  *
  * The idea: instead of prompting the user for a BIP-322 signature
- * on every capability action (delete listing, delete bid, future
+ * on every capability action (delete ask, delete bid, future
  * my-cats view), prompt ONCE per session for a canonical message
  * of the form
  *
@@ -17,16 +17,16 @@
  *
  * Threat model: a session token is a bearer capability for the
  * validity window. It is intentionally SEPARATE from per-artifact
- * signatures (per-listing BIP-322, per-bid PSBT SIGHASH_ALL), which
- * remain the tamper-proof marketplace record. The session token is
+ * signatures (per-ask BIP-322, per-bid PSBT SIGHASH_ALL), which
+ * remain the tamper-proof orderbook record. The session token is
  * ONLY used for actions whose intent doesn't need to survive
  * independently as a public artifact — namely deletes and future
  * "show me my stuff" reads.
  *
  * See workspace CLAUDE.md for the philosophical rationale: the
- * marketplace layer is convenience; the real security is PSBT +
+ * orderbook layer is convenience; the real security is PSBT +
  * Bitcoin as the ledger. A leaked session token can grief the
- * marketplace (spurious delete, spurious future-my-cats read) but
+ * orderbook (spurious delete, spurious future-my-cats read) but
  * cannot cost anyone Bitcoin.
  */
 

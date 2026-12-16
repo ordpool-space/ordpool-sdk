@@ -21,7 +21,7 @@ const TEST_TIMEOUT_MS = 450_000;
 
 /**
  * Cat21 Wallet-only Playwright config — runs the three transfer /
- * createOffer / acceptOffer roundtrip specs against the regtest
+ * createBid / acceptBid roundtrip specs against the regtest
  * stack WITHOUT the Xverse globalSetup gate. The default config's
  * globalSetup primes an Xverse seed cache and refuses to start if
  * the Xverse `.crx` isn't unpacked; these specs don't need Xverse,

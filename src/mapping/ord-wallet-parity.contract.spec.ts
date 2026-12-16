@@ -1,8 +1,8 @@
 /**
  * @test-kind unit
  * Real:   buildCat21TransferPsbt, buildTransfer, simulateTransfer,
- *         simulateCreateOffer, acceptOffer, buildCat21BuyOfferPsbt,
- *         validateCat21BuyOfferPsbt, recommendFunding, changeDustFloor,
+ *         simulateCreateBid, acceptBid, buildCat21BidPsbt,
+ *         validateCat21BidPsbt, recommendFunding, changeDustFloor,
  *         estimateTaprootVbytes, createBatchInscribeTransactions
  * Faked:  the cores' IO ports only: the payment wallet's UTXO list
  *         (`UtxosPort`), the funding content scan (`ContentScanPort`), the cat
@@ -19,16 +19,16 @@ import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
-import { acceptOffer, AcceptOfferCoreParams } from '../cat21-core/accept-offer.core.js';
+import { acceptBid, AcceptBidCoreParams } from '../cat21-core/accept-bid.core.js';
 import { canonicalInscriptionIds, CatUtxoRefusedError, type CatUtxoAsset, type CatUtxoContent, type CatUtxoContentPort, type CatUtxoRefusalReason } from '../cat21-core/cat-utxo-content.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
-import { createOffer, CreateOfferCoreParams, simulateCreateOffer } from '../cat21-core/create-offer.core.js';
+import { createBid, CreateBidCoreParams, simulateCreateBid } from '../cat21-core/create-bid.core.js';
 import { BroadcastPort, ContentScanPort, CoreFundingUtxo, UtxosPort } from '../cat21-core/ports.js';
 import { buildTransfer, simulateTransfer, TransferCoreParams } from '../cat21-core/transfer.core.js';
 import { recommendFunding } from '../cat21-fee/funding-safety.js';
 import { estimateTaprootVbytes } from '../cat21-fee/ord-coin-select.js';
-import { prepareBuyOfferBuyerInput } from '../cat21-offer/cat21-offer-input-adapter.js';
-import { buildCat21BuyOfferPsbt, validateCat21BuyOfferPsbt } from '../cat21-offer/cat21-offer.helper.js';
+import { prepareBidBuyerInput } from '../cat21-bid/cat21-bid-input-adapter.js';
+import { buildCat21BidPsbt, validateCat21BidPsbt } from '../cat21-bid/cat21-bid.helper.js';
 import { changeDustFloor } from '../cat21-script/address-format.js';
 import { buildCat21TransferPsbt } from '../cat21-transfer/cat21-transfer.helper.js';
 import type { BatchInscribeMode } from '../inscribe/inscription-batch.helper.js';
@@ -77,7 +77,7 @@ const transferParams = (over: Partial<TransferCoreParams> = {}): TransferCorePar
   ...over,
 });
 
-const offerParams = (over: Partial<CreateOfferCoreParams> = {}): CreateOfferCoreParams => ({
+const bidParams = (over: Partial<CreateBidCoreParams> = {}): CreateBidCoreParams => ({
   walletType: KnownOrdinalWalletType.cat21wallet,
   network: Network.Mainnet,
   paymentPublicKey: PAYMENT_PUB,
@@ -114,7 +114,7 @@ describe('CONST-02: no MAX_POSTAGE trim, the cat UTXO keeps its size', () => {
 describe('FEE-02: a fee rate of 0 is refused before anything is built', () => {
   it.each([
     ['transfer', () => simulateTransfer(transferParams({ feeRatePerVbyte: 0 }), { catUtxoContent: oneCatUtxoPort, utxos: utxosPort([coin('c', 100_000)]), scan: cleanScan })],
-    ['offer-create', () => simulateCreateOffer(offerParams({ feeRatePerVbyte: 0 }), { catUtxoContent: oneCatUtxoPort, utxos: utxosPort([coin('c', 100_000)]), scan: cleanScan })],
+    ['bid-create', () => simulateCreateBid(bidParams({ feeRatePerVbyte: 0 }), { catUtxoContent: oneCatUtxoPort, utxos: utxosPort([coin('c', 100_000)]), scan: cleanScan })],
   ] as const)('%s at 0 sat/vB answers insufficient', async (_op, run) => {
     await expect(run()).resolves.toMatchObject({ status: 'insufficient' });
   });
@@ -211,10 +211,10 @@ describe('SEND-12: the transfer fee is sized on the real input types', () => {
 
 // ---- OFC-07: ord gives the seller input a P2WPKH-shaped witness for any
 // seller (offer/create.rs:81-106); the SDK sizes it by the seller's script.
-describe('OFC-07: the offer fee is sized on the seller input\'s real type', () => {
+describe('OFC-07: the bid fee is sized on the seller input\'s real type', () => {
   it('a P2TR seller input weighs less than a P2WPKH one', async () => {
-    const run = (scriptPubKey: Uint8Array) => simulateCreateOffer(
-      offerParams({ targetCat: { txid: 'a'.repeat(64), vout: 0, value: 546, scriptPubKey } }),
+    const run = (scriptPubKey: Uint8Array) => simulateCreateBid(
+      bidParams({ targetCat: { txid: 'a'.repeat(64), vout: 0, value: 546, scriptPubKey } }),
       { catUtxoContent: oneCatUtxoPort, utxos: utxosPort([coin('c', 100_000)]), scan: cleanScan },
     );
     const p2tr = await run(ORDINALS_P2TR.script);
@@ -223,7 +223,7 @@ describe('OFC-07: the offer fee is sized on the seller input\'s real type', () =
   });
 });
 
-// ---- Offer accept fixtures: a real buyer-signed offer.
+// ---- Bid accept fixtures: a real buyer-signed bid.
 const SELLER_KEY = hex.decode('030000000000000000000000000000000000000000000000000000000000000002');
 const SELLER_P2TR = btc.p2tr(SELLER_KEY.slice(1, 33), undefined, btc.NETWORK);
 const SELLER_PAYMENT = btc.p2wpkh(SELLER_KEY, btc.NETWORK).address!;
@@ -234,15 +234,15 @@ const BUYER_RECEIVE = btc.p2tr(BUYER_PUB.slice(1, 33), undefined, btc.NETWORK).a
 const CAT = { txid: 'a'.repeat(64), vout: 0, value: 546 };
 const PRICE = 21_000;
 
-function buyerSignedOffer(sighashField: 'absent' | 'SIGHASH_ALL'): Uint8Array {
-  const buyerInput = prepareBuyOfferBuyerInput({
+function buyerSignedBid(sighashField: 'absent' | 'SIGHASH_ALL'): Uint8Array {
+  const buyerInput = prepareBidBuyerInput({
     utxo: { txid: 'b'.repeat(64), vout: 0, value: 100_000, status: { confirmed: true } },
     paymentPublicKey: BUYER_PUB,
     paymentAddress: BUYER_PAYMENT,
     isSimulation: false,
     network: Network.Mainnet,
   });
-  const built = buildCat21BuyOfferPsbt({
+  const built = buildCat21BidPsbt({
     walletType: KnownOrdinalWalletType.cat21wallet,
     network: Network.Mainnet,
     sellerInput: { txid: CAT.txid, vout: CAT.vout, value: CAT.value, scriptPubKey: SELLER_P2TR.script },
@@ -260,9 +260,9 @@ function buyerSignedOffer(sighashField: 'absent' | 'SIGHASH_ALL'): Uint8Array {
 // ---- OFA-01: ord's accept bails on ANY sighash field (offer/accept.rs:32-40);
 // the SDK validator also accepts the field set to SIGHASH_ALL.
 describe('OFA-01: the seller validator accepts an absent or SIGHASH_ALL sighash field', () => {
-  it.each(['absent', 'SIGHASH_ALL'] as const)('buyer input sighash field %s: the offer validates', (field) => {
-    const v = validateCat21BuyOfferPsbt({
-      psbt: buyerSignedOffer(field),
+  it.each(['absent', 'SIGHASH_ALL'] as const)('buyer input sighash field %s: the bid validates', (field) => {
+    const v = validateCat21BidPsbt({
+      psbt: buyerSignedBid(field),
       expectedSellerUtxo: { txid: CAT.txid, vout: CAT.vout },
       floorPriceSats: PRICE,
       expectedSellerPaymentAddress: toPaymentAddress(SELLER_PAYMENT),
@@ -278,8 +278,8 @@ describe('OFA-01: the seller validator accepts an absent or SIGHASH_ALL sighash 
 // not named, and a named one that is not on the input. Where on the output an
 // inscription sits plays no part. Under cat21-ord a cat counts with its
 // cat21-ord inscription id, so a cat and its bonus cat are two names.
-// acceptOffer applies the rule before the seller is prompted; the buyer's
-// simulateCreateOffer and createOffer apply the same rule to the buyer's names.
+// acceptBid applies the rule before the seller is prompted; the buyer's
+// simulateCreateBid and createBid apply the same rule to the buyer's names.
 // OFA-14, beyond ord: an item away from offset 0 of the coin is refused.
 describe('OFA-04 / OFA-11: the seller names every cat and inscription on the outgoing input', () => {
   const OUTPOINT = `${CAT.txid}:${CAT.vout}`;
@@ -295,12 +295,12 @@ describe('OFA-04 / OFA-11: the seller names every cat and inscription on the out
   const HIGH_FIRST_BYTE = 'ff' + '00'.repeat(31) + 'i0';
   const inscAt = (id: string, sat: number): CatUtxoAsset => ({ kind: 'inscription', id, number: null, satpoint: satpointOf(sat), sat });
 
-  const acceptParams = (ids: readonly string[]): AcceptOfferCoreParams => ({
+  const acceptParams = (ids: readonly string[]): AcceptBidCoreParams => ({
     walletType: KnownOrdinalWalletType.xpub,
     network: Network.Mainnet,
     ordinalsAddress: SELLER_P2TR.address!,
     ordinalsPublicKey: hex.encode(SELLER_KEY.slice(1, 33)),
-    offerPsbt: buyerSignedOffer('absent'),
+    bidPsbt: buyerSignedBid('absent'),
     expectedSellerUtxo: { txid: CAT.txid, vout: CAT.vout },
     expectedInscriptionIds: ids,
     floorPriceSats: PRICE,
@@ -309,7 +309,7 @@ describe('OFA-04 / OFA-11: the seller names every cat and inscription on the out
   const broadcast: BroadcastPort = { broadcast: async () => ({ txid: 'settle-txid', channel: 'mempool' }) };
   const accept = async (content: CatUtxoContent, ids: readonly string[]) => {
     const prompt = jest.fn((u: { base64: string; hex: string }) => Promise.resolve(u.base64));
-    const outcome = await acceptOffer(acceptParams(ids), { catUtxoContent: contentPort(content), broadcast, promptForSignedPsbt: prompt })
+    const outcome = await acceptBid(acceptParams(ids), { catUtxoContent: contentPort(content), broadcast, promptForSignedPsbt: prompt })
       .catch((e: unknown) => e);
     return { prompt, outcome };
   };
@@ -377,7 +377,7 @@ describe('OFA-04 / OFA-11: the seller names every cat and inscription on the out
   it('a name passed twice is refused before the UTXO is read, as ord checks the names first', async () => {
     const inspectCatUtxo = jest.fn(async (): Promise<CatUtxoContent> => { throw new Error('index down'); });
     const prompt = jest.fn((u: { base64: string; hex: string }) => Promise.resolve(u.base64));
-    const outcome = await acceptOffer(acceptParams([CAT_A, CAT_A]), { catUtxoContent: { inspectCatUtxo }, broadcast, promptForSignedPsbt: prompt })
+    const outcome = await acceptBid(acceptParams([CAT_A, CAT_A]), { catUtxoContent: { inspectCatUtxo }, broadcast, promptForSignedPsbt: prompt })
       .catch((e: unknown) => e);
     expect(outcome).toMatchObject({ name: 'CatUtxoRefusedError', reason: 'duplicate-inscription', inscriptionIds: [CAT_A] });
     expect(inspectCatUtxo).not.toHaveBeenCalled();
@@ -417,22 +417,22 @@ describe('OFA-04 / OFA-11: the seller names every cat and inscription on the out
     const funding = { utxos: utxosPort([coin('c', 100_000)]), scan: cleanScan };
 
     it('a cat and its bonus cat, both named: the bid is ready', async () => {
-      const sim = await simulateCreateOffer(offerParams({ expectedInscriptionIds: [CAT_A, CAT_B] }), { ...funding, catUtxoContent: port });
+      const sim = await simulateCreateBid(bidParams({ expectedInscriptionIds: [CAT_A, CAT_B] }), { ...funding, catUtxoContent: port });
       expect(sim.status).toBe('ready');
       expect(sim.catUtxoContent.assets.map((a) => a.id)).toEqual([CAT_A, CAT_B]);
     });
 
     it('the bonus cat not named: refused, naming it', async () => {
-      await expect(simulateCreateOffer(offerParams({ expectedInscriptionIds: [CAT_A] }), { ...funding, catUtxoContent: port }))
+      await expect(simulateCreateBid(bidParams({ expectedInscriptionIds: [CAT_A] }), { ...funding, catUtxoContent: port }))
         .rejects.toMatchObject({ name: 'CatUtxoRefusedError', reason: 'unexpected-inscriptions', inscriptionIds: [CAT_B] });
     });
 
-    it('no names yet: the preview lists everything on the UTXO, and createOffer refuses to build', async () => {
-      const sim = await simulateCreateOffer(offerParams({ expectedInscriptionIds: null }), { ...funding, catUtxoContent: port });
+    it('no names yet: the preview lists everything on the UTXO, and createBid refuses to build', async () => {
+      const sim = await simulateCreateBid(bidParams({ expectedInscriptionIds: null }), { ...funding, catUtxoContent: port });
       expect(sim.catUtxoContent.assets.map((a) => a.id)).toEqual([CAT_A, CAT_B]);
       const signBuyerInputs = jest.fn(async (psbt: Uint8Array) => psbt);
-      await expect(createOffer(offerParams({ expectedInscriptionIds: null }), { ...funding, catUtxoContent: port, signOffer: { signBuyerInputs } }, { assetSpend: 'refuse' }))
-        .rejects.toThrow('Name every cat and inscription on the seller UTXO (expectedInscriptionIds) before creating the offer');
+      await expect(createBid(bidParams({ expectedInscriptionIds: null }), { ...funding, catUtxoContent: port, signBid: { signBuyerInputs } }, { assetSpend: 'refuse' }))
+        .rejects.toThrow('Name every cat and inscription on the seller UTXO (expectedInscriptionIds) before creating the bid');
       expect(signBuyerInputs).not.toHaveBeenCalled();
     });
   });

@@ -10,7 +10,7 @@ import {
 } from '../approval-popup';
 import { dismissOkxAssetTransferPromo } from '../okx-sign-popup';
 import { extensionOnboardingPage } from '../wallet-onboarders';
-import { buildListingMessage } from '../../../src/cat21-listing/build-listing-message';
+import { buildAskMessage } from '../../../src/cat21-ask/build-ask-message';
 import { Network } from '../../../src/network';
 import { onboardOkx } from '../onboard-okx';
 import { installOkxOfflineRoutes } from '../okx-offline-routes';
@@ -134,12 +134,12 @@ test('sign a BIP-322 message via OKX: real extension signs, SDK verifies', async
   expect(result.reason).toBeNull();
   expect(result.verified).toBe(true);
 
-  // ── The REAL listing message: multi-line, exactly what the shipping
-  // sell flow signs (build-listing-message.ts joins 10 fields with \n).
+  // ── The REAL ask message: multi-line, exactly what the shipping
+  // sell flow signs (build-ask-message.ts joins 10 fields with \n).
   // A wallet that normalizes newlines (CRLF conversion, trailing trim,
-  // or a UI rejecting them) would produce unverifiable listing
+  // or a UI rejecting them) would produce unverifiable ask
   // signatures while the single-line roundtrip above stays green.
-  const listingMessage = buildListingMessage({
+  const askMessage = buildAskMessage({
     catNumber: 42,
     cats: [42],
     inscriptions: [],
@@ -151,14 +151,14 @@ test('sign a BIP-322 message via OKX: real extension signs, SDK verifies', async
     network: Network.Mainnet,
     signedAt: 1_756_944_000,
   });
-  expect(listingMessage.split('\n').length).toBe(11);
-  const listingPromise = harness.evaluate(
+  expect(askMessage.split('\n').length).toBe(11);
+  const askPromise = harness.evaluate(
     (args) => window.ordpoolSdkHarness.signMessage(args),
-    { walletType: 'okx' as const, address: wallet.ordinalsAddress, message: listingMessage },
+    { walletType: 'okx' as const, address: wallet.ordinalsAddress, message: askMessage },
   );
-  await approveSignMessagePopup(context, 'listing-message');
-  const listingResult = await listingPromise;
-  console.log(`[okx-sign-message] listing verified=${listingResult.verified} reason=${listingResult.reason}`);
-  expect(listingResult.reason).toBeNull();
-  expect(listingResult.verified).toBe(true);
+  await approveSignMessagePopup(context, 'ask-message');
+  const askResult = await askPromise;
+  console.log(`[okx-sign-message] ask verified=${askResult.verified} reason=${askResult.reason}`);
+  expect(askResult.reason).toBeNull();
+  expect(askResult.verified).toBe(true);
 });

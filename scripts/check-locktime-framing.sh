@@ -6,7 +6,7 @@
 # in ~/Work/ordpool/CLAUDE.md.
 #
 # The bug: reviewers / AI agents keep writing comments that claim
-# non-mint transactions (transfers, offer settles, bid settles) MUST
+# non-mint transactions (transfers, bid settles) MUST
 # have nLockTime=21 or the cat is "orphaned" / "burned" / "lost".
 # That's false. A cat's identity is preserved by ordinal-theory sat
 # tracking, not by locktime. A settle tx built by Xverse or Leather
@@ -39,8 +39,10 @@ BANNED_PHRASES=(
   "buyer loses the cat"
   "leave the buyer without a cat21-recognized tx"
   "leaves the buyer without a cat21-recognized tx"
+  "MUST survive the accept-bid settlement"
+  "MUST survive the bid-orderbook settlement"
   "MUST survive the accept-offer settlement"
-  "MUST survive the bid-marketplace settlement"
+  "MUST survive the offer-marketplace settlement"
   "MUST survive the transfer"
   "MUST survive the settlement"
   "workspace HQ HARD RULE #1"

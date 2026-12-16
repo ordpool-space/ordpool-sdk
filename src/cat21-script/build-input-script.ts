@@ -11,7 +11,7 @@ import { getDummyKeypair } from '../cat21-fee/dummy-keypair.js';
  * address + pubkey. Taproot x-only normalisation happens at runtime
  * from the pubkey's length (32 vs 33 bytes).
  *
- * Pure. Used by every CAT-21 Layer-2 adapter (mint, transfer, offer).
+ * Pure. Used by every CAT-21 Layer-2 adapter (mint, transfer, bid).
  */
 export interface BuildInputScriptArgs {
   paymentAddress: string;

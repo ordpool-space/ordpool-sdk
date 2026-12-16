@@ -1,6 +1,6 @@
 /**
  * Safe-by-default funding selection — the shared brain behind the coin-selection
- * UX vision for EVERY cat action (mint, transfer, offer, inscribe):
+ * UX vision for EVERY cat action (mint, transfer, bid, inscribe):
  *
  *   1. Comfortable AUTOMATIC selection by default — the user shouldn't see a
  *      coin picker to inscribe or transfer.
@@ -169,7 +169,7 @@ export function resolveFundingTopology(
  * `expertRequiredCause(rec)` is the fact a person's warning and an agent's
  * decision both read.
  *
- * Same result shape for every action, so mint / transfer / offer / inscribe —
+ * Same result shape for every action, so mint / transfer / bid / inscribe —
  * and every consumer (cat21.space, cat21-wallet, bots) — get identical
  * safe-auto + expert-with-recommendation behaviour.
  */

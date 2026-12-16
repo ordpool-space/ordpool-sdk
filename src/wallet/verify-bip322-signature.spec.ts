@@ -7,7 +7,7 @@ import { verifyBip322Signature } from './verify-bip322-signature.js';
 /**
  * Real-wallet regression vectors. Before this spec existed the verifier had
  * ZERO coverage against an actual wallet — only self-signed round-trips
- * (`verify-listing-signature.spec` `signBase()`), which reverse the same
+ * (`verify-ask-signature.spec` `signBase()`), which reverse the same
  * bytes on sign and verify and so can never catch a byte-order or
  * sighash-construction bug. The cat21wallet sign-message e2e caught exactly
  * such a bug: the to_spend txid was passed to `@scure/btc-signer` in internal
@@ -60,7 +60,7 @@ describe('verifyBip322Signature — regtest (bcrt) P2TR address decoding', () =>
     // signature was ever checked. With regtest support it decodes, so an
     // unrelated signature must fail at VERIFICATION, not at decoding. Real
     // regtest BIP-322 roundtrips are proven end to end by the wallet's cat21
-    // create-offer chain-truth e2e against the real Bazaar backend.
+    // create-bid chain-truth e2e against the real Orderbook backend.
     const r = verifyBip322Signature({
       address: bcrtAddress,
       message: 'ordpool regtest bip322 decode probe',

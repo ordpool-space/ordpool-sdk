@@ -115,7 +115,7 @@ describe('walletPickerRows', () => {
   it('drops wallets that cannot do the action when the picker serves one action', () => {
     const selling = walletPickerRows({
       platform: WalletPlatform.Desktop,
-      capability: WalletCapability.Cat21OfferCreate,
+      capability: WalletCapability.Cat21BidCreate,
     }).map(r => r.wallet);
 
     expect(selling).not.toContain(KnownOrdinalWalletType.alby);

@@ -174,7 +174,7 @@ const INSUFFICIENT_RECOMMENDATION = insufficientRecommendation<TxnOutput & Annot
 
 export class Cat21TransferOrchestrator {
   /* jscpd:ignore-start -- per-operation orchestrator state and operational body, deliberately
-     mirrored across the mint / transfer / offer / inscribe orchestrators: the same shape of
+     mirrored across the mint / transfer / bid / inscribe orchestrators: the same shape of
      held state plus setters, setWallet / loadUtxos, recompute and the operation method, each
      driving its own per-operation snapshot and core flow (whose fee math and return shape
      differ). Per the typed-triple rule these are parallel public surfaces, not a shared base.

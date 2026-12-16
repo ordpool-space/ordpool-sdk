@@ -1,10 +1,10 @@
 /**
- * The proceeds line a seller reads before signing an accepted offer: the
+ * The proceeds line a seller reads before signing an accepted bid: the
  * headline and the rows of its ledger. One function for every surface, so
  * cat21.space and cat21-wallet show the same rows with the same total.
  */
 
-import type { Cat21OfferValidationResult } from '../cat21-offer/cat21-offer.types.js';
+import type { Cat21BidValidationResult } from '../cat21-bid/cat21-bid.types.js';
 import { LEDGER_LABELS } from './ledger-labels.js';
 
 /** One row of the proceeds ledger. */
@@ -23,7 +23,7 @@ export interface ProceedsLedger {
 }
 
 /**
- * The seller's proceeds for an offer as `validateCat21BuyOfferPsbt` (and the
+ * The seller's proceeds for a bid as `validateCat21BidPsbt` (and the
  * accept orchestrator's preview) report it.
  *
  * Output 1 pays the seller the price plus the value of the coin the cat sat
@@ -35,13 +35,13 @@ export interface ProceedsLedger {
  * the buyer and may hold a different amount.
  */
 export function buildProceedsLedger(
-  offer: Pick<Cat21OfferValidationResult, 'pricePaidSats' | 'sellerInputValueSats'>,
+  bid: Pick<Cat21BidValidationResult, 'pricePaidSats' | 'sellerInputValueSats'>,
 ): ProceedsLedger {
   return {
-    totalSats: offer.pricePaidSats,
+    totalSats: bid.pricePaidSats,
     rows: [
-      { label: LEDGER_LABELS.price, sats: offer.pricePaidSats },
-      { label: LEDGER_LABELS.catSatsBack, sats: offer.sellerInputValueSats, back: true },
+      { label: LEDGER_LABELS.price, sats: bid.pricePaidSats },
+      { label: LEDGER_LABELS.catSatsBack, sats: bid.sellerInputValueSats, back: true },
     ],
   };
 }

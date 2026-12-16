@@ -3,7 +3,7 @@
  *
  * **This is a default, not an invariant.** A cat can live on a UTXO of any
  * size: anyone can mint one by putting `nLockTime=21` on an output of any
- * value, and our own transfer and offer builders PRESERVE whatever size the
+ * value, and our own transfer and bid builders PRESERVE whatever size the
  * cat already sits on rather than normalising it. Never assume a cat is 546,
  * never assert it, and never detect a cat by its size. Cat membership comes
  * from the cat index; see the HQ rule "a cat UTXO's size is set ONCE at mint

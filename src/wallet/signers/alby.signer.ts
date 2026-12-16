@@ -78,10 +78,10 @@ const legacy = {
   },
 
   /**
-   * Multi-input flows (transfer, offer-create, offer-accept) cannot
+   * Multi-input flows (transfer, bid-create, bid-accept) cannot
    * be driven against Alby's current API: `signPsbt` signs every
    * input in the PSBT unconditionally (verified iter 108 against
-   * background.bundle.js). That breaks offer-create where the buyer
+   * background.bundle.js). That breaks bid-create where the buyer
    * must NOT sign input 0 (the seller's cat UTXO).
    *
    * For transfer specifically, where the user signs both the cat and
@@ -96,7 +96,7 @@ const legacy = {
   signMultiInputAndBroadcast(_input: SignMultiInputAndBroadcastInput): Observable<{ txId: string }> {
     return new Observable((observer) => {
       observer.error(new Error(
-        'Alby does not support per-input signing yet (no toSignInputs / signInputs knob in current webbtc API). Use Xverse, Leather, Unisat, or CAT-21 wallet for transfer / offer flows.',
+        'Alby does not support per-input signing yet (no toSignInputs / signInputs knob in current webbtc API). Use Xverse, Leather, Unisat, or CAT-21 wallet for transfer / bid flows.',
       ));
     });
   },
@@ -104,7 +104,7 @@ const legacy = {
   signPsbtOnly(_input: SignPsbtOnlyInput): Observable<Uint8Array> {
     return new Observable((observer) => {
       observer.error(new Error(
-        'Alby does not support per-input signing yet (no toSignInputs / signInputs knob in current webbtc API). Use Xverse, Leather, Unisat, or CAT-21 wallet for offer-create.',
+        'Alby does not support per-input signing yet (no toSignInputs / signInputs knob in current webbtc API). Use Xverse, Leather, Unisat, or CAT-21 wallet for bid-create.',
       ));
     });
   },

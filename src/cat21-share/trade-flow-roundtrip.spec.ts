@@ -7,18 +7,18 @@ import { attachDummyBuyerSig } from '../testing/fixtures.js';
 import { toPaymentAddress } from '../wallet/address-types.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import {
-  buildCat21BuyOfferPsbt,
-  validateCat21BuyOfferPsbt,
-} from '../cat21-offer/cat21-offer.helper.js';
+  buildCat21BidPsbt,
+  validateCat21BidPsbt,
+} from '../cat21-bid/cat21-bid.helper.js';
 import {
   buildAskQueryParams,
-  buildBuyOfferQueryParams,
+  buildBidQueryParams,
   parseAskQueryParams,
-  parseBuyOfferQueryParams,
+  parseBidQueryParams,
 } from './permalink.helper.js';
 
 // ---------------------------------------------------------------------------
-// End-to-end round-trip that would have caught the 2026-07-18 make-offer
+// End-to-end round-trip that would have caught the 2026-07-18 make-bid
 // autofill bug at the SDK layer. Every stage uses the shipped SDK
 // helpers — no orchestrator stubs, no frontend stubs — and the split
 // wallet fixture proves the seller-payment address survives every hop
@@ -80,22 +80,22 @@ describe('trade-flow-roundtrip — URL → PSBT → validator, addresses survive
     const askUrl = new URLSearchParams(askParams).toString();
 
     // ------- Stage 2: buyer's device parses the ask -----------------
-    // The `cat` link on cat/:catNumber uses buildBuyOfferQueryParams
+    // The `cat` link on cat/:catNumber uses buildBidQueryParams
     // internally when redirecting to /dashboard/trade/make. Simulate
-    // that pass-through: parse the ask, forward into a buy-offer
-    // query, then parse that at the make-offer page.
+    // that pass-through: parse the ask, forward into a bid
+    // query, then parse that at the make-bid page.
     const parsedAsk = parseAskQueryParams(new URLSearchParams(askUrl));
     expect(parsedAsk.sellerPaymentAddress).toBe(SELLER_PAYMENT_ADDRESS);
     expect(parsedAsk.askSats).toBe(21_000);
 
-    const buyOfferQuery = buildBuyOfferQueryParams({
+    const bidQuery = buildBidQueryParams({
       catNumber: 42,
       askSats: parsedAsk.askSats!,
       sellerPaymentAddress: parsedAsk.sellerPaymentAddress!,
     });
-    expect(buyOfferQuery['payTo']).toBe(SELLER_PAYMENT_ADDRESS);
+    expect(bidQuery['payTo']).toBe(SELLER_PAYMENT_ADDRESS);
 
-    const parsedBuy = parseBuyOfferQueryParams(buyOfferQuery);
+    const parsedBuy = parseBidQueryParams(bidQuery);
     expect(parsedBuy.catNumber).toBe(42);
     expect(parsedBuy.askSats).toBe(21_000);
     // CRITICAL: the parsed sellerPaymentAddress equals the seller's
@@ -103,12 +103,12 @@ describe('trade-flow-roundtrip — URL → PSBT → validator, addresses survive
     expect(parsedBuy.sellerPaymentAddress).toBe(SELLER_PAYMENT_ADDRESS);
     expect(parsedBuy.sellerPaymentAddress).not.toBe(SELLER_ORDINALS_ADDRESS);
 
-    // ------- Stage 3: buyer builds the offer PSBT -------------------
-    // The frontend's Cat21CreateOfferOrchestrator.createOffer() calls
-    // buildCat21BuyOfferPsbt with (parsed.sellerPaymentAddress) as
+    // ------- Stage 3: buyer builds the bid PSBT -------------------
+    // The frontend's Cat21CreateBidOrchestrator.createBid() calls
+    // buildCat21BidPsbt with (parsed.sellerPaymentAddress) as
     // destinations.sellerPaymentAddress. Reproduce that call directly
     // (no orchestrator; the orchestrator is tested elsewhere).
-    const built = buildCat21BuyOfferPsbt({
+    const built = buildCat21BidPsbt({
       walletType: KnownOrdinalWalletType.cat21wallet,
       network: Network.Testnet3,
       sellerInput: {
@@ -134,11 +134,11 @@ describe('trade-flow-roundtrip — URL → PSBT → validator, addresses survive
       feeSats: 1_000,
     });
 
-    // ------- Stage 4: seller's device validates the offer -----------
-    // Cat21AcceptOfferOrchestrator.validateOffer() calls this with
+    // ------- Stage 4: seller's device validates the bid -----------
+    // Cat21AcceptBidOrchestrator.validateBid() calls this with
     // expectedSellerPaymentAddress = wallet.paymentAddress from the
     // seller's connected wallet.
-    const result = validateCat21BuyOfferPsbt({
+    const result = validateCat21BidPsbt({
       psbt: attachBuyerSig(built.psbt),
       expectedSellerUtxo: {
         txid: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
@@ -169,7 +169,7 @@ describe('trade-flow-roundtrip — URL → PSBT → validator, addresses survive
     // Reproduce the buggy code path — feed the seller\'s ORDINALS
     // address as the payment destination. The validator on the
     // seller\'s side (expecting their PAYMENT address) must refuse.
-    const built = buildCat21BuyOfferPsbt({
+    const built = buildCat21BidPsbt({
       walletType: KnownOrdinalWalletType.cat21wallet,
       network: Network.Testnet3,
       sellerInput: {
@@ -195,7 +195,7 @@ describe('trade-flow-roundtrip — URL → PSBT → validator, addresses survive
       priceSats: 21_000,
       feeSats: 1_000,
     });
-    const result = validateCat21BuyOfferPsbt({
+    const result = validateCat21BidPsbt({
       psbt: attachBuyerSig(built.psbt),
       expectedSellerUtxo: {
         txid: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',

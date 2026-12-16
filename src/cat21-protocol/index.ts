@@ -1,6 +1,6 @@
 /**
  * Protocol-wide CAT-21 invariants. Used by every cat-touching flow
- * (mint, transfer, offer), no flow-specific code lives here.
+ * (mint, transfer, bid), no flow-specific code lives here.
  *
  *   - `CAT21_POSTAGE_SATS` — 546, the postage for an output we create.
  *   - `CAT21_LOCK_TIME` + `assertCat21LockTime` — every cat-touching

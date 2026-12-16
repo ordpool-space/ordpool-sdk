@@ -48,9 +48,9 @@ export function evaluateAgentPolicy(
  *
  * Floor-price check fires on the two flows where the policy has price
  * agency:
- *   - `cat21_accept_offer`: a counterparty's inbound PSBT pays us less
+ *   - `cat21_accept_bid`: a counterparty's inbound PSBT pays us less
  *     than our floor (REACTIVE, we either sign or don't).
- *   - `cat21_create_offer`: the bot autonomously proposes to list our
+ *   - `cat21_create_ask`: the bot autonomously proposes to list our
  *     cat below our floor (PROACTIVE, the bot picks the price). The
  *     undercut-prevention case the audit caught; arguably the more
  *     important of the two since publish-time is the moment the
@@ -82,7 +82,7 @@ export function evaluateAgentPolicyCaps(
     ?? ensureFiniteNonNeg('policy.dailyCapSats', policy.dailyCapSats)
     ?? ensureFiniteNonNeg('policy.maxFeeRateSatPerVbyte', policy.maxFeeRateSatPerVbyte)
     ?? ensureFiniteNonNeg('policy.floorPriceSatsPerCat', policy.floorPriceSatsPerCat)
-    ?? (action.kind === 'cat21_accept_offer' || action.kind === 'cat21_create_offer'
+    ?? (action.kind === 'cat21_accept_bid' || action.kind === 'cat21_create_ask'
       // receivePriceSats is optional; when present it must be well-shaped.
       ? ensureFiniteNonNeg('action.receivePriceSats', action.receivePriceSats ?? 0)
       : null);
@@ -106,7 +106,7 @@ export function evaluateAgentPolicyCaps(
       `${action.feeRateSatPerVbyte} > ${policy.maxFeeRateSatPerVbyte}`
     );
   }
-  if (action.kind === 'cat21_accept_offer' || action.kind === 'cat21_create_offer') {
+  if (action.kind === 'cat21_accept_bid' || action.kind === 'cat21_create_ask') {
     const receivePrice = action.receivePriceSats ?? 0;
     if (receivePrice < policy.floorPriceSatsPerCat) {
       return deny(

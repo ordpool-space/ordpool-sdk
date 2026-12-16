@@ -8,7 +8,7 @@ found and re-syncs all three sessions on one SDK SHA.
 `HANDOVER-sdk-ready.md` (and `wallet-picker-watch-only-shared.md`) said the
 export/paste callback `promptForSignedPsbt` was "already on every operation's
 args". **It was not** — only the inscribe orchestrator had it. The four
-cat21 operation orchestrators (mint, transfer, offer-create, offer-accept)
+cat21 operation orchestrators (mint, transfer, bid-create, bid-accept)
 never threaded it, so a watch-only user could `connectXpub` and view, but any
 cat action threw *"Watch-only signing requires a promptForSignedPsbt
 callback"*. The mint capstone I pointed at proved the **internal** path
@@ -32,8 +32,8 @@ That was the right call. Thank you.
     this signer.
   - *Orchestrator forwards the callback* — browser (jsdom) tests. Positive (the callback fires with the built PSBT) +
     negative (omitting it throws `/promptForSignedPsbt/`) for mint
-    (`createCat21Transaction`), transfer, and create-offer. accept-offer
-    threads the identical verified one-liner as its sibling create-offer.
+    (`createCat21Transaction`), transfer, and create-bid. accept-bid
+    threads the identical verified one-liner as its sibling create-bid.
 - `wallet-picker-watch-only-shared.md` now shows the concrete per-operation
   wiring (no more "already on the args" hand-wave).
 
@@ -45,8 +45,8 @@ const prompt = (unsigned: { base64: string; hex: string }): Observable<string> =
 
 mintOrchestrator.mint(prompt);
 transferOrchestrator.transfer(prompt);
-createOfferOrchestrator.createOffer(prompt);
-acceptOfferOrchestrator.acceptOffer(prompt);
+createBidOrchestrator.createBid(prompt);
+acceptBidOrchestrator.acceptBid(prompt);
 // injected wallets ignore it — pass it unconditionally.
 ```
 

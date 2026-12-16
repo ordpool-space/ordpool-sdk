@@ -6,7 +6,7 @@ import { classifyFundingCoin, FundingPinContent, pinContentHeld } from './select
 
 /**
  * A minimal reactive snapshot container shared by the operation orchestrators
- * (mint, transfer, create-offer, inscribe). It holds the current snapshot and a
+ * (mint, transfer, create-bid, inscribe). It holds the current snapshot and a
  * listener set, pushes the current value to a new subscriber immediately, and
  * replaces-and-notifies on every patch. The orchestrators compose this rather
  * than each re-implementing the same `snap` + `listeners` + subscribe/patch

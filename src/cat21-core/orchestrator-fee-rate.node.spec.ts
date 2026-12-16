@@ -1,7 +1,7 @@
 /**
  * @test-kind unit
  * Real:   Cat21MintOrchestrator, InscribeMintOrchestrator, Cat21TransferOrchestrator,
- *         Cat21CreateOfferOrchestrator (setFeeRate), isRelayableFeeRate
+ *         Cat21CreateBidOrchestrator (setFeeRate), isRelayableFeeRate
  * Faked:  getUtxos / scan / broadcast / inscribe transport (IO ports, never reached by setFeeRate)
  * Proves: every orchestrator takes a fractional fee rate from the minimum relay
  *         fee up (0.1, 0.85, 1.501, 3.51 sat/vB) and ignores one below it, so
@@ -12,7 +12,7 @@ import { describe, expect, it } from '@jest/globals';
 
 import { Cat21MintOrchestrator } from '../cat21-mint/cat21-mint-orchestrator.js';
 import { TxnOutput } from '../cat21-mint/cat21.service.types.js';
-import { Cat21CreateOfferOrchestrator } from '../cat21-offer/cat21-create-offer-orchestrator.js';
+import { Cat21CreateBidOrchestrator } from '../cat21-bid/cat21-create-bid-orchestrator.js';
 import { Cat21TransferOrchestrator } from '../cat21-transfer/cat21-transfer-orchestrator.js';
 import { InscribeMintOrchestrator } from '../inscribe/inscribe-mint-orchestrator.js';
 import { Network } from '../network.js';
@@ -33,7 +33,7 @@ const ORCHESTRATORS: Array<[string, () => FeeRateTarget]> = [
   ['Cat21MintOrchestrator', () => new Cat21MintOrchestrator({ ...common, broadcast: async () => 'unused' })],
   ['InscribeMintOrchestrator', () => new InscribeMintOrchestrator({ ...common, transport: recordingInscribeTransport() })],
   ['Cat21TransferOrchestrator', () => new Cat21TransferOrchestrator({ catUtxoContent: oneCatUtxoPort, ...common, broadcast: async () => 'unused' })],
-  ['Cat21CreateOfferOrchestrator', () => new Cat21CreateOfferOrchestrator({ catUtxoContent: oneCatUtxoPort, ...common })],
+  ['Cat21CreateBidOrchestrator', () => new Cat21CreateBidOrchestrator({ catUtxoContent: oneCatUtxoPort, ...common })],
 ];
 
 describe.each(ORCHESTRATORS)('%s.setFeeRate', (_name, make) => {

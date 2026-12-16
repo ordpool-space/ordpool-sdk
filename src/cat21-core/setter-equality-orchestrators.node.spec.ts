@@ -1,7 +1,7 @@
 /**
  * @test-kind unit
- * Real:   Cat21MintOrchestrator, Cat21TransferOrchestrator, Cat21CreateOfferOrchestrator,
- *         InscribeMintOrchestrator, Cat21AcceptOfferOrchestrator (their setters), sameInput
+ * Real:   Cat21MintOrchestrator, Cat21TransferOrchestrator, Cat21CreateBidOrchestrator,
+ *         InscribeMintOrchestrator, Cat21AcceptBidOrchestrator (their setters), sameInput
  * Faked:  getUtxos / scan / broadcast / inscribe transport (IO ports)
  * Proves: every setter given a value equal to the current one (a fresh object
  *         with the same fields, a fresh byte array with the same content) is a
@@ -16,8 +16,8 @@ import * as btc from '@scure/btc-signer';
 
 import { Cat21MintOrchestrator } from '../cat21-mint/cat21-mint-orchestrator.js';
 import { TxnOutput } from '../cat21-mint/cat21.service.types.js';
-import { Cat21AcceptOfferOrchestrator } from '../cat21-offer/cat21-accept-offer-orchestrator.js';
-import { Cat21CreateOfferOrchestrator } from '../cat21-offer/cat21-create-offer-orchestrator.js';
+import { Cat21AcceptBidOrchestrator } from '../cat21-bid/cat21-accept-bid-orchestrator.js';
+import { Cat21CreateBidOrchestrator } from '../cat21-bid/cat21-create-bid-orchestrator.js';
 import { Cat21TransferOrchestrator } from '../cat21-transfer/cat21-transfer-orchestrator.js';
 import { InscribeMintOrchestrator } from '../inscribe/inscribe-mint-orchestrator.js';
 import { Network } from '../network.js';
@@ -112,22 +112,22 @@ const CASES: Case[] = [
     })[setter](),
   ]),
   ...(['setTargetCat', 'setPriceSats', 'setSellerPaymentAddress', 'setBuyerReceiveAddress', 'setFeeRate'] as const).map((setter): Case => [
-    `Cat21CreateOfferOrchestrator.${setter}`,
+    `Cat21CreateBidOrchestrator.${setter}`,
     async () => {
-      const o = new Cat21CreateOfferOrchestrator({ catUtxoContent: oneCatUtxoPort, ...common });
+      const o = new Cat21CreateBidOrchestrator({ catUtxoContent: oneCatUtxoPort, ...common });
       await o.setWallet(wallet);
       o.setExpectedInscriptionIds([ONE_CAT_ID]);
       o.setTargetCat(targetCat()); o.setSellerPaymentAddress(PAYMENT_ADDR); o.setPriceSats(21_000); o.setFeeRate(5);
       await current(o); return o;
     },
-    (o: Cat21CreateOfferOrchestrator) => ({
+    (o: Cat21CreateBidOrchestrator) => ({
       setTargetCat: () => o.setTargetCat(targetCat()),
       setPriceSats: () => o.setPriceSats(21_000),
       setSellerPaymentAddress: () => o.setSellerPaymentAddress(PAYMENT_ADDR),
       setBuyerReceiveAddress: () => o.setBuyerReceiveAddress(o.getSnapshot().buyerReceiveAddress),
       setFeeRate: () => o.setFeeRate(5),
     })[setter](),
-    (o: Cat21CreateOfferOrchestrator) => ({
+    (o: Cat21CreateBidOrchestrator) => ({
       setTargetCat: () => o.setTargetCat({ ...targetCat(), value: 600 }),
       setPriceSats: () => o.setPriceSats(22_000),
       setSellerPaymentAddress: () => o.setSellerPaymentAddress(OTHER_ADDR),
@@ -166,22 +166,22 @@ describe.each(CASES)('%s', (_name, start, same, different) => {
   });
 });
 
-describe('Cat21AcceptOfferOrchestrator setters', () => {
+describe('Cat21AcceptBidOrchestrator setters', () => {
   const make = () => {
-    const o = new Cat21AcceptOfferOrchestrator({ catUtxoContent: oneCatUtxoPort, network: Network.Mainnet, broadcast: async () => 'x' } as never);
+    const o = new Cat21AcceptBidOrchestrator({ catUtxoContent: oneCatUtxoPort, network: Network.Mainnet, broadcast: async () => 'x' } as never);
     o.setFloorPriceSats(21_000);
     o.setExpectedInscriptionIds([ONE_CAT_ID]);
     o.setExpectedCatUtxo({ txid: 'f'.repeat(64), vout: 0 });
     o.setExpectedSellerPaymentAddress(toPaymentAddress(PAYMENT_ADDR));
-    o.setPastedOffer('not-a-psbt');
+    o.setPastedBid('not-a-psbt');
     return o;
   };
 
   it.each([
-    ['setFloorPriceSats', (o: Cat21AcceptOfferOrchestrator) => o.setFloorPriceSats(21_000)],
-    ['setExpectedCatUtxo', (o: Cat21AcceptOfferOrchestrator) => o.setExpectedCatUtxo({ txid: 'f'.repeat(64), vout: 0 })],
-    ['setExpectedSellerPaymentAddress', (o: Cat21AcceptOfferOrchestrator) => o.setExpectedSellerPaymentAddress(toPaymentAddress(PAYMENT_ADDR))],
-    ['setPastedOffer', (o: Cat21AcceptOfferOrchestrator) => o.setPastedOffer('  not-a-psbt ')],
+    ['setFloorPriceSats', (o: Cat21AcceptBidOrchestrator) => o.setFloorPriceSats(21_000)],
+    ['setExpectedCatUtxo', (o: Cat21AcceptBidOrchestrator) => o.setExpectedCatUtxo({ txid: 'f'.repeat(64), vout: 0 })],
+    ['setExpectedSellerPaymentAddress', (o: Cat21AcceptBidOrchestrator) => o.setExpectedSellerPaymentAddress(toPaymentAddress(PAYMENT_ADDR))],
+    ['setPastedBid', (o: Cat21AcceptBidOrchestrator) => o.setPastedBid('  not-a-psbt ')],
   ] as const)('%s with the same value emits nothing', (_n, call) => {
     const o = make();
     expect(emissionsOf(o as unknown as Observed, () => call(o))).toBe(0);

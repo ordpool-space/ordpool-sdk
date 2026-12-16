@@ -35,13 +35,13 @@ export function makeXverseWallet(over: Partial<WalletInfo> = {}): WalletInfo {
 }
 
 /**
- * Attach a dummy buyer signature to a PSBT so the buy-offer validator's
+ * Attach a dummy buyer signature to a PSBT so the bid validator's
  * "buyer-input-unsigned" gate doesn't fire on a synthetic test PSBT.
  * The 71-byte fill is a stand-in for a real ECDSA signature; the
  * validator only checks presence, not verifiability.
  *
  * `inputIndex` defaults to 1 (the buyer's first funding input in
- * the standard offer shape). Pass a different index if the fixture
+ * the standard bid shape). Pass a different index if the fixture
  * uses a non-standard input layout.
  */
 export function attachDummyBuyerSig(

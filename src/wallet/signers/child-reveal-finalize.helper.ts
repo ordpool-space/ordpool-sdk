@@ -21,7 +21,7 @@ import { extractWireTxFromPsbt } from '../psbt-extract.js';
  * tap-leaf is a non-standard script scure won't recognize as owned.
  */
 /**
- * Prepare the wallet-facing PSBT for an offer-ACCEPT where the seller wallet
+ * Prepare the wallet-facing PSBT for a bid-ACCEPT where the seller wallet
  * signs ONLY its cat input 0. Some wallets' modern `signPsbt` (Xverse) hang
  * on a PSBT whose input is already signed by another party, and refuse a
  * Taproot key-path input that carries no `tapInternalKey`. Rebuild a bare
@@ -36,7 +36,7 @@ import { extractWireTxFromPsbt } from '../psbt-extract.js';
  * full buyer-signed PSBT via {@link mergeParentSigAndBroadcast}, and both
  * inputs finalize.
  */
-export function prepareOfferAcceptWalletFacing(
+export function prepareBidAcceptWalletFacing(
   fullPsbtBytes: Uint8Array,
   sellerOrdinalsXOnly: Uint8Array,
 ): Uint8Array {

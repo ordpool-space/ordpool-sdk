@@ -48,7 +48,7 @@ import {
 ```
 
 - `walletsSupporting(capability, { platform, minSupport })` — the wallets to
-  offer for an action, already filtered. Each carries `label`, `platforms`,
+  bid for an action, already filtered. Each carries `label`, `platforms`,
   `signingMode`, per-capability `caveat`, wallet-level `note`.
 - `capabilityOf(wallet, capability)` → `{ support, caveat? }` (total: unknown
   pairs resolve to `Unsupported`).
@@ -73,13 +73,13 @@ Every operation below is a real regtest e2e (build → sign → broadcast, no
 mocks) unless noted:
 
 - **7 wallets × 6 operations proven**: Cat21 Wallet, Xverse, Leather, UniSat,
-  Wizz, OKX, and **Watch-only (xpub)** — mint, transfer, offer-create,
-  offer-accept, inscribe, parent/child inscribe.
+  Wizz, OKX, and **Watch-only (xpub)** — mint, transfer, bid-create,
+  bid-accept, inscribe, parent/child inscribe.
 - **Watch-only end to end**: a pasted xpub → derive → scan (real electrs) →
   mint → broadcast is proven (`watch-only-mint-roundtrip.spec.ts`), plus the
   derive/scan layers against `bitcoin-cli`. This is the path Sparrow /
   Electrum / Coldcard / Ledger users take.
-- **Alby**: mint / transfer / inscribe proven; **offers and collections are
+- **Alby**: mint / transfer / inscribe proven; **bids and collections are
   Unsupported** (its `signPsbt` signs every input with one Taproot key — no
   per-input selection).
 - **Phantom, Binance**: mobile-in-app only (desktop binaries don't inject a

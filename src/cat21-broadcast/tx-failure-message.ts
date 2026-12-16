@@ -27,7 +27,7 @@ import { BROADCAST_NOT_SENT_LEAD, BROADCAST_OUTCOME_UNKNOWN_LEAD } from './broad
  * The first group is a transaction that was signed or sent and did not go
  * out, or whose outcome is not known ('broadcast-outcome-unknown', 'unknown');
  * the last group happens before anything is signed (loading the coins,
- * pricing them, reading a pasted offer, a preview that is behind) and never says a
+ * pricing them, reading a pasted bid, a preview that is behind) and never says a
  * transaction was not sent.
  */
 export type TxFailureCode =
@@ -45,7 +45,7 @@ export type TxFailureCode =
   | 'unknown'
   | 'coins-unavailable'
   | 'pricing-failed'
-  | 'offer-unreadable'
+  | 'bid-unreadable'
   | 'preview-stale'
   | 'cat-utxo-refused';
 
@@ -83,8 +83,8 @@ const MESSAGES: Record<TxFailureCode, string> = {
     'The coins in your wallet could not be loaded. Check your connection and reload the page.',
   'pricing-failed':
     'The fee for your coins could not be worked out. Reload the page to try again.',
-  'offer-unreadable':
-    'This is not a valid offer. Check that you pasted the whole offer, then try again.',
+  'bid-unreadable':
+    'This is not a valid bid. Check that you pasted the whole bid, then try again.',
   'preview-stale':
     'The price changed while you clicked. Check the new total and try again.',
   'cat-utxo-refused':
@@ -164,8 +164,8 @@ export const pricingFailure = (raw: string): TxFailureFieldsSet => failureOf('pr
  */
 export const previewStaleFailure = (raw: string): TxFailureFieldsSet => failureOf('preview-stale', raw);
 
-/** A pasted offer could not be read. Nothing was signed; `validationResult` names why. */
-export const offerUnreadableFailure = (raw: string): TxFailureFieldsSet => failureOf('offer-unreadable', raw);
+/** A pasted bid could not be read. Nothing was signed; `validationResult` names why. */
+export const bidUnreadableFailure = (raw: string): TxFailureFieldsSet => failureOf('bid-unreadable', raw);
 
 /**
  * What an orchestrator's `patch()` takes for the failure fields: all three
@@ -179,7 +179,7 @@ export type TxFailurePatch =
   | typeof NO_TX_FAILURE
   | { errorMessage?: never; userMessage?: never; failureCode?: never };
 
-/** The failure fields of the mint, transfer and create-offer snapshots. */
+/** The failure fields of the mint, transfer and create-bid snapshots. */
 export interface TxFailureSnapshotFields {
   /** The raw failure text (a node's reject reason, a wallet's refusal), for agents and logs. A page shows `userMessage`. */
   errorMessage: string | null;

@@ -183,7 +183,7 @@ export function walletPickerRows(options: WalletPickerOptions = {}): WalletPicke
 
     // Not injected here. On mobile a wallet is reached by reopening the
     // page inside its own browser, so that is the next step, not an
-    // install. Only offered where we have a scheme from the wallet's
+    // install. Only offer where we have a scheme from the wallet's
     // own docs; otherwise fall through and point at the download page.
     const deepLink = platform === WalletPlatform.Mobile && options.currentUrl
       ? walletInAppBrowserDeepLink(entry.wallet, options.currentUrl)

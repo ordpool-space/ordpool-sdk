@@ -10,8 +10,8 @@ current user.
 
 ordpool.space's wallet need is narrow: **minting** (`Cat21Mint`), plus
 whatever inscription/mint-adjacent actions the mint page grows. It is not
-the marketplace (that is cat21.space), so it does not need the transfer /
-offer / collection surfaces. Keep the picker scoped to the capability the
+the orderbook (that is cat21.space), so it does not need the transfer /
+bid / collection surfaces. Keep the picker scoped to the capability the
 page actually uses.
 
 ## The SDK API

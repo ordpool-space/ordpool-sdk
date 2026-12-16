@@ -1,9 +1,9 @@
 /**
  * The listed-cat fixture, proven against cat21-ord.
  *
- * It exists so an offer page can be driven end to end with a seller whose
+ * It exists so a bid page can be driven end to end with a seller whose
  * ORDINALS address is distinct from the payment address they type. That
- * distinction is the whole point: `make-offer` once took the seller's address
+ * distinction is the whole point: `make-bid` once took the seller's address
  * from an ord lookup, which returns the ordinals address, and used it as the
  * payment address, so every URL-driven accept broke silently. A fixture where
  * the two coincide cannot catch that, so this one takes the owner as an
@@ -58,8 +58,8 @@ describe('seedListedCat', () => {
     expect(indexed.value).toBe(546);
   });
 
-  it('honours a non-546 size, which is what a size-preserving offer must be tested against', async () => {
-    // A 546-only fixture is how an offer builder that hardcoded 546 stayed
+  it('honours a non-546 size, which is what a size-preserving bid must be tested against', async () => {
+    // A 546-only fixture is how a bid builder that hardcoded 546 stayed
     // green: at that size a preserved value and a hardcoded one coincide.
     const owner = freshAddress();
     const cat = await seedListedCat({ ordinalsAddress: owner, valueSats: 9_000 });
@@ -81,7 +81,7 @@ describe('seedListedCat', () => {
   });
 
   it('the owner address is genuinely the caller\'s, not one the helper picked', async () => {
-    // The load-bearing property for an offer spec: O is chosen by the caller,
+    // The load-bearing property for a bid spec: O is chosen by the caller,
     // so it can be made distinct from the payment address P the page is typed
     // with. If the helper ever derived O itself, a page paying O instead of P
     // would look correct.
@@ -94,7 +94,7 @@ describe('seedListedCat', () => {
     mineBlocks(1);
   });
 
-  // Transfer and offer specs send assets back to wallet addresses, so the
+  // Transfer and bid specs send assets back to wallet addresses, so the
   // shared wallet's coins can carry them. The funding coin must not hand such
   // an asset to the new cat's sat. Made deterministic here: the wallet's
   // LARGEST coin, the one the funding spends, carries a cat on its first sat.

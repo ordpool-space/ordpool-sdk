@@ -1,0 +1,403 @@
+import { test, expect, BrowserContext, Page } from '@playwright/test';
+import * as path from 'node:path';
+import * as fs from 'node:fs';
+
+import { secp256k1 } from '@noble/curves/secp256k1';
+import * as btc from '@scure/btc-signer';
+
+import {
+  waitForElectrsSync,
+  waitForUtxoAt,
+  waitForTxConfirmed,
+  rpc,
+  mineBlocks,
+  postTx,
+  assertAllInputsSighashAll,
+  waitForOrdReady,
+  waitForOrdSync,
+  waitForCatAtAddress,
+  catInscriptionId,
+  getUtxos,
+  HARNESS_URL,
+} from '../../regtest/regtest-helpers';
+import { waitForApprovalPopup, closeLeftoverExtensionPages } from '../approval-popup';
+import { approveCat21WalletConnectPopup, approveCat21WalletSignPopup } from '../cat21wallet-sign-popup';
+import { onboardCat21Wallet } from '../onboard-cat21wallet';
+import { Network, toScureNetwork } from '../../../src/network';
+import { buildCat21MintPsbt } from '../../../src/cat21-mint/cat21-mint.helper';
+import { validateCat21BidPsbt } from '../../../src/cat21-bid/cat21-bid.helper';
+import { KnownOrdinalWalletType } from '../../../src/wallet/wallet.service.types';
+import { installLeatherOfflineRoutes } from '../leather-offline-routes';
+import { installCat21WalletOrdRoutes } from '../cat21wallet-ord-routes';
+import { launchWalletContext } from '../launch-wallet-context';
+
+/**
+ * Cat21 Wallet CREATE-BID roundtrip on regtest — wallet is the BUYER.
+ *
+ * 1. Onboard the wallet, connect on regtest.
+ * 2. Fund the wallet via bitcoind.
+ * 3. Synthesise a SELLER keypair (raw P2WPKH). Fund the seller via
+ *    bitcoind. Pure-SDK mint a cat at the seller's address (raw-key
+ *    signs input 0). Cat lives on the seller's bcrt1q UTXO.
+ * 4. Wallet builds a bid PSBT against the seller's cat with the
+ *    wallet's own funding UTXO at input 1. Wallet signs input 1 via
+ *    signBidCreatePsbt (1 popup); input 0 (the seller's cat) stays
+ *    UNSIGNED on emit per the buyer-initiated PSBT contract.
+ * 5. Seller (raw key) signs input 0 SIGHASH_ALL, finalizes, broadcasts.
+ * 6. Assert: lockTime=21, SIGHASH_ALL on every input, ord agrees the
+ *    cat now belongs to the wallet's buyer-receive address,
+ *    Cat21ParserService parses the acceptance tx as a CAT-21.
+ *
+ * This spec pins signBidCreatePsbt end-to-end: the wallet's
+ * partial-sign-no-broadcast path is the buyer's contribution to a
+ * trustless bid. The seller-side `validateCat21BidPsbt` is
+ * also exercised here against the buyer-pre-signed PSBT before the
+ * raw-key seller adds their signature, mirroring the gate the
+ * wallet's own acceptBid flow runs.
+ */
+
+const EXT_PATH = path.resolve(__dirname, '../../extensions/cat21wallet');
+const RESULTS_DIR = path.resolve(__dirname, '../../../test-results');
+
+const FUND_AMOUNT_BTC = 0.001;
+const SELLER_FUND_AMOUNT_BTC = 0.001;
+const MINT_FEE_SATS = 1500;
+const BID_FEE_SATS = 1500;
+const PRICE_SATS = 50_000;
+const CAT21_POSTAGE_SATS = 546;
+
+let context: BrowserContext;
+let extensionId: string;
+
+async function shot(p: Page, name: string): Promise<void> {
+  await p.screenshot({
+    path: path.resolve(RESULTS_DIR, `cat21wallet-create-bid-${name}.png`),
+    fullPage: true,
+  }).catch(() => undefined);
+}
+
+async function approveSignPopup(
+  ctx: BrowserContext,
+  knownPages: Set<Page>,
+  screenshotTag: string,
+  expectedSignAtIndex: number,
+): Promise<void> {
+  await approveCat21WalletSignPopup({
+    context: ctx,
+    knownPages,
+    screenshot: p => shot(p, screenshotTag),
+    expectedSignAtIndex,
+  });
+}
+
+test.beforeAll(async () => {
+  if (!fs.existsSync(path.join(EXT_PATH, 'manifest.json'))) {
+    throw new Error(`Cat21 Wallet extension not unpacked at ${EXT_PATH}. This is a missing prerequisite, not a test failure: run e2e/playwright/playwright-bootstrap.sh cat21wallet.`);
+  }
+  if (!fs.existsSync(path.resolve(__dirname, '../fixtures/sdk-harness.js'))) {
+    throw new Error('SDK harness bundle missing. Run `npm run e2e:harness:build`.');
+  }
+  context = await launchWalletContext({
+    wallet: 'cat21wallet',
+    extensionPath: EXT_PATH,
+  });
+  // The wallet's vendor backends are answered locally or aborted, and its
+  // cat21-ord reads go to the regtest cat21-ord.
+  await installLeatherOfflineRoutes(context);
+  await installCat21WalletOrdRoutes(context);
+  let [worker] = context.serviceWorkers();
+  if (!worker) worker = await context.waitForEvent('serviceworker');
+  extensionId = worker.url().split('/')[2];
+  const onboardPage = await context.newPage();
+  await onboardCat21Wallet(onboardPage, extensionId);
+  await shot(onboardPage, '00-onboarded');
+});
+
+test.afterAll(async () => {
+  await context?.close();
+});
+
+test('build + sign a CAT-21 bid on regtest via Cat21 Wallet: seller raw-key mints, wallet signs buyer-side, seller signs input 0', async () => {
+  const regtestNetwork = toScureNetwork(Network.Regtest);
+
+  const harness = await context.newPage();
+  await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+  await harness.waitForFunction(
+    () => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true,
+    undefined,
+  );
+  await shot(harness, '01-harness-loaded');
+
+  // ── Connect on mainnet; derive regtest equivalents inline ──
+  // See cat21wallet-transfer-roundtrip.spec.ts for why we don't rely
+  // on the wallet's `network: 'regtest'` argument to getAddresses.
+  const connectKnownPages = new Set(context.pages());
+  const connectResultPromise = harness.evaluate(() => window.ordpoolSdkHarness.connectCat21Wallet());
+  await approveCat21WalletConnectPopup(context, connectKnownPages);
+  const walletMainnet = await connectResultPromise;
+  await closeLeftoverExtensionPages(context, connectKnownPages);
+  const regtestPaymentAddress = btc.p2wpkh(hexBytes(walletMainnet.paymentPublicKey), regtestNetwork).address!;
+  const regtestOrdinalsAddress = btc.p2tr(hexBytes(walletMainnet.ordinalsPublicKey), undefined, regtestNetwork).address!;
+  const wallet = {
+    ...walletMainnet,
+    paymentAddress: regtestPaymentAddress,
+    ordinalsAddress: regtestOrdinalsAddress,
+  };
+  expect(wallet.paymentAddress).toMatch(/^bcrt1q/);
+  expect(wallet.ordinalsAddress).toMatch(/^bcrt1p/);
+
+  // ── Fund wallet ──
+  rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', wallet.paymentAddress, String(FUND_AMOUNT_BTC));
+  let tip = mineBlocks(1);
+  await waitForElectrsSync(tip);
+  await waitForOrdReady();
+  await waitForOrdSync(tip);
+  const walletFundUtxo = await waitForUtxoAt(wallet.paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
+  // eslint-disable-next-line no-console
+  console.log(`[cat21wallet-create-bid] wallet funded utxo ${walletFundUtxo.txid}:${walletFundUtxo.vout} (${walletFundUtxo.value} sats)`);
+
+  // ── Synthesise seller, fund, raw-key mint ──
+  const sellerPriv = secp256k1.utils.randomPrivateKey();
+  const sellerPub = secp256k1.getPublicKey(sellerPriv, true);
+  const sellerP2 = btc.p2wpkh(sellerPub, regtestNetwork);
+  const sellerAddress = sellerP2.address!;
+  const sellerScript = sellerP2.script;
+
+  rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', sellerAddress, String(SELLER_FUND_AMOUNT_BTC));
+  tip = mineBlocks(1);
+  await waitForElectrsSync(tip);
+  await waitForOrdSync(tip);
+  const sellerFundUtxo = await waitForUtxoAt(sellerAddress, Math.round(SELLER_FUND_AMOUNT_BTC * 1e8));
+
+  // Seller mints with a non-cat21wallet walletType so sequence=0xfffffffe
+  // — matches what a third-party wallet would produce.
+  const mintBuilt = buildCat21MintPsbt({
+    walletType: KnownOrdinalWalletType.xverse,
+    network: Network.Regtest,
+    fundingInput: {
+      txid: sellerFundUtxo.txid,
+      vout: sellerFundUtxo.vout,
+      value: sellerFundUtxo.value,
+      scriptPubKey: sellerScript,
+    },
+    destinations: {
+      recipientAddress: sellerAddress,
+      senderChangeAddress: sellerAddress,
+    },
+    feeSats: MINT_FEE_SATS,
+  });
+  const mintTx = btc.Transaction.fromPSBT(mintBuilt.psbt);
+  mintTx.signIdx(sellerPriv, 0, [btc.SigHash.ALL]);
+  mintTx.finalize();
+  const mintTxid = await postTx(mintTx.hex);
+  tip = mineBlocks(1);
+  await waitForElectrsSync(tip);
+  await waitForOrdSync(tip);
+  await waitForTxConfirmed(mintTxid);
+  const inscriptionId = catInscriptionId(mintTxid);
+  const sellerCatInsc = await waitForCatAtAddress(inscriptionId, sellerAddress);
+  // eslint-disable-next-line no-console
+  console.log(`[cat21wallet-create-bid] seller now owns cat #${sellerCatInsc.number} at ${sellerAddress}`);
+
+  // ── Wallet builds + signs buyer-side of the bid (1 popup) ──
+  const createSignKnown = new Set(context.pages());
+  const createPromise = harness.evaluate(
+    (args) => window.ordpoolSdkHarness.runOperation(args),
+    {
+      kind: 'createBid' as const,
+      walletType: 'cat21wallet' as const,
+      sellerInput: {
+        txid: mintTxid,
+        vout: 0,
+        value: CAT21_POSTAGE_SATS,
+        scriptPubKeyHex: bytesHex(sellerScript),
+      },
+      buyerInputs: [{
+        txid: walletFundUtxo.txid,
+        vout: walletFundUtxo.vout,
+        value: walletFundUtxo.value,
+        scriptPubKeyHex: bytesHex(btc.p2wpkh(hexBytes(wallet.paymentPublicKey), regtestNetwork).script),
+      }],
+      paymentAddress: wallet.paymentAddress,
+      buyerReceiveAddress: wallet.ordinalsAddress,
+      sellerPaymentAddress: sellerAddress,
+      buyerChangeAddress: wallet.paymentAddress,
+      priceSats: PRICE_SATS,
+      feeSats: BID_FEE_SATS,
+    },
+  );
+  // Wallet (buyer) signs ONLY its funding input at index 1. Pin to signAtIndex=1.
+  await approveSignPopup(context, createSignKnown, '02-create-bid-sign', /* signAtIndex */ 1);
+  const created = await createPromise;
+  if (created.kind !== 'createBid') throw new Error('expected createBid result');
+
+  const buyerSignedPsbtBytes = hexBytes(created.signedPsbtHex);
+  // eslint-disable-next-line no-console
+  console.log(`[cat21wallet-create-bid] buyer (wallet) signed input 1; PSBT is ${buyerSignedPsbtBytes.byteLength} bytes`);
+
+  // ── Seller-side validator gate (the same gate the wallet's own accept
+  // ──  flow would run if the wallet were on the other side) ──
+  const validation = validateCat21BidPsbt({
+    psbt: buyerSignedPsbtBytes,
+    expectedSellerUtxo: { txid: mintTxid, vout: 0 },
+    floorPriceSats: PRICE_SATS,
+    expectedSellerPaymentAddress: sellerAddress,
+    network: Network.Regtest,
+  });
+  expect(validation.ok).toBe(true);
+
+  // ── Seller raw-key signs input 0, finalize, broadcast ──
+  const finalTx = btc.Transaction.fromPSBT(buyerSignedPsbtBytes);
+  finalTx.signIdx(sellerPriv, 0, [btc.SigHash.ALL]);
+  finalTx.finalize();
+  const acceptTxid = await postTx(finalTx.hex);
+  // eslint-disable-next-line no-console
+  console.log(`[cat21wallet-create-bid] bid-acceptance broadcast txid = ${acceptTxid}`);
+
+  tip = mineBlocks(1);
+  await waitForElectrsSync(tip);
+  await waitForOrdSync(tip);
+
+  const acceptTx = await waitForTxConfirmed(acceptTxid);
+  expect(acceptTx.locktime).toBe(21);
+  expect(acceptTx.status.block_hash).toBeTruthy();
+  assertAllInputsSighashAll(acceptTx);
+  // Locktime-preservation: neither wallet (buyer) nor seller mutated
+  // non-witness bytes between unsigned PSBT and broadcast. Point 12.
+  expect(acceptTxid, 'non-witness bytes must survive both signing steps (createBid flow)')
+    .toBe(created.expectedTxid);
+  // Fee + sequence. Points 8 + 9.
+  expect(acceptTx.fee, `bid-accept fee = ${BID_FEE_SATS} sats`).toBe(BID_FEE_SATS);
+  assertEveryInputSequence(acceptTx, 0xfffffffd, 'createBid-accept');
+
+  // cat21-ord is the authority. Point 7.
+  const finalInsc = await waitForCatAtAddress(inscriptionId, wallet.ordinalsAddress);
+  expect(finalInsc.address).toBe(wallet.ordinalsAddress);
+  expect(finalInsc.value).toBe(CAT21_POSTAGE_SATS);
+  expect(finalInsc.number).toBe(sellerCatInsc.number);
+
+  // Seller actually got paid the agreed price (net of postage).
+  const sellerUtxosAfter = await getUtxos(sellerAddress);
+  const payment = sellerUtxosAfter.find(u => u.txid === acceptTxid);
+  expect(payment).toBeTruthy();
+  expect(payment!.value).toBe(PRICE_SATS + CAT21_POSTAGE_SATS);
+
+  // ─── Adversarial PSBT validation tests (audit point 6) ───
+  // The wallet's createBid flow emits a buyer-pre-signed PSBT that
+  // a SELLER then validates before signing input 0. Exercise the
+  // seller-side validator against mutated PSBTs.
+  await runAdversarialValidatorChecks({
+    buyerSignedPsbtBytes,
+    expectedSellerUtxo: { txid: mintTxid, vout: 0 },
+    floorPriceSats: PRICE_SATS,
+    expectedSellerPaymentAddress: sellerAddress,
+    regtestNetwork,
+  });
+});
+
+/* ─────────────────────────── helpers ─────────────────────────── */
+
+function hexBytes(hex: string): Uint8Array {
+  const s = hex.startsWith('0x') ? hex.slice(2) : hex;
+  const out = new Uint8Array(s.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(s.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+function bytesHex(b: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < b.length; i++) out += b[i].toString(16).padStart(2, '0');
+  return out;
+}
+
+/** See cat21wallet-transfer-roundtrip.spec.ts. */
+function assertEveryInputSequence(
+  tx: { vin: unknown[] },
+  expectedSequence: number,
+  label: string,
+): void {
+  tx.vin.forEach((raw, i) => {
+    const v = raw as { sequence?: number; is_coinbase?: boolean };
+    if (v.is_coinbase) return;
+    if (typeof v.sequence !== 'number') {
+      throw new Error(`${label}: vin[${i}] missing sequence in electrs response`);
+    }
+    expect(v.sequence, `${label}: vin[${i}].sequence`).toBe(expectedSequence);
+  });
+}
+
+/**
+ * See cat21wallet-accept-bid-roundtrip.spec.ts for the full
+ * rationale; this is the same adversarial-PSBT battery scoped to a
+ * different "expected seller payment address" (the raw-key seller).
+ */
+async function runAdversarialValidatorChecks(args: {
+  buyerSignedPsbtBytes: Uint8Array;
+  expectedSellerUtxo: { txid: string; vout: number };
+  floorPriceSats: number;
+  expectedSellerPaymentAddress: string;
+  regtestNetwork: typeof btc.NETWORK;
+}): Promise<void> {
+  const okValidation = validateCat21BidPsbt({
+    psbt: args.buyerSignedPsbtBytes,
+    expectedSellerUtxo: args.expectedSellerUtxo,
+    floorPriceSats: args.floorPriceSats,
+    expectedSellerPaymentAddress: args.expectedSellerPaymentAddress,
+    network: Network.Regtest,
+  });
+  expect(okValidation.ok, 'canonical PSBT must validate ok=true').toBe(true);
+
+  const attackerAddress = btc.p2wpkh(
+    secp256k1.getPublicKey(secp256k1.utils.randomPrivateKey(), true),
+    args.regtestNetwork,
+  ).address!;
+  const wrongAddrValidation = validateCat21BidPsbt({
+    psbt: args.buyerSignedPsbtBytes,
+    expectedSellerUtxo: args.expectedSellerUtxo,
+    floorPriceSats: args.floorPriceSats,
+    expectedSellerPaymentAddress: attackerAddress,
+    network: Network.Regtest,
+  });
+  expect(wrongAddrValidation.ok, 'PSBT with mismatched expected seller addr must be rejected').toBe(false);
+  if (wrongAddrValidation.ok === false) {
+    expect(wrongAddrValidation.reason).toBe('payment-output-wrong-address');
+  }
+
+  const overpricedValidation = validateCat21BidPsbt({
+    psbt: args.buyerSignedPsbtBytes,
+    expectedSellerUtxo: args.expectedSellerUtxo,
+    floorPriceSats: args.floorPriceSats + 1_000_000,
+    expectedSellerPaymentAddress: args.expectedSellerPaymentAddress,
+    network: Network.Regtest,
+  });
+  expect(overpricedValidation.ok, 'underpriced PSBT must be rejected').toBe(false);
+  if (overpricedValidation.ok === false) {
+    expect(overpricedValidation.reason).toBe('wrong-price');
+  }
+
+  const wrongUtxoValidation = validateCat21BidPsbt({
+    psbt: args.buyerSignedPsbtBytes,
+    expectedSellerUtxo: { txid: '00'.repeat(32), vout: 99 },
+    floorPriceSats: args.floorPriceSats,
+    expectedSellerPaymentAddress: args.expectedSellerPaymentAddress,
+    network: Network.Regtest,
+  });
+  expect(wrongUtxoValidation.ok, 'PSBT referencing wrong cat utxo must be rejected').toBe(false);
+  if (wrongUtxoValidation.ok === false) {
+    expect(wrongUtxoValidation.reason).toBe('missing-seller-input');
+  }
+
+  // Garbage PSBT bytes → 'malformed-bid-psbt': a non-PSBT blob is a
+  // malformed artifact, not a seller-input problem.
+  const garbage = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+  const garbageValidation = validateCat21BidPsbt({
+    psbt: garbage,
+    expectedSellerUtxo: args.expectedSellerUtxo,
+    floorPriceSats: args.floorPriceSats,
+    expectedSellerPaymentAddress: args.expectedSellerPaymentAddress,
+    network: Network.Regtest,
+  });
+  expect(garbageValidation.ok, 'non-PSBT bytes must be rejected').toBe(false);
+  if (garbageValidation.ok === false) {
+    expect(garbageValidation.reason).toBe('malformed-bid-psbt');
+  }
+}

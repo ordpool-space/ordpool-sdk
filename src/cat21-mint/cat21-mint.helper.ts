@@ -95,7 +95,7 @@ export interface BuildCat21MintResult {
 /**
  * Builds the unsigned CAT-21 mint PSBT — the simplified wallet-friendly
  * shape parallel to `buildCat21TransferPsbt` and
- * `buildCat21BuyOfferPsbt`. For the full multi-wallet path with
+ * `buildCat21BidPsbt`. For the full multi-wallet path with
  * Unisat-specific script handling, see `createTransaction` in
  * `cat21.service.helper.ts`.
  *
@@ -116,7 +116,7 @@ export interface BuildCat21MintResult {
 export function buildCat21MintPsbt(args: BuildCat21MintArgs): BuildCat21MintResult {
   // HARD RULE: cat output is always exactly 546 sats. The cat is born
   // at the first sat of output 0; uniform postage across mint /
-  // transfer / offer means a cat UTXO is fungible across address types.
+  // transfer / bid means a cat UTXO is fungible across address types.
   // The mint CREATES this output, so it picks the postage: 546, the
   // cheapest value that relays everywhere. Not an invariant about cats.
   const postageSats = CAT21_POSTAGE_SATS;

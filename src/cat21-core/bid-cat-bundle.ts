@@ -4,7 +4,7 @@ import { normalizeInscriptionId } from './inscription-id.js';
 /**
  * Why a bid's cat bundle cannot be built from what was read on the coin.
  * Each one is a refusal: a bundle built anyway would not match what
- * cat21-ord reports for the coin, and the marketplace backend refuses such
+ * cat21-ord reports for the coin, and the orderbook backend refuses such
  * a bid as `cats-bundle-drift`.
  */
 export type BidCatBundleRefusalReason =
@@ -35,7 +35,7 @@ export type BidCatBundle =
 /**
  * The cat bundle a bid on a coin carries, from the coin's content
  * (`inspectCatUtxoViaOrd`): every cat number on it, ascending and each once,
- * and the headline cat's number. The marketplace backend compares `cats`
+ * and the headline cat's number. The orderbook backend compares `cats`
  * with cat21-ord's `/output` cats as a set of the same length and requires
  * the headline among them; this builds exactly that set. ord inscriptions
  * stay out: the bundle names cats only.

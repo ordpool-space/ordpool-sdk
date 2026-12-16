@@ -1,8 +1,8 @@
 /**
  * @test-kind unit
  * Real:   InscribeMintOrchestrator, Cat21MintOrchestrator, Cat21TransferOrchestrator,
- *         Cat21CreateOfferOrchestrator, the mint / transfer / create-offer cores, selectFunding,
- *         recommendFunding, describeFundingPick, the commit / reveal, mint, transfer and offer builders
+ *         Cat21CreateBidOrchestrator, the mint / transfer / create-bid cores, selectFunding,
+ *         recommendFunding, describeFundingPick, the commit / reveal, mint, transfer and bid builders
  * Faked:  the orchestrators' getUtxos / scan / broadcast deps, answering in the ports' own declared types
  *         (`TxnOutput`, `UtxoClassification`); the inscribe transport is recordingInscribeTransport
  *         (ordpool-sdk/testing)
@@ -22,7 +22,7 @@ import { recordingInscribeTransport } from '../testing/inscribe-transport.js';
 import { InscribeMintOrchestrator } from '../inscribe/inscribe-mint-orchestrator.js';
 import { Cat21MintOrchestrator } from '../cat21-mint/cat21-mint-orchestrator.js';
 import { Cat21TransferOrchestrator } from '../cat21-transfer/cat21-transfer-orchestrator.js';
-import { Cat21CreateOfferOrchestrator } from '../cat21-offer/cat21-create-offer-orchestrator.js';
+import { Cat21CreateBidOrchestrator } from '../cat21-bid/cat21-create-bid-orchestrator.js';
 import { DroppedSelection } from './select-funding.js';
 import { ContentScanPort, UtxoClassification } from './ports.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
@@ -187,18 +187,18 @@ function transferHarness(): Harness {
   };
 }
 
-function createOfferHarness(): Harness {
-  let o!: Cat21CreateOfferOrchestrator;
-  const read = (s: ReturnType<Cat21CreateOfferOrchestrator['getSnapshot']>): PickView => ({
+function createBidHarness(): Harness {
+  let o!: Cat21CreateBidOrchestrator;
+  const read = (s: ReturnType<Cat21CreateBidOrchestrator['getSnapshot']>): PickView => ({
     selected: s.selectedFundingUtxo,
     resolvedTxid: s.resolvedFundingUtxo?.txid ?? null,
     resolvedStatus: s.resolvedFundingStatus,
     droppedSelection: s.droppedSelection,
   });
   return {
-    name: 'Cat21CreateOfferOrchestrator',
+    name: 'Cat21CreateBidOrchestrator',
     async start(getUtxos, scan) {
-      o = new Cat21CreateOfferOrchestrator({ catUtxoContent: oneCatUtxoPort, getUtxos, scan, network: Network.Mainnet });
+      o = new Cat21CreateBidOrchestrator({ catUtxoContent: oneCatUtxoPort, getUtxos, scan, network: Network.Mainnet });
       await o.setWallet({
         type: KnownOrdinalWalletType.cat21wallet,
         ordinalsAddress: ORDINALS_ADDR,
@@ -225,7 +225,7 @@ function createOfferHarness(): Harness {
   };
 }
 
-const harnesses: Array<() => Harness> = [inscribeHarness, cat21MintHarness, transferHarness, createOfferHarness];
+const harnesses: Array<() => Harness> = [inscribeHarness, cat21MintHarness, transferHarness, createBidHarness];
 
 describe.each(harnesses.map((make) => [make().name, make] as const))('%s names a replaced funding pick', (_name, make) => {
   it('a covering pick resolves to itself and reports no drop', async () => {

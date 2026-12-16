@@ -3,8 +3,8 @@ import { Observable, switchMap } from 'rxjs';
 import { childRevealParentIndexes, mergeParentSigAndBroadcast } from './child-reveal-finalize.helper.js';
 import {
   SignChildRevealParentInputsArgs,
-  SignOfferAcceptArgs,
-  SignOfferCreatePsbtArgs,
+  SignBidAcceptArgs,
+  SignBidCreatePsbtArgs,
   SignPaddedSatCommitArgs,
   SignSingleFundingInputArgs,
   SignTransferArgs,
@@ -34,8 +34,8 @@ export function operationNamedDefaults(
 ): Pick<WalletSigner,
   | 'signSingleFundingInput'
   | 'signTransfer'
-  | 'signOfferAccept'
-  | 'signOfferCreatePsbt'
+  | 'signBidAccept'
+  | 'signBidCreatePsbt'
   | 'signChildRevealParentInputs'
   | 'signPaddedSatCommit'
 > {
@@ -68,7 +68,7 @@ export function operationNamedDefaults(
       });
     },
 
-    signOfferAccept(input: SignOfferAcceptArgs): Observable<{ txId: string }> {
+    signBidAccept(input: SignBidAcceptArgs): Observable<{ txId: string }> {
       return legacy.signMultiInputAndBroadcast({
         psbtBytes: input.psbtBytes,
         signingMap: [{ address: input.ordinalsAddress, indexes: [0] }],
@@ -108,7 +108,7 @@ export function operationNamedDefaults(
       });
     },
 
-    signOfferCreatePsbt(input: SignOfferCreatePsbtArgs): Observable<Uint8Array> {
+    signBidCreatePsbt(input: SignBidCreatePsbtArgs): Observable<Uint8Array> {
       const paymentIndexes = Array.from(
         { length: input.fundingInputCount },
         (_, i) => i + 1,

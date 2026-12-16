@@ -147,7 +147,7 @@ export interface SignedTxBytes {
 
 /**
  * Signs a PSBT. `inputIndexes` constrains which inputs are signed: `'all'` for
- * wallet-built mint/transfer txs (every input is ours), a list for offer flows
+ * wallet-built mint/transfer txs (every input is ours), a list for bid flows
  * (e.g. `[0]` for the seller's cat input on accept).
  */
 export interface SignPort {
@@ -165,11 +165,11 @@ export interface BroadcastPort {
 }
 
 /**
- * Signs a buy-offer's BUYER inputs (1..N) with SIGHASH_ALL WITHOUT finalizing —
+ * Signs a bid's BUYER inputs (1..N) with SIGHASH_ALL WITHOUT finalizing —
  * input 0 (the seller's cat) stays unsigned for the seller to sign at accept
  * time. Returns the partial PSBT bytes: the bid artifact, never broadcast.
  * Distinct from `SignPort.sign`, which finalizes into a broadcast-ready tx.
  */
-export interface OfferCreateSignPort {
+export interface BidCreateSignPort {
   signBuyerInputs(psbt: Uint8Array, buyerInputIndexes: number[]): Promise<Uint8Array>;
 }

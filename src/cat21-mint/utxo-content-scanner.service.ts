@@ -50,7 +50,7 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
   constructor(private readonly config: Cat21SdkConfig) {}
 
   /**
-   * `CatUtxoContentPort`: the cat UTXO a transfer or offer moves, read fresh
+   * `CatUtxoContentPort`: the cat UTXO a transfer or bid moves, read fresh
    * from both indexes on every call (no cache: this answer gates a spend).
    */
   inspectCatUtxo(outpoint: string): Promise<CatUtxoContent> {

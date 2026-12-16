@@ -167,9 +167,9 @@ export * from './cat21-core/select-funding.js';
 export * from './cat21-core/dedupe-utxos.js';
 export * from './cat21-core/transfer.core.js';
 export * from './cat21-core/mint.core.js';
-export * from './cat21-core/create-offer.core.js';
+export * from './cat21-core/create-bid.core.js';
 export * from './cat21-core/inscribe.core.js';
-export * from './cat21-core/accept-offer.core.js';
+export * from './cat21-core/accept-bid.core.js';
 
 // --- CAT-21 transfer ---
 export * from './cat21-transfer/cat21-transfer.helper.js';
@@ -179,50 +179,50 @@ export * from './cat21-transfer/cat21-transfer-input-adapter.js';
 // --- CAT-21 transfer framework-agnostic orchestrator (subscribe-based). ---
 export * from './cat21-transfer/cat21-transfer-orchestrator.js';
 
-// --- CAT-21 offer (ord-style buy-offer builder + seller validator) ---
-export * from './cat21-offer/cat21-offer.helper.js';
-export * from './cat21-offer/cat21-offer.types.js';
-export * from './cat21-offer/offer-counterparties.js';
-export * from './cat21-offer/cat21-offer-input-adapter.js';
+// --- CAT-21 bid (ord-style bid builder + seller validator) ---
+export * from './cat21-bid/cat21-bid.helper.js';
+export * from './cat21-bid/cat21-bid.types.js';
+export * from './cat21-bid/bid-counterparties.js';
+export * from './cat21-bid/cat21-bid-input-adapter.js';
 
-// --- CAT-21 create-offer framework-agnostic orchestrator (subscribe-based). ---
-export * from './cat21-offer/cat21-create-offer-orchestrator.js';
+// --- CAT-21 create-bid framework-agnostic orchestrator (subscribe-based). ---
+export * from './cat21-bid/cat21-create-bid-orchestrator.js';
 
-// --- CAT-21 accept-offer framework-agnostic orchestrator (subscribe-based). ---
-export * from './cat21-offer/decode-pasted-psbt.js';
-export * from './cat21-offer/cat21-accept-offer-orchestrator.js';
+// --- CAT-21 accept-bid framework-agnostic orchestrator (subscribe-based). ---
+export * from './cat21-bid/decode-pasted-psbt.js';
+export * from './cat21-bid/cat21-accept-bid-orchestrator.js';
 
 // --- CAT-21 broadcast (answer reading and failure sentences) ---
 export * from './cat21-broadcast/broadcast-response.js';
 export * from './cat21-broadcast/tx-failure-message.js';
 
 // --- CAT-21 share (canonical CatOutpoint type + permalink query
-//     builders/parsers for ask, buy, accept-offer, transfer — single
+//     builders/parsers for ask, buy, accept-bid, transfer — single
 //     source of truth for URL params and outpoint shape across
 //     cat21.space, cat21-wallet, and any future consumer). ---
 export * from './cat21-share/index.js';
 
-// --- CAT-21 listing (public "cat orderbook" listing shape).
-//     Historical per-listing BIP-322 helpers (buildListingMessage,
-//     verifyListingSignature) are retained for backward compat but
-//     are no longer required by the marketplace flow — CREATE listing
+// --- CAT-21 ask (public "cat orderbook" ask shape).
+//     Historical per-ask BIP-322 helpers (buildAskMessage,
+//     verifyAskSignature) are retained for backward compat but
+//     are no longer required by the orderbook flow — CREATE ask
 //     now authenticates via the session-token layer below, same as
-//     DELETE. See workspace CLAUDE.md philosophy: the marketplace
+//     DELETE. See workspace CLAUDE.md philosophy: the orderbook
 //     layer is convenience; the tamper-proof record is the PSBT +
 //     Bitcoin as the ledger. ---
-export * from './cat21-listing/cat21-listing.types.js';
-export * from './cat21-listing/build-listing-message.js';
-export * from './cat21-listing/verify-listing-signature.js';
+export * from './cat21-ask/cat21-ask.types.js';
+export * from './cat21-ask/build-ask-message.js';
+export * from './cat21-ask/verify-ask-signature.js';
 
 // --- CAT-21 session-token capability layer. Prompts the user for
-//     ONE BIP-322 signature per ~24h; every marketplace mutation
-//     (CREATE listing, DELETE listing, DELETE bid, future capability
+//     ONE BIP-322 signature per ~24h; every orderbook mutation
+//     (CREATE ask, DELETE ask, DELETE bid, future capability
 //     endpoints) reuses the cached session token via headers. NOT
 //     used for CREATE bid (PSBT SIGHASH_ALL self-authenticates). ---
 export * from './cat21-session/session-message.js';
 
 // --- BIP-322 verification primitive. Extracted from
-//     verify-listing-signature.ts so the session guard + any future
+//     verify-ask-signature.ts so the session guard + any future
 //     capability verifier share exactly one implementation. ---
 export * from './wallet/verify-bip322-signature.js';
 

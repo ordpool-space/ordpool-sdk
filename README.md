@@ -6,7 +6,7 @@ ecosystem. Sits one layer up from
 the parser pulls artifacts (inscriptions, runes, BRC-20, SRC-20,
 CAT-21, Atomicals, Labitbu, OpenTimestamps) out of raw transactions;
 **ordpool-sdk** is the domain layer on top — networking, signing,
-REST wrappers, marketplace flows.
+REST wrappers, orderbook flows.
 
 MIT-licensed. Works in Node.js and browsers. No npm publish;
 consumers pin a git SHA:
@@ -20,7 +20,7 @@ git ref is installed.
 
 ## What's in it
 
-- CAT-21 mint, transfer, buy-offer, accept-offer flows — PSBT
+- CAT-21 mint, transfer, bid, accept-bid flows — PSBT
   builders + validators that emit ord-compatible bytes.
 - Multi-wallet picker + per-wallet signer adapters. Detection is
   signature-based: a wallet whose `window.<wallet>` surface is live
@@ -40,7 +40,7 @@ integrations).
 
 ## Consumers
 
-- **cat21.space** — mint + offer UI, wallet picker, cat21-ord
+- **cat21.space** — mint + bid UI, wallet picker, cat21-ord
   API client.
 - **cat21-wallet** (Chrome extension, ordpool-space/cat21-wallet)
   — uses the SDK's pure helpers; the wallet owns no PSBT

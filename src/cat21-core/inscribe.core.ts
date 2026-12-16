@@ -150,7 +150,7 @@ interface InscribePlan {
  * So the reason travels with the null.
  */
 /* jscpd:ignore-start -- per-operation funding-plan and PSBT-build flow. Inscribe mirrors
-   the mint/transfer/offer structure but on its own commit+reveal fee model (two-tx split,
+   the mint/transfer/bid structure but on its own commit+reveal fee model (two-tx split,
    simulations[].preview); folding it into a shared pipeline would couple that distinct
    money-path fee logic. Marked, not extracted, per the typed-triple rule. */
 function inscribeFundingTarget(params: InscribeCoreParams): { target: number | null; error: string | null } {

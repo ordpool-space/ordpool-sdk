@@ -54,7 +54,7 @@ export interface FundingSelectionChangedErrorJson {
 }
 
 /**
- * Thrown by `executeMint`, `executeTransfer`, `createOffer` and
+ * Thrown by `executeMint`, `executeTransfer`, `createBid` and
  * `executeInscribe` when `selectedFundingUtxo` was passed and the plan dropped
  * it. A pinned coin that is still present and covers is spent as before, even
  * when it carries assets: the caller chose it.

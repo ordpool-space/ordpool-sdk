@@ -2,7 +2,7 @@
  * @test-kind unit
  * Real:   getMinimumUtxoSize, changeDustFloor, satPaddingRequirement,
  *         assertRevealOutputsClearDust, buildCat21MintPsbt,
- *         buildCat21TransferPsbt, buildCat21BuyOfferPsbt,
+ *         buildCat21TransferPsbt, buildCat21BidPsbt,
  *         buildInscribeCommitPsbt, buildInscribeRevealTx
  * Faked:  nothing
  * Proves: the contract rows of `docs/core-policy-mapping.md` against Bitcoin
@@ -25,7 +25,7 @@ import { bech32m, hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
 import { buildCat21MintPsbt } from '../cat21-mint/cat21-mint.helper.js';
-import { buildCat21BuyOfferPsbt } from '../cat21-offer/cat21-offer.helper.js';
+import { buildCat21BidPsbt } from '../cat21-bid/cat21-bid.helper.js';
 import { CAT21_POSTAGE_SATS } from '../cat21-protocol/cat21-postage.js';
 import { changeDustFloor, getMinimumUtxoSize } from '../cat21-script/address-format.js';
 import { buildCat21TransferPsbt } from '../cat21-transfer/cat21-transfer.helper.js';
@@ -139,8 +139,8 @@ function outputValuesTo(tx: btc.Transaction, script: Uint8Array): bigint[] {
   return values;
 }
 
-type Builder = 'mint' | 'transfer' | 'offer' | 'commit';
-const BUILDERS: readonly Builder[] = ['mint', 'transfer', 'offer', 'commit'];
+type Builder = 'mint' | 'transfer' | 'bid' | 'commit';
+const BUILDERS: readonly Builder[] = ['mint', 'transfer', 'bid', 'commit'];
 
 const EPHEMERAL_PRIV = new Uint8Array(32).fill(0x33);
 const EPHEMERAL_XONLY = deriveRevealPubkeyXonly(EPHEMERAL_PRIV);
@@ -176,9 +176,9 @@ function buildWithChange(builder: Builder, network: Network, changeAddress: stri
         destinations: { recipientAddress: other, senderChangeAddress: changeAddress },
         feeSats: FEE_SATS,
       }).psbt);
-    case 'offer': {
+    case 'bid': {
       const priceSats = 21_000;
-      return parsePsbt(buildCat21BuyOfferPsbt({
+      return parsePsbt(buildCat21BidPsbt({
         walletType: KnownOrdinalWalletType.cat21wallet,
         network,
         sellerInput: { txid: TXID_A, vout: 0, value: 546, scriptPubKey: script },
@@ -365,7 +365,7 @@ describe('core-policy DUST-10: the mint tip clears the tip address floor', () =>
 
 // ---------------------------------------------------------------------------
 // DUST-11: a preserved cat value is output 0, so it must clear the
-// recipient's floor (transfer PRESERVE, buy-offer settle).
+// recipient's floor (transfer PRESERVE, bid settle).
 // ---------------------------------------------------------------------------
 
 describe('core-policy DUST-11: a preserved cat value below the recipient floor is refused', () => {
@@ -380,10 +380,10 @@ describe('core-policy DUST-11: a preserved cat value below the recipient floor i
       feeSats: FEE_SATS,
     }).psbt);
   }
-  function offer(network: Network, buyerReceive: string, catSats: number): btc.Transaction {
+  function bid(network: Network, buyerReceive: string, catSats: number): btc.Transaction {
     const script = fundingScript(network);
     const other = otherAddress(network);
-    return parsePsbt(buildCat21BuyOfferPsbt({
+    return parsePsbt(buildCat21BidPsbt({
       walletType: KnownOrdinalWalletType.cat21wallet,
       network,
       sellerInput: { txid: TXID_A, vout: 0, value: catSats, scriptPubKey: script },
@@ -394,12 +394,12 @@ describe('core-policy DUST-11: a preserved cat value below the recipient floor i
     }).psbt);
   }
 
-  it.each(CASES)('%s %s %s: transfer PRESERVE and offer settle refuse one sat under the floor and build at it', (network, type, address) => {
+  it.each(CASES)('%s %s %s: transfer PRESERVE and bid settle refuse one sat under the floor and build at it', (network, type, address) => {
     const floor = expectedSdkFloor(type, address, network);
     expect(() => transfer(network, address, floor - 1)).toThrow(`below the recipient dust floor ${floor}`);
     expect(transfer(network, address, floor).getOutput(0).amount).toBe(BigInt(floor));
-    expect(() => offer(network, address, floor - 1)).toThrow(`dust floor ${floor}`);
-    expect(offer(network, address, floor).getOutput(0).amount).toBe(BigInt(floor));
+    expect(() => bid(network, address, floor - 1)).toThrow(`dust floor ${floor}`);
+    expect(bid(network, address, floor).getOutput(0).amount).toBe(BigInt(floor));
   });
 });
 
@@ -440,7 +440,7 @@ describe('core-policy: shape of every transaction the SDK builds', () => {
 
   it.each(ALL)('%s: the smallest shape has at least MIN_STANDARD_TX_NONWITNESS_SIZE (65) non-witness bytes', (builder) => {
     const tx = smallestTx(builder);
-    expect(tx.outputsLength).toBe(builder === 'commit' ? 1 : builder === 'offer' ? 2 : 1);
+    expect(tx.outputsLength).toBe(builder === 'commit' ? 1 : builder === 'bid' ? 2 : 1);
     expect(tx.toBytes(true, false).length).toBeGreaterThanOrEqual(65);
   });
 });

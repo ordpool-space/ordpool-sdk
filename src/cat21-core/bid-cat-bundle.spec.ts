@@ -6,14 +6,14 @@
  *          (`cats-at-output.fixtures.ts`) and an ord `/output` without
  *          inscriptions, for the contract cases; content literals in
  *          `inspectCatUtxoViaOrd`'s shape for the rest
- * Proves:  the bundle a bid carries equals, under the marketplace backend's
+ * Proves:  the bundle a bid carries equals, under the orderbook backend's
  *          own comparison, the cats `getCatsAtOutput` reads for the same coin
  *          (the backend's live side), and the headline is among them; a coin
  *          the bundle cannot describe exactly is refused with a typed reason
  */
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
-import { serializeCats } from '../cat21-listing/build-listing-message.js';
+import { serializeCats } from '../cat21-ask/build-ask-message.js';
 import { cat21OrdCatInscriptionFixture, cat21OrdOutputWithCatFixture } from '../cat21-ord/cats-at-output.fixtures.js';
 import { cat21OrdFetchReader, getCatsAtOutput } from '../cat21-ord/cats-at-output.js';
 import { inspectCatUtxoViaOrd } from '../cat21-ord/inspect-cat-utxo.js';
@@ -21,7 +21,7 @@ import { bidCatBundle } from './bid-cat-bundle.js';
 import type { CatUtxoAsset, CatUtxoContent } from './cat-utxo-content.js';
 
 /**
- * The marketplace backend's bundle comparison, copied verbatim from
+ * The orderbook backend's bundle comparison, copied verbatim from
  * cat21-indexer `backend/src/modules/shared/array-utils.ts` at 36eb36d
  * (`bids.service.ts` refuses a bid as `cats-bundle-drift` when it is false).
  * Equal length, then equal after an ascending sort.
@@ -64,7 +64,7 @@ const content = () => inspectCatUtxoViaOrd(OUT, { ordApiUrl: ORD, cat21OrdApiUrl
 
 afterEach(() => { jest.restoreAllMocks(); });
 
-describe('bidCatBundle against the marketplace backend\'s check (getCatsAtOutput + catsArraysEqual)', () => {
+describe('bidCatBundle against the orderbook backend\'s check (getCatsAtOutput + catsArraysEqual)', () => {
   it.each([
     ['one cat (the captured coin)', [CAPTURED_CAT], CAPTURED_CAT.id, 2],
     ['a cat and its bonus cat, headline the cat', [CAPTURED_CAT, BONUS_CAT], CAPTURED_CAT.id, 2],
@@ -77,7 +77,7 @@ describe('bidCatBundle against the marketplace backend\'s check (getCatsAtOutput
     if (!bundle.ok || live === null) throw new Error('unreachable: asserted above');
     expect(catsArraysEqual(live, bundle.cats)).toBe(true);
     expect(bundle.cats).toContain(bundle.headlineCatNumber);
-    // The same bundle serialises for a listing without a throw (headline membership, sorted, deduped).
+    // The same bundle serialises for an ask without a throw (headline membership, sorted, deduped).
     expect(serializeCats(bundle.cats, bundle.headlineCatNumber)).toBe(bundle.cats.join(','));
   });
 

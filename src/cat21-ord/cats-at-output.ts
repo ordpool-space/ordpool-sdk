@@ -12,7 +12,7 @@
  * `cat21OrdOutputWithCatFixture`, `cat21OrdOutputWithoutCatsFixture`,
  * `cat21OrdCatInscriptionFixture` (captured from cat21-ord).
  *
- * The answer feeds a listing check (the cats a seller signed for against the
+ * The answer feeds an ask check (the cats a seller signed for against the
  * cats on the output now), so every shape it does not expect fails loudly
  * instead of shrinking the list: a cat dropped from the answer reads as "the
  * bundle changed" or, worse, as "nothing here".
@@ -59,7 +59,7 @@ export function cat21OrdFetchReader(
  * How many `/inscription/<id>` requests one call keeps in flight. cat21-ord's
  * `/output` names the cats only by inscription id, so each cat costs one
  * request; an output carrying many cats would otherwise open one request per
- * cat at once against the single cat21-ord that the listing, bid and pruner
+ * cat at once against the single cat21-ord that the ask, bid and pruner
  * checks share. Four keeps such an output's lookups from crowding that instance
  * out, and leaves the common output, with one cat, at one request.
  */
