@@ -35,7 +35,7 @@ jobs:
   regtest:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           path: ordpool-sdk
 
@@ -50,7 +50,7 @@ jobs:
       # builds it from ../../cat21-ord/; we co-locate the two repos here to
       # match the workspace convention.
       - name: Checkout cat21-ord (sibling)
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: ordpool-space/cat21-ord
           ref: ${{ env.CAT21_ORD_SHA }}
@@ -61,13 +61,13 @@ jobs:
       # upstream mempool/electrs image — the E2E stack must run our code.
       # Co-located as a sibling to match the compose's build context.
       - name: Checkout ordpool-electrs (sibling)
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: ordpool-space/ordpool-electrs
           ref: ${{ env.ORDPOOL_ELECTRS_SHA }}
           path: ordpool-electrs
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 26
 
@@ -90,13 +90,13 @@ jobs:
       # A docker-container builder is what makes `type=gha` cache export
       # possible — the default `docker` driver can't export a cache.
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
       # Exports ACTIONS_RUNTIME_TOKEN + the cache-service URLs into the
       # job env so buildx's `type=gha` backend can authenticate. Without
       # this, cache_to/from type=gha fails outside docker/build-push-action.
       - name: Export GitHub Actions runtime for the gha cache backend
-        uses: crazy-max/ghaction-github-runtime@v3
+        uses: crazy-max/ghaction-github-runtime@3cb05d89e1f492524af3d41a1c98c83bc3025124 # v3.1.0
 
       # Without this the buildx cache never helps: the Dockerfiles do
       # `COPY . .`, so the copied context includes each fresh checkout's
