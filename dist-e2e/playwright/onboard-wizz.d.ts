@@ -4,7 +4,9 @@ import { Page } from '@playwright/test';
  * dashboard. Wizz's onboarding has NO data-testids, so this uses text + role
  * selectors. `addressTypeRowLabel` folds in the matrix variant (default Native
  * Segwit). Wizz is mainnet-only; roundtrip specs derive the regtest bcrt1
- * equivalents. Shared by the e2e specs + the local wallet-runner.
+ * equivalents. Shared by the e2e specs + the local wallet-runner. Needs
+ * `installWizzOfflineRoutes` on the context from launch: the first step waits
+ * for the background init those routes record.
  */
 export declare function onboardWizz(page: Page, extensionId: string, opts?: {
     addressTypeRowLabel?: string;

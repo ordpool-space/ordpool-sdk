@@ -6,13 +6,16 @@ const e2e_expect_1 = require("./e2e-expect");
 const cdp_click_1 = require("./cdp-click");
 const click_until_effect_1 = require("./click-until-effect");
 const onboard_unisat_1 = require("./onboard-unisat");
+const unisat_install_tab_1 = require("./unisat-install-tab");
 const wallet_test_vectors_1 = require("./wallet-test-vectors");
 /**
  * Drive Wizz (a UniSat fork) onboarding from the BIP-39 test seed to the
  * dashboard. Wizz's onboarding has NO data-testids, so this uses text + role
  * selectors. `addressTypeRowLabel` folds in the matrix variant (default Native
  * Segwit). Wizz is mainnet-only; roundtrip specs derive the regtest bcrt1
- * equivalents. Shared by the e2e specs + the local wallet-runner.
+ * equivalents. Shared by the e2e specs + the local wallet-runner. Needs
+ * `installWizzOfflineRoutes` on the context from launch: the first step waits
+ * for the background init those routes record.
  */
 async function onboardWizz(page, extensionId, opts = {}) {
     (0, e2e_expect_1.boundByE2eTimeout)(page);
@@ -20,6 +23,9 @@ async function onboardWizz(page, extensionId, opts = {}) {
     const words = opts.mnemonicWords ?? wallet_test_vectors_1.TEST_MNEMONIC_WORDS;
     const addressTypeRowLabel = opts.addressTypeRowLabel ?? 'Native Segwit (P2WPKH)';
     await page.setViewportSize({ width: 400, height: 800 });
+    // Wizz's UI stays blank when it opens before its background initialised
+    // (`waitForWalletBackgroundInitialised`), so open it only after that.
+    await (0, unisat_install_tab_1.waitForWalletBackgroundInitialised)(page.context());
     await page.goto(`chrome-extension://${extensionId}/index.html`, { waitUntil: 'domcontentloaded' });
     await (0, e2e_expect_1.e2eExpect)(page.getByText('I already have a wallet', { exact: true })).toBeVisible();
     await page.getByText('I already have a wallet', { exact: true }).click();

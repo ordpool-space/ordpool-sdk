@@ -1,8 +1,8 @@
 /**
  * @test-kind unit
- * Real:   installTabState, markWalletBackgroundInitialised, walletBackgroundInitialisedAt, INSTALL_TAB_SETTLED
+ * Real:   installTabState, markWalletBackgroundInitialised, walletBackgroundInitialisedAt, INSTALL_TAB_SETTLED, waitForWalletBackgroundInitialised
  * Faked:  the BrowserContext (only its identity is used, as a WeakMap key)
- * Proves: the install-tab wait settles on a booted tab or on a background that initialised one probe ago without opening one, and on nothing else
+ * Proves: the install-tab wait settles on a booted tab or on a background that initialised one probe ago without opening one, and on nothing else; the background wait resolves only after the background is marked initialised
  */
 import type { BrowserContext } from '@playwright/test';
 
@@ -12,6 +12,7 @@ import {
   installTabState,
   markWalletBackgroundInitialised,
   walletBackgroundInitialisedAt,
+  waitForWalletBackgroundInitialised,
 } from './unisat-install-tab';
 
 const ID = 'okbifngkieadljgngalaodnfanphojhh';
@@ -91,5 +92,20 @@ describe('markWalletBackgroundInitialised', () => {
     const at = walletBackgroundInitialisedAt(c);
     expect(at).toBeGreaterThanOrEqual(before);
     expect(at).toBeLessThanOrEqual(Date.now());
+  });
+});
+
+describe('waitForWalletBackgroundInitialised', () => {
+  it('resolves only once the background is marked initialised', async () => {
+    const d = {} as BrowserContext;
+    let done = false;
+    const wait = waitForWalletBackgroundInitialised(d).then(() => {
+      done = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(done).toBe(false);
+    markWalletBackgroundInitialised(d);
+    await wait;
+    expect(done).toBe(true);
   });
 });

@@ -3,6 +3,7 @@ import { boundByE2eTimeout, e2eExpect as expect } from './e2e-expect';
 import { cdpClick } from './cdp-click';
 import { clickUntilEffect } from './click-until-effect';
 import { waitForUnisatInstallTabSettled } from './onboard-unisat';
+import { waitForWalletBackgroundInitialised } from './unisat-install-tab';
 
 import { PASSWORD_BY_WALLET, TEST_MNEMONIC_WORDS } from './wallet-test-vectors';
 
@@ -11,7 +12,9 @@ import { PASSWORD_BY_WALLET, TEST_MNEMONIC_WORDS } from './wallet-test-vectors';
  * dashboard. Wizz's onboarding has NO data-testids, so this uses text + role
  * selectors. `addressTypeRowLabel` folds in the matrix variant (default Native
  * Segwit). Wizz is mainnet-only; roundtrip specs derive the regtest bcrt1
- * equivalents. Shared by the e2e specs + the local wallet-runner.
+ * equivalents. Shared by the e2e specs + the local wallet-runner. Needs
+ * `installWizzOfflineRoutes` on the context from launch: the first step waits
+ * for the background init those routes record.
  */
 export async function onboardWizz(
   page: Page,
@@ -24,6 +27,9 @@ export async function onboardWizz(
   const addressTypeRowLabel = opts.addressTypeRowLabel ?? 'Native Segwit (P2WPKH)';
 
   await page.setViewportSize({ width: 400, height: 800 });
+  // Wizz's UI stays blank when it opens before its background initialised
+  // (`waitForWalletBackgroundInitialised`), so open it only after that.
+  await waitForWalletBackgroundInitialised(page.context());
   await page.goto(`chrome-extension://${extensionId}/index.html`, { waitUntil: 'domcontentloaded' });
 
   await expect(page.getByText('I already have a wallet', { exact: true })).toBeVisible();

@@ -1,5 +1,7 @@
 import type { BrowserContext } from '@playwright/test';
 
+import { e2eExpect as expect } from './e2e-expect';
+
 /**
  * The install tab of UniSat 1.7.15 and its fork Wizz 2.13.4, and the state in
  * which it can no longer disturb a test.
@@ -107,4 +109,19 @@ export function installTabState(o: {
   if (tabs.length > 0) return 'booting';
   if (o.initialisedAt === undefined) return 'background-initialising';
   return o.now - o.initialisedAt < INSTALL_TAB_PROBE_MS ? 'poll-pending' : 'never-opens';
+}
+
+/**
+ * Wait until the offline routes have recorded that the wallet's background in
+ * `context` finished initialising (`markWalletBackgroundInitialised`). Wizz's
+ * UI opened before that stayed blank: in run 49900047719 the onboarding page
+ * opened at +0 ms, the background sent its init requests at +3,213 ms, and
+ * the UI threw "Error: timeout" at +3,498 ms and rendered nothing.
+ */
+export async function waitForWalletBackgroundInitialised(context: BrowserContext): Promise<void> {
+  await expect
+    .poll(() => walletBackgroundInitialisedAt(context) !== undefined, {
+      message: 'the wallet background never sent its init request to the offline routes (installWizzOfflineRoutes / installUnisatOfflineRoutes on the context from launch)',
+    })
+    .toBe(true);
 }

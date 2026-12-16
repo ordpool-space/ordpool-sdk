@@ -87,4 +87,12 @@ export declare function installTabState(o: {
     initialisedAt: number | undefined;
     now: number;
 }): InstallTabState;
+/**
+ * Wait until the offline routes have recorded that the wallet's background in
+ * `context` finished initialising (`markWalletBackgroundInitialised`). Wizz's
+ * UI opened before that stayed blank: in run 49900047719 the onboarding page
+ * opened at +0 ms, the background sent its init requests at +3,213 ms, and
+ * the UI threw "Error: timeout" at +3,498 ms and rendered nothing.
+ */
+export declare function waitForWalletBackgroundInitialised(context: BrowserContext): Promise<void>;
 //# sourceMappingURL=unisat-install-tab.d.ts.map
