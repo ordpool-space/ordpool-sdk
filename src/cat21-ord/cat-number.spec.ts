@@ -11,7 +11,9 @@
  */
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
-import type { CatId } from '../cat21-core/cat-id.js';
+import * as core from '../core.js';
+import * as main from '../index.js';
+import { isCatId, parseCatId, type CatId } from '../cat21-core/cat-id.js';
 import { lookupCatNumber } from './cat-number.js';
 import { catIdOfCat21OrdKey } from './cat21-ord-cat-key.js';
 import { cat21OrdCatInscriptionFixture, cat21OrdOutputNotFoundBody } from './cats-at-output.fixtures.js';
@@ -60,5 +62,15 @@ describe('lookupCatNumber', () => {
 
     expect(await lookupCatNumber(BASE, id as CatId)).toBeNull();
     expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+// ordpool.space names the cat a confirmed lockTime-21 transaction minted
+// ("This transaction minted Cat #N") from the mint txid, without forming
+// cat21-ord's key itself.
+describe('exports for a consumer that names a cat from its mint txid', () => {
+  it('reaches the wallet through /core and the sites through the main entry', () => {
+    expect([core.lookupCatNumber, main.lookupCatNumber, core.parseCatId, main.parseCatId, core.isCatId, main.isCatId])
+      .toEqual([lookupCatNumber, lookupCatNumber, parseCatId, parseCatId, isCatId, isCatId]);
   });
 });
