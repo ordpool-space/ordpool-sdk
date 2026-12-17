@@ -23,6 +23,7 @@ import {
   Cat21AcceptBidOrchestrator,
 } from './cat21-accept-bid-orchestrator.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
+import { normalizeInscriptionId, parseCatId } from '../cat21-core/cat-utxo-content.js';
 
 /**
  * A satpoint for a sat in these fixtures: one satpoint per sat, the same sat the same satpoint (`<txid>:<vout>:<offset>`).
@@ -68,11 +69,13 @@ const wallet: AcceptBidWalletContext = {
   ordinalsPublicKey: hex.encode(SELLER_KEY.slice(1, 33)),
 };
 
+const CAT_B = parseCatId('b'.repeat(64));
+const INSC_C = normalizeInscriptionId('c'.repeat(64) + 'i0');
 const SAME_SAT_SET = {
   indexed: true,
   assets: [
-    { kind: 'cat' as const, id: 'a'.repeat(64) + 'i0', number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
-    { kind: 'inscription' as const, id: 'c'.repeat(64) + 'i0', number: 7, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
+    { kind: 'cat' as const, catId: ONE_CAT_ID, number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
+    { kind: 'inscription' as const, inscriptionId: INSC_C, number: 7, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
   ],
   runeNames: [], runeBalances: null,
 };
@@ -85,7 +88,7 @@ const deps = (over: Partial<AcceptBidOrchestratorDeps> = {}): AcceptBidOrchestra
 
 function parsed(o: Cat21AcceptBidOrchestrator): void {
   o.setWallet(wallet);
-  o.setExpectedInscriptionIds([ONE_CAT_ID]);
+  o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
   o.setExpectedCatUtxo({ txid: CAT.txid, vout: CAT.vout });
   o.setExpectedSellerPaymentAddress(toPaymentAddress(SELLER_PAYMENT));
   o.setFloorPriceSats(PRICE);
@@ -123,19 +126,18 @@ describe('Cat21AcceptBidOrchestrator — seller sign + broadcast (signer mocked)
   });
 
   it('acceptBid() with a second cat on the UTXO not named: refused before the signer, the sentence names Cat #2, the error keeps ord\'s wording', async () => {
-    const ids = ['a'.repeat(64) + 'i0', 'b'.repeat(64) + 'i0'];
     const o = new Cat21AcceptBidOrchestrator(deps({
-      catUtxoContent: { inspectCatUtxo: async () => ({ indexed: true, assets: [{ kind: 'cat', id: ids[0], number: 1, satpoint: satpointOf(1), sat: 1 }, { kind: 'cat', id: ids[1], number: 2, satpoint: satpointOf(2), sat: 2 }], runeNames: [], runeBalances: null }) },
+      catUtxoContent: { inspectCatUtxo: async () => ({ indexed: true, assets: [{ kind: 'cat', catId: ONE_CAT_ID, number: 1, satpoint: satpointOf(1), sat: 1 }, { kind: 'cat', catId: CAT_B, number: 2, satpoint: satpointOf(2), sat: 2 }], runeNames: [], runeBalances: null }) },
     }));
     parsed(o);
-    await expect(o.acceptBid()).rejects.toMatchObject({ reason: 'unexpected-inscriptions', inscriptionIds: [ids[1]] });
+    await expect(o.acceptBid()).rejects.toMatchObject({ reason: 'not-named', catIds: [CAT_B], inscriptionIds: [] });
     expect(mockSignBidAccept).not.toHaveBeenCalled();
     const s = o.getSnapshot();
     expect({ state: s.state, failureCode: s.failureCode, userMessage: s.userMessage, errorMessage: s.errorMessage }).toEqual({
       state: 'error',
       failureCode: 'cat-utxo-refused',
       userMessage: 'This coin also carries Cat #2, which is not named. Moving it would move it too.',
-      errorMessage: `unexpected outgoing inscription ${ids[1]}`,
+      errorMessage: `unexpected outgoing cat ${CAT_B}`,
     });
   });
 
@@ -145,14 +147,14 @@ describe('Cat21AcceptBidOrchestrator — seller sign + broadcast (signer mocked)
     parsed(o);
     for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
     expect(o.getSnapshot().catUtxoContent?.assets).toEqual(otherSat.assets);
-    await expect(o.acceptBid()).rejects.toMatchObject({ reason: 'unexpected-inscriptions', inscriptionIds: [otherSat.assets[1].id] });
+    await expect(o.acceptBid()).rejects.toMatchObject({ reason: 'not-named', catIds: [], inscriptionIds: [INSC_C] });
     expect(mockSignBidAccept).not.toHaveBeenCalled();
   });
 
   it('acceptBid() without names: refused as an incomplete form, the signer is never reached', async () => {
     const o = new Cat21AcceptBidOrchestrator(deps());
     parsed(o);
-    o.setExpectedInscriptionIds(null);
+    o.setExpectedNames(null);
     await expect(o.acceptBid()).rejects.toThrow('Bid form incomplete');
     expect(mockSignBidAccept).not.toHaveBeenCalled();
   });
@@ -173,12 +175,12 @@ describe('Cat21AcceptBidOrchestrator — seller sign + broadcast (signer mocked)
     for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
     const before = o.getSnapshot();
     expect({ state: before.state, assets: before.catUtxoContent?.assets, reason: before.acceptRefusal?.reason, ids: before.acceptRefusal?.inscriptionIds }).toEqual({
-      state: 'parsed', assets: otherSat.assets, reason: 'unexpected-inscriptions', ids: [otherSat.assets[1].id],
+      state: 'parsed', assets: otherSat.assets, reason: 'not-named', ids: [INSC_C],
     });
-    o.setExpectedInscriptionIds([otherSat.assets[0].id, otherSat.assets[1].id]);
-    expect(o.getSnapshot().acceptRefusal).toMatchObject({ reason: 'offset-not-zero', inscriptionIds: [otherSat.assets[1].id] });
-    o.setExpectedInscriptionIds([otherSat.assets[0].id]);
-    expect(o.getSnapshot().acceptRefusal).toMatchObject({ reason: 'unexpected-inscriptions' });
+    o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [INSC_C] });
+    expect(o.getSnapshot().acceptRefusal).toMatchObject({ reason: 'offset-not-zero', catIds: [], inscriptionIds: [INSC_C] });
+    o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
+    expect(o.getSnapshot().acceptRefusal).toMatchObject({ reason: 'not-named' });
     expect(mockSignBidAccept).not.toHaveBeenCalled();
   });
 

@@ -45,7 +45,7 @@ import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
   ElectrsUtxo,
   FundedAccount,
-  catInscriptionId,
+  cat21OrdKeyOfMint,
   getFundedAccount,
   getUtxos,
   mineBlocks,
@@ -221,7 +221,7 @@ describe('cat21 full ownership flow on regtest: mint → transfer → bid → ac
     await waitForTxConfirmed(mintTxid);
     await waitForOrdSync(tip);
 
-    inscriptionId = catInscriptionId(mintTxid);
+    inscriptionId = cat21OrdKeyOfMint(mintTxid);
     const inscription = await waitForCatAtAddress(inscriptionId, aAddress);
 
     expect(inscription.address).toBe(aAddress);

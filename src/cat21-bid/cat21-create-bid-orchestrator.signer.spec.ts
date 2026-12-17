@@ -58,7 +58,7 @@ function waitFor(o: Cat21CreateBidOrchestrator, pred: (s: CreateBidSnapshot) => 
 
 async function ready(o: Cat21CreateBidOrchestrator): Promise<void> {
   await o.setWallet(wallet);
-  o.setExpectedInscriptionIds([ONE_CAT_ID]);
+  o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
   o.setTargetCat(targetCat);
   o.setSellerPaymentAddress(SELLER_PAYMENT_ADDR);
   o.setPriceSats(21_000);

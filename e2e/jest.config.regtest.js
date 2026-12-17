@@ -45,6 +45,9 @@ module.exports = {
   // extension back off. (ESM-extension mapping)
   moduleNameMapper: {
     '^(\.{1,2}/.*)\.js$': '$1',
+    // The helpers reach cat21-ord's key for a cat through the SDK subpath;
+    // under jest that name means the source barrel, the code the specs prove.
+    '^ordpool-sdk/cat-utxo-content$': '<rootDir>/src/cat-utxo-content/index.ts',
     '^base58-js$': '<rootDir>/node_modules/base58-js/index.js',
   },
 

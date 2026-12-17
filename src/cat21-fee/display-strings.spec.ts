@@ -23,6 +23,7 @@ import { CandidateFeeRow } from './candidate-fees.js';
 import { CoinCardCandidate, coinCardView, droppedPickLine, expertRequiredListLine, formatFeeRateLabel } from './coin-card.js';
 import { fundingNoticeView } from './funding-notice-view.js';
 import { FundingRecommendationStatus } from './funding-safety.js';
+import { parseCatId } from '../cat21-core/cat-id.js';
 
 const TXID = '1a2b3c4d'.repeat(8);
 const RUNES = ['UNCOMMON•GOODS', 'DOG•GO•TO•THE•MOON'];
@@ -30,8 +31,8 @@ const ASSETS: UtxoAssetDetail = {
   inscriptionIds: [`${'6f'.repeat(32)}i0`, `${'9'.repeat(64)}i12`],
   runeNames: RUNES,
   runeBalances: { 'UNCOMMON•GOODS': { amount: '123456789', divisibility: 2, symbol: '⧉' } },
-  catIds: [`${'7'.repeat(64)}i0`, `${'8'.repeat(64)}i0`],
-  cats: [{ id: `${'7'.repeat(64)}i0`, number: 1385 }, { id: `${'8'.repeat(64)}i0`, number: null }],
+  catIds: [parseCatId('7'.repeat(64)), parseCatId('8'.repeat(64))],
+  cats: [{ catId: parseCatId('7'.repeat(64)), number: 1385 }, { catId: parseCatId('8'.repeat(64)), number: null }],
   catSat: 1_234_567_890,
   rareSat: { sat: '1234567890', block: 6, rarity: 'uncommon' },
 };
@@ -104,11 +105,12 @@ describe('SDK display strings', () => {
     expect(strings.filter((s) => /\d |(?<!RUNE) \d/.test(s))).toEqual([]);
   });
 
-  it('set an asset line in one of its shapes: a number on U+00A0, a name or an id on an ordinary space', () => {
-    const assetLines = strings.filter((x) => /^(Inscription|Rune|Cat)\b/.test(x));
+  it('set an asset line in one of its shapes: a number on U+00A0, a name or an id on an ordinary space, a cat never by an id', () => {
+    const assetLines = strings.filter((x) => /^(Inscription|Rune|Cat|A cat|\d+\u00a0cats)\b/.test(x));
     const shapes = [
       /^Inscription ID$/,
-      /^Cat ID$/,
+      /^A cat, number unknown$/,
+      /^A cat, number unknown, on sat\u00a0\d+$/,
       /^Cat\u00a0#\d+$/,
       /^Rune RUNE, amount unknown$/,
       /^Rune RUNE [\d.\u00a0]+\u00a0\S+$/,

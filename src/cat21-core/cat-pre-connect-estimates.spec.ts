@@ -80,7 +80,8 @@ describe('estimateMakeBidBeforeConnect', () => {
         txid: '9'.repeat(64), vout: 1, value: catValueSats,
         scriptPubKey: btc.p2tr(dummy.xOnlyDummyPublicKey, undefined, btc.NETWORK).script,
       },
-      expectedInscriptionIds: [ONE_CAT_ID],
+      expectedCatIds: [ONE_CAT_ID],
+      expectedInscriptionIds: [],
       priceSats,
       feeRatePerVbyte: rate,
     }, holdingThePreConnectCoin());

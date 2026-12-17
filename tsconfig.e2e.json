@@ -21,7 +21,8 @@
     // makes these files CommonJS.
     "paths": {
       "ordpool-sdk/testing": ["./dist/testing.d.ts"],
-      "ordpool-sdk/network": ["./dist/network.d.ts"]
+      "ordpool-sdk/network": ["./dist/network.d.ts"],
+      "ordpool-sdk/cat-utxo-content": ["./dist/cat-utxo-content/index.d.ts"]
     }
   },
   "include": ["e2e/index.ts", "e2e/globals.d.ts"],

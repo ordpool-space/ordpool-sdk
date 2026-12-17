@@ -10,7 +10,16 @@ import { validateCat21BidPsbt } from '../cat21-bid/cat21-bid.helper.js';
 import { Cat21BidValidation } from '../cat21-bid/cat21-bid.types.js';
 import { BroadcastOutcome, BroadcastPort } from './ports.js';
 import { broadcastSigned } from './broadcast-spend.js';
-import { assertBidAcceptable, readBidAcceptContent, type CatUtxoContent, type CatUtxoContentPort } from './cat-utxo-content.js';
+import type { CatId } from './cat-id.js';
+import {
+  assertBidAcceptable,
+  namedCoinContentOf,
+  readBidAcceptContent,
+  type BidNamesOrPreview,
+  type CatUtxoContent,
+  type CatUtxoContentPort,
+} from './cat-utxo-content.js';
+import type { InscriptionId } from './inscription-id.js';
 
 /**
  * Everything the accept-bid core needs. The SELLER accepts a buyer-built
@@ -32,14 +41,18 @@ export interface AcceptBidCoreParams {
   /** The seller's cat UTXO the bid must spend at input 0. */
   expectedSellerUtxo: { txid: string; vout: number };
   /**
-   * ord's repeatable `--inscription`: the id of every cat (its cat21-ord
-   * inscription id) and every ord inscription on the seller's UTXO, including
-   * a bonus cat on the cat's sat, each id once (`canonicalInscriptionIds`: a
-   * lockTime-21 reveal is a cat and an ord inscription under one id). The
-   * accept is refused when one repeats, when
-   * the UTXO carries one not listed, or when a listed one is not on it.
+   * Every cat on the seller's UTXO, bonus cats included, by cat id (mint
+   * txid), each once. With `expectedInscriptionIds` it is ord's repeatable
+   * `--inscription`. The accept is refused when one repeats, when the UTXO
+   * carries a cat not listed, or when a listed one is not on it.
    */
-  expectedInscriptionIds: readonly string[];
+  expectedCatIds: readonly CatId[];
+  /**
+   * Every ord inscription on the seller's UTXO, by inscription id, each once,
+   * refused the same way. A lockTime-21 reveal is a cat and an inscription:
+   * its txid is in `expectedCatIds` and `<txid>i0` here.
+   */
+  expectedInscriptionIds: readonly InscriptionId[];
   /** Minimum acceptable net price in sats. */
   floorPriceSats: number;
   /** Where the seller must be paid (output 1). */
@@ -122,23 +135,24 @@ function finalSignature(input: TxInput): Uint8Array | undefined {
  * What the seller would hand over: every cat and ord inscription on the
  * seller's UTXO, wherever on it each sits.
  *
- * `expectedInscriptionIds` is required, so no caller gets the listing by
+ * The two name lists are required, so no caller gets the coin's content by
  * forgetting the names. With the names, the whole bid rule applies
  * (`assertBidAcceptable`) and anything not named, missing, repeated or
- * away from offset 0 throws `CatUtxoRefusedError`. With an explicit `null`
- * the read only lists the coin for a person or agent to name: it throws on
+ * away from offset 0 throws `CatUtxoRefusedError`. With both `null` the read
+ * only lists the coin for a person or agent to name: it throws on
  * what needs no names (unknown content, runes, nothing on it) and decides
  * nothing else. `acceptBid` always applies the whole rule.
  */
 export function readBidCatUtxo(
-  params: Pick<AcceptBidCoreParams, 'expectedSellerUtxo'> & { expectedInscriptionIds: readonly string[] | null },
+  params: Pick<AcceptBidCoreParams, 'expectedSellerUtxo'> & BidNamesOrPreview,
   port: CatUtxoContentPort,
 ): Promise<CatUtxoContent> {
   const { txid, vout } = params.expectedSellerUtxo;
   const outpoint = `${txid}:${vout}`;
-  return params.expectedInscriptionIds === null
+  const names = namedCoinContentOf(params);
+  return names === null
     ? readBidAcceptContent(port, outpoint)
-    : assertBidAcceptable(port, outpoint, params.expectedInscriptionIds);
+    : assertBidAcceptable(port, outpoint, names);
 }
 
 /**
@@ -161,7 +175,10 @@ export async function acceptBid(
     throw new Error(`Bid rejected: ${validation.reason}${detail}`);
   }
   const { txid, vout } = params.expectedSellerUtxo;
-  const catUtxoContent = await assertBidAcceptable(ports.catUtxoContent, `${txid}:${vout}`, params.expectedInscriptionIds);
+  const catUtxoContent = await assertBidAcceptable(ports.catUtxoContent, `${txid}:${vout}`, {
+    catIds: params.expectedCatIds,
+    inscriptionIds: params.expectedInscriptionIds,
+  });
 
   const signer = findSignerOrThrow(params.walletType);
   const prompt = ports.promptForSignedPsbt;

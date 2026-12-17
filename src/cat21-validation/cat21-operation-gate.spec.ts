@@ -20,10 +20,9 @@ const MAINNET_TAPROOT =
   'bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0';
 const TESTNET_ADDR = 'tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx';
 
+/** A cat id: the cat's mint txid, 64 hex characters, no suffix. */
 const VALID_CAT_ID =
-  '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdefi0';
-const VALID_CAT_ID_HI_VOUT =
-  '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdefi42';
+  '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
 const mainnetConfig: Cat21OperationGateConfig = { network: Network.Mainnet };
 
@@ -38,7 +37,8 @@ function createAskIntent(over: Partial<Cat21CreateAskIntent> = {}): Cat21CreateA
     catId: VALID_CAT_ID,
     priceSats: 21_000,
     paymentAddress: MAINNET_ADDR,
-    expectedInscriptionIds: [VALID_CAT_ID],
+    expectedCatIds: [VALID_CAT_ID],
+    expectedInscriptionIds: [],
     ...over,
   };
 }
@@ -48,7 +48,8 @@ function buyIntent(over: Partial<Cat21PlaceBidIntent> = {}): Cat21PlaceBidIntent
     bidSats: 21_000,
     sellerPaymentAddress: MAINNET_ADDR,
     feeRate: 5,
-    expectedInscriptionIds: [VALID_CAT_ID],
+    expectedCatIds: [VALID_CAT_ID],
+    expectedInscriptionIds: [],
     ...over,
   };
 }
@@ -59,7 +60,8 @@ function acceptBidIntent(over: Partial<Cat21AcceptBidIntent> = {}): Cat21AcceptB
     // SDK's `validateCat21BidPsbt` does the deeper parse later.
     bidPsbt: '70736274ff00',
     expectedCatId: VALID_CAT_ID,
-    expectedInscriptionIds: [VALID_CAT_ID],
+    expectedCatIds: [VALID_CAT_ID],
+    expectedInscriptionIds: [],
     expectedPriceSats: 21_000,
     expectedSellerUtxo: {
       txid: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
@@ -362,40 +364,50 @@ describe('validateCat21Operation — mint tip rejections', () => {
 /* ──────────────────────────  Transfer  ────────────────────────── */
 
 describe('validateCat21Operation — transfer', () => {
-  it('accepts a valid transfer and returns recipientScript + catTxid + catIndex', () => {
+  it('accepts a valid transfer and returns recipientScript + the cat id', () => {
     const result = validateCat21Operation({
       config: mainnetConfig,
       operation: { kind: 'transfer', intent: transferIntent() },
     });
     if (!result.ok) throw new Error(`expected ok, got ${result.reason}`);
-    if (result.resources.kind === 'transfer') {
-      expect(result.resources.catTxid).toHaveLength(64);
-      expect(result.resources.catIndex).toBe(0);
-    }
+    if (result.resources.kind !== 'transfer') throw new Error('narrowing');
+    expect(result.resources.catId).toBe(VALID_CAT_ID);
   });
 
-  it('decodes non-zero cat index correctly', () => {
+  it('hands back a cat id in upper-case hex in lower-case hex', () => {
     const result = validateCat21Operation({
       config: mainnetConfig,
-      operation: { kind: 'transfer', intent: transferIntent({ catId: VALID_CAT_ID_HI_VOUT }) },
+      operation: { kind: 'transfer', intent: transferIntent({ catId: VALID_CAT_ID.toUpperCase() }) },
     });
-    if (!result.ok) throw new Error('expected ok');
-    if (result.resources.kind === 'transfer') {
-      expect(result.resources.catIndex).toBe(42);
-    }
+    if (!result.ok) throw new Error(`expected ok, got ${result.reason}`);
+    if (result.resources.kind !== 'transfer') throw new Error('narrowing');
+    expect(result.resources.catId).toBe(VALID_CAT_ID);
+  });
+
+  // A cat has no inscription id (HQ FAMILY_UX): `<txid>i<n>` is refused with
+  // its own reason, so an agent sending one learns exactly that.
+  it.each([
+    ['the cat21-ord key `<txid>i0`', `${VALID_CAT_ID}i0`],
+    ['an index other than 0', `${VALID_CAT_ID}i42`],
+    ['upper-case hex with a suffix', `${VALID_CAT_ID.toUpperCase()}i0`],
+    ['an index above the safe-integer range', `${VALID_CAT_ID}i99999999999999999999`],
+  ])('rejects an inscription-style catId (%s) as cat-id-has-inscription-suffix', (_label: string, badCatId: string) => {
+    const result = validateCat21Operation({
+      config: mainnetConfig,
+      operation: { kind: 'transfer', intent: transferIntent({ catId: badCatId }) },
+    });
+    expect(result).toEqual({ ok: false, reason: 'cat-id-has-inscription-suffix', detail: badCatId });
   });
 
   it.each([
     ['empty string', ''],
     ['wrong shape', 'plain-string'],
-    ['short txid', '0123i0'],
-    ['uppercase txid', 'ABCDEF'.repeat(10) + 'ABCDi0'],
-    ['negative index', VALID_CAT_ID.replace('i0', 'i-1')],
-    ['non-numeric index', VALID_CAT_ID.replace('i0', 'iabc')],
-    ['no separator', VALID_CAT_ID.replace('i0', '00')],
-    // Index beyond 2^53 doesn't survive parseInt without rounding, so the
-    // parsed catIndex would silently differ from the on-wire index.
-    ['index above safe-integer range', VALID_CAT_ID.replace('i0', 'i99999999999999999999')],
+    ['short txid', '0123'],
+    ['63 hex characters', VALID_CAT_ID.slice(1)],
+    ['65 hex characters', `${VALID_CAT_ID}0`],
+    ['a non-hex character', `${VALID_CAT_ID.slice(1)}g`],
+    ['a negative index', `${VALID_CAT_ID}i-1`],
+    ['a non-numeric index', `${VALID_CAT_ID}iabc`],
   ])('rejects malformed catId (%s)', (_label: string, badCatId: string) => {
     const result = validateCat21Operation({
       config: mainnetConfig,
@@ -416,7 +428,7 @@ describe('validateCat21Operation — transfer', () => {
 /* ──────────────────────────  Buy  ────────────────────────── */
 
 describe('validateCat21Operation — place_bid', () => {
-  it('accepts a valid place_bid and returns sellerPaymentScript + catTxid + catIndex', () => {
+  it('accepts a valid place_bid and returns sellerPaymentScript + the cat id', () => {
     const result = validateCat21Operation({
       config: mainnetConfig,
       operation: { kind: 'place_bid', intent: buyIntent() },
@@ -424,18 +436,17 @@ describe('validateCat21Operation — place_bid', () => {
     if (!result.ok) throw new Error(`expected ok, got ${result.reason}`);
     expect(result.resources.kind).toBe('place_bid');
     if (result.resources.kind !== 'place_bid') throw new Error('narrowing');
-    expect(result.resources.catIndex).toBe(0);
+    expect(result.resources.catId).toBe(VALID_CAT_ID);
     expect(result.resources.sellerPaymentScript.length).toBeGreaterThan(0);
   });
 
-  it('accepts a valid place_bid on a high-vout cat', () => {
+  it('rejects an inscription-style catId on a place_bid with its own reason', () => {
+    const catId = `${VALID_CAT_ID}i42`;
     const result = validateCat21Operation({
       config: mainnetConfig,
-      operation: { kind: 'place_bid', intent: buyIntent({ catId: VALID_CAT_ID_HI_VOUT, expectedInscriptionIds: [VALID_CAT_ID_HI_VOUT] }) },
+      operation: { kind: 'place_bid', intent: buyIntent({ catId }) },
     });
-    if (!result.ok) throw new Error(`expected ok, got ${result.reason}`);
-    if (result.resources.kind !== 'place_bid') throw new Error('narrowing');
-    expect(result.resources.catIndex).toBe(42);
+    expect(result).toEqual({ ok: false, reason: 'cat-id-has-inscription-suffix', detail: catId });
   });
 
   it('rejects a malformed catId', () => {
@@ -482,7 +493,7 @@ describe('validateCat21Operation — place_bid', () => {
 /* ──────────────────────────  Create-ask  ────────────────────────── */
 
 describe('validateCat21Operation — create_ask', () => {
-  it('accepts a valid create-ask and returns paymentScript + catTxid + catIndex', () => {
+  it('accepts a valid create-ask and returns paymentScript + the cat id', () => {
     const result = validateCat21Operation({
       config: mainnetConfig,
       operation: { kind: 'create_ask', intent: createAskIntent() },
@@ -573,7 +584,7 @@ describe('validateCat21Operation — create_ask', () => {
 /* ──────────────────────────  Accept-bid  ────────────────────────── */
 
 describe('validateCat21Operation — accept_bid', () => {
-  it('accepts a valid accept-bid and returns bidPsbtBytes + catTxid + catIndex', () => {
+  it('accepts a valid accept-bid and returns bidPsbtBytes + the cat id', () => {
     const result = validateCat21Operation({
       config: mainnetConfig,
       operation: { kind: 'accept_bid', intent: acceptBidIntent() },
@@ -677,6 +688,15 @@ describe('validateCat21Operation — accept_bid', () => {
       },
     });
     expect(result).toMatchObject({ ok: false, reason: 'expected-cat-id-malformed' });
+  });
+
+  it('rejects an inscription-style expectedCatId with its own reason', () => {
+    const expectedCatId = `${VALID_CAT_ID}i0`;
+    const result = validateCat21Operation({
+      config: mainnetConfig,
+      operation: { kind: 'accept_bid', intent: acceptBidIntent({ expectedCatId }) },
+    });
+    expect(result).toEqual({ ok: false, reason: 'expected-cat-id-has-inscription-suffix', detail: expectedCatId });
   });
 
   it('rejects expectedPriceSats non-finite', () => {
@@ -909,36 +929,52 @@ describe('validateCat21Operation — address equivalence (BIP173 case-insensitiv
   });
 });
 
-describe('validateCat21Operation: expectedInscriptionIds (ord\'s --inscription list) on create_ask, accept_bid and place_bid', () => {
-  const BONUS_CAT = 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210i0';
+describe('validateCat21Operation: expectedCatIds and expectedInscriptionIds (ord\'s --inscription list) on create_ask, accept_bid and place_bid', () => {
+  const BONUS_CAT = 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210';
+  const INSC = '00'.repeat(31) + 'ff' + 'i0';
   // ord's order: the txid bytes in internal order, the displayed hex read from the end.
   const ENDS_LOW = 'ff' + '00'.repeat(31) + 'i0';
-  const operationWith = (kind: 'create_ask' | 'accept_bid' | 'place_bid', expectedInscriptionIds: unknown): Cat21Operation => {
-    const names = { expectedInscriptionIds: expectedInscriptionIds as string[] };
+  const operationWith = (kind: 'create_ask' | 'accept_bid' | 'place_bid', expectedCatIds: unknown, expectedInscriptionIds: unknown): Cat21Operation => {
+    const names = { expectedCatIds: expectedCatIds as string[], expectedInscriptionIds: expectedInscriptionIds as string[] };
     if (kind === 'create_ask') return { kind, intent: createAskIntent(names) };
     if (kind === 'accept_bid') return { kind, intent: acceptBidIntent(names) };
     return { kind, intent: buyIntent(names) };
   };
   const KINDS = ['create_ask', 'accept_bid', 'place_bid'] as const;
 
-  it.each(KINDS)('%s: the cat and its bonus cat pass, handed back in ord\'s spelling and order', (kind) => {
-    const result = validateCat21Operation({ config: mainnetConfig, operation: operationWith(kind, [BONUS_CAT, VALID_CAT_ID.toUpperCase().replace('I0', 'i0'), ENDS_LOW]) });
-    expect(result.ok && result.resources.kind === kind && 'expectedInscriptionIds' in result.resources ? result.resources.expectedInscriptionIds : result)
-      .toEqual([ENDS_LOW, BONUS_CAT, VALID_CAT_ID]);
+  it.each(KINDS)('%s: the cat, its bonus cat and two inscriptions pass, handed back canonical, each list on its own', (kind) => {
+    const result = validateCat21Operation({ config: mainnetConfig, operation: operationWith(kind, [BONUS_CAT, VALID_CAT_ID.toUpperCase()], [INSC, ENDS_LOW]) });
+    if (!result.ok || result.resources.kind !== kind || !('expectedCatIds' in result.resources)) throw new Error(`expected ok, got ${JSON.stringify(result)}`);
+    expect({ catIds: result.resources.expectedCatIds, inscriptionIds: result.resources.expectedInscriptionIds })
+      .toEqual({ catIds: [VALID_CAT_ID, BONUS_CAT], inscriptionIds: [ENDS_LOW, INSC] });
   });
 
-  it.each<[string, unknown, string, string | undefined]>([
-    ['missing (an intent built before the field existed)', undefined, 'expected-inscription-ids-not-an-array', 'undefined'],
-    ['not an array', VALID_CAT_ID, 'expected-inscription-ids-not-an-array', VALID_CAT_ID],
-    ['empty (ord requires at least one --inscription)', [], 'expected-inscription-ids-empty', undefined],
-    ['an entry that is not an inscription id', [VALID_CAT_ID, 'cat #42'], 'expected-inscription-id-malformed', 'cat #42'],
-    ['an entry that is not a string', [VALID_CAT_ID, 42], 'expected-inscription-id-malformed', '42'],
-    ['one id twice (refused as ord refuses it, not dropped)', [VALID_CAT_ID, BONUS_CAT, VALID_CAT_ID], 'expected-inscription-id-duplicate', VALID_CAT_ID],
-    ['one id in two spellings', [VALID_CAT_ID, VALID_CAT_ID.toUpperCase().replace('I0', 'i0')], 'expected-inscription-id-duplicate', VALID_CAT_ID],
-    ['names without the intent\'s own cat', [BONUS_CAT], 'expected-inscription-ids-missing-cat', VALID_CAT_ID],
-  ])('%s: refused on every kind', (_name, names, reason, detail) => {
+  it.each(KINDS)('%s: a lockTime-21 reveal is named in both lists: its txid as a cat, `<txid>i0` as an inscription', (kind) => {
+    const result = validateCat21Operation({ config: mainnetConfig, operation: operationWith(kind, [VALID_CAT_ID], [`${VALID_CAT_ID}i0`]) });
+    if (!result.ok || result.resources.kind !== kind || !('expectedCatIds' in result.resources)) throw new Error(`expected ok, got ${JSON.stringify(result)}`);
+    expect({ catIds: result.resources.expectedCatIds, inscriptionIds: result.resources.expectedInscriptionIds })
+      .toEqual({ catIds: [VALID_CAT_ID], inscriptionIds: [`${VALID_CAT_ID}i0`] });
+  });
+
+  it.each<[string, unknown, unknown, string, string | undefined]>([
+    ['cats missing (an intent built before the field existed)', undefined, [], 'expected-cat-ids-not-an-array', 'undefined'],
+    ['cats not an array', VALID_CAT_ID, [], 'expected-cat-ids-not-an-array', VALID_CAT_ID],
+    ['no cats (the coin carries the intent\'s cat)', [], [], 'expected-cat-ids-empty', undefined],
+    ['a cat entry that is not a cat id', [VALID_CAT_ID, 'cat #42'], [], 'expected-cat-ids-entry-malformed', 'cat #42'],
+    ['a cat entry that is not a string', [VALID_CAT_ID, 42], [], 'expected-cat-ids-entry-malformed', '42'],
+    ['a cat named by its cat21-ord key', [`${VALID_CAT_ID}i0`], [], 'expected-cat-ids-entry-has-inscription-suffix', `${VALID_CAT_ID}i0`],
+    ['an ord inscription in the cat list', [VALID_CAT_ID, INSC], [], 'expected-cat-ids-entry-has-inscription-suffix', INSC],
+    ['one cat twice (refused as ord refuses it, not dropped)', [VALID_CAT_ID, BONUS_CAT, VALID_CAT_ID], [], 'expected-cat-ids-duplicate', VALID_CAT_ID],
+    ['one cat in two spellings', [VALID_CAT_ID, VALID_CAT_ID.toUpperCase()], [], 'expected-cat-ids-duplicate', VALID_CAT_ID],
+    ['cats without the intent\'s own cat', [BONUS_CAT], [], 'expected-cat-ids-missing-cat', VALID_CAT_ID],
+    ['inscriptions missing', [VALID_CAT_ID], undefined, 'expected-inscription-ids-not-an-array', 'undefined'],
+    ['a cat id in the inscription list', [VALID_CAT_ID], [VALID_CAT_ID], 'expected-inscription-id-malformed', VALID_CAT_ID],
+    ['an inscription entry that is not a string', [VALID_CAT_ID], [42], 'expected-inscription-id-malformed', '42'],
+    ['one inscription twice', [VALID_CAT_ID], [INSC, INSC], 'expected-inscription-id-duplicate', INSC],
+    ['one inscription in two spellings', [VALID_CAT_ID], [INSC, INSC.toUpperCase().replace('I0', 'i0')], 'expected-inscription-id-duplicate', INSC],
+  ])('%s: refused on every kind', (_name, cats, inscriptions, reason, detail) => {
     for (const kind of KINDS) {
-      expect(validateCat21Operation({ config: mainnetConfig, operation: operationWith(kind, names) })).toEqual({ ok: false, reason, detail });
+      expect(validateCat21Operation({ config: mainnetConfig, operation: operationWith(kind, cats, inscriptions) })).toEqual({ ok: false, reason, detail });
     }
   });
 });

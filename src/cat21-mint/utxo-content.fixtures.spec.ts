@@ -1,3 +1,5 @@
+import { parseCatId } from '../cat21-core/cat-id.js';
+import { cat21OrdKeyOfCat } from '../cat21-ord/cat21-ord-cat-key.js';
 import { classifyUtxoContent } from './utxo-content.classify.js';
 import { UtxoContentScanner } from './utxo-content-scanner.service.js';
 import {
@@ -78,14 +80,14 @@ describe('canonical /output fixtures classify the way their names claim', () => 
 
 describe('catOutputFixture carries the /inscription answer for its own cat', () => {
   it('routed beside the /output answers, the scan names the cat by the fixture\'s number', async () => {
-    const catId = 'c'.repeat(64) + 'i3';
+    const catId = parseCatId('c'.repeat(64));
     const fixture = catOutputFixture(catId, 1234);
     const original = globalThis.fetch;
     // A minimal response object, so the spec runs under jsdom too, which has no `Response`.
     const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
     globalThis.fetch = (async (input: string | URL | Request) => {
       const url = String(input);
-      if (url === `https://cat21ord.test/inscription/${catId}`) return ok(fixture.catInscription);
+      if (url === `https://cat21ord.test/inscription/${cat21OrdKeyOfCat(catId)}`) return ok(fixture.catInscription);
       if (url.startsWith('https://cat21ord.test/output/')) return ok(fixture.cat21Ord);
       return ok(fixture.ord);
     }) as unknown as typeof fetch;
@@ -94,7 +96,7 @@ describe('catOutputFixture carries the /inscription answer for its own cat', () 
 
       const classification = await scanner.classify(`${'d'.repeat(64)}:0`);
 
-      expect(typeof classification === 'string' ? classification : classification.assets?.cats).toEqual([{ id: catId, number: 1234 }]);
+      expect(typeof classification === 'string' ? classification : classification.assets?.cats).toEqual([{ catId, number: 1234 }]);
     } finally {
       globalThis.fetch = original;
     }
@@ -102,9 +104,9 @@ describe('catOutputFixture carries the /inscription answer for its own cat', () 
 
   it('keeps the captured /inscription shape and only sets id, number and satpoint', () => {
     const captured = catOutputFixture().catInscription;
-    const { catInscription } = catOutputFixture('e'.repeat(64) + 'i0', 7);
+    const { catInscription } = catOutputFixture(parseCatId('e'.repeat(64)), 7);
 
-    expect(catInscription).toEqual({ ...captured, id: 'e'.repeat(64) + 'i0', number: 7, satpoint: `${'e'.repeat(64)}:0:0` });
+    expect(catInscription).toEqual({ ...captured, id: cat21OrdKeyOfCat(parseCatId('e'.repeat(64))), number: 7, satpoint: `${'e'.repeat(64)}:0:0` });
   });
 
   // The captured cat: cat #155 on its mint output, as cat21-ord answered it.

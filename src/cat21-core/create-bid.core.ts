@@ -23,7 +23,15 @@ import {
   BidCreateSignPort,
   UtxosPort,
 } from './ports.js';
-import { assertBidAcceptable, readBidAcceptContent, type CatUtxoContent, type CatUtxoContentPort } from './cat-utxo-content.js';
+import type { CatId } from './cat-id.js';
+import {
+  assertBidAcceptable,
+  namedCoinContentOf,
+  readBidAcceptContent,
+  type CatUtxoContent,
+  type CatUtxoContentPort,
+} from './cat-utxo-content.js';
+import type { InscriptionId } from './inscription-id.js';
 import { DroppedSelection, describeFundingPick, FundingPinContent, selectFunding } from './select-funding.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 
@@ -47,15 +55,17 @@ export interface CreateBidCoreParams {
   /** The cat being bought — the seller's cat UTXO (its whole value is preserved). */
   targetCat: { txid: string; vout: number; value: number; scriptPubKey: Uint8Array };
   /**
-   * Everything the buyer bids on, named as the seller names it on accept
-   * (ord's repeatable `--inscription`): the id of every cat on the seller's
-   * UTXO, bonus cats included, and every ord inscription on it. The bid is
-   * refused when one repeats, when the UTXO carries one not listed, or when a
-   * listed one is not on it. Null only to preview what is on the UTXO
-   * (`simulateCreateBid` then names it in `catUtxoContent`); `createBid`
-   * refuses null.
+   * Every cat on the seller's UTXO, bonus cats included, by cat id: with
+   * `expectedInscriptionIds`, everything the buyer bids on, named as the
+   * seller names it on accept (ord's repeatable `--inscription`). The bid is
+   * refused when a name repeats, when the UTXO carries something not listed,
+   * or when a listed one is not on it. Both null only to preview what is on
+   * the UTXO (`simulateCreateBid` then names it in `catUtxoContent`);
+   * `createBid` refuses null.
    */
-  expectedInscriptionIds: readonly string[] | null;
+  expectedCatIds: readonly CatId[] | null;
+  /** Every ord inscription on the seller's UTXO, by inscription id. A lockTime-21 reveal is in both lists. */
+  expectedInscriptionIds: readonly InscriptionId[] | null;
   priceSats: number;
   feeRatePerVbyte: number;
   /**
@@ -148,7 +158,7 @@ export interface CreateBidArtifact {
   buyerFundingUtxo: CoreFundingUtxo;
   feeSats: number;
   changeSats: number;
-  /** Everything the buyer receives: every cat and ord inscription on the seller's UTXO, each named in `expectedInscriptionIds`. */
+  /** Everything the buyer receives: every cat and ord inscription on the seller's UTXO, each named. */
   catUtxoContent: CatUtxoContent;
 }
 
@@ -227,8 +237,9 @@ async function planBid(
   ports: { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort },
 ): Promise<BidPlan & { catUtxoContent: CatUtxoContent }> {
   const outpoint = `${params.targetCat.txid}:${params.targetCat.vout}`;
-  const catUtxoContent = params.expectedInscriptionIds
-    ? await assertBidAcceptable(ports.catUtxoContent, outpoint, params.expectedInscriptionIds)
+  const names = namedCoinContentOf(params);
+  const catUtxoContent = names
+    ? await assertBidAcceptable(ports.catUtxoContent, outpoint, names)
     : await readBidAcceptContent(ports.catUtxoContent, outpoint);
   return { ...await planBidFunding(params, ports), catUtxoContent };
 }
@@ -397,7 +408,9 @@ export async function createBid(
   ports: { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort; signBid: BidCreateSignPort },
   options: ExecuteFundingOptions,
 ): Promise<CreateBidArtifact> {
-  if (!params.expectedInscriptionIds) throw new Error('Name every cat and inscription on the seller UTXO (expectedInscriptionIds) before creating the bid');
+  if (!namedCoinContentOf(params)) {
+    throw new Error('Name every cat and inscription on the seller UTXO (expectedCatIds, expectedInscriptionIds) before creating the bid');
+  }
   const plan = await planBid(params, ports);
   assertPinnedFundingHeld(params.selectedFundingUtxo, plan);
   // 'asset-notice' executes: a coin will be spent and it carries assets, which

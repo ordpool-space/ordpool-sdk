@@ -41,7 +41,7 @@ import { Network, toScureNetwork } from '../../src/network';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
   ElectrsUtxo,
-  catInscriptionId,
+  cat21OrdKeyOfMint,
   mineBlocks,
   mineBlockWithRawTxs,
   ordCreateBid,
@@ -141,7 +141,7 @@ describe('cat UTXO size preservation at non-546 sizes (bid ord-parity + transfer
     await waitForTxConfirmed(txid);
     await waitForOrdSync(tip);
 
-    const inscriptionId = catInscriptionId(txid);
+    const inscriptionId = cat21OrdKeyOfMint(txid);
     const insc = await waitForCatAtAddress(inscriptionId, aAddress);
     // The cat must sit on exactly the UTXO size we minted — this is the
     // whole premise of the parity comparison below.
@@ -325,7 +325,7 @@ describe('cat UTXO size preservation at non-546 sizes (bid ord-parity + transfer
     await waitForOrdSync(tip);
 
     // cat21-ord indexes the sub-dust cat on its 100-sat UTXO.
-    const inscriptionId = catInscriptionId(subDustTxid);
+    const inscriptionId = cat21OrdKeyOfMint(subDustTxid);
     const subDustCat = await waitForCatAtAddress(inscriptionId, aAddress);
     expect(subDustCat.value).toBe(100);
 

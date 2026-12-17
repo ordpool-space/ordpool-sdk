@@ -18,7 +18,7 @@ import * as btc from '@scure/btc-signer';
 import { Network, toScureNetwork } from '../../src/network';
 
 import {
-  catInscriptionId,
+  cat21OrdKeyOfMint,
   getCat21OrdOutputCats,
   getOrdInscription,
   waitForCatAtAddress,
@@ -115,7 +115,7 @@ describe('seedListedCat', () => {
     const tip = mineBlocks(100);
     await waitForElectrsSync(tip);
     await waitForOrdSync(tip);
-    const pollutingCat = catInscriptionId(pollutingMint);
+    const pollutingCat = cat21OrdKeyOfMint(pollutingMint);
     expect((await getCat21OrdOutputCats(`${pollutingMint}:0`))).toEqual([pollutingCat]);
 
     try {

@@ -68,6 +68,7 @@ module.exports = {
     // proves.
     '^ordpool-sdk/testing$': '<rootDir>/src/testing.ts',
     '^ordpool-sdk/network$': '<rootDir>/src/network.ts',
+    '^ordpool-sdk/cat-utxo-content$': '<rootDir>/src/cat-utxo-content/index.ts',
     // base58-js's exports map only declares an `import` condition;
     // map it directly to the file so Jest's resolver doesn't bail.
     '^base58-js$': '<rootDir>/node_modules/base58-js/index.js',

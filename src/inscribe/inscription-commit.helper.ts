@@ -43,10 +43,10 @@ import { failInscribe } from './inscribe-errors.js';
  *
  *   3. `nLockTime=21`: the commit qualifies as a CAT-21 mint under
  *      cat21-ord's `--index-cat21` rule. The first sat of vout[0]
- *      becomes Cat A (`<commitTxid>i0`). The reveal then spends
+ *      becomes Cat A (cat id: the commit txid). The reveal then spends
  *      vout[0] FIFO-style, moving Cat A to the inscription's UTXO,
  *      and the reveal itself (also `nLockTime=21`) mints Cat B
- *      (`<revealTxid>i0`) at the same satpoint. Net: two cats per
+ *      (cat id: the reveal txid) at the same satpoint. Net: two cats per
  *      inscribe, stacked on the inscription's 546-sat UTXO. The
  *      maintainer's design: "we gift the cats for free. because
  *      why not."

@@ -166,7 +166,7 @@ const HARNESSES: Array<() => Harness> = [
       async start() {
         o = new Cat21CreateBidOrchestrator({ catUtxoContent: oneCatUtxoPort, getUtxos, scan, network: Network.Mainnet, fundingTopology: 'derive' });
         await o.setWallet(wallet);
-        o.setExpectedInscriptionIds([ONE_CAT_ID]);
+        o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
         o.setTargetCat({
           catNumber: 42,
           txid: 'f'.repeat(64),
@@ -243,7 +243,7 @@ describe('an execute call that races the recompute after a new pin', () => {
         getUtxos: async () => [PIN, OTHER], scan, network: Network.Mainnet, fundingTopology: 'derive',
       });
       await o.setWallet(wallet);
-      o.setExpectedInscriptionIds([ONE_CAT_ID]);
+      o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
       o.setTargetCat({
         catNumber: 42, txid: 'f'.repeat(64), vout: 0, value: 546,
         scriptPubKey: btc.p2tr(hex.decode(SELLER_XONLY), undefined, btc.NETWORK).script,
@@ -356,7 +356,7 @@ describe('a pin whose coin gains assets after it was picked', () => {
     ['Cat21CreateBidOrchestrator (separate address)', async (scan) => {
       const o = new Cat21CreateBidOrchestrator({ catUtxoContent: oneCatUtxoPort, getUtxos: async () => [COIN], scan, network: Network.Mainnet, fundingTopology: 'derive' });
       await o.setWallet(wallet);
-      o.setExpectedInscriptionIds([ONE_CAT_ID]);
+      o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
       o.setTargetCat({ catNumber: 42, txid: 'f'.repeat(64), vout: 0, value: 546, scriptPubKey: btc.p2tr(hex.decode(SELLER_XONLY), undefined, btc.NETWORK).script });
       o.setSellerPaymentAddress(PAYMENT_ADDR);
       o.setPriceSats(21_000);
@@ -446,7 +446,7 @@ describe('a pin made on a failed scan, after a retry scan finds an inscription',
     ['Cat21CreateBidOrchestrator.createBid', async (scan) => {
       const o = new Cat21CreateBidOrchestrator({ catUtxoContent: oneCatUtxoPort, getUtxos: async () => [COIN], scan, network: Network.Mainnet, fundingTopology: 'derive' });
       await o.setWallet(wallet);
-      o.setExpectedInscriptionIds([ONE_CAT_ID]);
+      o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
       o.setTargetCat({ catNumber: 42, txid: 'f'.repeat(64), vout: 0, value: 546, scriptPubKey: btc.p2tr(hex.decode(SELLER_XONLY), undefined, btc.NETWORK).script });
       o.setSellerPaymentAddress(PAYMENT_ADDR);
       o.setPriceSats(21_000);

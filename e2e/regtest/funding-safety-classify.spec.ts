@@ -28,7 +28,7 @@ import { fundingNoticeView } from '../../src/cat21-fee/funding-notice-view';
 import { assetDetailOfClassification, classifyOutpoint } from '../../src/wallet/xpub/classify-outpoint';
 import {
   ORD_STOCK_URL,
-  catInscriptionId,
+  cat21OrdKeyOfMint,
   mineBlocks,
   postTx,
   rpc,
@@ -196,15 +196,13 @@ describe('funding-safety classification vs real ord (regtest)', () => {
     await waitForOrdSync(tip);
     await waitForOrdStockSync(tip);
 
-    const inscriptionId = catInscriptionId(txid);
-    await waitForCatAtAddress(inscriptionId, address);
+    await waitForCatAtAddress(cat21OrdKeyOfMint(txid), address);
 
     const c = await classify(txid, 0);
     expect(c.clean).toBe(false);
-    expect(c.catIds).toContain(inscriptionId);
-    // cat21-ord emits `cats` as inscription-id STRINGS. Typing that array as
-    // numbers is what shipped broken to production once; pin the element type.
-    expect(typeof c.catIds[0]).toBe('string');
+    // cat21-ord lists the cat under its own key; the classification names it
+    // by its cat id, the mint txid, and never by that key.
+    expect(c.catIds).toEqual([txid]);
     // A cat sits at offset 0, so the classifier can name the sat it rides.
     expect(typeof c.catSat).toBe('number');
   });

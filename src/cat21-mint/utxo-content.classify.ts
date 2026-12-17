@@ -17,6 +17,8 @@
  * unindexed output as safe to spend.
  */
 
+import type { CatId } from '../cat21-core/cat-id.js';
+import { catIdOfCat21OrdKey } from '../cat21-ord/cat21-ord-cat-key.js';
 import { findRareSatInRanges, SatRarity } from './sat-rarity.helper.js';
 import {
   Cat21OrdOutputResponse,
@@ -45,7 +47,8 @@ export interface UtxoContentClassification {
   rarityChecked: boolean;
   inscriptionIds: string[];
   runes: { [runeName: string]: unknown } | null;
-  catIds: string[];
+  /** The cats on the output, by id (mint txid). */
+  catIds: CatId[];
   /** Sat the cats sit on (offset 0), or null when no cats / no ranges. */
   catSat: number | null;
   rareSat: { sat: string; block: number; rarity: SatRarity } | null;
@@ -53,7 +56,9 @@ export interface UtxoContentClassification {
 
 /**
  * Merge the full-ord response (inscriptions + runes + sat_ranges) and the
- * cat21-ord response (cats) into one classification. Pure: no I/O.
+ * cat21-ord response (cats) into one classification. Pure: no I/O. Throws
+ * when cat21-ord lists something that is not a cat key, so an answer the
+ * SDK does not expect never reads as fewer cats.
  */
 export function classifyUtxoContent(
   ord: OrdOutputResponse,
@@ -61,7 +66,7 @@ export function classifyUtxoContent(
 ): UtxoContentClassification {
   const inscriptionIds = ord.inscriptions ?? [];
   const runes = ord.runes && Object.keys(ord.runes).length > 0 ? ord.runes : null;
-  const catIds = cat21Ord.cats ?? [];
+  const catIds = (cat21Ord.cats ?? []).map(catIdOfCat21OrdKey);
   const rareSat = detectRareSat(ord.sat_ranges);
 
   // Two SEPARATE indexes answer this question, and a coin is only safe to

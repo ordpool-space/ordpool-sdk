@@ -84,7 +84,7 @@ const deps = (over: Partial<AcceptBidOrchestratorDeps> = {}): AcceptBidOrchestra
 
 /** Set the seller's intent so the validator runs (cat + payout address + floor). */
 function fillIntent(o: Cat21AcceptBidOrchestrator): void {
-  o.setExpectedInscriptionIds([ONE_CAT_ID]);
+  o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
   o.setExpectedCatUtxo({ txid: CAT.txid, vout: CAT.vout });
   o.setExpectedSellerPaymentAddress(toPaymentAddress(SELLER_PAYMENT));
   o.setFloorPriceSats(PRICE);
@@ -154,7 +154,7 @@ describe('Cat21AcceptBidOrchestrator (framework-agnostic)', () => {
 
   it('floor above the bid price => invalid (wrong-price)', () => {
     const o = new Cat21AcceptBidOrchestrator(deps());
-    o.setExpectedInscriptionIds([ONE_CAT_ID]);
+    o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
     o.setExpectedCatUtxo({ txid: CAT.txid, vout: CAT.vout });
     o.setExpectedSellerPaymentAddress(toPaymentAddress(SELLER_PAYMENT));
     o.setFloorPriceSats(PRICE + 1);

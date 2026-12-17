@@ -1,3 +1,4 @@
+import type { CatId } from './cat-id.js';
 import type { RuneBalance } from '../cat21-mint/rune-amount.js';
 import { FundingUtxo } from '../cat21-fee/coin-selection.helper.js';
 
@@ -39,11 +40,11 @@ export interface UtxoAssetDetail {
   inscriptionIds: string[];
   /** Rune names present, in ord's spelling (spacers included). */
   runeNames: string[];
-  /** CAT-21 cat ids, from a cat21-ord index. */
-  catIds: string[];
+  /** The CAT-21 cats, by id (mint txid), from a cat21-ord index. */
+  catIds: CatId[];
   /**
    * The same cats with their cat numbers, in `catIds` order, so a notice can
-   * say "Cat #1234" instead of an inscription id. `number` is null when the
+   * say "Cat #1234". `number` is null when the
    * number lookup failed; the cat is an asset all the same, and no gate reads
    * this field. Empty when there are no cats. Required, so a port or a mapping
    * that forgets it fails to compile instead of dropping the numbers.
@@ -68,9 +69,9 @@ export interface UtxoAssetDetail {
   runeBalances: Record<string, RuneBalance> | null;
 }
 
-/** One CAT-21 cat on an outpoint: its inscription id and, when known, its cat number. */
+/** One CAT-21 cat on an outpoint: its id (mint txid) and, when known, its cat number. */
 export interface CatOnOutpoint {
-  id: string;
+  catId: CatId;
   number: number | null;
 }
 

@@ -16,7 +16,7 @@ import {
   waitForOrdReady,
   waitForOrdSync,
   waitForCatAtAddress,
-  catInscriptionId,
+  cat21OrdKeyOfMint,
   getUtxos,
   HARNESS_URL,
 } from '../../regtest/regtest-helpers';
@@ -194,7 +194,7 @@ test('build + sign a CAT-21 bid on regtest via Cat21 Wallet: seller raw-key mint
   await waitForElectrsSync(tip);
   await waitForOrdSync(tip);
   await waitForTxConfirmed(mintTxid);
-  const inscriptionId = catInscriptionId(mintTxid);
+  const inscriptionId = cat21OrdKeyOfMint(mintTxid);
   const sellerCatInsc = await waitForCatAtAddress(inscriptionId, sellerAddress);
   // eslint-disable-next-line no-console
   console.log(`[cat21wallet-create-bid] seller now owns cat #${sellerCatInsc.number} at ${sellerAddress}`);

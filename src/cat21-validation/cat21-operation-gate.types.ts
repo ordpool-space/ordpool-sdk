@@ -22,6 +22,8 @@
  *     the gate produced.
  */
 
+import type { CatId } from '../cat21-core/cat-id.js';
+import type { InscriptionId } from '../cat21-core/inscription-id.js';
 import { type Network } from '../network.js';
 
 /* ──────────────────────────  Intent shapes  ────────────────────────── */
@@ -49,7 +51,7 @@ export interface Cat21MintIntent {
  * 0 → cat output at output 0).
  */
 export interface Cat21TransferIntent {
-  /** Inscription id of the cat to transfer (`<txid>i<index>`). */
+  /** The cat to transfer, by cat id: its mint txid, 64 hex characters. */
   catId: string;
   recipient: string;
   feeRate: number;
@@ -60,18 +62,25 @@ export interface Cat21TransferIntent {
  * a structured ask the agent forwards to an orderbook.
  */
 export interface Cat21CreateAskIntent {
+  /** The cat to list, by cat id: its mint txid, 64 hex characters. */
   catId: string;
   /** Price in sats the seller asks. */
   priceSats: number;
   /** Where the seller payment lands (typically the wallet's own address). */
   paymentAddress: string;
   /**
-   * ord's repeatable `--inscription`: the id of every cat (cat21-ord id,
-   * bonus cats included) and every ord inscription on the cat's UTXO, each
-   * once. Required: the bid rule (`bidAcceptRefusal`) refuses a coin
-   * carrying anything not named. The gate checks the shape (a non-empty
-   * array of inscription ids, no id twice, the intent's cat among them);
-   * the coin's content is checked when the bid is built or accepted.
+   * Every cat on the cat's UTXO, bonus cats included, by cat id (mint txid),
+   * each once. With `expectedInscriptionIds` it is ord's repeatable
+   * `--inscription`. Required: the bid rule (`bidAcceptRefusal`) refuses a
+   * coin carrying anything not named. The gate checks the shape (a non-empty
+   * array of cat ids, no id twice, the intent's cat among them); the coin's
+   * content is checked when the bid is built or accepted.
+   */
+  expectedCatIds: string[];
+  /**
+   * Every ord inscription on the cat's UTXO, by inscription id, each once;
+   * empty when the coin carries none. A lockTime-21 reveal is a cat and an
+   * inscription: its txid is in `expectedCatIds` and `<txid>i0` here.
    */
   expectedInscriptionIds: string[];
 }
@@ -83,16 +92,23 @@ export interface Cat21CreateAskIntent {
 export interface Cat21AcceptBidIntent {
   /** Inbound PSBT bytes (base64 OR hex; the gate detects which). */
   bidPsbt: string;
+  /** The cat the bid is for, by cat id: its mint txid, 64 hex characters. */
   expectedCatId: string;
   expectedPriceSats: number;
   expectedSellerUtxo: { txid: string; vout: number };
   /**
-   * ord's repeatable `--inscription`: the id of every cat (cat21-ord id,
-   * bonus cats included) and every ord inscription on the cat's UTXO, each
-   * once. Required: the bid rule (`bidAcceptRefusal`) refuses a coin
-   * carrying anything not named. The gate checks the shape (a non-empty
-   * array of inscription ids, no id twice, the intent's cat among them);
-   * the coin's content is checked when the bid is built or accepted.
+   * Every cat on the cat's UTXO, bonus cats included, by cat id (mint txid),
+   * each once. With `expectedInscriptionIds` it is ord's repeatable
+   * `--inscription`. Required: the bid rule (`bidAcceptRefusal`) refuses a
+   * coin carrying anything not named. The gate checks the shape (a non-empty
+   * array of cat ids, no id twice, the intent's cat among them); the coin's
+   * content is checked when the bid is built or accepted.
+   */
+  expectedCatIds: string[];
+  /**
+   * Every ord inscription on the cat's UTXO, by inscription id, each once;
+   * empty when the coin carries none. A lockTime-21 reveal is a cat and an
+   * inscription: its txid is in `expectedCatIds` and `<txid>i0` here.
    */
   expectedInscriptionIds: string[];
 }
@@ -114,7 +130,7 @@ export interface Cat21AcceptBidIntent {
  * resolved by the wallet from its keychain, not carried here.
  */
 export interface Cat21PlaceBidIntent {
-  /** Inscription id of the cat to bid on (`<txid>i<index>`). */
+  /** The cat to bid on, by cat id: its mint txid, 64 hex characters. */
   catId: string;
   /** Net sats bid to the seller (output 1 will be bidSats + the seller's cat-UTXO value). */
   bidSats: number;
@@ -122,12 +138,18 @@ export interface Cat21PlaceBidIntent {
   sellerPaymentAddress: string;
   feeRate: number;
   /**
-   * ord's repeatable `--inscription`: the id of every cat (cat21-ord id,
-   * bonus cats included) and every ord inscription on the cat's UTXO, each
-   * once. Required: the bid rule (`bidAcceptRefusal`) refuses a coin
-   * carrying anything not named. The gate checks the shape (a non-empty
-   * array of inscription ids, no id twice, the intent's cat among them);
-   * the coin's content is checked when the bid is built or accepted.
+   * Every cat on the cat's UTXO, bonus cats included, by cat id (mint txid),
+   * each once. With `expectedInscriptionIds` it is ord's repeatable
+   * `--inscription`. Required: the bid rule (`bidAcceptRefusal`) refuses a
+   * coin carrying anything not named. The gate checks the shape (a non-empty
+   * array of cat ids, no id twice, the intent's cat among them); the coin's
+   * content is checked when the bid is built or accepted.
+   */
+  expectedCatIds: string[];
+  /**
+   * Every ord inscription on the cat's UTXO, by inscription id, each once;
+   * empty when the coin carries none. A lockTime-21 reveal is a cat and an
+   * inscription: its txid is in `expectedCatIds` and `<txid>i0` here.
    */
   expectedInscriptionIds: string[];
 }
@@ -268,8 +290,10 @@ export type Cat21GateRejectReason =
   | 'tip-value-below-dust'
   | 'tip-value-above-cap'
 
-  // Cat id (transfer, create_ask)
+  // Cat id (transfer, create_ask, place_bid): a cat id is its mint txid
   | 'cat-id-malformed'
+  /** An inscription-style `<txid>i<n>`: a cat has no inscription id. */
+  | 'cat-id-has-inscription-suffix'
 
   // Price (create_ask)
   | 'price-not-finite-number'
@@ -277,15 +301,24 @@ export type Cat21GateRejectReason =
   | 'price-not-integer'
   | 'price-above-cap'
 
-  // Named items (create_ask, accept_bid, place_bid): ord's --inscription list
+  // Named cats (create_ask, accept_bid, place_bid)
+  | 'expected-cat-ids-not-an-array'
+  | 'expected-cat-ids-empty'
+  | 'expected-cat-ids-entry-malformed'
+  /** An entry is an inscription-style `<txid>i<n>`: cats are named by cat id. */
+  | 'expected-cat-ids-entry-has-inscription-suffix'
+  | 'expected-cat-ids-duplicate'
+  | 'expected-cat-ids-missing-cat'
+
+  // Named ord inscriptions (create_ask, accept_bid, place_bid)
   | 'expected-inscription-ids-not-an-array'
-  | 'expected-inscription-ids-empty'
   | 'expected-inscription-id-malformed'
   | 'expected-inscription-id-duplicate'
-  | 'expected-inscription-ids-missing-cat'
 
   // Accept-bid specifics
   | 'expected-cat-id-malformed'
+  /** `expectedCatId` is an inscription-style `<txid>i<n>`: a cat has no inscription id. */
+  | 'expected-cat-id-has-inscription-suffix'
   | 'expected-price-not-finite-number'
   | 'expected-price-not-positive'
   | 'expected-price-not-integer'
@@ -309,33 +342,39 @@ export type Cat21GateResources =
   | {
       kind: 'transfer';
       recipientScript: Uint8Array;
-      catTxid: string;
-      catIndex: number;
+      /** The intent's cat, in lower-case hex. */
+      catId: CatId;
     }
   | {
       kind: 'create_ask';
       paymentScript: Uint8Array;
-      catTxid: string;
-      catIndex: number;
+      /** The intent's cat, in lower-case hex. */
+      catId: CatId;
+      /** `expectedCatIds` in lower-case hex, ascending (`canonicalCatIds`). */
+      expectedCatIds: CatId[];
       /** `expectedInscriptionIds` in ord's spelling and order (`canonicalInscriptionIds`). */
-      expectedInscriptionIds: string[];
+      expectedInscriptionIds: InscriptionId[];
     }
   | {
       kind: 'accept_bid';
       bidPsbtBytes: Uint8Array;
-      catTxid: string;
-      catIndex: number;
+      /** The intent's cat, in lower-case hex. */
+      catId: CatId;
+      /** `expectedCatIds` in lower-case hex, ascending (`canonicalCatIds`). */
+      expectedCatIds: CatId[];
       /** `expectedInscriptionIds` in ord's spelling and order (`canonicalInscriptionIds`). */
-      expectedInscriptionIds: string[];
+      expectedInscriptionIds: InscriptionId[];
     }
   | {
       kind: 'place_bid';
       /** Seller payout scriptPubKey decoded from sellerPaymentAddress. */
       sellerPaymentScript: Uint8Array;
-      catTxid: string;
-      catIndex: number;
+      /** The intent's cat, in lower-case hex. */
+      catId: CatId;
+      /** `expectedCatIds` in lower-case hex, ascending (`canonicalCatIds`). */
+      expectedCatIds: CatId[];
       /** `expectedInscriptionIds` in ord's spelling and order (`canonicalInscriptionIds`). */
-      expectedInscriptionIds: string[];
+      expectedInscriptionIds: InscriptionId[];
     };
 
 export type Cat21OperationGateResult =

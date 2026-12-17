@@ -4,6 +4,7 @@ import { BehaviorSubject, Observable, catchError, firstValueFrom, forkJoin, from
 import { CatOnOutpoint, ContentScanPort, UtxoAssetDetail, UtxoClassification } from '../cat21-core/ports.js';
 import { Cat21SdkConfig } from './cat21-sdk-config.js';
 import { fetchJson } from './http-fetch.helper.js';
+import type { CatId } from '../cat21-core/cat-id.js';
 import { lookupCatNumber } from '../cat21-ord/cat-number.js';
 import type { CatUtxoContent, CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import { inspectCatUtxoViaOrd } from '../cat21-ord/inspect-cat-utxo.js';
@@ -248,23 +249,23 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
   }
 
   /**
-   * Cat numbers by inscription id. A cat's number never changes, so a number
+   * Cat numbers by cat id. A cat's number never changes, so a number
    * once read stays cached for the scanner's lifetime, across `reset()` too.
    * A failed lookup is not cached, so the next scan asks again.
    */
-  private readonly catNumbers = new Map<string, number>();
+  private readonly catNumbers = new Map<CatId, number>();
 
   /**
    * The cats with their numbers (`lookupCatNumber`), a failed lookup as
    * `number: null`.
    */
-  private async catsWithNumbers(catIds: string[]): Promise<CatOnOutpoint[]> {
-    return Promise.all(catIds.map(async (id): Promise<CatOnOutpoint> => {
-      const cached = this.catNumbers.get(id);
-      if (cached !== undefined) return { id, number: cached };
-      const number = await lookupCatNumber(this.config.cat21OrdApiUrl, id);
-      if (number !== null) this.catNumbers.set(id, number);
-      return { id, number };
+  private async catsWithNumbers(catIds: CatId[]): Promise<CatOnOutpoint[]> {
+    return Promise.all(catIds.map(async (catId): Promise<CatOnOutpoint> => {
+      const cached = this.catNumbers.get(catId);
+      if (cached !== undefined) return { catId, number: cached };
+      const number = await lookupCatNumber(this.config.cat21OrdApiUrl, catId);
+      if (number !== null) this.catNumbers.set(catId, number);
+      return { catId, number };
     }));
   }
 

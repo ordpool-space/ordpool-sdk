@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { assetDetailOfClassification, classifyOutpoint } from './classify-outpoint.js';
 import { cat21OrdCatInscriptionFixture, cat21OrdOutputWithCatFixture } from '../../cat21-ord/cats-at-output.fixtures.js';
 import { cleanOutputFixture } from '../../cat21-mint/utxo-content.fixtures.js';
+import { catIdOfCat21OrdKey } from '../../cat21-ord/cat21-ord-cat-key.js';
 
 /** The captured clean answers (utxo-content.fixtures.ts); each case overrides only the fields it is about. */
 const CLEAN = cleanOutputFixture();
@@ -66,7 +67,7 @@ describe('classifyOutpoint', () => {
     const c = await classifyOutpoint(OUTPOINT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD });
 
     expect(c.clean).toBe(false);
-    expect(c.catIds).toEqual(['cc'.repeat(32) + 'i0']);
+    expect(c.catIds).toEqual(['cc'.repeat(32)]);
     expect(c.catSat).toBe(596_964_966_600_565);
   });
 
@@ -116,7 +117,8 @@ describe('classifyOutpoint', () => {
 });
 
 describe('classifyOutpoint cat numbers', () => {
-  const CAT_ID = cat21OrdCatInscriptionFixture.id;
+  const CAT_KEY = cat21OrdCatInscriptionFixture.id;
+  const CAT_ID = catIdOfCat21OrdKey(CAT_KEY);
 
   /** cat21-ord answers the captured regtest bodies; `inscription` decides /inscription. */
   function route(inscription: { status: number; body: unknown }) {
@@ -136,8 +138,8 @@ describe('classifyOutpoint cat numbers', () => {
 
     const c = await classifyOutpoint(cat21OrdOutputWithCatFixture.outpoint, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD });
 
-    expect({ clean: c.clean, cats: c.cats }).toEqual({ clean: false, cats: [{ id: CAT_ID, number: 2 }] });
-    expect(inscriptionCalls(spy)).toEqual([`${CAT21ORD}/inscription/${CAT_ID}`]);
+    expect({ clean: c.clean, cats: c.cats }).toEqual({ clean: false, cats: [{ catId: CAT_ID, number: 2 }] });
+    expect(inscriptionCalls(spy)).toEqual([`${CAT21ORD}/inscription/${CAT_KEY}`]);
   });
 
   it.each([
@@ -148,7 +150,7 @@ describe('classifyOutpoint cat numbers', () => {
 
     const c = await classifyOutpoint(cat21OrdOutputWithCatFixture.outpoint, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD });
 
-    expect({ clean: c.clean, cats: c.cats }).toEqual({ clean: false, cats: [{ id: CAT_ID, number: null }] });
+    expect({ clean: c.clean, cats: c.cats }).toEqual({ clean: false, cats: [{ catId: CAT_ID, number: null }] });
   });
 
   it('catNumbers: false asks nothing and lists the cats without numbers', async () => {
@@ -158,7 +160,7 @@ describe('classifyOutpoint cat numbers', () => {
       ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, catNumbers: false,
     });
 
-    expect({ cats: c.cats, lookups: inscriptionCalls(spy) }).toEqual({ cats: [{ id: CAT_ID, number: null }], lookups: [] });
+    expect({ cats: c.cats, lookups: inscriptionCalls(spy) }).toEqual({ cats: [{ catId: CAT_ID, number: null }], lookups: [] });
   });
 });
 

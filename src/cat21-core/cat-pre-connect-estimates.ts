@@ -121,6 +121,7 @@ export function estimateMakeBidBeforeConnect(args: {
     sellerPaymentAddress: wallet.paymentAddress,
     targetCat: { ...cat.utxo, value: args.catValueSats, scriptPubKey: btc.p2tr(cat.key, undefined, scureNetwork).script },
     // An estimate before connecting: nothing is named, the read only previews.
+    expectedCatIds: null,
     expectedInscriptionIds: null,
     priceSats: args.priceSats,
     feeRatePerVbyte: args.feeRatePerVbyte,

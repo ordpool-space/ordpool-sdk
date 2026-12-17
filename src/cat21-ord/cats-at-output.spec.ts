@@ -23,7 +23,8 @@ import { cat21OrdFetchReader, CATS_AT_OUTPUT_CONCURRENCY, type Cat21OrdReader, g
 
 const BASE = 'http://cat21-ord.test';
 const CAT_TXID = '1b93c1483cce1bca58d4dee25404865ec54f2a394f63e50f90a6155aac469d37';
-const CAT_ID = `${CAT_TXID}i0`;
+/** cat21-ord's key for the cat minted in CAT_TXID, as its `/output` lists it. */
+const CAT_KEY = `${CAT_TXID}i0`;
 const OTHER_ID = `${'cd'.repeat(32)}i0`;
 
 /** A fetch answering `routes[url]`, a text 404 like cat21-ord's for anything else, recording each call. */
@@ -43,12 +44,12 @@ describe('getCatsAtOutput', () => {
   it('reads the captured cat output as cat #2, the /inscription number, asking JSON of the given base', async () => {
     const f = fakeFetch({
       [`${BASE}/output/${CAT_TXID}:0`]: { body: cat21OrdOutputWithCatFixture },
-      [`${BASE}/inscription/${CAT_ID}`]: { body: cat21OrdCatInscriptionFixture },
+      [`${BASE}/inscription/${CAT_KEY}`]: { body: cat21OrdCatInscriptionFixture },
     });
     expect(await getCatsAtOutput(cat21OrdFetchReader(`${BASE}/`, { fetch: f.impl }), CAT_TXID, 0)).toEqual([2]);
     expect(f.calls).toEqual([
       { url: `${BASE}/output/${CAT_TXID}:0`, accept: 'application/json' },
-      { url: `${BASE}/inscription/${CAT_ID}`, accept: 'application/json' },
+      { url: `${BASE}/inscription/${CAT_KEY}`, accept: 'application/json' },
     ]);
   });
 
@@ -74,15 +75,15 @@ describe('getCatsAtOutput', () => {
   it('asks for the txid in lower case', async () => {
     const f = fakeFetch({
       [`${BASE}/output/${CAT_TXID}:0`]: { body: cat21OrdOutputWithCatFixture },
-      [`${BASE}/inscription/${CAT_ID}`]: { body: cat21OrdCatInscriptionFixture },
+      [`${BASE}/inscription/${CAT_KEY}`]: { body: cat21OrdCatInscriptionFixture },
     });
     expect(await getCatsAtOutput(cat21OrdFetchReader(BASE, { fetch: f.impl }), CAT_TXID.toUpperCase(), 0)).toEqual([2]);
   });
 
   it('several cats come back ascending and once each; a cursed (negative) number is kept, as /address keeps it', async () => {
     const f = fakeFetch({
-      [`${BASE}/output/${CAT_TXID}:0`]: { body: { ...cat21OrdOutputWithCatFixture, cats: [CAT_ID, OTHER_ID, CAT_ID] } },
-      [`${BASE}/inscription/${CAT_ID}`]: { body: cat21OrdCatInscriptionFixture },
+      [`${BASE}/output/${CAT_TXID}:0`]: { body: { ...cat21OrdOutputWithCatFixture, cats: [CAT_KEY, OTHER_ID, CAT_KEY] } },
+      [`${BASE}/inscription/${CAT_KEY}`]: { body: cat21OrdCatInscriptionFixture },
       [`${BASE}/inscription/${OTHER_ID}`]: { body: { ...cat21OrdCatInscriptionFixture, id: OTHER_ID, number: -1 } },
     });
     expect(await getCatsAtOutput(cat21OrdFetchReader(BASE, { fetch: f.impl }), CAT_TXID, 0)).toEqual([-1, 2]);
@@ -96,9 +97,9 @@ describe('getCatsAtOutput', () => {
       ['an /output body without a cats list',
         { [`${BASE}/output/${CAT_TXID}:0`]: { body: { ...cat21OrdOutputWithCatFixture, cats: undefined } } },
         'has no cats list'],
-      ['a cats entry that is a number, not an inscription id',
+      ['a cats entry that is a number, not a cat key',
         { [`${BASE}/output/${CAT_TXID}:0`]: { body: { ...cat21OrdOutputWithCatFixture, cats: [2] } } },
-        'lists 2, not an inscription id'],
+        'lists 2, not a cat'],
       ['an /output cat21-ord reports as not indexed yet',
         { [`${BASE}/output/${CAT_TXID}:0`]: { body: { ...cat21OrdOutputWithoutCatsFixture, indexed: false } } },
         'has not indexed'],
@@ -110,11 +111,11 @@ describe('getCatsAtOutput', () => {
         'has not indexed'],
       ['an inscription id /inscription answers 404 for',
         { [`${BASE}/output/${CAT_TXID}:0`]: { body: cat21OrdOutputWithCatFixture } },
-        `lists ${CAT_ID}, which /inscription does not know`],
+        `lists cat ${CAT_TXID}, which /inscription/${CAT_KEY} does not know`],
       ['an inscription whose number is not an integer',
         {
           [`${BASE}/output/${CAT_TXID}:0`]: { body: cat21OrdOutputWithCatFixture },
-          [`${BASE}/inscription/${CAT_ID}`]: { body: { ...cat21OrdCatInscriptionFixture, number: '2' } },
+          [`${BASE}/inscription/${CAT_KEY}`]: { body: { ...cat21OrdCatInscriptionFixture, number: '2' } },
         },
         'has number "2", not a cat number'],
     ];
@@ -136,7 +137,9 @@ describe('getCatsAtOutput', () => {
 });
 
 describe('getCatsAtOutput on an output with many cats', () => {
-  const ids = Array.from({ length: 10 }, (_, i) => `${CAT_TXID}i${i}`);
+  // Ten cats, each minted in its own transaction, so each is cat21-ord's `<txid>i0`.
+  const txids = Array.from({ length: 10 }, (_, i) => String(i).repeat(64));
+  const ids = txids.map((txid) => `${txid}i0`);
 
   /**
    * A reader at the IO boundary: /output lists the ten ids, each /inscription is answered
@@ -170,7 +173,7 @@ describe('getCatsAtOutput on an output with many cats', () => {
 
   it('starts no further request once one id does not resolve, and rejects with that id', async () => {
     const { reader, seen } = slowReader(ids[0]);
-    await expect(getCatsAtOutput(reader, CAT_TXID, 0)).rejects.toThrow(`lists ${ids[0]}, which /inscription does not know`);
+    await expect(getCatsAtOutput(reader, CAT_TXID, 0)).rejects.toThrow(`lists cat ${txids[0]}, which /inscription/${ids[0]} does not know`);
     // The rejection arrives while the other three requests are still open. Let the event loop
     // run until they are answered and a worker would have taken the next id, then count.
     for (let turn = 0; turn < 40; turn++) await new Promise((resolve) => setImmediate(resolve));

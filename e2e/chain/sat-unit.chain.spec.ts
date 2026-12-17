@@ -32,7 +32,17 @@ import { executeMint } from '../../src/cat21-core/mint.core';
 import { executeTransfer, simulateTransfer } from '../../src/cat21-core/transfer.core';
 import { createBid } from '../../src/cat21-core/create-bid.core';
 import { acceptBid, readBidCatUtxo } from '../../src/cat21-core/accept-bid.core';
-import { canonicalInscriptionIds, CatUtxoRefusedError, bidAcceptRefusal, type CatUtxoContent } from '../../src/cat21-core/cat-utxo-content';
+import {
+  CatUtxoRefusedError,
+  bidAcceptRefusal,
+  normalizeInscriptionId,
+  parseCatId,
+  type CatId,
+  type CatUtxoAsset,
+  type CatUtxoContent,
+  type InscriptionId,
+} from '../../src/cat21-core/cat-utxo-content';
+import { cat21OrdKeyOfCat, catIdOfCat21OrdKey } from '../../src/cat21-ord/cat21-ord-cat-key';
 import type { BroadcastPort, ContentScanPort, SignPort, UtxosPort } from '../../src/cat21-core/ports';
 import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.service';
 import { Network, toScureNetwork } from '../../src/network';
@@ -89,14 +99,24 @@ async function ordJson<T>(base: string, path: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-/** What the two indexes say sits on an output: every cat and ord inscription with its sat. */
-async function onOutput(outpoint: string): Promise<{ cats: Array<{ id: string; sat: number }>; inscriptions: Array<{ id: string; sat: number }> }> {
+/**
+ * What the two indexes say sits on an output: every cat (by cat id, read
+ * from cat21-ord's keys) and every ord inscription, each with its sat.
+ */
+async function onOutput(outpoint: string): Promise<{ cats: Array<{ catId: CatId; sat: number }>; inscriptions: Array<{ id: InscriptionId; sat: number }> }> {
   const catOut = await ordJson<{ cats: string[] }>(ORD_URL, `/output/${outpoint}`);
   const ordOut = await ordJson<{ inscriptions: string[] }>(ORD_STOCK_URL, `/output/${outpoint}`);
-  const cats = await Promise.all(catOut.cats.map(async (id) => ({ id, sat: (await ordJson<{ sat: number }>(ORD_URL, `/inscription/${id}`)).sat })));
-  const inscriptions = await Promise.all(ordOut.inscriptions.map(async (id) => ({ id, sat: (await ordJson<{ sat: number }>(ORD_STOCK_URL, `/inscription/${id}`)).sat })));
+  const cats = await Promise.all(catOut.cats.map(catIdOfCat21OrdKey).map(async (catId) => (
+    { catId, sat: (await ordJson<{ sat: number }>(ORD_URL, `/inscription/${cat21OrdKeyOfCat(catId)}`)).sat }
+  )));
+  const inscriptions = await Promise.all(ordOut.inscriptions.map(normalizeInscriptionId).map(async (id) => (
+    { id, sat: (await ordJson<{ sat: number }>(ORD_STOCK_URL, `/inscription/${id}`)).sat }
+  )));
   return { cats, inscriptions };
 }
+
+/** An asset's id as its own list names it: a cat by cat id, an inscription by inscription id. */
+const idOf = (a: CatUtxoAsset): string => (a.kind === 'cat' ? a.catId : a.inscriptionId);
 
 async function confirm(txid: string): Promise<void> {
   const tip = mineBlocks(1);
@@ -126,7 +146,9 @@ describe('sat unit on regtest: an inscription and its cats move together through
   /** The inscribed output the flow moves: `${txid}:0`. */
   let unitOutpoint: { txid: string; vout: number; value: number };
   let unitSat: number;
-  let inscription: string;
+  let inscription: InscriptionId;
+  /** The lockTime-21 reveal's own cat: its id is the reveal txid. */
+  let revealCat: CatId;
 
   beforeAll(async () => {
     scanner = new UtxoContentScanner({ mempoolApiUrl: ELECTRS_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL });
@@ -158,7 +180,8 @@ describe('sat unit on regtest: an inscription and its cats move together through
 
     const outpoint = `${inscribed.revealTxid}:0`;
     const content = await onOutput(outpoint);
-    inscription = `${inscribed.revealTxid}i0`;
+    inscription = normalizeInscriptionId(`${inscribed.revealTxid}i0`);
+    revealCat = parseCatId(inscribed.revealTxid);
     expect(content.inscriptions.map((i) => i.id)).toEqual([inscription]);
     expect(content.cats.length).toBeGreaterThan(0);
     unitSat = content.inscriptions[0].sat;
@@ -186,8 +209,8 @@ describe('sat unit on regtest: an inscription and its cats move together through
     expect(sim.status).toBe('ready');
     // Same sat is the same satpoint, as ord decides it.
     expect(new Set(sim.catUtxoContent.assets.map((a) => a.satpoint))).toEqual(new Set([`${unitOutpoint.txid}:${unitOutpoint.vout}:0`]));
-    expect(sim.catUtxoContent.assets.map((a) => [a.kind, a.id, a.sat]).sort()).toEqual(
-      [...before.cats.map((c) => ['cat', c.id, unitSat]), ['inscription', inscription, unitSat]].sort(),
+    expect(sim.catUtxoContent.assets.map((a) => [a.kind, idOf(a), a.sat]).sort()).toEqual(
+      [...before.cats.map((c) => ['cat', c.catId, unitSat]), ['inscription', inscription, unitSat]].sort(),
     );
 
     const out = await executeTransfer(params, { ...ports, sign: signWith(seller), broadcast }, { assetSpend: 'refuse' });
@@ -203,12 +226,12 @@ describe('sat unit on regtest: an inscription and its cats move together through
   it('3. a buyer bids on the unit, the seller accepts, and the buyer holds the inscription and every cat on the sat', async () => {
     const before = await onOutput(`${unitOutpoint.txid}:${unitOutpoint.vout}`);
     // ord's accept rule: everything on the output is named, the bonus cats
-    // included, each id once. The lockTime-21 reveal is a cat AND the ord
-    // inscription under one id (`<reveal txid>i0`), so the list of what is on
-    // the coin carries that id twice and is deduplicated before it names.
-    expect(before.cats.map((c) => c.id)).toContain(inscription);
-    const named = canonicalInscriptionIds([...before.cats.map((c) => c.id), inscription]);
-    expect(named.length).toBe(before.cats.length);
+    // included. The lockTime-21 reveal is a cat AND an ord inscription, so it
+    // is named in both lists: its txid as a cat, `<reveal txid>i0` as an
+    // inscription.
+    expect(before.cats.map((c) => c.catId)).toContain(revealCat);
+    const expectedCatIds = before.cats.map((c) => c.catId);
+    const expectedInscriptionIds = [inscription];
     const bid = await createBid(
       {
         walletType: KnownOrdinalWalletType.cat21wallet,
@@ -218,7 +241,8 @@ describe('sat unit on regtest: an inscription and its cats move together through
         buyerReceiveAddress: buyer.ordinals,
         sellerPaymentAddress: seller.payment,
         targetCat: { ...unitOutpoint, scriptPubKey: seller.ordinalsScript },
-        expectedInscriptionIds: named,
+        expectedCatIds,
+        expectedInscriptionIds,
         priceSats: PRICE_SATS,
         feeRatePerVbyte: FEE_RATE,
       },
@@ -237,7 +261,8 @@ describe('sat unit on regtest: an inscription and its cats move together through
       ordinalsPublicKey: hex.encode(seller.xonly),
       bidPsbt: bid.bidPsbt,
       expectedSellerUtxo: { txid: unitOutpoint.txid, vout: unitOutpoint.vout },
-      expectedInscriptionIds: named,
+      expectedCatIds,
+      expectedInscriptionIds,
       floorPriceSats: PRICE_SATS,
       expectedSellerPaymentAddress: toPaymentAddress(seller.payment),
     };
@@ -292,7 +317,8 @@ describe('sat unit on regtest: an inscription and its cats move together through
 
     const both = await onOutput(`${mergeTxid}:0`);
     expect(both.cats.length).toBe(1);
-    expect(both.inscriptions.map((i) => i.id)).toEqual([inscribedCoin.inscriptionId]);
+    const otherInscription = normalizeInscriptionId(inscribedCoin.inscriptionId);
+    expect(both.inscriptions.map((i) => i.id)).toEqual([otherInscription]);
     expect(both.cats[0].sat).not.toBe(both.inscriptions[0].sat);
 
     const err = await simulateTransfer(
@@ -307,24 +333,25 @@ describe('sat unit on regtest: an inscription and its cats move together through
     ).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(CatUtxoRefusedError);
     expect((err as CatUtxoRefusedError).reason).toBe('additional-inscriptions');
-    const named = ((err as CatUtxoRefusedError).content as CatUtxoContent).assets.map((a) => [a.kind, a.id, a.sat]);
+    const named = ((err as CatUtxoRefusedError).content as CatUtxoContent).assets.map((a) => [a.kind, idOf(a), a.sat]);
     expect(named.sort()).toEqual([
-      ['cat', both.cats[0].id, both.cats[0].sat],
-      ['inscription', inscribedCoin.inscriptionId, both.inscriptions[0].sat],
+      ['cat', both.cats[0].catId, both.cats[0].sat],
+      ['inscription', otherInscription, both.inscriptions[0].sat],
     ].sort());
 
     // The accept side lists both. Named only the cat, ord's rule refuses the
     // inscription as unexpected; named both, the inscription at offset 546 is
     // refused for its position (OFA-14), and the cat at offset 0 is not.
-    const shown = await readBidCatUtxo({ expectedSellerUtxo: { txid: mergeTxid, vout: 0 }, expectedInscriptionIds: null }, scanner);
-    await expect(readBidCatUtxo({ expectedSellerUtxo: { txid: mergeTxid, vout: 0 }, expectedInscriptionIds: [both.cats[0].id] }, scanner))
-      .rejects.toMatchObject({ reason: 'unexpected-inscriptions', inscriptionIds: [inscribedCoin.inscriptionId] });
-    expect(shown.assets.map((a) => a.id).sort()).toEqual([both.cats[0].id, inscribedCoin.inscriptionId].sort());
-    expect(bidAcceptRefusal(shown, [both.cats[0].id])).toMatchObject({
-      reason: 'unexpected-inscriptions', inscriptionIds: [inscribedCoin.inscriptionId],
+    const seller0 = { txid: mergeTxid, vout: 0 };
+    const shown = await readBidCatUtxo({ expectedSellerUtxo: seller0, expectedCatIds: null, expectedInscriptionIds: null }, scanner);
+    await expect(readBidCatUtxo({ expectedSellerUtxo: seller0, expectedCatIds: [both.cats[0].catId], expectedInscriptionIds: [] }, scanner))
+      .rejects.toMatchObject({ reason: 'not-named', catIds: [], inscriptionIds: [otherInscription] });
+    expect(shown.assets.map(idOf).sort()).toEqual([both.cats[0].catId, otherInscription].sort());
+    expect(bidAcceptRefusal(shown, { catIds: [both.cats[0].catId], inscriptionIds: [] })).toMatchObject({
+      reason: 'not-named', catIds: [], inscriptionIds: [otherInscription],
     });
-    expect(bidAcceptRefusal(shown, [both.cats[0].id, inscribedCoin.inscriptionId])).toMatchObject({
-      reason: 'offset-not-zero', inscriptionIds: [inscribedCoin.inscriptionId],
+    expect(bidAcceptRefusal(shown, { catIds: [both.cats[0].catId], inscriptionIds: [otherInscription] })).toMatchObject({
+      reason: 'offset-not-zero', catIds: [], inscriptionIds: [otherInscription],
     });
   });
 });

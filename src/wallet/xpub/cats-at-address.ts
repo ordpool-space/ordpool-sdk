@@ -13,7 +13,7 @@
  * `GET /address/{address}` returns (real response, verified):
  *
  *   { outputs: string[],          // "txid:vout" outpoints
- *     cats: string[],             // cat inscription ids "…i0"  (serde-renamed
+ *     cats: string[],             // cat21-ord's keys of the cats (serde-renamed
  *                                 //   from the Rust `inscriptions` field)
  *     cat_numbers: number[]|null, // the CAT-21 cat numbers, e.g. [27, 10, 9]
  *     sat_balance: number,

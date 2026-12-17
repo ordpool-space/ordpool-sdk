@@ -1,5 +1,16 @@
 import { acceptBid as acceptBidCore, AcceptBidCoreParams, readBidCatUtxo } from '../cat21-core/accept-bid.core.js';
-import { catUtxoAwareFailure, bidAcceptRefusal, type CatUtxoContent, type CatUtxoContentPort, type CatUtxoRefusal } from '../cat21-core/cat-utxo-content.js';
+import {
+  catUtxoAwareFailure,
+  bidAcceptRefusal,
+  namedCoinContentOf,
+  type BidNamesOrPreview,
+  type CatUtxoContent,
+  type CatUtxoContentPort,
+  type CatUtxoRefusal,
+  type NamedCoinContent,
+} from '../cat21-core/cat-utxo-content.js';
+import type { CatId } from '../cat21-core/cat-id.js';
+import type { InscriptionId } from '../cat21-core/inscription-id.js';
 import { BroadcastOutcome } from '../cat21-core/ports.js';
 import { CatOutpoint } from '../cat21-share/cat-outpoint.js';
 import { Network } from '../network.js';
@@ -40,7 +51,7 @@ export interface AcceptBidOrchestratorDeps {
   /**
    * Reads the cat UTXO before the seller signs. ord's accept rule applies to
    * it (`bidAcceptRefusal`): unknown content, runes, nothing on it, or
-   * anything not named in `setExpectedInscriptionIds` is refused
+   * anything not named in `setExpectedNames` is refused
    * (`CatUtxoRefusedError`). `UtxoContentScanner` implements it.
    */
   catUtxoContent: CatUtxoContentPort;
@@ -66,11 +77,13 @@ export interface AcceptBidSnapshot extends TxFailureSnapshotFields {
   floorPriceSats: number | null;
   expectedCatUtxo: CatOutpoint | null;
   /**
-   * ord's repeatable `--inscription`: every cat and ord inscription the seller
-   * hands over (`setExpectedInscriptionIds`). Null until set; `acceptBid()`
-   * refuses to start without it.
+   * Every cat the seller hands over, bonus cats included, by cat id
+   * (`setExpectedNames`). Null until set; `acceptBid()` refuses to start
+   * without it.
    */
-  expectedInscriptionIds: readonly string[] | null;
+  expectedCatIds: readonly CatId[] | null;
+  /** Every ord inscription the seller hands over, by inscription id (`setExpectedNames`); null until set. */
+  expectedInscriptionIds: readonly InscriptionId[] | null;
   expectedSellerPaymentAddress: PaymentAddress | null;
   preview: AcceptBidPreview | null;
   /**
@@ -91,8 +104,8 @@ export interface AcceptBidSnapshot extends TxFailureSnapshotFields {
    */
   catUtxoContent: CatUtxoContent | null;
   /**
-   * ord's accept rule applied to `catUtxoContent` and
-   * `expectedInscriptionIds` (`bidAcceptRefusal`), so a page shows a
+   * ord's accept rule applied to `catUtxoContent` and the names
+   * (`bidAcceptRefusal`), so a page shows a
    * missing, unexpected or repeated name before the click and an agent reads
    * the same reason and ids. Null while either input is missing and when the
    * names match. `acceptBid()` applies the same rule again on a fresh read.
@@ -123,6 +136,7 @@ export class Cat21AcceptBidOrchestrator {
     pastedBid: null,
     floorPriceSats: null,
     expectedCatUtxo: null,
+    expectedCatIds: null,
     expectedInscriptionIds: null,
     expectedSellerPaymentAddress: null,
     preview: null,
@@ -226,18 +240,21 @@ export class Cat21AcceptBidOrchestrator {
   }
 
   /**
-   * Name everything the seller hands over (ord's repeatable `--inscription`):
-   * the id of every cat, bonus cats included, and every ord inscription on
-   * the seller's UTXO. Usually the ids of `catUtxoContent.assets` the seller
-   * confirmed, through `canonicalInscriptionIds`: a lockTime-21 reveal is a
-   * cat and an ord inscription under one id, which is one name, and a name
-   * passed twice is refused as ord refuses it. Null clears it.
+   * Name everything the seller hands over (ord's repeatable `--inscription`,
+   * as two lists): every cat on the seller's UTXO, bonus cats included, by cat
+   * id, and every ord inscription on it, by inscription id. Usually the
+   * `catUtxoContent.assets` the seller confirmed. A lockTime-21 reveal is a
+   * cat and an inscription and goes in both lists; a name passed twice is
+   * refused as ord refuses it. Null clears both.
    */
-  setExpectedInscriptionIds(ids: readonly string[] | null): void {
-    const current = this.snap.expectedInscriptionIds;
-    if (ids === current || (ids && current && ids.length === current.length && ids.every((id, i) => id === current[i]))) return;
-    const expectedInscriptionIds = ids ? [...ids] : null;
-    this.patch({ expectedInscriptionIds, acceptRefusal: acceptRefusalOf(this.snap.catUtxoContent, expectedInscriptionIds) });
+  setExpectedNames(names: NamedCoinContent | null): void {
+    const next: BidNamesOrPreview = {
+      expectedCatIds: names ? [...names.catIds] : null,
+      expectedInscriptionIds: names ? [...names.inscriptionIds] : null,
+    };
+    const { expectedCatIds, expectedInscriptionIds } = this.snap;
+    if (sameInput(next, { expectedCatIds, expectedInscriptionIds })) return;
+    this.patch({ ...next, acceptRefusal: acceptRefusalOf(this.snap.catUtxoContent, namedCoinContentOf(next)) });
   }
 
   /**
@@ -264,12 +281,12 @@ export class Cat21AcceptBidOrchestrator {
     const wallet = this.wallet;
     const preview = this.snap.preview;
     const expectedCat = this.snap.expectedCatUtxo;
-    const expectedIds = this.snap.expectedInscriptionIds;
+    const names = namedCoinContentOf(this.snap);
     const expectedAddr = this.snap.expectedSellerPaymentAddress;
     const floor = this.snap.floorPriceSats;
     if (!wallet) throw new Error('No wallet connected');
     if (!preview || this.snap.state !== 'parsed') throw new Error('No validated bid to accept');
-    if (!expectedCat || !expectedIds || !expectedAddr || floor === null) throw new Error('Bid form incomplete');
+    if (!expectedCat || !names || !expectedAddr || floor === null) throw new Error('Bid form incomplete');
 
     this.patch({ state: 'accepting', ...NO_TX_FAILURE, successTxId: null, channel: null });
     try {
@@ -280,7 +297,8 @@ export class Cat21AcceptBidOrchestrator {
         ordinalsPublicKey: wallet.ordinalsPublicKey,
         bidPsbt: preview.psbtBytes,
         expectedSellerUtxo: { txid: expectedCat.txid, vout: expectedCat.vout },
-        expectedInscriptionIds: expectedIds,
+        expectedCatIds: names.catIds,
+        expectedInscriptionIds: names.inscriptionIds,
         floorPriceSats: floor,
         expectedSellerPaymentAddress: expectedAddr,
       };
@@ -368,9 +386,12 @@ export class Cat21AcceptBidOrchestrator {
     try {
       // Lists the coin for the seller to name; the names are checked in
       // `acceptRefusal` and again by `acceptBid()`.
-      const content = await readBidCatUtxo({ expectedSellerUtxo: cat, expectedInscriptionIds: null }, this.deps.catUtxoContent);
+      const content = await readBidCatUtxo(
+        { expectedSellerUtxo: cat, expectedCatIds: null, expectedInscriptionIds: null },
+        this.deps.catUtxoContent,
+      );
       if (seq !== this.readSeq || this.snap.state !== 'parsed') return;
-      this.patch({ catUtxoContent: content, acceptRefusal: acceptRefusalOf(content, this.snap.expectedInscriptionIds) });
+      this.patch({ catUtxoContent: content, acceptRefusal: acceptRefusalOf(content, namedCoinContentOf(this.snap)) });
     } catch (err) {
       if (seq !== this.readSeq || this.snap.state !== 'parsed') return;
       this.patch({ catUtxoContent: null, acceptRefusal: null, state: 'error', ...catUtxoAwareFailure(err, sendFailure, errorMessage(err)) });
@@ -388,6 +409,7 @@ export class Cat21AcceptBidOrchestrator {
       // on the next paste. Human-UI opt-out keeps 0 across resets.
       floorPriceSats: this.humanUiOptOut ? 0 : null,
       expectedCatUtxo: null,
+      expectedCatIds: null,
       expectedInscriptionIds: null,
       expectedSellerPaymentAddress: null,
       // A wallet swap must not leave a prior accept's success/error/txid on the
@@ -416,10 +438,10 @@ export class Cat21AcceptBidOrchestrator {
  * names are there. A name that is not an inscription id reads as no refusal
  * here; `acceptBid()` throws on it.
  */
-function acceptRefusalOf(content: CatUtxoContent | null, ids: readonly string[] | null): CatUtxoRefusal | null {
-  if (!content || !ids) return null;
+function acceptRefusalOf(content: CatUtxoContent | null, names: NamedCoinContent | null): CatUtxoRefusal | null {
+  if (!content || !names) return null;
   try {
-    return bidAcceptRefusal(content, ids);
+    return bidAcceptRefusal(content, names);
   } catch {
     return null;
   }

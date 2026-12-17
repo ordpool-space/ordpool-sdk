@@ -30,8 +30,8 @@ export interface ClassifyOutpointOptions {
   cat21OrdApiUrl: string;
   signal?: AbortSignal;
   /**
-   * Look up each cat's number on cat21-ord (one `GET /inscription/<id>` per
-   * cat). On by default, because a notice names a cat by its number. A caller
+   * Look up each cat's number on cat21-ord (`lookupCatNumber`, one request
+   * per cat). On by default, because a notice names a cat by its number. A caller
    * that only needs `clean` (`makeWatchOnlyProbe`) passes false and `cats`
    * then carries every cat with `number: null`.
    */
@@ -58,9 +58,9 @@ export async function classifyOutpoint(
   ]);
   const classification = classifyUtxoContent(ord, cat21Ord);
   const lookUp = options.catNumbers ?? true;
-  const cats = await Promise.all(classification.catIds.map(async (id): Promise<CatOnOutpoint> => ({
-    id,
-    number: lookUp ? await lookupCatNumber(options.cat21OrdApiUrl, id, { signal: options.signal }) : null,
+  const cats = await Promise.all(classification.catIds.map(async (catId): Promise<CatOnOutpoint> => ({
+    catId,
+    number: lookUp ? await lookupCatNumber(options.cat21OrdApiUrl, catId, { signal: options.signal }) : null,
   })));
   return { outpoint, ...classification, cats };
 }

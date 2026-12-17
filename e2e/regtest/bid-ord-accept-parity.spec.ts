@@ -26,7 +26,7 @@ import { cat21OrdFetchReader, getCatsAtOutput } from '../../src/cat21-ord/cats-a
 import { Network, toScureNetwork } from '../../src/network';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
-  catInscriptionId,
+  cat21OrdKeyOfMint,
   getOrdInscription,
   getUtxos,
   mineBlocks,
@@ -91,7 +91,7 @@ describe('ord wallet offer accept takes an SDK-built bid', () => {
     await waitForElectrsSync(tip);
     await waitForTxConfirmed(txid);
     await waitForOrdSync(tip);
-    return { txid, inscriptionId: catInscriptionId(txid) };
+    return { txid, inscriptionId: cat21OrdKeyOfMint(txid) };
   }
 
   beforeAll(async () => {
@@ -214,7 +214,7 @@ describe('ord wallet offer accept takes an SDK-built bid', () => {
     });
 
     // The settle carries lockTime 21, so its output 0 also holds the bonus cat it mints.
-    const bonus = await getOrdInscription(catInscriptionId(ourTxid));
+    const bonus = await getOrdInscription(cat21OrdKeyOfMint(ourTxid));
     expect({
       spentCatOutput: await getCatsAtOutput(cat21Ord, c.txid, 0),
       landedCatOutput: await getCatsAtOutput(cat21Ord, ourTxid, 0),

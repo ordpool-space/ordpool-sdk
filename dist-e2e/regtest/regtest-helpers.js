@@ -62,7 +62,7 @@ exports.postTx = postTx;
 exports.getTxStatus = getTxStatus;
 exports.waitForTxConfirmed = waitForTxConfirmed;
 exports.getTx = getTx;
-exports.catInscriptionId = catInscriptionId;
+exports.cat21OrdKeyOfMint = cat21OrdKeyOfMint;
 exports.waitForOrdReady = waitForOrdReady;
 exports.waitForOrdSync = waitForOrdSync;
 exports.getOrdInscription = getOrdInscription;
@@ -116,6 +116,7 @@ const stack_ports_1 = require("../stack-ports");
 const node_crypto_1 = require("node:crypto");
 const node_util_1 = require("node:util");
 const bip32_1 = require("@scure/bip32");
+const cat_utxo_content_1 = require("ordpool-sdk/cat-utxo-content");
 const base_1 = require("@scure/base");
 const btc = __importStar(require("@scure/btc-signer"));
 const execFileAsync = (0, node_util_1.promisify)(node_child_process_1.execFile);
@@ -351,7 +352,7 @@ function sendFromWalletChangeFirst(paymentAddress, amountBtc) {
     const signed = JSON.parse(rpc(RPC_WALLET_ARG, 'signrawtransactionwithwallet', funded.hex));
     return rpc(RPC_WALLET_ARG, 'sendrawtransaction', signed.hex).trim();
 }
-/** The cat inscription ids cat21-ord reports on `outpoint` (`/output`'s `cats`). */
+/** cat21-ord's keys of the cats on `outpoint` (`/output`'s `cats`). */
 async function getCat21OrdOutputCats(outpoint) {
     const res = await fetch(`${exports.ORD_URL}/output/${outpoint}`, { headers: { Accept: 'application/json' } });
     if (!res.ok)
@@ -465,12 +466,11 @@ async function getTx(txid) {
 //      against the SDK's `buildCat21BidPsbt` output.
 //
 // ord serves HTML by default; every query here sends
-// `Accept: application/json` to get structured output. ord recognises
-// the inscription path by id (`<txid>i<index>`); for cat21 fake-
-// inscriptions, the index is always 0.
-/** Build a cat21 inscription id from its minting txid. */
-function catInscriptionId(mintTxid) {
-    return `${mintTxid}i0`;
+// `Accept: application/json` to get structured output. cat21-ord answers
+// about a cat under its own key for it (`cat21OrdKeyOfCat`).
+/** cat21-ord's key for the cat minted in `mintTxid`, for a cat21-ord request. */
+function cat21OrdKeyOfMint(mintTxid) {
+    return (0, cat_utxo_content_1.cat21OrdKeyOfCat)((0, cat_utxo_content_1.parseCatId)(mintTxid));
 }
 /**
  * Poll ord's HTTP server until it answers `/status` with a 2xx — the
@@ -1643,7 +1643,7 @@ async function seedListedCat(options) {
     await waitForTxConfirmed(txid);
     await waitForOrdSync(tip);
     // cat21-ord is the authority that this is a cat AND that it sits at O.
-    const inscriptionId = catInscriptionId(txid);
+    const inscriptionId = cat21OrdKeyOfMint(txid);
     const indexed = await waitForCatAtAddress(inscriptionId, options.ordinalsAddress);
     if (indexed.value !== valueSats) {
         throw new Error(`seedListedCat: ord reports ${indexed.value} sats, expected ${valueSats}`);

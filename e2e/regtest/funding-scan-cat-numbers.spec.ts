@@ -14,10 +14,11 @@ import { describe, expect, it, beforeAll } from '@jest/globals';
 import { secp256k1 } from '@noble/curves/secp256k1';
 import * as btc from '@scure/btc-signer';
 
+import { parseCatId, type CatId } from '../../src/cat21-core/cat-id';
 import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.service';
 import { Network, toScureNetwork } from '../../src/network';
 import {
-  catInscriptionId,
+  cat21OrdKeyOfMint,
   ELECTRS_URL,
   getOrdInscription,
   mineBlocks,
@@ -45,8 +46,8 @@ describe('funding scan: cat numbers from cat21-ord', () => {
   const holderPriv = secp256k1.utils.randomPrivateKey();
   const holder = btc.p2wpkh(secp256k1.getPublicKey(holderPriv, true), network);
 
-  let catA: string;
-  let catB: string;
+  let catA: CatId;
+  let catB: CatId;
   let sharedOutpoint: string;
 
   async function confirm(txHex: string): Promise<string> {
@@ -83,7 +84,7 @@ describe('funding scan: cat numbers from cat21-ord', () => {
     mintA.signIdx(minterPriv, 0);
     mintA.finalize();
     const mintATxid = await confirm(mintA.hex);
-    catA = catInscriptionId(mintATxid);
+    catA = parseCatId(mintATxid);
 
     // Mint 2: spends cat A's output into a new output 0 and mints cat B onto the same sat.
     const fundingB = await waitForUtxoAt(minter.address!, FUNDING_SATS);
@@ -102,13 +103,13 @@ describe('funding scan: cat numbers from cat21-ord', () => {
     mintB.signIdx(minterPriv, 1);
     mintB.finalize();
     const mintBTxid = await confirm(mintB.hex);
-    catB = catInscriptionId(mintBTxid);
+    catB = parseCatId(mintBTxid);
     sharedOutpoint = `${mintBTxid}:0`;
   }, 180_000);
 
   it('lists both cats on the shared output with the numbers cat21-ord gives them', async () => {
-    const numberA = (await getOrdInscription(catA)).number;
-    const numberB = (await getOrdInscription(catB)).number;
+    const numberA = (await getOrdInscription(cat21OrdKeyOfMint(catA))).number;
+    const numberB = (await getOrdInscription(cat21OrdKeyOfMint(catB))).number;
     expect(numberB).toBe(numberA + 1);
 
     const scanner = new UtxoContentScanner({
@@ -121,14 +122,14 @@ describe('funding scan: cat numbers from cat21-ord', () => {
 
     if (typeof classification === 'string' || !classification.assets) throw new Error('expected an asset detail');
     const { catIds, cats } = classification.assets;
-    expect({ verdict: classification.verdict, catIds: [...catIds].sort(), cats: [...(cats ?? [])].sort((a, b) => (a.id < b.id ? -1 : 1)) })
+    expect({ verdict: classification.verdict, catIds: [...catIds].sort(), cats: [...(cats ?? [])].sort((a, b) => (a.catId < b.catId ? -1 : 1)) })
       .toEqual({
         verdict: 'has-assets',
         catIds: [catA, catB].sort(),
-        cats: [{ id: catA, number: numberA }, { id: catB, number: numberB }].sort((a, b) => (a.id < b.id ? -1 : 1)),
+        cats: [{ catId: catA, number: numberA }, { catId: catB, number: numberB }].sort((a, b) => (a.catId < b.catId ? -1 : 1)),
       });
-    expect(cats?.map((c) => c.id)).toEqual(catIds);
+    expect(cats?.map((c) => c.catId)).toEqual(catIds);
     // The sat both cats sit on, for linking a cat whose number is unknown.
-    expect(classification.assets.catSat).toBe((await getOrdInscription(catA)).sat);
+    expect(classification.assets.catSat).toBe((await getOrdInscription(cat21OrdKeyOfMint(catA))).sat);
   });
 });

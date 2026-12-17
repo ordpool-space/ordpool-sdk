@@ -33,7 +33,7 @@ export const COIN_CANNOT_BE_PICKED_PREFIX = 'Can’t be picked: ';
 
 /**
  * Shorten an identifier to its first and last `keep` characters around a
- * single ellipsis character: `6fb976ab…442799i0`. A value no longer than the
+ * single ellipsis character: `6fb976ab…bba1d897`. A value no longer than the
  * two ends together is returned whole, since shortening it would hide nothing.
  */
 export function shortenIdentifier(value: string, keep = 8): string {
@@ -186,9 +186,9 @@ export function defaultCoinLink(
  * face). `coinAssetLines` joins the same parts into `text`.
  */
 export interface CoinAssetPart {
-  /** The words: "Inscription", "Cat"; the whole line when it carries no identifier ("Cat #7", a rune, a rare sat). */
+  /** The words: "Inscription"; the whole line when it carries no identifier ("Cat #7", a rune, a rare sat). */
   label: string;
-  /** The full inscription id the line shortens, or null for a line without one. */
+  /** The full inscription id the line shortens, or null for a line without one. A cat line never carries one. */
   id: string | null;
   /** `id` as the line shows it (`shortenIdentifier`), or null with `id`. */
   short: string | null;
@@ -201,11 +201,25 @@ function idPart(label: string, id: string, href: string | null): CoinAssetPart {
   return { label, id, short: shortenIdentifier(id), href, title: id };
 }
 
-function catPart(cat: CatOnOutpoint, catSat: number | null, link: CoinLinkFor): CoinAssetPart {
-  if (cat.number !== null) {
-    return { label: `Cat${NBSP}#${cat.number}`, id: null, short: null, href: link('cat', String(cat.number)), title: cat.id };
-  }
-  return idPart('Cat', cat.id, catSat !== null ? link('sat', String(catSat)) : link('inscription', cat.id));
+/** "Cat #7", linked to its cat21.space page. */
+function numberedCatPart(number: number, link: CoinLinkFor): CoinAssetPart {
+  return { label: `Cat${NBSP}#${number}`, id: null, short: null, href: link('cat', String(number)), title: null };
+}
+
+/**
+ * The cats whose number the lookup did not give, as one line: their count,
+ * linked to the sat they all sit on (CAT-21 pins a cat to offset 0), where
+ * cat21.space names every cat on it. Plain text when the sat is not known.
+ */
+function unnumberedCatsPart(count: number, catSat: number | null, link: CoinLinkFor): CoinAssetPart {
+  const label = count === 1 ? 'A cat, number unknown' : `${count}${NBSP}cats, numbers unknown`;
+  return {
+    label,
+    id: null,
+    short: null,
+    href: catSat !== null ? link('sat', String(catSat)) : null,
+    title: catSat !== null ? `${label}, on sat${NBSP}${catSat}` : null,
+  };
 }
 
 /**
@@ -226,8 +240,10 @@ export function coinAssetParts(
       : `Rune ${name} ${formatRunePile(balance)}`;
     parts.push({ label: text, id: null, short: null, href: link('rune', name), title: text });
   }
-  const cats = assets.cats.length > 0 ? assets.cats : assets.catIds.map((id) => ({ id, number: null }));
-  for (const cat of cats) parts.push(catPart(cat, assets.catSat, link));
+  const cats: CatOnOutpoint[] = assets.cats.length > 0 ? assets.cats : assets.catIds.map((catId) => ({ catId, number: null }));
+  for (const cat of cats) if (cat.number !== null) parts.push(numberedCatPart(cat.number, link));
+  const unnumbered = cats.filter((cat) => cat.number === null).length;
+  if (unnumbered > 0) parts.push(unnumberedCatsPart(unnumbered, assets.catSat, link));
   if (assets.rareSat) {
     const { rarity, sat, block } = assets.rareSat;
     const kind = rarity.charAt(0).toUpperCase() + rarity.slice(1);

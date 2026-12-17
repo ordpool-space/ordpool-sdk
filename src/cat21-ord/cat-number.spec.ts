@@ -11,11 +11,15 @@
  */
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
+import type { CatId } from '../cat21-core/cat-id.js';
 import { lookupCatNumber } from './cat-number.js';
+import { catIdOfCat21OrdKey } from './cat21-ord-cat-key.js';
 import { cat21OrdCatInscriptionFixture, cat21OrdOutputNotFoundBody } from './cats-at-output.fixtures.js';
 
 const BASE = 'http://cat21-ord.test/';
-const ID = cat21OrdCatInscriptionFixture.id;
+/** cat21-ord's key in the captured answer, and the cat id behind it. */
+const KEY = cat21OrdCatInscriptionFixture.id;
+const ID = catIdOfCat21OrdKey(KEY);
 const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
 
@@ -31,7 +35,7 @@ describe('lookupCatNumber', () => {
 
     expect(await lookupCatNumber(BASE, ID)).toBe(2);
     expect(spy.mock.calls.map(([url, init]) => [url, new Headers(init?.headers).get('accept')]))
-      .toEqual([[`http://cat21-ord.test/inscription/${ID}`, 'application/json']]);
+      .toEqual([[`http://cat21-ord.test/inscription/${KEY}`, 'application/json']]);
   });
 
   it.each([
@@ -51,10 +55,10 @@ describe('lookupCatNumber', () => {
     expect(await lookupCatNumber(BASE, ID)).toBeNull();
   });
 
-  it.each(['0', 'abc', `${'ab'.repeat(32)}`, `${'AB'.repeat(32)}i0`])('the malformed id %p is never asked for', async (id) => {
+  it.each(['0', 'abc', `${'ab'.repeat(32)}i0`, `${'AB'.repeat(32)}i0`])('the value %p, not a cat id, is never asked for', async (id) => {
     const spy = answer(async () => new Response(JSON.stringify({ ...cat21OrdCatInscriptionFixture, id, number: 0 }), { status: 200 }));
 
-    expect(await lookupCatNumber(BASE, id)).toBeNull();
+    expect(await lookupCatNumber(BASE, id as CatId)).toBeNull();
     expect(spy).not.toHaveBeenCalled();
   });
 });

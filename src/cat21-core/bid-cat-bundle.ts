@@ -1,5 +1,5 @@
+import { isCatId, parseCatId, type CatId } from './cat-id.js';
 import type { CatUtxoContent } from './cat-utxo-content.js';
-import { normalizeInscriptionId } from './inscription-id.js';
 
 /**
  * Why a bid's cat bundle cannot be built from what was read on the coin.
@@ -12,7 +12,7 @@ export type BidCatBundleRefusalReason =
   | 'content-unknown'
   /** The coin carries no cat. */
   | 'no-cats'
-  /** The headline cat is not among the cats on the coin, or its id is not an inscription id. */
+  /** The headline cat is not among the cats on the coin, or its id is not a cat id. */
   | 'headline-cat-not-on-coin'
   /** A cat on the coin came back without its number, so the bundle cannot name it. */
   | 'cat-number-unknown';
@@ -40,17 +40,17 @@ export type BidCatBundle =
  * the headline among them; this builds exactly that set. ord inscriptions
  * stay out: the bundle names cats only.
  */
-export function bidCatBundle(content: CatUtxoContent, headlineCatId: string): BidCatBundle {
+export function bidCatBundle(content: CatUtxoContent, headlineCatId: CatId): BidCatBundle {
   if (!content.indexed) return { ok: false, reason: 'content-unknown', catIds: [] };
-  const cats = new Map<string, number | null>();
+  const cats = new Map<CatId, number | null>();
   for (const asset of content.assets) {
-    if (asset.kind === 'cat') cats.set(normalizeInscriptionId(asset.id), asset.number);
+    if (asset.kind === 'cat') cats.set(asset.catId, asset.number);
   }
   if (cats.size === 0) return { ok: false, reason: 'no-cats', catIds: [] };
-  const headline = headlineIdOf(headlineCatId);
+  const headline = isCatId(headlineCatId) ? parseCatId(headlineCatId) : null;
   if (headline === null || !cats.has(headline)) return { ok: false, reason: 'headline-cat-not-on-coin', catIds: [headlineCatId] };
-  const numbered = new Map<string, number>();
-  const unnumbered: string[] = [];
+  const numbered = new Map<CatId, number>();
+  const unnumbered: CatId[] = [];
   for (const [id, number] of cats) {
     if (number === null) unnumbered.push(id);
     else numbered.set(id, number);
@@ -65,13 +65,4 @@ export function bidCatBundle(content: CatUtxoContent, headlineCatId: string): Bi
     cats: [...new Set(numbered.values())].sort((a, b) => a - b),
     headlineCatNumber,
   };
-}
-
-/** The headline id in ord's spelling; null when it is not an inscription id. */
-function headlineIdOf(id: string): string | null {
-  try {
-    return normalizeInscriptionId(id);
-  } catch {
-    return null;
-  }
 }

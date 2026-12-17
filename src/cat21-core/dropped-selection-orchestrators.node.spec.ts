@@ -205,7 +205,7 @@ function createBidHarness(): Harness {
         paymentAddress: PAYMENT_ADDR,
         paymentPublicKey: PAYMENT_PUB,
       });
-      o.setExpectedInscriptionIds([ONE_CAT_ID]);
+      o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
       o.setTargetCat({
         catNumber: 42,
         txid: 'f'.repeat(64),

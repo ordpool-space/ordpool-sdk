@@ -15,6 +15,7 @@ import { randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
 
 import { HDKey } from '@scure/bip32';
+import { cat21OrdKeyOfCat, parseCatId } from 'ordpool-sdk/cat-utxo-content';
 import { base64 } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
@@ -339,7 +340,7 @@ export function sendFromWalletChangeFirst(paymentAddress: string, amountBtc: num
   return rpc(RPC_WALLET_ARG, 'sendrawtransaction', signed.hex).trim();
 }
 
-/** The cat inscription ids cat21-ord reports on `outpoint` (`/output`'s `cats`). */
+/** cat21-ord's keys of the cats on `outpoint` (`/output`'s `cats`). */
 export async function getCat21OrdOutputCats(outpoint: string): Promise<string[]> {
   const res = await fetch(`${ORD_URL}/output/${outpoint}`, { headers: { Accept: 'application/json' } });
   if (!res.ok) throw new Error(`cat21-ord /output/${outpoint} returned ${res.status}: ${await res.text()}`);
@@ -515,13 +516,12 @@ export async function getTx(txid: string): Promise<EsploraTx> {
 //      against the SDK's `buildCat21BidPsbt` output.
 //
 // ord serves HTML by default; every query here sends
-// `Accept: application/json` to get structured output. ord recognises
-// the inscription path by id (`<txid>i<index>`); for cat21 fake-
-// inscriptions, the index is always 0.
+// `Accept: application/json` to get structured output. cat21-ord answers
+// about a cat under its own key for it (`cat21OrdKeyOfCat`).
 
-/** Build a cat21 inscription id from its minting txid. */
-export function catInscriptionId(mintTxid: string): string {
-  return `${mintTxid}i0`;
+/** cat21-ord's key for the cat minted in `mintTxid`, for a cat21-ord request. */
+export function cat21OrdKeyOfMint(mintTxid: string): string {
+  return cat21OrdKeyOfCat(parseCatId(mintTxid));
 }
 
 /**
@@ -2149,7 +2149,7 @@ export async function seedListedCat(
   await waitForOrdSync(tip);
 
   // cat21-ord is the authority that this is a cat AND that it sits at O.
-  const inscriptionId = catInscriptionId(txid);
+  const inscriptionId = cat21OrdKeyOfMint(txid);
   const indexed = await waitForCatAtAddress(inscriptionId, options.ordinalsAddress);
   if (indexed.value !== valueSats) {
     throw new Error(`seedListedCat: ord reports ${indexed.value} sats, expected ${valueSats}`);

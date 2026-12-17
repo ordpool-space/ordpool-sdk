@@ -1,5 +1,14 @@
 import { firstValueFrom, from } from 'rxjs';
-import { catUtxoAwareFailure, CatUtxoRefusedError, type CatUtxoContent, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
+import {
+  catUtxoAwareFailure,
+  CatUtxoRefusedError,
+  namedCoinContentOf,
+  type CatUtxoContent,
+  type CatUtxoContentPort,
+  type NamedCoinContent,
+} from '../cat21-core/cat-utxo-content.js';
+import type { CatId } from '../cat21-core/cat-id.js';
+import type { InscriptionId } from '../cat21-core/inscription-id.js';
 import { base64, hex } from '@scure/base';
 
 import { buildBid, CreateBidCoreParams, CreateBidStatus, simulateCreateBid } from '../cat21-core/create-bid.core.js';
@@ -112,18 +121,20 @@ export interface CreateBidSnapshot extends TxFailureSnapshotFields, PreviewSnaps
   /**
    * Everything on the seller's UTXO, wherever on it each sits, from the last
    * preview (`CatUtxoContent.assets`): the list the buyer names in
-   * `setExpectedInscriptionIds`. Kept when the preview refuses the names
+   * `setExpectedNames`. Kept when the preview refuses the names
    * (`CatUtxoRefusedError.content`), so the page shows what is on the coin
    * next to the refusal. Null until a preview has read it, and after a read
    * that failed. An agent reads the same field.
    */
   catUtxoContent: CatUtxoContent | null;
   /**
-   * The ids the bid names (`CreateBidCoreParams.expectedInscriptionIds`).
+   * The cats the bid names, by cat id (`CreateBidCoreParams.expectedCatIds`).
    * Null until set; the preview then only reads the UTXO, and `createBid()`
    * refuses.
    */
-  expectedInscriptionIds: readonly string[] | null;
+  expectedCatIds: readonly CatId[] | null;
+  /** The ord inscriptions the bid names, by inscription id; null until set, like `expectedCatIds`. */
+  expectedInscriptionIds: readonly InscriptionId[] | null;
   /**
    * What each candidate coin would cost as the funding input, on the same
    * outpoint key the recommendation uses (`outpointKey`). A picker binds to it
@@ -198,7 +209,7 @@ export class Cat21CreateBidOrchestrator {
     feeRate: null,
     selectedFundingUtxo: null,
     fundingRecommendation: EMPTY_RECOMMENDATION,
-    simulation: null, catUtxoContent: null, expectedInscriptionIds: null,
+    simulation: null, catUtxoContent: null, expectedCatIds: null, expectedInscriptionIds: null,
     candidateFees: [],
     fundingRequirementSats: 0,
     fundingPreferredSats: 0,
@@ -273,7 +284,8 @@ export class Cat21CreateBidOrchestrator {
     this.patch({ previewUpToDate: false });
     {
       this.patch({
-        targetCat: null, expectedInscriptionIds: null, priceSats: null, sellerPaymentAddress: null, buyerReceiveAddress: wallet?.ordinalsAddress ?? null,
+        targetCat: null, expectedCatIds: null, expectedInscriptionIds: null, priceSats: null, sellerPaymentAddress: null,
+        buyerReceiveAddress: wallet?.ordinalsAddress ?? null,
         selectedFundingUtxo: null, droppedSelection: null, bid: null, ...NO_TX_FAILURE,
       });
     }
@@ -319,17 +331,20 @@ export class Cat21CreateBidOrchestrator {
     void this.recompute();
   }
   /**
-   * Name everything the bid is for (ord's repeatable `--inscription`): the id
-   * of every cat on the seller's UTXO, bonus cats included, and every ord
-   * inscription on it, usually the ids of `catUtxoContent.assets` the buyer
-   * confirmed, through `canonicalInscriptionIds` (a lockTime-21 reveal is a
-   * cat and an ord inscription under one id, which is one name). Null clears
-   * it.
+   * Name everything the bid is for (ord's repeatable `--inscription`, as two
+   * lists): every cat on the seller's UTXO, bonus cats included, by cat id,
+   * and every ord inscription on it, by inscription id, usually the
+   * `catUtxoContent.assets` the buyer confirmed. A lockTime-21 reveal is a cat
+   * and an inscription and goes in both lists. Null clears both.
    */
-  setExpectedInscriptionIds(ids: readonly string[] | null): void {
-    const current = this.snap.expectedInscriptionIds;
-    if (ids === current || (ids && current && ids.length === current.length && ids.every((id, i) => id === current[i]))) return;
-    this.patch({ expectedInscriptionIds: ids ? [...ids] : null });
+  setExpectedNames(names: NamedCoinContent | null): void {
+    const next = {
+      expectedCatIds: names ? [...names.catIds] : null,
+      expectedInscriptionIds: names ? [...names.inscriptionIds] : null,
+    };
+    const { expectedCatIds, expectedInscriptionIds } = this.snap;
+    if (sameInput(next, { expectedCatIds, expectedInscriptionIds })) return;
+    this.patch(next);
     void this.recompute();
   }
   setPriceSats(price: number): void {
@@ -375,7 +390,7 @@ export class Cat21CreateBidOrchestrator {
     const params = this.params();
     const sim = this.snap.simulation;
     if (!params) throw new Error(this.missingInputError());
-    if (!params.expectedInscriptionIds) throw new Error('No cats or inscriptions named for the seller UTXO');
+    if (!namedCoinContentOf(params)) throw new Error('No cats or inscriptions named for the seller UTXO');
     if (!sim) {
       if (this.snap.fundingRecommendation.status === 'expert-required') {
         throw new FundingBlockedError(this.snap.fundingRecommendation);
@@ -417,7 +432,7 @@ export class Cat21CreateBidOrchestrator {
 
   reset(): void {
     this.patch({
-      targetCat: null, expectedInscriptionIds: null, priceSats: null, sellerPaymentAddress: null,
+      targetCat: null, expectedCatIds: null, expectedInscriptionIds: null, priceSats: null, sellerPaymentAddress: null,
       buyerReceiveAddress: this.wallet?.ordinalsAddress ?? null,
       feeRate: null, selectedFundingUtxo: null, simulation: null, catUtxoContent: null, bid: null, ...NO_TX_FAILURE,
       resolvedFundingUtxo: null, resolvedFundingStatus: 'scanning', droppedSelection: null,
@@ -515,7 +530,7 @@ export class Cat21CreateBidOrchestrator {
   /** Build the core params, or null when a required input is missing. */
   private params(): CreateBidCoreParams | null {
     const w = this.wallet;
-    const { targetCat, expectedInscriptionIds, priceSats, sellerPaymentAddress, buyerReceiveAddress, feeRate, selectedFundingUtxo } = this.snap;
+    const { targetCat, expectedCatIds, expectedInscriptionIds, priceSats, sellerPaymentAddress, buyerReceiveAddress, feeRate, selectedFundingUtxo } = this.snap;
     if (!w || !targetCat || !priceSats || !sellerPaymentAddress || !buyerReceiveAddress || !feeRate) return null;
     return {
       walletType: w.type,
@@ -525,6 +540,7 @@ export class Cat21CreateBidOrchestrator {
       buyerReceiveAddress,
       sellerPaymentAddress,
       targetCat: { txid: targetCat.txid, vout: targetCat.vout, value: targetCat.value, scriptPubKey: targetCat.scriptPubKey },
+      expectedCatIds,
       expectedInscriptionIds,
       priceSats,
       feeRatePerVbyte: feeRate,

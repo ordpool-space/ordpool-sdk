@@ -174,7 +174,7 @@ function createBidHarness(): Harness {
         getUtxos: async () => utxos, scan, network: Network.Mainnet, fundingTopology: 'derive',
       });
       await o.setWallet(wallet);
-      o.setExpectedInscriptionIds([ONE_CAT_ID]);
+      o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
       o.setTargetCat({
         catNumber: 42,
         txid: 'f'.repeat(64),

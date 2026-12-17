@@ -9,6 +9,9 @@ import {
 } from './funding-safety.js';
 import { namesAssets, UtxoAssetDetail } from '../cat21-core/ports.js';
 import { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
+import { parseCatId } from '../cat21-core/cat-id.js';
+
+const CAT_DE = parseCatId('de'.repeat(32));
 
 let n = 0;
 /** What an `assets` coin built by `u` carries: one named inscription. */
@@ -396,7 +399,7 @@ describe('namesAssets: what counts as a NAMED asset', () => {
   it('each renderable field names on its own', () => {
     expect(namesAssets({ ...EMPTY, inscriptionIds: ['abc123i0'] })).toBe(true);
     expect(namesAssets({ ...EMPTY, runeNames: ['UNCOMMON•GOODS'] })).toBe(true);
-    expect(namesAssets({ ...EMPTY, catIds: ['def456i0'] })).toBe(true);
+    expect(namesAssets({ ...EMPTY, catIds: [CAT_DE] })).toBe(true);
     expect(namesAssets({ ...EMPTY, rareSat: { sat: '1857900000000000', block: 371, rarity: 'uncommon' } })).toBe(true);
   });
 });

@@ -116,7 +116,7 @@ const CASES: Case[] = [
     async () => {
       const o = new Cat21CreateBidOrchestrator({ catUtxoContent: oneCatUtxoPort, ...common });
       await o.setWallet(wallet);
-      o.setExpectedInscriptionIds([ONE_CAT_ID]);
+      o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
       o.setTargetCat(targetCat()); o.setSellerPaymentAddress(PAYMENT_ADDR); o.setPriceSats(21_000); o.setFeeRate(5);
       await current(o); return o;
     },
@@ -170,7 +170,7 @@ describe('Cat21AcceptBidOrchestrator setters', () => {
   const make = () => {
     const o = new Cat21AcceptBidOrchestrator({ catUtxoContent: oneCatUtxoPort, network: Network.Mainnet, broadcast: async () => 'x' } as never);
     o.setFloorPriceSats(21_000);
-    o.setExpectedInscriptionIds([ONE_CAT_ID]);
+    o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
     o.setExpectedCatUtxo({ txid: 'f'.repeat(64), vout: 0 });
     o.setExpectedSellerPaymentAddress(toPaymentAddress(PAYMENT_ADDR));
     o.setPastedBid('not-a-psbt');

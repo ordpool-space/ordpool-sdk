@@ -26,13 +26,16 @@
  *
  * Accepting a bid follows ord's `wallet offer accept`
  * (`src/subcommand/wallet/offer/accept.rs`, ord 5a0d2d77): the seller names
- * every inscription the outgoing input carries (`--inscription`, repeatable),
+ * everything the outgoing input carries (ord's repeatable `--inscription`),
  * and the accept is refused when a name repeats, when the input carries
- * nothing, when it carries one that was not named, or when a named one is not
- * on it. Under cat21-ord a cat counts as an inscription with its cat21-ord
- * inscription id, so a cat and its bonus cat are two names. One rule goes
- * beyond ord, which does not look at the position: an item that does not sit
- * at offset 0 of the coin is refused (deliberate deviation OFA-14 in
+ * nothing, when it carries something that was not named, or when a named
+ * item is not on it. The names come as two lists: the cats by cat id (mint
+ * txid) and the ord inscriptions by inscription id. A cat and its bonus cat
+ * are two cats; a lockTime-21 reveal is a cat AND an inscription and is named
+ * in both lists. Together the two lists are ord's `--inscription` list under
+ * cat21-ord, where a cat is stored like an inscription. One rule goes beyond
+ * ord, which does not look at the position: an item that does not sit at
+ * offset 0 of the coin is refused (deliberate deviation OFA-14 in
  * `docs/ord-wallet-parity-mapping.md`).
  *
  * "Same sat" is decided by the satpoint (`<txid>:<vout>:<offset>`), as ord's
@@ -52,27 +55,72 @@
 import { catUtxoRefusedFailure, type TxFailureFieldsSet } from '../cat21-broadcast/tx-failure-message.js';
 import { formatRunePile, type RuneBalance } from '../cat21-mint/rune-amount.js';
 import { OrdHttpStatusError } from '../cat21-ord/ord-http-status-error.js';
-import { compareInscriptionIds, normalizeInscriptionId } from './inscription-id.js';
+import { canonicalCatIds, parseCatId, type CatId } from './cat-id.js';
+import { canonicalInscriptionIds, normalizeInscriptionId, type InscriptionId } from './inscription-id.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 
-export { canonicalInscriptionIds, compareInscriptionIds } from './inscription-id.js';
+export { canonicalCatIds, isCatId, parseCatId, type CatId } from './cat-id.js';
+export { canonicalInscriptionIds, compareInscriptionIds, normalizeInscriptionId, type InscriptionId } from './inscription-id.js';
 
 /** One cat or ord inscription on the cat UTXO, with where on the output it sits. */
-export interface CatUtxoAsset {
-  kind: 'cat' | 'inscription';
-  /** Inscription id (`<txid>i<n>`); a cat's id is its cat21-ord inscription id. */
-  id: string;
-  /** The cat number, or the ord inscription number; null when the lookup did not give one. */
+export type CatUtxoAsset = CatUtxoCat | CatUtxoInscription;
+
+/** A cat on the cat UTXO. */
+export interface CatUtxoCat extends CatUtxoAssetPlacement {
+  kind: 'cat';
+  /** The cat's id, its mint txid. */
+  catId: CatId;
+  /** The cat number; null when the lookup did not give one. */
   number: number | null;
+}
+
+/** An ord inscription on the cat UTXO. */
+export interface CatUtxoInscription extends CatUtxoAssetPlacement {
+  kind: 'inscription';
+  /** The inscription id, in ord's spelling. */
+  inscriptionId: InscriptionId;
+  /** The ord inscription number; null when the lookup did not give one. */
+  number: number | null;
+}
+
+/** Where on the output an asset sits. */
+export interface CatUtxoAssetPlacement {
   /**
-   * Where it sits, from `/inscription/<id>` `satpoint` (`<txid>:<vout>:<offset>`).
+   * Where it sits, from the index's `satpoint` (`<txid>:<vout>:<offset>`).
    * Two assets with the same satpoint sit on the same sat. Null when the index
    * gave no satpoint, or one on another output: the asset cannot be placed, so
    * the UTXO is refused as unknown content, with the asset named.
    */
   satpoint: string | null;
-  /** The sat number (`/inscription/<id>` `sat`), null when the index runs without `--index-sats`. Display only. */
+  /** The sat number (the index's `sat`), null when the index runs without `--index-sats`. Display only. */
   sat: number | null;
+}
+
+/**
+ * Everything the seller names for an accept: ord's repeatable
+ * `--inscription`, as two lists. A lockTime-21 reveal is in both.
+ */
+export interface NamedCoinContent {
+  /** Every cat on the coin, bonus cats included, by cat id. */
+  catIds: readonly CatId[];
+  /** Every ord inscription on the coin, by inscription id. */
+  inscriptionIds: readonly InscriptionId[];
+}
+
+/**
+ * The two name lists as a caller passes them. Both null means "not named
+ * yet": a preview reads the coin for a person or agent to name. One list
+ * null and the other not is not a set of names either.
+ */
+export interface BidNamesOrPreview {
+  expectedCatIds: readonly CatId[] | null;
+  expectedInscriptionIds: readonly InscriptionId[] | null;
+}
+
+/** The names as `NamedCoinContent`, or null unless both lists are given. */
+export function namedCoinContentOf(params: BidNamesOrPreview): NamedCoinContent | null {
+  const { expectedCatIds, expectedInscriptionIds } = params;
+  return expectedCatIds && expectedInscriptionIds ? { catIds: expectedCatIds, inscriptionIds: expectedInscriptionIds } : null;
 }
 
 /** The cat UTXO's content as both indexes report it. */
@@ -116,14 +164,14 @@ export type CatUtxoRefusalReason =
   | 'additional-inscriptions'
   /** Runes on the output (ord: output contains runes). */
   | 'runes'
-  /** Accept: an expected id was passed more than once (ord: "inscription X passed more than once"). */
-  | 'duplicate-inscription'
+  /** Accept: a cat or an inscription was named more than once (ord: "inscription X passed more than once"). */
+  | 'duplicate-name'
   /** Accept: the outgoing input carries no cat and no inscription (ord: "outgoing input contains no inscriptions"). */
-  | 'no-inscriptions'
+  | 'nothing-on-input'
   /** Accept: the outgoing input carries a cat or an inscription that was not named (ord: "unexpected outgoing inscription"). */
-  | 'unexpected-inscriptions'
-  /** Accept: a named id is not on the outgoing input (ord: "outgoing input ... does not contain inscription"). */
-  | 'missing-inscriptions'
+  | 'not-named'
+  /** Accept: a named cat or inscription is not on the outgoing input (ord: "outgoing input ... does not contain inscription"). */
+  | 'not-on-input'
   /** Accept: a cat or an inscription on the input does not sit at offset 0 (no ord counterpart: deliberate deviation OFA-14). */
   | 'offset-not-zero';
 
@@ -148,13 +196,14 @@ export interface CatUtxoRefusal {
   /** Set exactly when `reason` is `content-unknown`, else null. */
   unknownCause: CatUtxoUnknownCause | null;
   /**
-   * The ids the reason is about, in ord's order (`compareInscriptionIds`): the
-   * repeated id on `duplicate-inscription`, the ones not named on
-   * `unexpected-inscriptions`, the named ones not on the input on
-   * `missing-inscriptions`, the ones away from offset 0 on
+   * The cats the reason is about, ascending: the repeated one on
+   * `duplicate-name`, the ones not named on `not-named`, the named ones not on
+   * the input on `not-on-input`, the ones away from offset 0 on
    * `offset-not-zero`. Empty on every other reason.
    */
-  inscriptionIds: string[];
+  catIds: CatId[];
+  /** The ord inscriptions the reason is about, the same way, in ord's order (`compareInscriptionIds`). */
+  inscriptionIds: InscriptionId[];
 }
 
 /**
@@ -179,29 +228,35 @@ export function catUtxoRefusal(content: CatUtxoContent): CatUtxoRefusal | null {
  * ord's `wallet offer accept` rule applied to the seller's outgoing input, in
  * ord's order (`accept.rs`, ord 5a0d2d77): a repeated name, an unreadable
  * input, runes, an input with nothing on it, anything on it that was not
- * named, a named id that is not on it. Then the check ord does not make: an
+ * named, a named item that is not on it. Then the check ord does not make: an
  * item that does not sit at offset 0. Null means the accept may go on.
  *
- * `expectedInscriptionIds` is ord's repeatable `--inscription`: every cat
- * (its cat21-ord inscription id) and every ord inscription on the input,
- * wherever on the output it sits. Nothing comes along unnamed, also not a
- * bonus cat on the same sat. Ids are compared as ord parses them, so the case
- * of the txid's hex does not matter. Throws on a string that is not an
- * inscription id.
+ * `expected` names every cat and every ord inscription on the input, wherever
+ * on the output it sits (`NamedCoinContent`). Nothing comes along unnamed,
+ * also not a bonus cat on the same sat. Cats are compared with cats and
+ * inscriptions with inscriptions: an id in the wrong list names nothing on
+ * the coin. The case of the hex does not matter. Throws on a value that is not
+ * a cat id or an inscription id in its list.
  */
-export function bidAcceptRefusal(content: CatUtxoContent, expectedInscriptionIds: readonly string[]): CatUtxoRefusal | null {
-  return duplicateInscriptionRefusal(expectedInscriptionIds, content)
+export function bidAcceptRefusal(content: CatUtxoContent, expected: NamedCoinContent): CatUtxoRefusal | null {
+  return duplicateNameRefusal(expected, content)
     ?? bidAcceptContentRefusal(content)
-    ?? namedInscriptionsRefusal(content, new Set(expectedInscriptionIds.map(normalizeInscriptionId)));
+    ?? namedContentRefusal(content, expected);
 }
 
-/** ord checks the names before it reads anything: the first id passed twice. */
-function duplicateInscriptionRefusal(expectedInscriptionIds: readonly string[], content: CatUtxoContent | null): CatUtxoRefusal | null {
-  const seen = new Set<string>();
-  for (const raw of expectedInscriptionIds) {
+/** ord checks the names before it reads anything: the first cat or inscription named twice. */
+function duplicateNameRefusal(expected: NamedCoinContent, content: CatUtxoContent | null): CatUtxoRefusal | null {
+  const cats = new Set<CatId>();
+  for (const raw of expected.catIds) {
+    const id = parseCatId(raw);
+    if (cats.has(id)) return refusal('duplicate-name', content, [id], []);
+    cats.add(id);
+  }
+  const inscriptions = new Set<InscriptionId>();
+  for (const raw of expected.inscriptionIds) {
     const id = normalizeInscriptionId(raw);
-    if (seen.has(id)) return refusal('duplicate-inscription', content, [id]);
-    seen.add(id);
+    if (inscriptions.has(id)) return refusal('duplicate-name', content, [], [id]);
+    inscriptions.add(id);
   }
   return null;
 }
@@ -211,19 +266,40 @@ function bidAcceptContentRefusal(content: CatUtxoContent): CatUtxoRefusal | null
   const unknown = contentUnknownRefusal(content);
   if (unknown) return unknown;
   if (content.runeNames.length > 0) return refusal('runes', content);
-  if (content.assets.length === 0) return refusal('no-inscriptions', content);
+  if (content.assets.length === 0) return refusal('nothing-on-input', content);
   return null;
 }
 
-function namedInscriptionsRefusal(content: CatUtxoContent, expected: ReadonlySet<string>): CatUtxoRefusal | null {
-  const onInput = new Set(content.assets.map((a) => normalizeInscriptionId(a.id)));
-  const unexpected = [...onInput].filter((id) => !expected.has(id));
-  if (unexpected.length > 0) return refusal('unexpected-inscriptions', content, unexpected.sort(compareInscriptionIds));
-  const missing = [...expected].filter((id) => !onInput.has(id));
-  if (missing.length > 0) return refusal('missing-inscriptions', content, missing.sort(compareInscriptionIds));
-  const awayFromStart = content.assets.filter((a) => satpointOffset(a.satpoint) !== 0).map((a) => normalizeInscriptionId(a.id));
-  if (awayFromStart.length > 0) return refusal('offset-not-zero', content, [...new Set(awayFromStart)].sort(compareInscriptionIds));
+function namedContentRefusal(content: CatUtxoContent, expected: NamedCoinContent): CatUtxoRefusal | null {
+  const onInput = idsOf(content.assets);
+  const named = { catIds: canonicalCatIds(expected.catIds), inscriptionIds: canonicalInscriptionIds(expected.inscriptionIds) };
+  const notNamed = difference(onInput, named);
+  if (notNamed) return refusal('not-named', content, notNamed.catIds, notNamed.inscriptionIds);
+  const notOnInput = difference(named, onInput);
+  if (notOnInput) return refusal('not-on-input', content, notOnInput.catIds, notOnInput.inscriptionIds);
+  const awayFromStart = idsOf(content.assets.filter((a) => satpointOffset(a.satpoint) !== 0));
+  if (awayFromStart.catIds.length + awayFromStart.inscriptionIds.length > 0) {
+    return refusal('offset-not-zero', content, awayFromStart.catIds, awayFromStart.inscriptionIds);
+  }
   return null;
+}
+
+/** The cats and the inscriptions among `assets`, each list canonical. */
+function idsOf(assets: readonly CatUtxoAsset[]): { catIds: CatId[]; inscriptionIds: InscriptionId[] } {
+  return {
+    catIds: canonicalCatIds(assets.flatMap((a) => (a.kind === 'cat' ? [a.catId] : []))),
+    inscriptionIds: canonicalInscriptionIds(assets.flatMap((a) => (a.kind === 'inscription' ? [a.inscriptionId] : []))),
+  };
+}
+
+/** What `a` has that `b` lacks, cats with cats and inscriptions with inscriptions; null when nothing. */
+function difference(
+  a: { catIds: CatId[]; inscriptionIds: InscriptionId[] },
+  b: { catIds: CatId[]; inscriptionIds: InscriptionId[] },
+): { catIds: CatId[]; inscriptionIds: InscriptionId[] } | null {
+  const catIds = a.catIds.filter((id) => !b.catIds.includes(id));
+  const inscriptionIds = a.inscriptionIds.filter((id) => !b.inscriptionIds.includes(id));
+  return catIds.length + inscriptionIds.length > 0 ? { catIds, inscriptionIds } : null;
 }
 
 /** The offset of a satpoint (`<txid>:<vout>:<offset>`); NaN when it has none. */
@@ -237,8 +313,13 @@ function contentUnknownRefusal(content: CatUtxoContent): CatUtxoRefusal | null {
   return null;
 }
 
-function refusal(reason: CatUtxoRefusalReason, content: CatUtxoContent | null, inscriptionIds: string[] = []): CatUtxoRefusal {
-  return { reason, content, unknownCause: null, inscriptionIds };
+function refusal(
+  reason: CatUtxoRefusalReason,
+  content: CatUtxoContent | null,
+  catIds: CatId[] = [],
+  inscriptionIds: InscriptionId[] = [],
+): CatUtxoRefusal {
+  return { reason, content, unknownCause: null, catIds, inscriptionIds };
 }
 
 /**
@@ -252,8 +333,10 @@ export class CatUtxoRefusedError extends Error {
   /** Why the content is unknown, on `content-unknown`; null on every other reason. */
   readonly unknownCause: CatUtxoUnknownCause | null;
 
-  /** The ids the reason is about (`CatUtxoRefusal.inscriptionIds`); empty unless the reason names ids. */
-  readonly inscriptionIds: string[];
+  /** The cats the reason is about (`CatUtxoRefusal.catIds`); empty unless the reason names cats. */
+  readonly catIds: CatId[];
+  /** The ord inscriptions the reason is about (`CatUtxoRefusal.inscriptionIds`); empty unless the reason names inscriptions. */
+  readonly inscriptionIds: InscriptionId[];
   /**
    * The sentence a person reads in a confirmation dialog. Equal to `message`,
    * except on the accept refusals, whose `message` keeps ord's wording and
@@ -268,6 +351,7 @@ export class CatUtxoRefusedError extends Error {
     this.content = refusal.content;
     this.outpoint = outpoint;
     this.unknownCause = refusal.unknownCause;
+    this.catIds = refusal.catIds;
     this.inscriptionIds = refusal.inscriptionIds;
     this.userMessage = catUtxoRefusalSentence(refusal) ?? this.message;
   }
@@ -279,10 +363,23 @@ function runeLine(name: string, balances: Record<string, RuneBalance> | null): s
   return balance ? `${name} ${formatRunePile(balance)}` : `${name}, amount unknown`;
 }
 
-/** "Cat #12", "inscription <id>": how a line names one asset. */
+/**
+ * How a line names one asset: "Cat #12", a cat without a number by the sat it
+ * sits on ("a cat on sat 1234"), "inscription <id>". A cat is never named by
+ * an inscription id.
+ */
 export function catUtxoAssetLabel(a: CatUtxoAsset): string {
-  if (a.kind === 'cat') return a.number !== null ? `Cat #${a.number}` : `cat ${a.id}`;
-  return `inscription ${a.id}`;
+  if (a.kind === 'inscription') return `inscription ${a.inscriptionId}`;
+  if (a.number !== null) return `Cat #${a.number}`;
+  return a.sat !== null ? `a cat on sat ${a.sat}` : 'a cat whose number is not known';
+}
+
+/** The cats and inscriptions a refusal is about, in ord's style: "cat <id>", "inscription <id>". */
+function refusalItems(refusal: CatUtxoRefusal): string {
+  return [
+    ...refusal.catIds.map((id) => `cat ${id}`),
+    ...refusal.inscriptionIds.map((id) => `inscription ${id}`),
+  ].join(', ');
 }
 
 /**
@@ -318,18 +415,19 @@ function catUtxoRefusalMessage(refusal: CatUtxoRefusal, outpoint: string): strin
       return `This coin carries ${onCatSat.map(catUtxoAssetLabel).join(', ')} and, on another sat, ${elsewhere.map(catUtxoAssetLabel).join(', ')}. Moving it would move all of them.`;
     case 'runes':
       return `This coin also carries runes (${(c?.runeNames ?? []).map((name) => runeLine(name, c?.runeBalances ?? null)).join(', ')}). Moving it would move them too.`;
-    // The accept refusals keep ord's own wording (accept.rs, ord 5a0d2d77).
-    case 'duplicate-inscription':
-      return `inscription ${refusal.inscriptionIds.join(', ')} passed more than once`;
-    case 'no-inscriptions':
-      return 'outgoing input contains no inscriptions';
-    case 'unexpected-inscriptions':
-      return `unexpected outgoing inscription ${refusal.inscriptionIds.join(', ')}`;
-    case 'missing-inscriptions':
-      return `outgoing input ${outpoint} does not contain inscription ${refusal.inscriptionIds.join(', ')}`;
+    // The accept refusals keep ord's wording (accept.rs, ord 5a0d2d77) and
+    // name a cat as a cat.
+    case 'duplicate-name':
+      return `${refusalItems(refusal)} passed more than once`;
+    case 'nothing-on-input':
+      return 'outgoing input contains no cats and no inscriptions';
+    case 'not-named':
+      return `unexpected outgoing ${refusalItems(refusal)}`;
+    case 'not-on-input':
+      return `outgoing input ${outpoint} does not contain ${refusalItems(refusal)}`;
     // No ord counterpart (OFA-14); worded in ord's style.
     case 'offset-not-zero':
-      return `outgoing input ${outpoint} carries inscription ${refusal.inscriptionIds.join(', ')} away from offset 0`;
+      return `outgoing input ${outpoint} carries ${refusalItems(refusal)} away from offset 0`;
   }
 }
 
@@ -339,22 +437,25 @@ function catUtxoRefusalMessage(refusal: CatUtxoRefusal, outpoint: string): strin
  * already is that sentence.
  */
 function catUtxoRefusalSentence(refusal: CatUtxoRefusal): string | null {
-  const name = (id: string): string => {
-    const asset = refusal.content?.assets.find((a) => a.id.toLowerCase() === id);
-    return asset ? catUtxoAssetLabel(asset) : `inscription ${id}`;
+  const assets = refusal.content?.assets ?? [];
+  const catName = (id: CatId): string => {
+    const asset = assets.find((a) => a.kind === 'cat' && a.catId === id);
+    return asset ? catUtxoAssetLabel(asset) : `the cat minted in ${id}`;
   };
-  const names = refusal.inscriptionIds.map(name).join(', ');
+  const inscriptionName = (id: InscriptionId): string => `inscription ${id}`;
+  const names = [...refusal.catIds.map(catName), ...refusal.inscriptionIds.map(inscriptionName)].join(', ');
+  const one = refusal.catIds.length + refusal.inscriptionIds.length === 1;
   switch (refusal.reason) {
-    case 'duplicate-inscription':
+    case 'duplicate-name':
       return `${names} is named twice. Name each cat and inscription once.`;
-    case 'no-inscriptions':
+    case 'nothing-on-input':
       return 'This coin carries no cat and no inscription.';
-    case 'unexpected-inscriptions':
-      return `This coin also carries ${names}, which ${refusal.inscriptionIds.length === 1 ? 'is' : 'are'} not named. Moving it would move ${refusal.inscriptionIds.length === 1 ? 'it' : 'them'} too.`;
-    case 'missing-inscriptions':
+    case 'not-named':
+      return `This coin also carries ${names}, which ${one ? 'is' : 'are'} not named. Moving it would move ${one ? 'it' : 'them'} too.`;
+    case 'not-on-input':
       return `This coin does not carry ${names}.`;
     case 'offset-not-zero':
-      return `${names} ${refusal.inscriptionIds.length === 1 ? 'does' : 'do'} not sit on the first sat of this coin. A coin like this cannot be traded for now.`;
+      return `${names} ${one ? 'does' : 'do'} not sit on the first sat of this coin. A coin like this cannot be traded for now.`;
     default:
       return null;
   }
@@ -385,17 +486,17 @@ export async function readBidAcceptContent(port: CatUtxoContentPort, outpoint: s
 /**
  * Reads the seller's outgoing input and applies ord's whole accept rule
  * (`bidAcceptRefusal`) with the seller's names. Throws
- * `CatUtxoRefusedError` with the reason and the ids it is about; returns what
- * was read.
+ * `CatUtxoRefusedError` with the reason and the cats and inscriptions it is
+ * about; returns what was read.
  */
 export async function assertBidAcceptable(
   port: CatUtxoContentPort,
   outpoint: string,
-  expectedInscriptionIds: readonly string[],
+  expected: NamedCoinContent,
 ): Promise<CatUtxoContent> {
-  const duplicate = duplicateInscriptionRefusal(expectedInscriptionIds, null);
+  const duplicate = duplicateNameRefusal(expected, null);
   if (duplicate) throw new CatUtxoRefusedError(outpoint, duplicate);
-  return checkedRead(port, outpoint, (content) => bidAcceptRefusal(content, expectedInscriptionIds));
+  return checkedRead(port, outpoint, (content) => bidAcceptRefusal(content, expected));
 }
 
 async function checkedRead(

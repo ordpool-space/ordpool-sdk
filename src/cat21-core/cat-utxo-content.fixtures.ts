@@ -1,3 +1,4 @@
+import { parseCatId, type CatId } from './cat-id.js';
 import type { CatUtxoContent, CatUtxoContentPort } from './cat-utxo-content.js';
 
 /**
@@ -7,7 +8,7 @@ import type { CatUtxoContent, CatUtxoContentPort } from './cat-utxo-content.js';
 const satpointOf = (sat: number): string => `${'f'.repeat(64)}:0:${sat % 1_000_000}`;
 
 /** The one cat `oneCatUtxoPort` answers with: the id a seller or buyer names for it. */
-export const ONE_CAT_ID = 'a'.repeat(64) + 'i0';
+export const ONE_CAT_ID: CatId = parseCatId('a'.repeat(64));
 
 /**
  * Test port: every cat UTXO holds exactly one cat and nothing else, both
@@ -18,7 +19,7 @@ export const ONE_CAT_ID = 'a'.repeat(64) + 'i0';
 export const oneCatUtxoPort: CatUtxoContentPort = {
   inspectCatUtxo: async (): Promise<CatUtxoContent> => ({
     indexed: true,
-    assets: [{ kind: 'cat', id: ONE_CAT_ID, number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 }],
+    assets: [{ kind: 'cat', catId: ONE_CAT_ID, number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 }],
     runeNames: [], runeBalances: null,
   }),
 };

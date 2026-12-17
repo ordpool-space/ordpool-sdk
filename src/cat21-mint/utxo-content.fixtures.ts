@@ -1,3 +1,5 @@
+import type { CatId } from '../cat21-core/cat-id.js';
+import { cat21OrdKeyOfCat, catIdOfCat21OrdKey } from '../cat21-ord/cat21-ord-cat-key.js';
 import {
   Cat21OrdOutputResponse,
   OrdOutputResponse,
@@ -299,31 +301,31 @@ export function inscribedOutputFixture(inscriptionId: string = INSCRIBED_ORD.ins
 }
 
 /**
- * cat21-ord's `GET /inscription/<catId>` answer for a cat, the captured cat
- * #155 with `id`, `number` and `satpoint` set to the caller's cat, so the
- * number lookup the scan makes finds a matching record.
+ * cat21-ord's `GET /inscription/<key>` answer for a cat, the captured cat
+ * #155 with `id` (cat21-ord's key), `number` and `satpoint` (the mint
+ * output) set to the caller's cat, so the number lookup the scan makes finds
+ * a matching record.
  */
-export function catInscriptionFixture(catId: string, catNumber: number): typeof CAT_INSCRIPTION {
-  const txid = catId.replace(/i\d+$/, '');
-  return { ...copy(CAT_INSCRIPTION), id: catId, number: catNumber, satpoint: `${txid}:0:0` } as unknown as typeof CAT_INSCRIPTION;
+export function catInscriptionFixture(catId: CatId, catNumber: number): typeof CAT_INSCRIPTION {
+  return { ...copy(CAT_INSCRIPTION), id: cat21OrdKeyOfCat(catId), number: catNumber, satpoint: `${catId}:0:0` } as unknown as typeof CAT_INSCRIPTION;
 }
 
 /**
  * A coin carrying one CAT-21 cat. Captured (cat #155). Cats come from
  * cat21-ord, not the full ord. Passing `catId` / `catNumber` replaces only the
- * id in cat21-ord's `cats` list and the id and number of `catInscription`.
+ * key in cat21-ord's `cats` list and the key and number of `catInscription`.
  *
- * `catInscription` is cat21-ord's `/inscription/<catId>` answer for the same
+ * `catInscription` is cat21-ord's `/inscription/<key>` answer for the same
  * cat: route it beside the two `/output` answers so the scan's number lookup
  * names the cat instead of meeting a 404.
  */
 export function catOutputFixture(
-  catId: string = CAT_CAT21_ORD.cats[0],
+  catId: CatId = catIdOfCat21OrdKey(CAT_CAT21_ORD.cats[0]),
   catNumber: number = CAT_INSCRIPTION.number,
 ): OutputFixture & { catInscription: typeof CAT_INSCRIPTION } {
   return {
     ord: copy(CAT_ORD) as unknown as OrdOutputResponse,
-    cat21Ord: { ...copy(CAT_CAT21_ORD), cats: [catId] } as unknown as Cat21OrdOutputResponse,
+    cat21Ord: { ...copy(CAT_CAT21_ORD), cats: [cat21OrdKeyOfCat(catId)] } as unknown as Cat21OrdOutputResponse,
     catInscription: catInscriptionFixture(catId, catNumber),
   };
 }

@@ -16,7 +16,7 @@
 import { describe, expect, it } from '@jest/globals';
 
 import {
-  catInscriptionId,
+  cat21OrdKeyOfMint,
   lockFundingWalletAssetCoins,
   mineBlocks,
   rpc,
@@ -50,7 +50,7 @@ describe('the funding wallet never spends a parked asset as money', () => {
     await waitForTxConfirmed(plainTxid);
     await waitForOrdSync(tip);
     await waitForOrdStockSync(tip);
-    await waitForCatAtAddress(catInscriptionId(catTxid), catAddress);
+    await waitForCatAtAddress(cat21OrdKeyOfMint(catTxid), catAddress);
     const plain = rpcJson<{ vout: Array<{ n: number; value: number; scriptPubKey: { address?: string } }> }>('getrawtransaction', plainTxid, 'true')
       .vout.find((o) => o.scriptPubKey.address === plainAddress);
     if (!plain) throw new Error(`no output to ${plainAddress} in ${plainTxid}`);

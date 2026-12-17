@@ -18,7 +18,8 @@
     // at the built declarations instead.
     "paths": {
       "ordpool-sdk/testing": ["./src/testing.ts"],
-      "ordpool-sdk/network": ["./src/network.ts"]
+      "ordpool-sdk/network": ["./src/network.ts"],
+      "ordpool-sdk/cat-utxo-content": ["./src/cat-utxo-content/index.ts"]
     }
   },
   "exclude": [

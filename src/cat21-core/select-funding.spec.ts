@@ -3,6 +3,9 @@ import { describe, expect, it } from '@jest/globals';
 import { ContentScanPort, UtxoClassification } from './ports.js';
 import { describeFundingPick, pinContentHeld, resolveFundingPick, selectFunding } from './select-funding.js';
 import { expertRequiredCause, expertRequiredMessage } from '../cat21-fee/funding-safety.js';
+import { parseCatId } from './cat-id.js';
+
+const CAT_DE = parseCatId('de'.repeat(32));
 
 // A plain NODE unit test — no jsdom. That the framework-agnostic
 // core selection is testable this way is the whole point of the migration.
@@ -210,8 +213,8 @@ describe('the recommendation names what it found, so an API caller can decide li
   const detail = {
     inscriptionIds: ['abc123i0'],
     runeNames: ['UNCOMMON•GOODS'], runeBalances: null,
-    catIds: ['def456i0'],
-    cats: [{ id: 'def456i0', number: null }],
+    catIds: [CAT_DE],
+    cats: [{ catId: CAT_DE, number: null }],
     catSat: null,
     rareSat: { sat: '1857900000000000', block: 371, rarity: 'uncommon' },
   };
@@ -232,7 +235,7 @@ describe('the recommendation names what it found, so an API caller can decide li
     expect(rec.recommended?.assets).toEqual(detail);
     // Named, not merely flagged: every class is individually reachable.
     expect(rec.recommended?.assets?.inscriptionIds).toEqual(['abc123i0']);
-    expect(rec.recommended?.assets?.catIds).toEqual(['def456i0']);
+    expect(rec.recommended?.assets?.catIds).toEqual([CAT_DE]);
     expect(rec.recommended?.assets?.runeNames).toEqual(['UNCOMMON•GOODS']);
     expect(rec.recommended?.assets?.rareSat?.rarity).toBe('uncommon');
   });

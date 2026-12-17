@@ -162,10 +162,11 @@ describe('classifyUtxoContent — the content-safety gate', () => {
   });
 
   it('CAT present → NOT clean, catSat read from cat21-ord (authoritative)', () => {
-    const catId = 'b'.repeat(64) + 'i0';
+    const catKey = 'b'.repeat(64) + 'i0';
+    const catId = 'b'.repeat(64);
     const r = classifyUtxoContent(
       ord(),
-      cat21({ cats: [catId], sat_ranges: [[BLOCK1_FIRST_SAT + 1, BLOCK1_FIRST_SAT + 2]] }),
+      cat21({ cats: [catKey], sat_ranges: [[BLOCK1_FIRST_SAT + 1, BLOCK1_FIRST_SAT + 2]] }),
     );
     expect(r.clean).toBe(false);
     expect(r.catIds).toEqual([catId]);
@@ -183,10 +184,11 @@ describe('classifyUtxoContent — the content-safety gate', () => {
   });
 
   it('multiple assets at once: a cat riding a rare sat is still NOT clean, both surfaced', () => {
-    const catId = 'c'.repeat(64) + 'i0';
+    const catKey = 'c'.repeat(64) + 'i0';
+    const catId = 'c'.repeat(64);
     const r = classifyUtxoContent(
       ord({ sat_ranges: [[BLOCK2016_FIRST_SAT, BLOCK2016_FIRST_SAT + 3]] }),
-      cat21({ cats: [catId], sat_ranges: [[BLOCK2016_FIRST_SAT, BLOCK2016_FIRST_SAT + 3]] }),
+      cat21({ cats: [catKey], sat_ranges: [[BLOCK2016_FIRST_SAT, BLOCK2016_FIRST_SAT + 3]] }),
     );
     expect(r.clean).toBe(false);
     expect(r.catIds).toEqual([catId]);

@@ -13,6 +13,7 @@
  * risk applies to a UTXO carrying a rare sat.
  */
 
+import type { CatId } from '../cat21-core/cat-id.js';
 import type { CatOnOutpoint } from '../cat21-core/ports.js';
 import type { SatRarity } from './sat-rarity.helper.js';
 
@@ -44,12 +45,12 @@ export interface OrdOutputResponse {
 }
 
 /**
- * Same shape from cat21-ord. The fork swaps the `inscriptions` field
- * for `cats` because `--index-cat21` only indexes CAT-21 fake-
- * inscriptions and explicitly excludes everything else. Runes are
- * never indexed by cat21-ord, so the field is always `null` there.
+ * Same shape from cat21-ord. The fork names the field `cats` because
+ * `--index-cat21` indexes only CAT-21 cats. Runes are never indexed by
+ * cat21-ord, so the field is always `null` there.
  */
 export interface Cat21OrdOutputResponse {
+  /** cat21-ord's keys of the cats on the output (`cat21-ord-cat-key.ts`). */
   cats?: string[];
   /**
    * cat21-ord's own index flag, a SEPARATE process from the full ord that can
@@ -90,12 +91,11 @@ export interface UtxoContent {
    * (cat21-ord) or returned `{}` (no runes here).
    */
   runes: { [runeName: string]: unknown } | null;
-  /** CAT-21 cat IDs at this outpoint, also in `{txid}i{index}` format. */
-  catIds: string[];
+  /** The CAT-21 cats at this outpoint, by id (mint txid). */
+  catIds: CatId[];
   /**
-   * The cats in `catIds` order with their cat numbers, read from cat21-ord's
-   * `GET /inscription/<id>` (`number`; cat21-ord indexes only cats, so its
-   * inscription number is the cat number). `number` is null when that lookup
+   * The cats in `catIds` order with their cat numbers, read from cat21-ord
+   * (`lookupCatNumber`). `number` is null when that lookup
    * failed. Display only: the classification never depends on it.
    */
   cats: CatOnOutpoint[];

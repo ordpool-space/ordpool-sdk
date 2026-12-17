@@ -8,6 +8,10 @@ import { cat21OrdCatInscriptionFixture, cat21OrdOutputWithCatFixture } from '../
 import { selectFunding } from '../cat21-core/select-funding.js';
 import { expertRequiredCause } from '../cat21-fee/funding-safety.js';
 import { cleanOutputFixture } from './utxo-content.fixtures.js';
+import { parseCatId } from '../cat21-core/cat-id.js';
+import { catIdOfCat21OrdKey } from '../cat21-ord/cat21-ord-cat-key.js';
+
+const CAT_DE = parseCatId('de'.repeat(32));
 
 const originalFetch = globalThis.fetch;
 afterEach(() => {
@@ -25,7 +29,9 @@ const cfg: Cat21SdkConfig = { mempoolApiUrl: '', cat21ApiUrl: '', ordApiUrl, cat
  * rewrites its own JSON — and a hand-written pair would hide that.
  */
 const OUTPOINT = '98316dcb21daaa221865208fe0323616ee6dd84e6020b78bc6908e914ac03892:0';
-const CAT_ID = '98316dcb21daaa221865208fe0323616ee6dd84e6020b78bc6908e914ac03892i0';
+/** cat21-ord's key for the cat, as its `/output` lists it, and the cat id behind it. */
+const CAT_KEY = '98316dcb21daaa221865208fe0323616ee6dd84e6020b78bc6908e914ac03892i0';
+const CAT_ID = catIdOfCat21OrdKey(CAT_KEY);
 
 /** ord reports this same number as the cat's `sat` on GET /cat/0. */
 const GENESIS_SAT = 596964966600565;
@@ -55,7 +61,7 @@ describe('UtxoContentScanner catSat', () => {
   it('reports the sat the cat sits on', async () => {
     const { scanner } = buildScanner(
       { value: 546, inscriptions: [], runes: null, sat_ranges: [[GENESIS_SAT, 596964966601111]] },
-      { value: 546, cats: [CAT_ID] }
+      { value: 546, cats: [CAT_KEY] }
     );
 
     const state = await firstValueFrom(scanner.scan(OUTPOINT));
@@ -88,7 +94,7 @@ describe('UtxoContentScanner catSat', () => {
       // Neither the full ord nor cat21-ord returned sat ranges for this
       // output. The cat is still flagged; only the sat link is unavailable.
       { value: 546, inscriptions: [], runes: null },
-      { value: 546, cats: [CAT_ID] }
+      { value: 546, cats: [CAT_KEY] }
     );
 
     const state = await firstValueFrom(scanner.scan(OUTPOINT));
@@ -137,7 +143,7 @@ describe('UtxoContentScanner catSat', () => {
       // Full ord lagging: no sat ranges for this output yet.
       { value: 546, inscriptions: [], runes: null },
       // cat21-ord (--index-sats) is the cat indexer and has the sat.
-      { value: 546, cats: [CAT_ID], sat_ranges: [[GENESIS_SAT, 596964966601111]] }
+      { value: 546, cats: [CAT_KEY], sat_ranges: [[GENESIS_SAT, 596964966601111]] }
     );
 
     const state = await firstValueFrom(scanner.scan(OUTPOINT));
@@ -168,8 +174,8 @@ describe('UtxoContentScanner.classify (ContentScanPort adapter)', () => {
           outpoint: 'aa:0',
           inscriptionIds: ['abc123i0'],
           runes: { 'UNCOMMON•GOODS': { amount: '1', divisibility: 0, symbol: '⧉' } },
-          catIds: ['def456i0'],
-          cats: [{ id: 'def456i0', number: 1234 }],
+          catIds: [CAT_DE],
+          cats: [{ catId: CAT_DE, number: 1234 }],
           catSat: 1857900000000000,
           rareSat: { sat: '1857900000000000', block: 371, rarity: 'uncommon' },
         },
@@ -184,8 +190,8 @@ describe('UtxoContentScanner.classify (ContentScanPort adapter)', () => {
         runeNames: ['UNCOMMON•GOODS'],
         // And how much of it: a line says what would be lost.
         runeBalances: { 'UNCOMMON•GOODS': { amount: '1', divisibility: 0, symbol: '⧉' } },
-        catIds: ['def456i0'],
-        cats: [{ id: 'def456i0', number: 1234 }],
+        catIds: [CAT_DE],
+        cats: [{ catId: CAT_DE, number: 1234 }],
         // The sat the cats sit on, for a cat whose number is unknown.
         catSat: 1857900000000000,
         rareSat: { sat: '1857900000000000', block: 371, rarity: 'uncommon' },
@@ -297,7 +303,8 @@ describe('UtxoContentScanner autoScan gates', () => {
 
 describe('UtxoContentScanner cat numbers', () => {
   /** cat #2 as captured from regtest cat21-ord (cats-at-output.fixtures.ts). */
-  const REGTEST_CAT_ID = cat21OrdCatInscriptionFixture.id;
+  const REGTEST_CAT_KEY = cat21OrdCatInscriptionFixture.id;
+  const REGTEST_CAT_ID = catIdOfCat21OrdKey(REGTEST_CAT_KEY);
   const REGTEST_OUTPOINT = cat21OrdOutputWithCatFixture.outpoint;
   const SECOND_OUTPOINT = `${'e'.repeat(64)}:0`;
 
@@ -332,14 +339,14 @@ describe('UtxoContentScanner cat numbers', () => {
         inscriptionIds: [],
         runeNames: [],
         catIds: [REGTEST_CAT_ID],
-        cats: [{ id: REGTEST_CAT_ID, number: 2 }],
+        cats: [{ catId: REGTEST_CAT_ID, number: 2 }],
         // The opening sat of cat21-ord's first range, which is the cat's sat.
         catSat: cat21OrdOutputWithCatFixture.sat_ranges[0][0],
         rareSat: null,
         runeBalances: null,
       },
     });
-    expect(inscriptionCalls(calls)).toEqual([`${cat21OrdApiUrl}/inscription/${REGTEST_CAT_ID}`]);
+    expect(inscriptionCalls(calls)).toEqual([`${cat21OrdApiUrl}/inscription/${REGTEST_CAT_KEY}`]);
   });
 
   it.each([
@@ -350,7 +357,7 @@ describe('UtxoContentScanner cat numbers', () => {
 
     const state = await firstValueFrom(scanner.scan(REGTEST_OUTPOINT));
 
-    expect(state.kind === 'scanned-with-assets' ? state.content.cats : state).toEqual([{ id: REGTEST_CAT_ID, number: null }]);
+    expect(state.kind === 'scanned-with-assets' ? state.content.cats : state).toEqual([{ catId: REGTEST_CAT_ID, number: null }]);
   });
 
   it('a number once read is cached: the same cat on another outpoint, and after reset, asks nothing', async () => {
@@ -360,7 +367,7 @@ describe('UtxoContentScanner cat numbers', () => {
 
     const again = await firstValueFrom(scanner.scan(SECOND_OUTPOINT));
 
-    expect(again.kind === 'scanned-with-assets' ? again.content.cats : again).toEqual([{ id: REGTEST_CAT_ID, number: 2 }]);
+    expect(again.kind === 'scanned-with-assets' ? again.content.cats : again).toEqual([{ catId: REGTEST_CAT_ID, number: 2 }]);
     expect(inscriptionCalls(calls)).toHaveLength(1);
   });
 
@@ -371,7 +378,7 @@ describe('UtxoContentScanner cat numbers', () => {
 
     const second = await firstValueFrom(scanner.scan(SECOND_OUTPOINT));
 
-    expect(second.kind === 'scanned-with-assets' ? second.content.cats : second).toEqual([{ id: REGTEST_CAT_ID, number: 2 }]);
+    expect(second.kind === 'scanned-with-assets' ? second.content.cats : second).toEqual([{ catId: REGTEST_CAT_ID, number: 2 }]);
     expect(inscriptionCalls(calls)).toHaveLength(2);
   });
 });

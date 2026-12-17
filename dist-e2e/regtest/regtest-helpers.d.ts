@@ -153,7 +153,7 @@ export declare function getTxHex(txid: string): Promise<string>;
  * sats to the payment.
  */
 export declare function sendFromWalletChangeFirst(paymentAddress: string, amountBtc: number): string;
-/** The cat inscription ids cat21-ord reports on `outpoint` (`/output`'s `cats`). */
+/** cat21-ord's keys of the cats on `outpoint` (`/output`'s `cats`). */
 export declare function getCat21OrdOutputCats(outpoint: string): Promise<string[]>;
 /**
  * Fund `paymentAddress` with `amountBtc` on COMMON (mid-block) sats, then wait
@@ -270,8 +270,8 @@ export declare function getTx(txid: string): Promise<EsploraTx>;
  *  - Legacy P2PKH (scriptsig starts with a push of DER sig):
  *      last byte of the pushed sig must be 0x01
  */
-/** Build a cat21 inscription id from its minting txid. */
-export declare function catInscriptionId(mintTxid: string): string;
+/** cat21-ord's key for the cat minted in `mintTxid`, for a cat21-ord request. */
+export declare function cat21OrdKeyOfMint(mintTxid: string): string;
 /**
  * Poll ord's HTTP server until it answers `/status` with a 2xx — the
  * binary takes a moment to warm its index before binding. The compose

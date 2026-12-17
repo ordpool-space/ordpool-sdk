@@ -3,12 +3,12 @@
  * (`--index-cat21`).
  *
  * cat21-ord's `GET /output/<txid>:<vout>` lists the cats on the output in its
- * `cats` field as inscription ids (`<txid>i<n>`, the Rust `inscriptions` field
- * serde-renamed), never as cat numbers. Each id resolves through
- * `GET /inscription/<id>`, whose `number` is the cat number: cat21-ord indexes
- * nothing but cats, so its inscription numbering IS the cat numbering, the same
- * `inscription_number` its `/address` index returns as `cat_numbers` (an i32;
- * a cursed entry is negative and is kept, as there). Shapes:
+ * `cats` field by cat21-ord's key for a cat (`cat21-ord-cat-key.ts`), never as
+ * cat numbers. Each key resolves through `GET /inscription/<key>`, whose
+ * `number` is the cat number: cat21-ord indexes nothing but cats, so the
+ * number it stores is the cat number, the same one its `/address` index
+ * returns as `cat_numbers` (an i32; a cursed entry is negative and is kept,
+ * as there). Shapes:
  * `cat21OrdOutputWithCatFixture`, `cat21OrdOutputWithoutCatsFixture`,
  * `cat21OrdCatInscriptionFixture` (captured from cat21-ord).
  *
@@ -21,6 +21,8 @@
  * {@link cat21OrdFetchReader} over its own cat21-ord base URL.
  */
 
+import type { CatId } from '../cat21-core/cat-id.js';
+import { cat21OrdKeyOfCat, catIdOfCat21OrdKey } from './cat21-ord-cat-key.js';
 import { OrdHttpStatusError } from './ord-http-status-error.js';
 
 /** GET one cat21-ord JSON path. */
@@ -56,17 +58,14 @@ export function cat21OrdFetchReader(
 }
 
 /**
- * How many `/inscription/<id>` requests one call keeps in flight. cat21-ord's
- * `/output` names the cats only by inscription id, so each cat costs one
+ * How many `/inscription/<key>` requests one call keeps in flight. cat21-ord's
+ * `/output` names the cats only by their key, so each cat costs one
  * request; an output carrying many cats would otherwise open one request per
  * cat at once against the single cat21-ord that the ask, bid and pruner
  * checks share. Four keeps such an output's lookups from crowding that instance
  * out, and leaves the common output, with one cat, at one request.
  */
 export const CATS_AT_OUTPUT_CONCURRENCY = 4;
-
-/** An inscription id as cat21-ord spells it: 64 hex txid, `i`, index. */
-const INSCRIPTION_ID = /^[0-9a-f]{64}i\d+$/;
 
 /**
  * The cat numbers on `txid:vout`, ascending and without duplicates.
@@ -77,8 +76,8 @@ const INSCRIPTION_ID = /^[0-9a-f]{64}i\d+$/;
  * - `[]`: the output exists, is unspent and carries no cat.
  * - throws: cat21-ord has not indexed the unspent output yet (`indexed: false`,
  *   or no sat ranges), answers another error, `cats` is missing or holds
- *   something other than an inscription id, an id does not resolve, or its
- *   `number` is not a cat number.
+ *   something other than a cat key, a key does not resolve, or its `number`
+ *   is not a cat number.
  */
 export async function getCatsAtOutput(reader: Cat21OrdReader, txid: string, vout: number): Promise<number[] | null> {
   if (!/^[0-9a-f]{64}$/i.test(txid)) throw new Error(`getCatsAtOutput: ${txid} is not a txid`);
@@ -96,19 +95,21 @@ export async function getCatsAtOutput(reader: Cat21OrdReader, txid: string, vout
   }
   if (!Array.isArray(cats)) throw new Error(`getCatsAtOutput: cat21-ord /output/${outpoint} has no cats list`);
 
-  const ids: string[] = [];
-  for (const id of cats) {
-    if (typeof id !== 'string' || !INSCRIPTION_ID.test(id)) {
-      throw new Error(`getCatsAtOutput: /output/${outpoint} lists ${JSON.stringify(id)}, not an inscription id`);
+  const ids: CatId[] = [];
+  for (const key of cats) {
+    try {
+      ids.push(catIdOfCat21OrdKey(key));
+    } catch {
+      throw new Error(`getCatsAtOutput: /output/${outpoint} lists ${JSON.stringify(key)}, not a cat`);
     }
-    ids.push(id);
   }
-  const catNumberOf = async (id: string): Promise<number> => {
-    const inscription = await reader.getJson(`/inscription/${id}`);
-    if (inscription === null) throw new Error(`getCatsAtOutput: /output/${outpoint} lists ${id}, which /inscription does not know`);
-    const number = (inscription as { number?: unknown }).number;
+  const catNumberOf = async (id: CatId): Promise<number> => {
+    const path = `/inscription/${cat21OrdKeyOfCat(id)}`;
+    const record = await reader.getJson(path);
+    if (record === null) throw new Error(`getCatsAtOutput: /output/${outpoint} lists cat ${id}, which ${path} does not know`);
+    const number = (record as { number?: unknown }).number;
     if (typeof number !== 'number' || !Number.isSafeInteger(number)) {
-      throw new Error(`getCatsAtOutput: /inscription/${id} has number ${JSON.stringify(number)}, not a cat number`);
+      throw new Error(`getCatsAtOutput: cat ${id} has number ${JSON.stringify(number)}, not a cat number`);
     }
     return number;
   };

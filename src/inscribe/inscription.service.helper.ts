@@ -65,10 +65,10 @@ import { vsizeWithMaxSignatures } from '../cat21-fee/compute-psbt-vsize.helper.j
  *
  * Both the commit AND the reveal carry `nLockTime=21`, so cat21-ord
  * mints TWO cats per inscription:
- *   - Cat A: `<commitTxid>i0` — minted by the commit; ends up at
+ *   - Cat A, cat id the commit txid: minted by the commit; ends up at
  *     the inscription's UTXO via FIFO transitivity through the
  *     reveal's input.
- *   - Cat B: `<revealTxid>i0` — minted by the reveal at the same
+ *   - Cat B, cat id the reveal txid: minted by the reveal at the same
  *     satpoint. Post-jubilee chains tag Cat B with the `Vindicated`
  *     charm; it's otherwise a normal cat with a positive number.
  * Both cats stack on the inscription's 546-sat UTXO at the

@@ -18,7 +18,7 @@ import {
   waitForOrdReady,
   waitForOrdSync,
   waitForCatAtAddress,
-  catInscriptionId,
+  cat21OrdKeyOfMint,
   getUtxos,
   HARNESS_URL,
 } from '../../regtest/regtest-helpers';
@@ -234,7 +234,7 @@ test('transfer a cat21 on regtest via Cat21 Wallet: mint via popup, transfer via
   // wallet's accelerate flow on real Bitcoin.
   assertEveryInputSequence(mintTx, 0xfffffffd, 'mint');
 
-  const inscriptionId = catInscriptionId(mintTxid);
+  const inscriptionId = cat21OrdKeyOfMint(mintTxid);
   const mintedInscription = await waitForCatAtAddress(inscriptionId, wallet.ordinalsAddress);
   expect(mintedInscription.address).toBe(wallet.ordinalsAddress);
   expect(mintedInscription.value).toBe(CAT21_POSTAGE_SATS);

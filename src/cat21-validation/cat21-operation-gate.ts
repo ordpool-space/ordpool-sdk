@@ -17,7 +17,8 @@ import * as btc from '@scure/btc-signer';
 
 import { addressesEquivalent, allowlistContainsAddress, changeDustFloor } from '../cat21-script/address-format.js';
 import { BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE } from '../cat21-fee/min-relay-fee.js';
-import { canonicalInscriptionIds, normalizeInscriptionId } from '../cat21-core/inscription-id.js';
+import { canonicalCatIds, isCatId, parseCatId, type CatId } from '../cat21-core/cat-id.js';
+import { canonicalInscriptionIds, normalizeInscriptionId, type InscriptionId } from '../cat21-core/inscription-id.js';
 import { Network, toScureNetwork } from '../network.js';
 
 import type {
@@ -128,8 +129,8 @@ function validateTransfer(
   intent: Cat21TransferIntent,
   config: Cat21OperationGateConfig,
 ): Cat21OperationGateResult {
-  const cat = parseCatId(intent.catId);
-  if (!cat.ok) return reject('cat-id-malformed', intent.catId);
+  const cat = validateCatId(intent.catId, 'cat-id-malformed', 'cat-id-has-inscription-suffix');
+  if (!cat.ok) return cat.result;
 
   const recipient = validateAddress(intent.recipient, config, 'recipient');
   if (!recipient.ok) return recipient.result;
@@ -153,8 +154,7 @@ function validateTransfer(
   return success({
     kind: 'transfer',
     recipientScript: recipient.script,
-    catTxid: cat.txid,
-    catIndex: cat.index,
+    catId: cat.catId,
   });
 }
 
@@ -162,9 +162,9 @@ function validateCreateAsk(
   intent: Cat21CreateAskIntent,
   config: Cat21OperationGateConfig,
 ): Cat21OperationGateResult {
-  const cat = parseCatId(intent.catId);
-  if (!cat.ok) return reject('cat-id-malformed', intent.catId);
-  const names = validateExpectedInscriptionIds(intent.expectedInscriptionIds, intent.catId);
+  const cat = validateCatId(intent.catId, 'cat-id-malformed', 'cat-id-has-inscription-suffix');
+  if (!cat.ok) return cat.result;
+  const names = validateExpectedNames(intent, cat.catId);
   if (!names.ok) return names.result;
 
   const price = validatePrice(intent.priceSats, config);
@@ -183,9 +183,9 @@ function validateCreateAsk(
   return success({
     kind: 'create_ask',
     paymentScript: payment.script,
-    catTxid: cat.txid,
-    catIndex: cat.index,
-    expectedInscriptionIds: names.ids,
+    catId: cat.catId,
+    expectedCatIds: names.catIds,
+    expectedInscriptionIds: names.inscriptionIds,
   });
 }
 
@@ -193,9 +193,9 @@ function validatePlaceBid(
   intent: Cat21PlaceBidIntent,
   config: Cat21OperationGateConfig,
 ): Cat21OperationGateResult {
-  const cat = parseCatId(intent.catId);
-  if (!cat.ok) return reject('cat-id-malformed', intent.catId);
-  const names = validateExpectedInscriptionIds(intent.expectedInscriptionIds, intent.catId);
+  const cat = validateCatId(intent.catId, 'cat-id-malformed', 'cat-id-has-inscription-suffix');
+  if (!cat.ok) return cat.result;
+  const names = validateExpectedNames(intent, cat.catId);
   if (!names.ok) return names.result;
 
   // bidSats is the buyer's outflow to the seller; reuse the same
@@ -224,9 +224,9 @@ function validatePlaceBid(
   return success({
     kind: 'place_bid',
     sellerPaymentScript: payment.script,
-    catTxid: cat.txid,
-    catIndex: cat.index,
-    expectedInscriptionIds: names.ids,
+    catId: cat.catId,
+    expectedCatIds: names.catIds,
+    expectedInscriptionIds: names.inscriptionIds,
   });
 }
 
@@ -234,9 +234,9 @@ function validateAcceptBid(
   intent: Cat21AcceptBidIntent,
   config: Cat21OperationGateConfig,
 ): Cat21OperationGateResult {
-  const cat = parseCatId(intent.expectedCatId);
-  if (!cat.ok) return reject('expected-cat-id-malformed', intent.expectedCatId);
-  const names = validateExpectedInscriptionIds(intent.expectedInscriptionIds, intent.expectedCatId);
+  const cat = validateCatId(intent.expectedCatId, 'expected-cat-id-malformed', 'expected-cat-id-has-inscription-suffix');
+  if (!cat.ok) return cat.result;
+  const names = validateExpectedNames(intent, cat.catId);
   if (!names.ok) return names.result;
 
   const priceCheck = validateExpectedPrice(intent.expectedPriceSats);
@@ -276,48 +276,53 @@ function validateAcceptBid(
   return success({
     kind: 'accept_bid',
     bidPsbtBytes: psbtBytes,
-    catTxid: cat.txid,
-    catIndex: cat.index,
-    expectedInscriptionIds: names.ids,
+    catId: cat.catId,
+    expectedCatIds: names.catIds,
+    expectedInscriptionIds: names.inscriptionIds,
   });
 }
 
 /**
- * The shape of ord's `--inscription` list: a non-empty array (ord requires
- * at least one), every entry an inscription id, no id twice (ord refuses a
- * repeated name rather than dropping it, and so does `bidAcceptRefusal`;
- * two spellings of one id are the same id), and the intent's own cat among
- * them, since a coin carrying that cat unnamed is always refused. Returns
- * the ids in ord's spelling and order.
+ * The shape of the two name lists, ord's `--inscription` list as cats and
+ * inscriptions. `expectedCatIds`: a non-empty array (ord requires at least
+ * one name, and the coin carries the intent's cat), every entry a cat id, no
+ * id twice, the intent's cat among them. `expectedInscriptionIds`: an array,
+ * possibly empty, every entry an inscription id, no id twice. ord refuses a
+ * repeated name rather than dropping it, and so does `bidAcceptRefusal`; two
+ * spellings of one id are the same id. Returns both lists canonical.
  */
-function validateExpectedInscriptionIds(
-  raw: unknown,
-  catId: string,
-): { ok: true; ids: string[] } | { ok: false; result: Cat21OperationGateResult } {
-  if (!Array.isArray(raw)) return { ok: false, result: reject('expected-inscription-ids-not-an-array', safeStringify(raw)) };
-  if (raw.length === 0) return { ok: false, result: reject('expected-inscription-ids-empty') };
-  const seen = new Set<string>();
-  for (const entry of raw) {
-    let id: string;
+function validateExpectedNames(
+  intent: { expectedCatIds: unknown; expectedInscriptionIds: unknown },
+  catId: CatId,
+): { ok: true; catIds: CatId[]; inscriptionIds: InscriptionId[] } | { ok: false; result: Cat21OperationGateResult } {
+  const rawCats = intent.expectedCatIds;
+  if (!Array.isArray(rawCats)) return { ok: false, result: reject('expected-cat-ids-not-an-array', safeStringify(rawCats)) };
+  if (rawCats.length === 0) return { ok: false, result: reject('expected-cat-ids-empty') };
+  const cats = new Set<CatId>();
+  for (const entry of rawCats) {
+    const cat = validateCatId(entry, 'expected-cat-ids-entry-malformed', 'expected-cat-ids-entry-has-inscription-suffix');
+    if (!cat.ok) return cat;
+    if (cats.has(cat.catId)) return { ok: false, result: reject('expected-cat-ids-duplicate', cat.catId) };
+    cats.add(cat.catId);
+  }
+  if (!cats.has(catId)) return { ok: false, result: reject('expected-cat-ids-missing-cat', catId) };
+
+  const rawInscriptions = intent.expectedInscriptionIds;
+  if (!Array.isArray(rawInscriptions)) {
+    return { ok: false, result: reject('expected-inscription-ids-not-an-array', safeStringify(rawInscriptions)) };
+  }
+  const inscriptions = new Set<InscriptionId>();
+  for (const entry of rawInscriptions) {
+    let id: InscriptionId;
     try {
-      id = normalizeInscriptionId(entry as string);
+      id = normalizeInscriptionId(entry);
     } catch {
       return { ok: false, result: reject('expected-inscription-id-malformed', safeStringify(entry)) };
     }
-    if (seen.has(id)) return { ok: false, result: reject('expected-inscription-id-duplicate', id) };
-    seen.add(id);
+    if (inscriptions.has(id)) return { ok: false, result: reject('expected-inscription-id-duplicate', id) };
+    inscriptions.add(id);
   }
-  if (!seen.has(catNameOf(catId))) return { ok: false, result: reject('expected-inscription-ids-missing-cat', catId) };
-  return { ok: true, ids: canonicalInscriptionIds([...seen]) };
-}
-
-/** The cat id in ord's spelling; an id ord cannot parse is no name at all, so it is never among the names. */
-function catNameOf(catId: string): string {
-  try {
-    return normalizeInscriptionId(catId);
-  } catch {
-    return '';
-  }
+  return { ok: true, catIds: canonicalCatIds([...cats]), inscriptionIds: canonicalInscriptionIds([...inscriptions]) };
 }
 
 /**
@@ -486,23 +491,22 @@ function validateExpectedPrice(
 
 /* ──────────────────────────  Pure shape helpers  ────────────────────── */
 
-const CAT_ID_RE = /^([0-9a-f]{64})i(\d+)$/;
+/** An inscription-style id: what a cat id is not. */
+const INSCRIPTION_STYLE_RE = /^[0-9a-fA-F]{64}i\d+$/;
 
-function parseCatId(value: unknown):
-  | { ok: true; txid: string; index: number }
-  | { ok: false } {
-  if (typeof value !== 'string') return { ok: false };
-  const m = CAT_ID_RE.exec(value);
-  if (!m) return { ok: false };
-  const index = Number.parseInt(m[2], 10);
-  // Reject an index that doesn't survive a parse→string round-trip:
-  // beyond 2^53 `parseInt` rounds, so `catIndex` would silently differ
-  // from the on-wire index. `String(index) === m[2]` also rejects the
-  // (regex-excluded, but defensive) leading-zero form.
-  if (!Number.isSafeInteger(index) || index < 0 || String(index) !== m[2]) {
-    return { ok: false };
-  }
-  return { ok: true, txid: m[1], index };
+/**
+ * A cat id (the mint txid, 64 hex characters) in lower-case hex. An
+ * inscription-style `<txid>i<n>` gets its own reason: a cat has no
+ * inscription id, and an agent sending one learns exactly that.
+ */
+function validateCatId(
+  value: unknown,
+  malformed: Cat21GateRejectReason,
+  inscriptionSuffix: Cat21GateRejectReason,
+): { ok: true; catId: CatId } | { ok: false; result: Cat21OperationGateResult } {
+  if (isCatId(value)) return { ok: true, catId: parseCatId(value) };
+  if (typeof value === 'string' && INSCRIPTION_STYLE_RE.test(value)) return { ok: false, result: reject(inscriptionSuffix, value) };
+  return { ok: false, result: reject(malformed, safeStringify(value)) };
 }
 
 const TXID_RE = /^[0-9a-f]{64}$/;

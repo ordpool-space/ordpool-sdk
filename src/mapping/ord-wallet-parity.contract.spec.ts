@@ -20,7 +20,18 @@ import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
 import { acceptBid, AcceptBidCoreParams } from '../cat21-core/accept-bid.core.js';
-import { canonicalInscriptionIds, CatUtxoRefusedError, type CatUtxoAsset, type CatUtxoContent, type CatUtxoContentPort, type CatUtxoRefusalReason } from '../cat21-core/cat-utxo-content.js';
+import {
+  CatUtxoRefusedError,
+  normalizeInscriptionId,
+  parseCatId,
+  type CatId,
+  type CatUtxoAsset,
+  type CatUtxoContent,
+  type CatUtxoContentPort,
+  type CatUtxoRefusalReason,
+  type InscriptionId,
+  type NamedCoinContent,
+} from '../cat21-core/cat-utxo-content.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 import { createBid, CreateBidCoreParams, simulateCreateBid } from '../cat21-core/create-bid.core.js';
 import { BroadcastPort, ContentScanPort, CoreFundingUtxo, UtxosPort } from '../cat21-core/ports.js';
@@ -59,9 +70,9 @@ const cleanScan: ContentScanPort = { classify: async () => 'clean' };
 const contentPort = (content: CatUtxoContent): CatUtxoContentPort => ({ inspectCatUtxo: async () => content });
 /** `oneCatUtxoPort`'s answer (cat-utxo-content.fixtures.ts): one cat, nothing else, both indexes caught up. */
 const ONE_CAT: CatUtxoContent = {
-  indexed: true, assets: [{ kind: 'cat', id: 'a'.repeat(64) + 'i0', number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 }], runeNames: [], runeBalances: null,
+  indexed: true, assets: [{ kind: 'cat', catId: ONE_CAT_ID, number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 }], runeNames: [], runeBalances: null,
 };
-const CAT_B = 'b'.repeat(64) + 'i0';
+const CAT_B = parseCatId('b'.repeat(64));
 const withAssets = (...assets: CatUtxoContent['assets']): CatUtxoContent => ({ ...ONE_CAT, assets: [...ONE_CAT.assets, ...assets] });
 
 const transferParams = (over: Partial<TransferCoreParams> = {}): TransferCoreParams => ({
@@ -85,7 +96,8 @@ const bidParams = (over: Partial<CreateBidCoreParams> = {}): CreateBidCoreParams
   buyerReceiveAddress: ORDINALS_P2TR.address!,
   sellerPaymentAddress: RECIPIENT_P2TR,
   targetCat: { txid: 'a'.repeat(64), vout: 0, value: 546, scriptPubKey: ORDINALS_P2TR.script },
-  expectedInscriptionIds: [ONE_CAT_ID],
+  expectedCatIds: [ONE_CAT_ID],
+  expectedInscriptionIds: [],
   priceSats: 21_000,
   feeRatePerVbyte: 10,
   ...over,
@@ -153,8 +165,8 @@ describe('SEL-03: one funding coin, never two that only cover together', () => {
 // refuses before any coin is chosen.
 describe('SEND-02: the transfer core refuses a cat UTXO ord would not send', () => {
   it.each<[string, CatUtxoContent, string]>([
-    ['cats on two sats', withAssets({ kind: 'cat', id: CAT_B, number: 2, satpoint: satpointOf(1_000_061), sat: 1_000_061 }), 'multiple-cats'],
-    ['an ord inscription on another sat than the cat', withAssets({ kind: 'inscription', id: 'c'.repeat(64) + 'i0', number: 7, satpoint: satpointOf(1_000_400), sat: 1_000_400 }), 'additional-inscriptions'],
+    ['cats on two sats', withAssets({ kind: 'cat', catId: CAT_B, number: 2, satpoint: satpointOf(1_000_061), sat: 1_000_061 }), 'multiple-cats'],
+    ['an ord inscription on another sat than the cat', withAssets({ kind: 'inscription', inscriptionId: normalizeInscriptionId('c'.repeat(64) + 'i0'), number: 7, satpoint: satpointOf(1_000_400), sat: 1_000_400 }), 'additional-inscriptions'],
     ['no cat at all', { ...ONE_CAT, assets: [] }, 'no-cat'],
     ['an index that has not caught up', { ...ONE_CAT, indexed: false }, 'content-unknown'],
   ])('%s: simulateTransfer throws CatUtxoRefusedError', async (_name, content, reason) => {
@@ -274,140 +286,170 @@ describe('OFA-01: the seller validator accepts an absent or SIGHASH_ALL sighash 
 
 // ---- OFA-04 / OFA-11: ord's accept (offer/accept.rs, ord 5a0d2d77) takes a
 // repeatable --inscription and refuses, in this order, a name passed twice,
-// runes, an input with no inscription, an inscription on the input that was
-// not named, and a named one that is not on the input. Where on the output an
-// inscription sits plays no part. Under cat21-ord a cat counts with its
-// cat21-ord inscription id, so a cat and its bonus cat are two names.
+// runes, an input with nothing on it, something on the input that was not
+// named, and a named one that is not on the input. Where on the output an
+// item sits plays no part. The SDK takes the names as two lists, cats by cat
+// id and ord inscriptions by inscription id; under cat21-ord the two together
+// are ord's list, so a cat and its bonus cat are two names and a lockTime-21
+// reveal (a cat and an inscription) is named in both lists.
 // acceptBid applies the rule before the seller is prompted; the buyer's
 // simulateCreateBid and createBid apply the same rule to the buyer's names.
 // OFA-14, beyond ord: an item away from offset 0 of the coin is refused.
 describe('OFA-04 / OFA-11: the seller names every cat and inscription on the outgoing input', () => {
   const OUTPOINT = `${CAT.txid}:${CAT.vout}`;
   const CAT_A = ONE_CAT_ID;
-  const INSC = 'c'.repeat(64) + 'i0';
-  const BONUS_CAT: CatUtxoAsset = { kind: 'cat', id: CAT_B, number: 2, satpoint: satpointOf(1_000_000), sat: 1_000_000 };
+  const INSC = normalizeInscriptionId('c'.repeat(64) + 'i0');
+  const BONUS_CAT: CatUtxoAsset = { kind: 'cat', catId: CAT_B, number: 2, satpoint: satpointOf(1_000_000), sat: 1_000_000 };
   const CAT_OTHER_SAT: CatUtxoAsset = { ...BONUS_CAT, satpoint: satpointOf(1_000_061), sat: 1_000_061 };
-  const INSC_SAME_SAT: CatUtxoAsset = { kind: 'inscription', id: INSC, number: 7, satpoint: satpointOf(1_000_000), sat: 1_000_000 };
+  const INSC_SAME_SAT: CatUtxoAsset = { kind: 'inscription', inscriptionId: INSC, number: 7, satpoint: satpointOf(1_000_000), sat: 1_000_000 };
   const INSC_OTHER_SAT: CatUtxoAsset = { ...INSC_SAME_SAT, satpoint: satpointOf(1_000_400), sat: 1_000_400 };
   // Two ids whose order differs between ord (txid bytes in internal order,
   // the displayed hex read from the end) and the displayed strings.
-  const LOW_FIRST_BYTE = '00'.repeat(31) + 'ff' + 'i0';
-  const HIGH_FIRST_BYTE = 'ff' + '00'.repeat(31) + 'i0';
-  const inscAt = (id: string, sat: number): CatUtxoAsset => ({ kind: 'inscription', id, number: null, satpoint: satpointOf(sat), sat });
+  const LOW_FIRST_BYTE = normalizeInscriptionId('00'.repeat(31) + 'ff' + 'i0');
+  const HIGH_FIRST_BYTE = normalizeInscriptionId('ff' + '00'.repeat(31) + 'i0');
+  const inscAt = (inscriptionId: InscriptionId, sat: number): CatUtxoAsset => ({ kind: 'inscription', inscriptionId, number: null, satpoint: satpointOf(sat), sat });
+  /** The names a seller passes: cats, then ord inscriptions. */
+  const n = (catIds: readonly CatId[], inscriptionIds: readonly InscriptionId[] = []): NamedCoinContent => ({ catIds, inscriptionIds });
+  /** The id with its hex in upper case: a spelling the rule must read as the same id; the cast is the point of the case. */
+  const upper = <T extends string>(id: T): T => (id.slice(0, 64).toUpperCase() + id.slice(64)) as T;
 
-  const acceptParams = (ids: readonly string[]): AcceptBidCoreParams => ({
+  const acceptParams = (names: NamedCoinContent): AcceptBidCoreParams => ({
     walletType: KnownOrdinalWalletType.xpub,
     network: Network.Mainnet,
     ordinalsAddress: SELLER_P2TR.address!,
     ordinalsPublicKey: hex.encode(SELLER_KEY.slice(1, 33)),
     bidPsbt: buyerSignedBid('absent'),
     expectedSellerUtxo: { txid: CAT.txid, vout: CAT.vout },
-    expectedInscriptionIds: ids,
+    expectedCatIds: names.catIds,
+    expectedInscriptionIds: names.inscriptionIds,
     floorPriceSats: PRICE,
     expectedSellerPaymentAddress: toPaymentAddress(SELLER_PAYMENT),
   });
   const broadcast: BroadcastPort = { broadcast: async () => ({ txid: 'settle-txid', channel: 'mempool' }) };
-  const accept = async (content: CatUtxoContent, ids: readonly string[]) => {
+  const accept = async (content: CatUtxoContent, names: NamedCoinContent) => {
     const prompt = jest.fn((u: { base64: string; hex: string }) => Promise.resolve(u.base64));
-    const outcome = await acceptBid(acceptParams(ids), { catUtxoContent: contentPort(content), broadcast, promptForSignedPsbt: prompt })
+    const outcome = await acceptBid(acceptParams(names), { catUtxoContent: contentPort(content), broadcast, promptForSignedPsbt: prompt })
       .catch((e: unknown) => e);
     return { prompt, outcome };
   };
 
-  it.each<[string, CatUtxoContent, string[]]>([
-    ['one cat, named', ONE_CAT, [CAT_A]],
-    ['a cat and its bonus cat on the same sat, both named', withAssets(BONUS_CAT), [CAT_A, CAT_B]],
-    ['a cat and its bonus cat, named in the other order', withAssets(BONUS_CAT), [CAT_B, CAT_A]],
-    ['two inscriptions on one sat (a cat and an ord inscription), both named', withAssets(INSC_SAME_SAT), [CAT_A, INSC]],
-    ['an ord inscription and no cat, named', { ...ONE_CAT, assets: [INSC_SAME_SAT] }, [INSC]],
-    ['a name in upper-case hex', ONE_CAT, [CAT_A.slice(0, 64).toUpperCase() + 'i0']],
-  ])('%s: the seller is prompted', async (_name, content, ids) => {
-    const { prompt } = await accept(content, ids);
+  it.each<[string, CatUtxoContent, NamedCoinContent]>([
+    ['one cat, named', ONE_CAT, n([CAT_A])],
+    ['a cat and its bonus cat on the same sat, both named', withAssets(BONUS_CAT), n([CAT_A, CAT_B])],
+    ['a cat and its bonus cat, named in the other order', withAssets(BONUS_CAT), n([CAT_B, CAT_A])],
+    ['a cat and an ord inscription on one sat, both named', withAssets(INSC_SAME_SAT), n([CAT_A], [INSC])],
+    ['an ord inscription and no cat, named', { ...ONE_CAT, assets: [INSC_SAME_SAT] }, n([], [INSC])],
+    ['a cat named in upper-case hex', ONE_CAT, n([upper(CAT_A)])],
+    ['an inscription named in upper-case hex', withAssets(INSC_SAME_SAT), n([CAT_A], [upper(INSC)])],
+  ])('%s: the seller is prompted', async (_name, content, names) => {
+    const { prompt } = await accept(content, names);
     expect(prompt).toHaveBeenCalledTimes(1);
   });
 
-  it.each<[string, CatUtxoContent, string[], CatUtxoRefusalReason, string[], string]>([
-    ['the bonus cat on the same sat not named', withAssets(BONUS_CAT), [CAT_A], 'unexpected-inscriptions', [CAT_B],
-      `unexpected outgoing inscription ${CAT_B}`],
-    ['only the bonus cat named', withAssets(BONUS_CAT), [CAT_B], 'unexpected-inscriptions', [CAT_A],
-      `unexpected outgoing inscription ${CAT_A}`],
-    ['an ord inscription on the cat\'s sat not named', withAssets(INSC_SAME_SAT), [CAT_A], 'unexpected-inscriptions', [INSC],
+  it.each<[string, CatUtxoContent, NamedCoinContent, CatUtxoRefusalReason, CatId[], InscriptionId[], string]>([
+    ['the bonus cat on the same sat not named', withAssets(BONUS_CAT), n([CAT_A]), 'not-named', [CAT_B], [],
+      `unexpected outgoing cat ${CAT_B}`],
+    ['only the bonus cat named', withAssets(BONUS_CAT), n([CAT_B]), 'not-named', [CAT_A], [],
+      `unexpected outgoing cat ${CAT_A}`],
+    ['an ord inscription on the cat\'s sat not named', withAssets(INSC_SAME_SAT), n([CAT_A]), 'not-named', [], [INSC],
       `unexpected outgoing inscription ${INSC}`],
-    ['an ord inscription on another sat not named: the ord check comes before OFA-14', withAssets(INSC_OTHER_SAT), [CAT_A], 'unexpected-inscriptions', [INSC],
+    ['an ord inscription on another sat not named: the ord check comes before OFA-14', withAssets(INSC_OTHER_SAT), n([CAT_A]), 'not-named', [], [INSC],
       `unexpected outgoing inscription ${INSC}`],
-    ['a cat on another sat not named', withAssets(CAT_OTHER_SAT), [CAT_A], 'unexpected-inscriptions', [CAT_B],
-      `unexpected outgoing inscription ${CAT_B}`],
-    ['two not named, listed in ord\'s order', withAssets(inscAt(LOW_FIRST_BYTE, 1_000_001), inscAt(HIGH_FIRST_BYTE, 1_000_002)), [CAT_A],
-      'unexpected-inscriptions', [HIGH_FIRST_BYTE, LOW_FIRST_BYTE], `unexpected outgoing inscription ${HIGH_FIRST_BYTE}, ${LOW_FIRST_BYTE}`],
-    ['a named cat not on the UTXO', ONE_CAT, [CAT_A, CAT_B], 'missing-inscriptions', [CAT_B],
-      `outgoing input ${OUTPOINT} does not contain inscription ${CAT_B}`],
-    ['two named ones not on the UTXO, listed in ord\'s order', ONE_CAT, [CAT_A, LOW_FIRST_BYTE, HIGH_FIRST_BYTE], 'missing-inscriptions',
-      [HIGH_FIRST_BYTE, LOW_FIRST_BYTE], `outgoing input ${OUTPOINT} does not contain inscription ${HIGH_FIRST_BYTE}, ${LOW_FIRST_BYTE}`],
-    ['one not named and one missing: unexpected comes first, as in ord', withAssets(BONUS_CAT), [CAT_A, INSC], 'unexpected-inscriptions', [CAT_B],
-      `unexpected outgoing inscription ${CAT_B}`],
-    ['a name passed twice', withAssets(BONUS_CAT), [CAT_A, CAT_B, CAT_A], 'duplicate-inscription', [CAT_A],
-      `inscription ${CAT_A} passed more than once`],
-    ['one id in two spellings', ONE_CAT, [CAT_A, CAT_A.slice(0, 64).toUpperCase() + 'i0'], 'duplicate-inscription', [CAT_A],
-      `inscription ${CAT_A} passed more than once`],
-    ['a name passed twice on a UTXO with runes: the names are checked first, as in ord', { ...ONE_CAT, runeNames: ['UNCOMMON•GOODS'], runeBalances: null }, [CAT_A, CAT_A],
-      'duplicate-inscription', [CAT_A], `inscription ${CAT_A} passed more than once`],
-    ['nothing on the UTXO', { ...ONE_CAT, assets: [] }, [CAT_A], 'no-inscriptions', [], 'outgoing input contains no inscriptions'],
-    ['runes on the UTXO', { ...ONE_CAT, runeNames: ['UNCOMMON•GOODS'], runeBalances: { 'UNCOMMON•GOODS': { amount: '1000', divisibility: 0, symbol: '⧉' } } }, [CAT_A], 'runes', [],
+    ['a cat on another sat not named', withAssets(CAT_OTHER_SAT), n([CAT_A]), 'not-named', [CAT_B], [],
+      `unexpected outgoing cat ${CAT_B}`],
+    ['two not named, listed in ord\'s order', withAssets(inscAt(LOW_FIRST_BYTE, 1_000_001), inscAt(HIGH_FIRST_BYTE, 1_000_002)), n([CAT_A]),
+      'not-named', [], [HIGH_FIRST_BYTE, LOW_FIRST_BYTE], `unexpected outgoing inscription ${HIGH_FIRST_BYTE}, inscription ${LOW_FIRST_BYTE}`],
+    ['a named cat not on the UTXO', ONE_CAT, n([CAT_A, CAT_B]), 'not-on-input', [CAT_B], [],
+      `outgoing input ${OUTPOINT} does not contain cat ${CAT_B}`],
+    ['two named inscriptions not on the UTXO, listed in ord\'s order', ONE_CAT, n([CAT_A], [LOW_FIRST_BYTE, HIGH_FIRST_BYTE]), 'not-on-input',
+      [], [HIGH_FIRST_BYTE, LOW_FIRST_BYTE], `outgoing input ${OUTPOINT} does not contain inscription ${HIGH_FIRST_BYTE}, inscription ${LOW_FIRST_BYTE}`],
+    ['one not named and one missing: unexpected comes first, as in ord', withAssets(BONUS_CAT), n([CAT_A], [INSC]), 'not-named', [CAT_B], [],
+      `unexpected outgoing cat ${CAT_B}`],
+    ['a cat named twice', withAssets(BONUS_CAT), n([CAT_A, CAT_B, CAT_A]), 'duplicate-name', [CAT_A], [],
+      `cat ${CAT_A} passed more than once`],
+    ['one cat in two spellings', ONE_CAT, n([CAT_A, upper(CAT_A)]), 'duplicate-name', [CAT_A], [],
+      `cat ${CAT_A} passed more than once`],
+    ['an inscription named twice', withAssets(INSC_SAME_SAT), n([CAT_A], [INSC, INSC]), 'duplicate-name', [], [INSC],
+      `inscription ${INSC} passed more than once`],
+    ['a cat named twice on a UTXO with runes: the names are checked first, as in ord', { ...ONE_CAT, runeNames: ['UNCOMMON•GOODS'], runeBalances: null }, n([CAT_A, CAT_A]),
+      'duplicate-name', [CAT_A], [], `cat ${CAT_A} passed more than once`],
+    ['nothing on the UTXO', { ...ONE_CAT, assets: [] }, n([CAT_A]), 'nothing-on-input', [], [], 'outgoing input contains no cats and no inscriptions'],
+    ['runes on the UTXO', { ...ONE_CAT, runeNames: ['UNCOMMON•GOODS'], runeBalances: { 'UNCOMMON•GOODS': { amount: '1000', divisibility: 0, symbol: '⧉' } } }, n([CAT_A]), 'runes', [], [],
       'This coin also carries runes (UNCOMMON•GOODS 1000\u00a0⧉). Moving it would move them too.'],
-    ['a cat and an ord inscription on different sats of one UTXO, both named (OFA-14)', withAssets(INSC_OTHER_SAT), [CAT_A, INSC], 'offset-not-zero', [INSC],
+    ['a cat and an ord inscription on different sats of one UTXO, both named (OFA-14)', withAssets(INSC_OTHER_SAT), n([CAT_A], [INSC]), 'offset-not-zero', [], [INSC],
       `outgoing input ${OUTPOINT} carries inscription ${INSC} away from offset 0`],
-    ['cats on two sats of one UTXO, both named (OFA-14)', withAssets(CAT_OTHER_SAT), [CAT_A, CAT_B], 'offset-not-zero', [CAT_B],
-      `outgoing input ${OUTPOINT} carries inscription ${CAT_B} away from offset 0`],
-    ['the only item away from offset 0, named (OFA-14)', { ...ONE_CAT, assets: [INSC_OTHER_SAT] }, [INSC], 'offset-not-zero', [INSC],
+    ['cats on two sats of one UTXO, both named (OFA-14)', withAssets(CAT_OTHER_SAT), n([CAT_A, CAT_B]), 'offset-not-zero', [CAT_B], [],
+      `outgoing input ${OUTPOINT} carries cat ${CAT_B} away from offset 0`],
+    ['the only item away from offset 0, named (OFA-14)', { ...ONE_CAT, assets: [INSC_OTHER_SAT] }, n([], [INSC]), 'offset-not-zero', [], [INSC],
       `outgoing input ${OUTPOINT} carries inscription ${INSC} away from offset 0`],
-  ])('%s: refused, the seller is never prompted', async (_name, content, ids, reason, inscriptionIds, message) => {
-    const { prompt, outcome } = await accept(content, ids);
+    // An id in the wrong list names nothing on the coin.
+    ['the cat named only as an inscription (`<txid>i0`)', ONE_CAT, n([], [normalizeInscriptionId(`${CAT_A}i0`)]), 'not-named', [CAT_A], [],
+      `unexpected outgoing cat ${CAT_A}`],
+    ['an ord inscription named only as a cat (its txid)', { ...ONE_CAT, assets: [INSC_SAME_SAT] }, n([parseCatId(INSC.slice(0, 64))]), 'not-named', [], [INSC],
+      `unexpected outgoing inscription ${INSC}`],
+  ])('%s: refused, the seller is never prompted', async (_name, content, names, reason, catIds, inscriptionIds, message) => {
+    const { prompt, outcome } = await accept(content, names);
     expect(outcome).toBeInstanceOf(CatUtxoRefusedError);
-    expect(outcome).toMatchObject({ reason, inscriptionIds, message, outpoint: OUTPOINT });
+    expect(outcome).toMatchObject({ reason, catIds, inscriptionIds, message, outpoint: OUTPOINT });
     expect(prompt).not.toHaveBeenCalled();
   });
 
-  it('a cat and an ord inscription with one id (a lockTime-21 reveal) are one name: named once, the seller is prompted; named twice, refused', async () => {
-    const both = { ...ONE_CAT, assets: [ONE_CAT.assets[0], { ...INSC_SAME_SAT, id: CAT_A }] };
-    expect((await accept(both, [CAT_A])).prompt).toHaveBeenCalledTimes(1);
-    expect((await accept(both, both.assets.map((a) => a.id))).outcome).toMatchObject({ reason: 'duplicate-inscription', inscriptionIds: [CAT_A] });
-    expect((await accept(both, canonicalInscriptionIds(both.assets.map((a) => a.id)))).prompt).toHaveBeenCalledTimes(1);
+  describe('a lockTime-21 reveal is a cat and an ord inscription: it is named in both lists', () => {
+    const REVEAL_INSC = normalizeInscriptionId(`${CAT_A}i0`);
+    const both = { ...ONE_CAT, assets: [ONE_CAT.assets[0], { ...INSC_SAME_SAT, inscriptionId: REVEAL_INSC }] };
+
+    it('named in both lists: the seller is prompted', async () => {
+      expect((await accept(both, n([CAT_A], [REVEAL_INSC]))).prompt).toHaveBeenCalledTimes(1);
+    });
+
+    it.each<[string, NamedCoinContent, CatId[], InscriptionId[], string]>([
+      ['missing in the inscription list', n([CAT_A]), [], [REVEAL_INSC], `unexpected outgoing inscription ${REVEAL_INSC}`],
+      ['missing in the cat list', n([], [REVEAL_INSC]), [CAT_A], [], `unexpected outgoing cat ${CAT_A}`],
+    ])('%s: refused, naming what is missing', async (_name, names, catIds, inscriptionIds, message) => {
+      const { prompt, outcome } = await accept(both, names);
+      expect(outcome).toMatchObject({ reason: 'not-named', catIds, inscriptionIds, message });
+      expect(prompt).not.toHaveBeenCalled();
+    });
   });
 
   it('a name passed twice is refused before the UTXO is read, as ord checks the names first', async () => {
     const inspectCatUtxo = jest.fn(async (): Promise<CatUtxoContent> => { throw new Error('index down'); });
     const prompt = jest.fn((u: { base64: string; hex: string }) => Promise.resolve(u.base64));
-    const outcome = await acceptBid(acceptParams([CAT_A, CAT_A]), { catUtxoContent: { inspectCatUtxo }, broadcast, promptForSignedPsbt: prompt })
+    const outcome = await acceptBid(acceptParams(n([CAT_A, CAT_A])), { catUtxoContent: { inspectCatUtxo }, broadcast, promptForSignedPsbt: prompt })
       .catch((e: unknown) => e);
-    expect(outcome).toMatchObject({ name: 'CatUtxoRefusedError', reason: 'duplicate-inscription', inscriptionIds: [CAT_A] });
+    expect(outcome).toMatchObject({ name: 'CatUtxoRefusedError', reason: 'duplicate-name', catIds: [CAT_A], inscriptionIds: [] });
     expect(inspectCatUtxo).not.toHaveBeenCalled();
     expect(prompt).not.toHaveBeenCalled();
   });
 
   it('an index that has not caught up: refused as unknown content, the seller is never prompted', async () => {
-    const { prompt, outcome } = await accept({ ...ONE_CAT, indexed: false }, [CAT_A]);
+    const { prompt, outcome } = await accept({ ...ONE_CAT, indexed: false }, n([CAT_A]));
     expect(outcome).toMatchObject({ name: 'CatUtxoRefusedError', reason: 'content-unknown', unknownCause: { kind: 'not-indexed' } });
     expect(prompt).not.toHaveBeenCalled();
   });
 
-  it('a name that is not an inscription id throws before the seller is prompted', async () => {
-    const { prompt, outcome } = await accept(ONE_CAT, [CAT_A, 'cat #1']);
-    expect(outcome).toEqual(new TypeError('invalid inscription id cat #1'));
+  it.each<[string, NamedCoinContent, TypeError]>([
+    ['an inscription name that is not an inscription id', n([CAT_A], ['cat #1' as InscriptionId]), new TypeError('invalid inscription id cat #1')],
+    ['a cat name that is not a cat id', n(['cat #1' as CatId]), new TypeError('invalid cat id cat #1')],
+    ['a cat named by an inscription id', n([`${CAT_A}i0` as CatId]), new TypeError(`invalid cat id ${CAT_A}i0`)],
+  ])('%s throws before the seller is prompted', async (_name, names, error) => {
+    const { prompt, outcome } = await accept(ONE_CAT, names);
+    expect(outcome).toEqual(error);
     expect(prompt).not.toHaveBeenCalled();
   });
 
   it('OFA-14: the dialog sentence names the cat away from offset 0 by its number', async () => {
-    const { outcome } = await accept(withAssets(CAT_OTHER_SAT), [CAT_A, CAT_B]);
+    const { outcome } = await accept(withAssets(CAT_OTHER_SAT), n([CAT_A, CAT_B]));
     expect(outcome).toMatchObject({
       reason: 'offset-not-zero',
       userMessage: 'Cat #2 does not sit on the first sat of this coin. A coin like this cannot be traded for now.',
     });
   });
 
-  it('the dialog sentence names the unnamed bonus cat by its number; the error keeps ord\'s wording', async () => {
-    const { outcome } = await accept(withAssets(BONUS_CAT), [CAT_A]);
+  it('the dialog sentence names the unnamed bonus cat by its number; the error keeps ord\'s wording and calls it a cat', async () => {
+    const { outcome } = await accept(withAssets(BONUS_CAT), n([CAT_A]));
     expect(outcome).toMatchObject({
-      message: `unexpected outgoing inscription ${CAT_B}`,
+      message: `unexpected outgoing cat ${CAT_B}`,
       userMessage: 'This coin also carries Cat #2, which is not named. Moving it would move it too.',
     });
   });
@@ -415,24 +457,33 @@ describe('OFA-04 / OFA-11: the seller names every cat and inscription on the out
   describe('the buyer\'s bid applies the same rule to the buyer\'s names', () => {
     const port = contentPort(withAssets(BONUS_CAT));
     const funding = { utxos: utxosPort([coin('c', 100_000)]), scan: cleanScan };
+    const idOf = (a: CatUtxoAsset): string => (a.kind === 'cat' ? a.catId : a.inscriptionId);
 
     it('a cat and its bonus cat, both named: the bid is ready', async () => {
-      const sim = await simulateCreateBid(bidParams({ expectedInscriptionIds: [CAT_A, CAT_B] }), { ...funding, catUtxoContent: port });
+      const sim = await simulateCreateBid(bidParams({ expectedCatIds: [CAT_A, CAT_B] }), { ...funding, catUtxoContent: port });
       expect(sim.status).toBe('ready');
-      expect(sim.catUtxoContent.assets.map((a) => a.id)).toEqual([CAT_A, CAT_B]);
+      expect(sim.catUtxoContent.assets.map(idOf)).toEqual([CAT_A, CAT_B]);
     });
 
     it('the bonus cat not named: refused, naming it', async () => {
-      await expect(simulateCreateBid(bidParams({ expectedInscriptionIds: [CAT_A] }), { ...funding, catUtxoContent: port }))
-        .rejects.toMatchObject({ name: 'CatUtxoRefusedError', reason: 'unexpected-inscriptions', inscriptionIds: [CAT_B] });
+      await expect(simulateCreateBid(bidParams({ expectedCatIds: [CAT_A] }), { ...funding, catUtxoContent: port }))
+        .rejects.toMatchObject({ name: 'CatUtxoRefusedError', reason: 'not-named', catIds: [CAT_B], inscriptionIds: [] });
     });
 
     it('no names yet: the preview lists everything on the UTXO, and createBid refuses to build', async () => {
-      const sim = await simulateCreateBid(bidParams({ expectedInscriptionIds: null }), { ...funding, catUtxoContent: port });
-      expect(sim.catUtxoContent.assets.map((a) => a.id)).toEqual([CAT_A, CAT_B]);
+      const unnamed = { expectedCatIds: null, expectedInscriptionIds: null };
+      const sim = await simulateCreateBid(bidParams(unnamed), { ...funding, catUtxoContent: port });
+      expect(sim.catUtxoContent.assets.map(idOf)).toEqual([CAT_A, CAT_B]);
+      const signBuyerInputs = jest.fn(async (psbt: Uint8Array) => psbt);
+      await expect(createBid(bidParams(unnamed), { ...funding, catUtxoContent: port, signBid: { signBuyerInputs } }, { assetSpend: 'refuse' }))
+        .rejects.toThrow('Name every cat and inscription on the seller UTXO (expectedCatIds, expectedInscriptionIds) before creating the bid');
+      expect(signBuyerInputs).not.toHaveBeenCalled();
+    });
+
+    it('one list named, the other not: createBid refuses to build', async () => {
       const signBuyerInputs = jest.fn(async (psbt: Uint8Array) => psbt);
       await expect(createBid(bidParams({ expectedInscriptionIds: null }), { ...funding, catUtxoContent: port, signBid: { signBuyerInputs } }, { assetSpend: 'refuse' }))
-        .rejects.toThrow('Name every cat and inscription on the seller UTXO (expectedInscriptionIds) before creating the bid');
+        .rejects.toThrow('Name every cat and inscription on the seller UTXO (expectedCatIds, expectedInscriptionIds) before creating the bid');
       expect(signBuyerInputs).not.toHaveBeenCalled();
     });
   });

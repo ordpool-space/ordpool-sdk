@@ -14,6 +14,7 @@ import { BidTargetCat } from './cat21-bid.types.js';
 import { changeDustFloor } from '../cat21-script/address-format.js';
 import { outpointKey } from '../cat21-fee/candidate-fees.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
+import { normalizeInscriptionId } from '../cat21-core/cat-utxo-content.js';
 
 /**
  * A satpoint for a sat in these fixtures: one satpoint per sat, the same sat the same satpoint (`<txid>:<vout>:<offset>`).
@@ -57,11 +58,12 @@ const coin = (id: string, value: number): TxnOutput => ({
   value,
 });
 
+const INSC_C = normalizeInscriptionId('c'.repeat(64) + 'i0');
 const SAME_SAT_SET = {
   indexed: true,
   assets: [
-    { kind: 'cat' as const, id: 'a'.repeat(64) + 'i0', number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
-    { kind: 'inscription' as const, id: 'c'.repeat(64) + 'i0', number: 7, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
+    { kind: 'cat' as const, catId: ONE_CAT_ID, number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
+    { kind: 'inscription' as const, inscriptionId: INSC_C, number: 7, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
   ],
   runeNames: [], runeBalances: null,
 };
@@ -92,7 +94,7 @@ const flush = () => new Promise<void>((r) => setTimeout(r, 0));
 
 /** Set every input a valid bid needs (buyerReceiveAddress defaults from wallet). */
 function fillInputs(o: Cat21CreateBidOrchestrator): void {
-  o.setExpectedInscriptionIds([ONE_CAT_ID]);
+  o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
   o.setTargetCat(targetCat);
   o.setSellerPaymentAddress(SELLER_PAYMENT_ADDR);
   o.setPriceSats(21_000);
@@ -129,7 +131,7 @@ describe('Cat21CreateBidOrchestrator (framework-agnostic)', () => {
     const o = new Cat21CreateBidOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => SAME_SAT_SET } }));
     await o.setWallet(wallet);
     fillInputs(o);
-    o.setExpectedInscriptionIds(SAME_SAT_SET.assets.map((a) => a.id));
+    o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [INSC_C] });
     const s = await waitFor(o, (x) => x.simulation !== null);
     expect(s.catUtxoContent?.assets).toEqual(SAME_SAT_SET.assets);
   });
@@ -138,11 +140,11 @@ describe('Cat21CreateBidOrchestrator (framework-agnostic)', () => {
     const o = new Cat21CreateBidOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => SAME_SAT_SET } }));
     await o.setWallet(wallet);
     fillInputs(o);
-    o.setExpectedInscriptionIds([SAME_SAT_SET.assets[0].id]);
+    o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
     const s = await waitFor(o, (x) => x.state === 'error');
     expect({ failureCode: s.failureCode, errorMessage: s.errorMessage, assets: s.catUtxoContent?.assets, simulation: s.simulation }).toEqual({
       failureCode: 'cat-utxo-refused',
-      errorMessage: `unexpected outgoing inscription ${SAME_SAT_SET.assets[1].id}`,
+      errorMessage: `unexpected outgoing inscription ${INSC_C}`,
       assets: SAME_SAT_SET.assets,
       simulation: null,
     });
@@ -174,7 +176,7 @@ describe('Cat21CreateBidOrchestrator (framework-agnostic)', () => {
     await expect(o.createBid()).rejects.toThrow('No wallet connected');
     await o.setWallet(wallet);
     await expect(o.createBid()).rejects.toThrow('No target cat selected');
-    o.setExpectedInscriptionIds([ONE_CAT_ID]);
+    o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
     o.setTargetCat(targetCat);
     await expect(o.createBid()).rejects.toThrow('No seller payment address');
     o.setSellerPaymentAddress(SELLER_PAYMENT_ADDR);

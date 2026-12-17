@@ -31,7 +31,7 @@ import { CAT21_WALLET_INPUT_SEQUENCE } from '../../src/cat21-protocol/cat21-sequ
 import { Network, toScureNetwork } from '../../src/network';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
-  catInscriptionId,
+  cat21OrdKeyOfMint,
   getUtxos,
   mineBlocks,
   ordCreateWallet,
@@ -115,7 +115,7 @@ describe('transfer byte-parity vs live `ord wallet send`', () => {
       await waitForElectrsSync(tip);
       await waitForTxConfirmed(mint.id);
       await waitForOrdSync(tip);
-      cats.set(sats, { txid: mint.id, inscriptionId: catInscriptionId(mint.id) });
+      cats.set(sats, { txid: mint.id, inscriptionId: cat21OrdKeyOfMint(mint.id) });
     }
 
     // `ord wallet send` runs with --no-sync, so it reads ord's own wallet view

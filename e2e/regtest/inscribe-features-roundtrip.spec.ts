@@ -37,7 +37,7 @@ import { compressBrotliWasm } from '../../src/inscribe/brotli-wasm-encoder';
 import { createInscribeTransactions } from '../../src/inscribe/inscription.service.helper';
 import { Network, toScureNetwork } from '../../src/network';
 import {
-  catInscriptionId,
+  cat21OrdKeyOfMint,
   EsploraTx,
   mineBlocks,
   postTx,
@@ -157,8 +157,8 @@ describe('inscribe day-one features roundtrip on regtest (cat + note + gzip)', (
     // Both must report the inscription recipient as their owner, and
     // both must point at the same satpoint (the reveal's vout[0]).
     await waitForOrdSync(revealTip);
-    const catAId = catInscriptionId(commitTxid);   // <commitTxid>i0
-    const catBId = catInscriptionId(revealTxid);   // <revealTxid>i0
+    const catAId = cat21OrdKeyOfMint(commitTxid);   // <commitTxid>i0
+    const catBId = cat21OrdKeyOfMint(revealTxid);   // <revealTxid>i0
     const catA = await waitForCatAtAddress(catAId, recipientAddress);
     const catB = await waitForCatAtAddress(catBId, recipientAddress);
     expect(catA.address).toBe(recipientAddress);
@@ -298,8 +298,8 @@ describe('inscribe day-one features roundtrip on regtest (cat + note + gzip)', (
 
     // Phase 7: both cats (commit + reveal) land at the reveal's first sat.
     await waitForOrdSync(revealTip);
-    const catA = await waitForCatAtAddress(catInscriptionId(commitTxid), recipientAddress);
-    const catB = await waitForCatAtAddress(catInscriptionId(revealTxid), recipientAddress);
+    const catA = await waitForCatAtAddress(cat21OrdKeyOfMint(commitTxid), recipientAddress);
+    const catB = await waitForCatAtAddress(cat21OrdKeyOfMint(revealTxid), recipientAddress);
     const expectedSatpoint = `${revealTxid}:0:0`;
     expect(catA.satpoint).toBe(expectedSatpoint);
     expect(catB.satpoint).toBe(expectedSatpoint);

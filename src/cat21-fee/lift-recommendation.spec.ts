@@ -5,6 +5,9 @@ import {
   FundingRecommendation,
   liftRecommendationByOutpoint,
 } from './funding-safety.js';
+import { parseCatId } from '../cat21-core/cat-id.js';
+
+const CAT_DE = parseCatId('de'.repeat(32));
 
 /**
  * Every frontend reaches its funding recommendation through this lift: the core
@@ -15,8 +18,8 @@ import {
 const ASSETS = {
   inscriptionIds: ['abc123i0'],
   runeNames: ['UNCOMMON•GOODS'], runeBalances: null,
-  catIds: ['def456i0'],
-  cats: [{ id: 'def456i0', number: null }],
+  catIds: [CAT_DE],
+  cats: [{ catId: CAT_DE, number: null }],
   catSat: null,
   rareSat: { sat: '1857900000000000', block: 371, rarity: 'uncommon' },
 };
