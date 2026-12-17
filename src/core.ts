@@ -95,6 +95,7 @@ export * from './cat21-ord/ord-http-status-error.js';
 export * from './wallet/xpub/classify-outpoint.js';
 export * from './cat21-ord/inspect-cat-utxo.js';
 export * from './cat21-ord/parse-ord-json.js';
+export { lookupCatNumber } from './cat21-ord/cat-number.js';
 export * from './wallet/xpub/make-watch-only-probe.js';
 /* jscpd:ignore-end */
 
@@ -164,7 +165,6 @@ export * from './cat21-core/ports.js';
 export * from './cat21-core/cat-utxo-content.js';
 export * from './cat21-core/bid-cat-bundle.js';
 export * from './cat21-ord/cat21-ord-cat-key.js';
-export { lookupCatNumber } from './cat21-ord/cat-number.js';
 export * from './cat21-core/select-funding.js';
 export * from './cat21-core/dedupe-utxos.js';
 export * from './cat21-core/transfer.core.js';
