@@ -38,7 +38,7 @@ const SHORT = 'aaaaaaaa…aaaaaaaa:0';
 const INSCRIPTION = '6fb976ab49dcec017f1e201e84395983204ae1a7c2abf7ced0a85d692e442799i0';
 const CAT_ID = parseCatId('c'.repeat(64));
 const D_CAT_ID = parseCatId('d'.repeat(64));
-const ONE_UNNUMBERED_CAT_PARTS = { label: 'A cat, number unknown', id: null, short: null };
+const ONE_UNNUMBERED_CAT_PARTS = { kind: 'cat', label: 'A cat, number unknown', id: null, short: null };
 
 const coin = (over: Partial<CoinCardCandidate> = {}): CoinCardCandidate => ({
   txid: TXID, vout: 0, value: 21_000, bucket: 'clean', status: { confirmed: true }, ...over,
@@ -253,23 +253,23 @@ describe('coinCardView', () => {
         text: 'Inscription 6fb976ab…442799i0',
         title: INSCRIPTION,
         href: `https://ordpool.space/tx/6fb976ab49dcec017f1e201e84395983204ae1a7c2abf7ced0a85d692e442799?artifact=${INSCRIPTION}`,
-        parts: { label: 'Inscription', id: INSCRIPTION, short: '6fb976ab…442799i0' },
+        parts: { kind: 'inscription', label: 'Inscription', id: INSCRIPTION, short: '6fb976ab…442799i0' },
       },
       {
         text: 'Rune UNCOMMON•GOODS 1\u00a0⧉',
         title: 'Rune UNCOMMON•GOODS 1\u00a0⧉',
         href: `https://ordpool.space/tx/${OTHER}?artifact=UNCOMMON%E2%80%A2GOODS`,
-        parts: { label: 'Rune UNCOMMON•GOODS 1\u00a0⧉', id: null, short: null },
+        parts: { kind: 'rune', label: 'Rune UNCOMMON•GOODS 1\u00a0⧉', id: null, short: null },
       },
       {
         text: 'Cat\u00a0#1385', title: null, href: 'https://cat21.space/cat/1385',
-        parts: { label: 'Cat\u00a0#1385', id: null, short: null },
+        parts: { kind: 'cat', label: 'Cat\u00a0#1385', id: null, short: null },
       },
       {
         text: 'Uncommon sat from block\u00a073',
         title: 'Uncommon sat\u00a01234567\u00a0from block\u00a073',
         href: 'https://cat21.space/sat/1234567',
-        parts: { label: 'Uncommon sat from block\u00a073', id: null, short: null },
+        parts: { kind: 'rare-sat', label: 'Uncommon sat from block\u00a073', id: null, short: null },
       },
     ]);
   });
@@ -281,7 +281,7 @@ describe('coinCardView', () => {
     expect(coinAssetLines(detail({ runeNames: ['DOG•GO•TO•THE•MOON'], runeBalances }))).toEqual([
       {
         text: 'Rune DOG•GO•TO•THE•MOON, amount unknown', title: 'Rune DOG•GO•TO•THE•MOON, amount unknown', href: null,
-        parts: { label: 'Rune DOG•GO•TO•THE•MOON, amount unknown', id: null, short: null },
+        parts: { kind: 'rune', label: 'Rune DOG•GO•TO•THE•MOON, amount unknown', id: null, short: null },
       },
     ]);
   });
@@ -309,7 +309,7 @@ describe('coinCardView', () => {
     expect(coinAssetLines(detail({ ...unnumbered, catSat: 42 }))).toEqual([
       {
         text: '2\u00a0cats, numbers unknown', title: '2\u00a0cats, numbers unknown, on sat\u00a042', href: 'https://cat21.space/sat/42',
-        parts: { label: '2\u00a0cats, numbers unknown', id: null, short: null },
+        parts: { kind: 'cat', label: '2\u00a0cats, numbers unknown', id: null, short: null },
       },
     ]);
   });
@@ -375,7 +375,7 @@ describe('coinAssetParts: each line with its identifier apart', () => {
     const lines = coinAssetLines(allKinds);
     expect(parts.map((p) => ({
       text: p.short === null ? p.label : `${p.label} ${p.short}`, title: p.title, href: p.href,
-      parts: { label: p.label, id: p.id, short: p.short },
+      parts: { kind: p.kind, label: p.label, id: p.id, short: p.short },
     }))).toEqual(lines);
     expect(lines.map((l) => l.text)).toEqual([
       'Inscription 6fb976ab…442799i0',
@@ -383,6 +383,17 @@ describe('coinAssetParts: each line with its identifier apart', () => {
       'Cat\u00A0#1385',
       'A cat, number unknown',
       'Uncommon sat from block\u00A073',
+    ]);
+  });
+
+  it('names each line\'s kind, so a cat\'s sat link and a rare sat\'s are told apart without reading the words', () => {
+    const lines = coinAssetLines(allKinds);
+    expect(lines.map((l) => [l.parts?.kind, l.href])).toEqual([
+      ['inscription', `https://ordpool.space/tx/6fb976ab49dcec017f1e201e84395983204ae1a7c2abf7ced0a85d692e442799?artifact=${INSCRIPTION}`],
+      ['rune', null],
+      ['cat', 'https://cat21.space/cat/1385'],
+      ['cat', 'https://cat21.space/sat/42'],
+      ['rare-sat', 'https://cat21.space/sat/1234567'],
     ]);
   });
 

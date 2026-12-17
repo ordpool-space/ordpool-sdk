@@ -64,8 +64,8 @@ export interface CoinCardContentLine {
   parts?: CoinAssetLineParts;
 }
 
-/** The words and the identifier of an asset line, as `CoinAssetPart` has them. */
-export type CoinAssetLineParts = Pick<CoinAssetPart, 'label' | 'id' | 'short'>;
+/** The kind, the words and the identifier of an asset line, as `CoinAssetPart` has them. */
+export type CoinAssetLineParts = Pick<CoinAssetPart, 'kind' | 'label' | 'id' | 'short'>;
 
 /** Every string of one coin card. */
 export interface CoinCardView {
@@ -180,12 +180,20 @@ export function defaultCoinLink(
   }
 }
 
+/** What an asset line names: an ord inscription, a rune, cats, a rare sat. */
+export type CoinAssetKind = 'inscription' | 'rune' | 'cat' | 'rare-sat';
+
 /**
  * One asset line in parts, so a surface can set the identifier apart from the
  * words around it (FORM-CONCEPT: identifiers in monospace, labels in the text
  * face). `coinAssetLines` joins the same parts into `text`.
  */
 export interface CoinAssetPart {
+  /**
+   * What the line names, so a surface tells the lines apart without reading
+   * the words: a cat's line and a rare sat's line both link a sat page.
+   */
+  kind: CoinAssetKind;
   /** The words: "Inscription"; the whole line when it carries no identifier ("Cat #7", a rune, a rare sat). */
   label: string;
   /** The full inscription id the line shortens, or null for a line without one. A cat line never carries one. */
@@ -198,12 +206,12 @@ export interface CoinAssetPart {
 }
 
 function idPart(label: string, id: string, href: string | null): CoinAssetPart {
-  return { label, id, short: shortenIdentifier(id), href, title: id };
+  return { kind: 'inscription', label, id, short: shortenIdentifier(id), href, title: id };
 }
 
 /** "Cat #7", linked to its cat21.space page. */
 function numberedCatPart(number: number, link: CoinLinkFor): CoinAssetPart {
-  return { label: `Cat${NBSP}#${number}`, id: null, short: null, href: link('cat', String(number)), title: null };
+  return { kind: 'cat', label: `Cat${NBSP}#${number}`, id: null, short: null, href: link('cat', String(number)), title: null };
 }
 
 /**
@@ -214,6 +222,7 @@ function numberedCatPart(number: number, link: CoinLinkFor): CoinAssetPart {
 function unnumberedCatsPart(count: number, catSat: number | null, link: CoinLinkFor): CoinAssetPart {
   const label = count === 1 ? 'A cat, number unknown' : `${count}${NBSP}cats, numbers unknown`;
   return {
+    kind: 'cat',
     label,
     id: null,
     short: null,
@@ -238,7 +247,7 @@ export function coinAssetParts(
     const text = balance === null
       ? `Rune ${name}, amount unknown`
       : `Rune ${name} ${formatRunePile(balance)}`;
-    parts.push({ label: text, id: null, short: null, href: link('rune', name), title: text });
+    parts.push({ kind: 'rune', label: text, id: null, short: null, href: link('rune', name), title: text });
   }
   const cats: CatOnOutpoint[] = assets.cats.length > 0 ? assets.cats : assets.catIds.map((catId) => ({ catId, number: null }));
   for (const cat of cats) if (cat.number !== null) parts.push(numberedCatPart(cat.number, link));
@@ -248,6 +257,7 @@ export function coinAssetParts(
     const { rarity, sat, block } = assets.rareSat;
     const kind = rarity.charAt(0).toUpperCase() + rarity.slice(1);
     parts.push({
+      kind: 'rare-sat',
       label: `${kind} sat from block${NBSP}${block}`,
       id: null,
       short: null,
@@ -270,7 +280,7 @@ export function coinAssetLines(
     text: part.short === null ? part.label : `${part.label} ${part.short}`,
     title: part.title,
     href: part.href,
-    parts: { label: part.label, id: part.id, short: part.short },
+    parts: { kind: part.kind, label: part.label, id: part.id, short: part.short },
   }));
 }
 
