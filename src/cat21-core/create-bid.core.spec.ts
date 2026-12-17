@@ -158,3 +158,19 @@ describe('simulateCreateBid: the spent coin carries what it pays over the rate',
     });
   });
 });
+
+describe('create-bid.core: the cat being bid on never funds the bid', () => {
+  // The seller's cat is input 0. If the buyer's wallet also lists that
+  // outpoint, offering it as funding would spend it twice.
+  it('is no candidate, even as the largest clean coin in the list', async () => {
+    const target = params().targetCat;
+    const other = coin('c', 100_000);
+    const sim = await simulateCreateBid(params(), {
+      catUtxoContent: oneCatUtxoPort,
+      utxos: utxosPort([{ txid: target.txid, vout: target.vout, value: 500_000 }, other]),
+      scan: scanPort(),
+    });
+    expect(sim.recommendation.candidates.map(op)).toEqual([op(other)]);
+    expect(sim.buyerFundingUtxo && op(sim.buyerFundingUtxo)).toBe(op(other));
+  });
+});

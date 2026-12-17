@@ -32,7 +32,7 @@ import {
   type CatUtxoContentPort,
 } from './cat-utxo-content.js';
 import type { InscriptionId } from './inscription-id.js';
-import { DroppedSelection, describeFundingPick, FundingPinContent, selectFunding } from './select-funding.js';
+import { DroppedSelection, describeFundingPick, FundingPinContent, selectFunding, withoutActionInputs } from './select-funding.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 
 
@@ -258,7 +258,7 @@ async function planBidFunding(
       requirementSats: 0, preferredSats: 0, candidateFees: [],
     };
   }
-  const utxos = await ports.utxos.spendableUtxos(params.paymentAddress);
+  const utxos = withoutActionInputs(await ports.utxos.spendableUtxos(params.paymentAddress), [params.targetCat]);
   // Buyer funds price + the cat's REAL UTXO value (output 0, ord parity) + fee.
   // `feeBudget(coinValue)` is the max fee once price + cat value are set aside.
   const feeBudget = (coinValue: number) => coinValue - params.priceSats - params.targetCat.value;

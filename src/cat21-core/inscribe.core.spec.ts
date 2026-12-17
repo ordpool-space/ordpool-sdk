@@ -195,3 +195,35 @@ describe('inscribe.core — an unmeasurable target says WHY', () => {
     expect(sim.fundingRequirementSats).toBeGreaterThan(0);
   });
 });
+
+describe('inscribe.core: a coin the commit already spends never funds it', () => {
+  // On a one-address wallet the sat source and the padding coin sit in the
+  // same list as the funding coins. Offered as funding, either would be spent
+  // twice by the commit.
+  const satCoin = coin('5', 400_000);
+  const satSource = {
+    txid: satCoin.txid, vout: satCoin.vout, value: satCoin.value,
+    scriptPubKey: btc.p2tr(ORDINALS_PUB, undefined, btc.NETWORK).script,
+    tapInternalKey: ORDINALS_PUB,
+    address: RECIPIENT_ADDR,
+    offset: 0,
+  };
+
+  it('the sat source is no candidate', async () => {
+    const other = coin('c', 200_000);
+    const sim = await simulateInscribe(params({ satSource }), { utxos: utxosPort([satCoin, other]), scan: scanPort() });
+    expect(sim.recommendation.candidates.map(op)).toEqual([op(other)]);
+    expect(sim.fundingUtxo && op(sim.fundingUtxo)).toBe(op(other));
+  });
+
+  it('the padding coin is no candidate', async () => {
+    const padding = coin('9', 300_000);
+    const other = coin('c', 200_000);
+    const sim = await simulateInscribe(
+      params({ paddingUtxo: { txid: padding.txid, vout: padding.vout, value: padding.value, status: { confirmed: true } } }),
+      { utxos: utxosPort([padding, other]), scan: scanPort() },
+    );
+    expect(sim.recommendation.candidates.map(op)).toEqual([op(other)]);
+    expect(sim.fundingUtxo && op(sim.fundingUtxo)).toBe(op(other));
+  });
+});

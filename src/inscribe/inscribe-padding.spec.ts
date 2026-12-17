@@ -273,7 +273,7 @@ describe('InscribeMintOrchestrator: resolving batch parents by id', () => {
       inscriptions: [entry],
       parents: [{
         id: parentId,
-        utxo: { txid: 'a'.repeat(64), vout: 0, value: 546, scriptPubKey: satTr.script, tapInternalKey: satXonly },
+        utxo: { txid: 'b'.repeat(64), vout: 0, value: 546, scriptPubKey: satTr.script, tapInternalKey: satXonly },
         returnAddress: satTr.address!,
       }],
     });
@@ -403,5 +403,68 @@ describe('InscribeMintOrchestrator: a defect is not a message for the person', (
     expect(s.state).toBe('ready');
     expect(s.userMessage).toContain('second coin of at least\u00a0230\u00a0sats');
     expect(s.userMessage).not.toContain('Nothing has been sent');
+  });
+});
+
+describe('InscribeMintOrchestrator: a coin the inscription already spends never funds it', () => {
+  // On a wallet with one address for everything, the coin holding the chosen
+  // sat and every parent coin sit in the same list as the funding coins.
+  const funding = coin('a', 100_000);
+  const satCoin: TxnOutput = { txid: satSource.txid, vout: satSource.vout, value: satSource.value, status: { confirmed: true } };
+  const deps = (utxos: TxnOutput[]): InscribeOrchestratorDeps => ({
+    getUtxos: async () => utxos,
+    scan: { classify: async () => 'clean' },
+    transport: recordingInscribeTransport(),
+    network: Network.Mainnet,
+  });
+
+  it('the coin holding the chosen sat is no funding row and no candidate', async () => {
+    const o = new InscribeMintOrchestrator(deps([{ ...satCoin, value: 200_000 }, funding]));
+    await o.setWallet(wallet);
+    o.setContent(content({ satTarget: { kind: 'in-utxo', utxo: { ...satSource, value: 200_000, offset: 0 }, offset: 0 } }));
+    o.setFeeRate(10);
+    const s = await waitFor(o, (x) => x.errorMessage !== null || x.fundingRecommendation.candidates.length > 0);
+    expect(s.errorMessage).toBeNull();
+    expect(s.simulations.map((row) => row.utxo.txid)).toEqual([funding.txid]);
+    expect(s.fundingRecommendation.candidates.map((c) => c.txid)).toEqual([funding.txid]);
+  });
+
+  it('a parent coin is no funding row and no candidate of the batch', async () => {
+    const parentCoin = coin('b', 200_000);
+    const o = new InscribeMintOrchestrator(deps([parentCoin, funding]));
+    await o.setWallet(wallet);
+    o.setFeeRate(10);
+    o.setBatch({
+      mode: 'separate-outputs',
+      inscriptions: [{ source: { kind: 'file' as const, body: new TextEncoder().encode('child'), contentType: 'text/plain' } }],
+      parents: [{
+        id: `${'ab'.repeat(32)}i0`,
+        utxo: { txid: parentCoin.txid, vout: 0, value: parentCoin.value, scriptPubKey: satTr.script, tapInternalKey: satXonly },
+        returnAddress: satTr.address!,
+      }],
+    });
+    const s = await waitFor(o, (x) => x.errorMessage !== null || x.fundingRecommendation.candidates.length > 0);
+    expect(s.errorMessage).toBeNull();
+    expect(s.simulations.map((row) => row.utxo.txid)).toEqual([funding.txid]);
+    expect(s.fundingRecommendation.candidates.map((c) => c.txid)).toEqual([funding.txid]);
+  });
+
+  it('a satpoint coin is no funding row and no candidate of the batch', async () => {
+    const satpointCoin = coin('d', 200_000);
+    const o = new InscribeMintOrchestrator(deps([satpointCoin, funding]));
+    await o.setWallet(wallet);
+    o.setFeeRate(10);
+    o.setBatch({
+      mode: 'satpoints',
+      inscriptions: [{
+        source: { kind: 'file' as const, body: new TextEncoder().encode('on a sat'), contentType: 'text/plain' },
+        satpoint: { txid: satpointCoin.txid, vout: 0, value: satpointCoin.value, scriptPubKey: satTr.script, tapInternalKey: satXonly },
+        destination: satTr.address!,
+      }],
+    });
+    const s = await waitFor(o, (x) => x.errorMessage !== null || x.fundingRecommendation.candidates.length > 0);
+    expect(s.errorMessage).toBeNull();
+    expect(s.simulations.map((row) => row.utxo.txid)).toEqual([funding.txid]);
+    expect(s.fundingRecommendation.candidates.map((c) => c.txid)).toEqual([funding.txid]);
   });
 });

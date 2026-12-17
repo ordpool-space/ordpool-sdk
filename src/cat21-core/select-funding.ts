@@ -8,7 +8,7 @@ import {
 import { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
 import { classificationAssets, classificationVerdict, ContentScanPort, namesAssets, UtxoAssetDetail } from './ports.js';
 
-const outpoint = (u: FundingUtxo): string => `${u.txid}:${u.vout}`;
+const outpoint = (u: { txid: string; vout: number }): string => `${u.txid}:${u.vout}`;
 
 /**
  * One coin's content as the funding policy reads it: the port's verdict as a
@@ -31,6 +31,21 @@ export async function classifyFundingCoin(
   } catch {
     return { bucket: 'failed' };
   }
+}
+
+/**
+ * The wallet's coins minus every coin the action already spends as a
+ * non-funding input: the cat being sent, the cat being bid on, a sat source, a
+ * padding coin. On a wallet with one address for everything those coins sit in
+ * the same list as the funding coins, and offering one of them as funding
+ * builds a transaction that spends the same outpoint twice.
+ */
+export function withoutActionInputs<T extends FundingUtxo>(
+  utxos: ReadonlyArray<T>,
+  spentByAction: ReadonlyArray<{ txid: string; vout: number } | undefined>,
+): T[] {
+  const spent = new Set(spentByAction.flatMap((u) => (u ? [outpoint(u)] : [])));
+  return utxos.filter((u) => !spent.has(outpoint(u)));
 }
 
 /**

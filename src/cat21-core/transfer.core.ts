@@ -30,7 +30,7 @@ import {
   UtxosPort,
 } from './ports.js';
 import { assertCatUtxoMovable, type CatUtxoContent, type CatUtxoContentPort } from './cat-utxo-content.js';
-import { DroppedSelection, describeFundingPick, FundingPinContent, selectFunding } from './select-funding.js';
+import { DroppedSelection, describeFundingPick, FundingPinContent, selectFunding, withoutActionInputs } from './select-funding.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 import { broadcastSigned, spendOfSignedTx } from './broadcast-spend.js';
 
@@ -234,7 +234,7 @@ async function planTransferFunding(
       requirementSats: 0, preferredSats: 0, candidateFees: [],
     };
   }
-  const utxos = await ports.utxos.spendableUtxos(params.paymentAddress);
+  const utxos = withoutActionInputs(await ports.utxos.spendableUtxos(params.paymentAddress), [params.catUtxo]);
   const measureVsize = (built: { psbt: Uint8Array }) =>
     computePsbtVsize({ psbt: built.psbt, network: toScureNetwork(params.network) });
   // Cat preserved (funded by input 0); funding covers ONLY the miner fee. GROW

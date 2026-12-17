@@ -20,7 +20,7 @@ import { prepareInscribeFundingInput } from '../inscribe/inscription-input-adapt
 import { changeDustFloor } from '../cat21-script/address-format.js';
 import { ContentScanPort, CoreFundingUtxo, UtxosPort } from './ports.js';
 import type { InscribeBroadcastTransport } from '../inscribe/inscribe-package-broadcast.js';
-import { DroppedSelection, describeFundingPick, FundingPinContent, selectFunding } from './select-funding.js';
+import { DroppedSelection, describeFundingPick, FundingPinContent, selectFunding, withoutActionInputs } from './select-funding.js';
 
 /**
  * Everything the inscribe core needs, framework-agnostic. Reuses the existing
@@ -272,7 +272,7 @@ async function planInscribe(
       candidateFees: [],
     };
   }
-  const utxos = await ports.utxos.spendableUtxos(params.paymentAddress);
+  const utxos = withoutActionInputs(await ports.utxos.spendableUtxos(params.paymentAddress), [params.satSource, params.paddingUtxo]);
   // `target` already reflects the WITH-CHANGE commit fee (simulated against a
   // large synthetic funding input). Adding the change address's dust floor gives
   // the change-headroom preferred target: a coin >= this keeps its commit change

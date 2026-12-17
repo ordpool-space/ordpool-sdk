@@ -2,7 +2,7 @@ import { firstValueFrom, from } from 'rxjs';
 import { hex } from '@scure/base';
 
 import { classificationVerdict, ContentScanPort } from '../cat21-core/ports.js';
-import { DroppedSelection, describeFundingPick, FundingPinContent, resolveFundingPick, selectFunding } from '../cat21-core/select-funding.js';
+import { DroppedSelection, describeFundingPick, FundingPinContent, resolveFundingPick, selectFunding, withoutActionInputs } from '../cat21-core/select-funding.js';
 import { changeDustFloor } from '../cat21-script/address-format.js';
 import {
   AnnotatedFundingUtxo,
@@ -1039,10 +1039,12 @@ export class InscribeMintOrchestrator {
     }
     if (seq !== this.recomputeSeq) return;
     const recipient = ready.recipient ?? wallet.ordinalsAddress;
-    // The padding coin is spent by this transaction, so it cannot fund it too.
-    const fundingCandidates = ready.paddingUtxo === undefined
-      ? this.utxos
-      : this.utxos.filter((u) => !(u.txid === ready.paddingUtxo?.txid && u.vout === ready.paddingUtxo?.vout));
+    // The padding coin and the coin holding the chosen sat are spent by this
+    // commit, so neither can fund it too.
+    const fundingCandidates = withoutActionInputs(this.utxos, [
+      ready.paddingUtxo,
+      ready.satTarget?.kind === 'in-utxo' ? ready.satTarget.utxo : undefined,
+    ]);
     // The funding target is the requirement against a synthetic large-value
     // input (depends on content + fee + input script type, not the coin's
     // value), so coin-selection safety is known before any coin is chosen.
@@ -1188,7 +1190,13 @@ export class InscribeMintOrchestrator {
     }
     if (this.snap.errorMessage !== null && this.snap.state !== 'error') this.patch({ errorMessage: null, userMessage: null });
 
-    const simulations = this.utxos.map<InscribeUtxoSimulation>((utxo) => {
+    // The reveal spends every parent and satpoint coin, so a commit funded by
+    // one of them would conflict with its own reveal.
+    const fundingCandidates = withoutActionInputs(this.utxos, [
+      ...(ready.parents ?? []).map((parent) => parent.utxo),
+      ...ready.inscriptions.map((entry) => entry.satpoint),
+    ]);
+    const simulations = fundingCandidates.map<InscribeUtxoSimulation>((utxo) => {
       try {
         const simulation = simulateFor(utxo);
         const insufficient = utxo.value < simulation.fundingRequirementSats;
@@ -1213,7 +1221,7 @@ export class InscribeMintOrchestrator {
     const fundingRecommendation = target === null
       ? EMPTY_RECOMMENDATION
       : await selectFunding<TxnOutput>(
-        this.utxos,
+        fundingCandidates,
         target,
         this.deps.scan,
         target + changeDustFloor(wallet.paymentAddress),

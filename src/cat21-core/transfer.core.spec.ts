@@ -179,3 +179,32 @@ describe('simulateTransfer: the spent coin carries what it pays over the rate', 
     });
   });
 });
+
+describe('transfer.core: the cat being sent never funds its own transfer', () => {
+  // A one-address wallet lists the cat among its spendable coins. Offered as
+  // funding, it would be spent as input 0 and again as the funding input.
+  const cat = { txid: 'e'.repeat(64), vout: 0, value: 546 };
+
+  it('is no candidate, so a wallet whose only covering coin is the cat has nothing to fund with', async () => {
+    const sim = await simulateTransfer(params({ catUtxo: cat, feeRatePerVbyte: 0.2 }), {
+      catUtxoContent: oneCatUtxoPort,
+      utxos: utxosPort([{ ...cat }]),
+      scan: scanPort(),
+    });
+    expect(sim.recommendation.candidates.map(op)).toEqual([]);
+    expect(sim.status).toBe('insufficient');
+    expect(sim.fundingUtxo).toBeNull();
+  });
+
+  it('an explicit pick of the cat is dropped, and another coin funds the transfer', async () => {
+    const other = coin('c', 100_000);
+    const sim = await simulateTransfer(params({ catUtxo: cat, selectedFundingUtxo: { ...cat } }), {
+      catUtxoContent: oneCatUtxoPort,
+      utxos: utxosPort([{ ...cat, value: 200_000 }, other]),
+      scan: scanPort(),
+    });
+    expect(sim.recommendation.candidates.map(op)).toEqual([op(other)]);
+    expect(sim.droppedSelection).not.toBeNull();
+    expect(sim.fundingUtxo && op(sim.fundingUtxo)).toBe(op(other));
+  });
+});
