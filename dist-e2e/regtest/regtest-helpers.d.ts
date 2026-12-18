@@ -715,9 +715,13 @@ export declare function getStockOrdSat(sat: number): Promise<{
 }>;
 /**
  * Where a sat is, from stock ord's `/sat/<n>`: its satpoint and the address
- * holding it (null while the sat is unspent-from-coinbase-unknown or spent
- * into no address), with ord's rarity and number. For a read-back of a cat
- * or a rare sat by its sat number after a transaction moved it.
+ * holding it, with ord's rarity and number. Stock ord knows the satpoint of
+ * a sat only when the sat is rare (its `SAT_TO_SATPOINT` table holds rare
+ * sats only) or carries an ord inscription it indexed, through that
+ * inscription (ord `src/subcommand/server.rs`, the `/sat` handler); for any
+ * other sat, a cat's common sat included, both are null. For a read-back of
+ * a rare or inscribed sat by its number; a cat's place comes from cat21-ord
+ * (`getOrdInscription`, `waitForCat21OrdSatpoint`).
  */
 export declare function getStockOrdSatPlace(sat: number): Promise<{
     satpoint: string | null;

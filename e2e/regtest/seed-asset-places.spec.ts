@@ -62,8 +62,7 @@ describe('seed helpers report where each asset sits, as the indexes do', () => {
     const c = await seedListedCat({ ordinalsAddress: freshAddress(), valueSats: 9_000 });
     expect({ satpoint: c.satpoint, sat: c.sat }).toEqual(await catPlace(c.inscriptionId));
     expect(c.satpoint).toBe(`${c.txid}:0:0`);
-    // The read-back helpers agree: the cat's sat by number in stock ord, and the wait on cat21-ord.
-    expect(await getStockOrdSatPlace(c.sat)).toMatchObject({ satpoint: c.satpoint, address: c.sellerOrdinalsAddress });
+    // The cat's place by its key from cat21-ord, the index that knows cats.
     expect((await waitForCat21OrdSatpoint(c.inscriptionId, c.satpoint)).satpoint).toBe(c.satpoint);
   }, 600_000);
 
@@ -73,6 +72,8 @@ describe('seed helpers report where each asset sits, as the indexes do', () => {
     if (asset === 'inscription') expect({ satpoint: c.satpoint, sat: c.sat }).toEqual(await stockPlace(c.assetId));
     if (asset === 'cat') expect({ satpoint: c.satpoint, sat: c.sat }).toEqual(await catPlace(c.assetId));
     if (asset === 'rareSat') expect(c.sat).toBe(Number(c.assetId));
+    // Stock ord places an inscribed or a rare sat by its number, at the address it was seeded to.
+    if (asset !== 'cat' && c.sat !== null) expect(await getStockOrdSatPlace(c.sat)).toMatchObject({ satpoint: c.satpoint, address: c.address });
   }, 600_000);
 
   it('seedCatCoin with a rune: the cat on the first sat, the rune on the output, nothing else', async () => {
