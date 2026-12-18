@@ -35,6 +35,8 @@ export interface CapturedCoinAnswers {
   cat21OrdInscriptions: Record<string, Record<string, unknown>>;
 }
 
+/* jscpd:ignore-start -- captured answers, verbatim: two of cat21-ord's /inscription answers share
+   most fields by nature, and editing them to differ would falsify the capture. */
 /** `inscribed-at-0`, captured 2026-12-18T21:58:40.766Z. */
 const INSCRIBED_AT_0: CapturedCoinAnswers = {
   outpoint: '192146ab3e589c5aeb788836a8566e1527b02a8adc726c8226368d71fc0c6da7:0',
@@ -369,6 +371,7 @@ const CAT_WITH_INSCRIPTION_ON_CAT_SAT: CapturedCoinAnswers = {
   }
 },
 };
+/* jscpd:ignore-end */
 
 /** Copy of a captured answer, so a caller mutating it cannot change the next one. */
 function copyOf(answers: CapturedCoinAnswers): CapturedCoinAnswers {
