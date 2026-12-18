@@ -89,7 +89,7 @@ import { batchParentFromInscriptionId } from './parent-resolve.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { PreviewSnapshotFields, refuseStalePreview, sameInput } from '../cat21-core/orchestrator-support.js';
-import { ActionInputExpectation, checkActionInputs } from './action-input-check.js';
+import { ActionInputExpectation, ActionInputRefusal, actionInputRefusalOf, checkActionInputs } from './action-input-check.js';
 
 /**
  * What is being inscribed: a file, or a delegate that points at another
@@ -367,7 +367,20 @@ export interface InscribeSnapshot extends PreviewSnapshotFields {
    * be spent, never off `fundingRecommendation.recommended`.
    */
   resolvedFundingUtxo: (TxnOutput & AnnotatedFundingUtxo) | null;
+  /**
+   * `null` when nothing resolves: no preview, or the last recompute failed
+   * (`userMessage` says why). A CTA is live only on `'ready'` or
+   * `'asset-notice'`.
+   */
   resolvedFundingStatus: InscribeFundingStatus | null;
+  /**
+   * A coin the inscription would spend for its own sake (the chosen sat's
+   * coin, a satpoint or a parent coin) that may not be spent, and why
+   * (`checkActionInputs`). Set together with `resolvedFundingStatus: null`, so
+   * the CTA is off without anyone calling `mint()`; cleared by the next
+   * recompute that gets past the check.
+   */
+  actionInputRefusal: ActionInputRefusal | null;
   /**
    * Why `resolvedFundingUtxo` is not plain bitcoin, from `pickedFundingStatus`:
    * `named-assets`, `unnamed-assets` or `unknown-content`. Null when it is
@@ -632,7 +645,7 @@ export class InscribeMintOrchestrator {
     resolvedFundingUtxo: null,
     resolvedAbsorbedSubDustSats: null,
     previewUpToDate: false,
-    resolvedFundingStatus: 'scanning', resolvedFundingCause: null,
+    resolvedFundingStatus: 'scanning', resolvedFundingCause: null, actionInputRefusal: null,
     droppedSelection: null,
     errorMessage: null,
     userMessage: null,
@@ -719,7 +732,7 @@ export class InscribeMintOrchestrator {
       this.utxosRead = false;
       this.patch({
         state: 'idle', simulations: [], fundingRecommendation: EMPTY_RECOMMENDATION,
-        resolvedFundingUtxo: null, resolvedFundingStatus: 'scanning', resolvedFundingCause: null, revealWeight: null,
+        resolvedFundingUtxo: null, resolvedFundingStatus: 'scanning', resolvedFundingCause: null, actionInputRefusal: null, revealWeight: null,
       });
       // Back to the pre-connect price for the content still held.
       await this.recompute();
@@ -970,7 +983,7 @@ export class InscribeMintOrchestrator {
       simulations: [],
       fundingRecommendation: EMPTY_RECOMMENDATION,
       resolvedFundingUtxo: null,
-      resolvedFundingStatus: 'scanning', resolvedFundingCause: null,
+      resolvedFundingStatus: 'scanning', resolvedFundingCause: null, actionInputRefusal: null,
       droppedSelection: null,
       errorMessage: null,
       userMessage: null,
@@ -1058,7 +1071,7 @@ export class InscribeMintOrchestrator {
         simulations: [],
         fundingRecommendation: measuredEmpty ? INSUFFICIENT_RECOMMENDATION : EMPTY_RECOMMENDATION,
         resolvedFundingUtxo: null,
-        resolvedFundingStatus: measuredEmpty ? 'insufficient' : 'scanning', resolvedFundingCause: null,
+        resolvedFundingStatus: measuredEmpty ? 'insufficient' : 'scanning', resolvedFundingCause: null, actionInputRefusal: null,
         droppedSelection: null,
         revealWeight: null,
         ...this.settle(seq),
@@ -1180,7 +1193,7 @@ export class InscribeMintOrchestrator {
       : unpickedFundingStatus(fundingRecommendation.status);
     const resolvedFundingCause = picked ? picked.pickCause : null;
     this.fundingTarget = target;
-    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo, resolvedFundingStatus, resolvedFundingCause, droppedSelection, revealWeight, ...this.settle(seq) });
+    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo, resolvedFundingStatus, resolvedFundingCause, actionInputRefusal: null, droppedSelection, revealWeight, ...this.settle(seq) });
   }
 
   /** The same grid and funding pick as a single inscription, for a batch. */
@@ -1284,7 +1297,7 @@ export class InscribeMintOrchestrator {
       : unpickedFundingStatus(fundingRecommendation.status);
     const resolvedFundingCause = picked ? picked.pickCause : null;
     this.fundingTarget = target;
-    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo, resolvedFundingStatus, resolvedFundingCause, droppedSelection, revealWeight, ...this.settle(seq) });
+    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo, resolvedFundingStatus, resolvedFundingCause, actionInputRefusal: null, droppedSelection, revealWeight, ...this.settle(seq) });
   }
 
   /**
@@ -1355,7 +1368,7 @@ export class InscribeMintOrchestrator {
   ): Promise<void> {
     const idle = {
       simulations: [], fundingRecommendation: EMPTY_RECOMMENDATION, resolvedFundingUtxo: null,
-      resolvedFundingStatus: 'scanning' as const, resolvedFundingCause: null, droppedSelection: null,
+      resolvedFundingStatus: 'scanning' as const, resolvedFundingCause: null, actionInputRefusal: null, droppedSelection: null,
     };
     const pre = preConnectWallet(this.deps.network);
     const wallet: InscribeWalletContext = {
@@ -1648,6 +1661,9 @@ export class InscribeMintOrchestrator {
       simulations: [],
       fundingRecommendation: EMPTY_RECOMMENDATION,
       resolvedFundingUtxo: null,
+      resolvedFundingStatus: null,
+      resolvedFundingCause: null,
+      actionInputRefusal: fromInput ? actionInputRefusalOf(err) : null,
       droppedSelection: null,
       revealWeight,
       ...this.settle(seq),

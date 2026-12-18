@@ -535,6 +535,35 @@ describe('InscribeMintOrchestrator: a coin the inscription spends for its own sa
     expect(s.userMessage).toContain('The coin holding the parent inscription also carries Inscription cdcdcdcd…cdcdcdi0');
   });
 
+  it('a refusal turns the CTA off in the snapshot itself, carries what was found, and clears once the coin is fine', async () => {
+    const answers: Record<string, UtxoClassification> = {};
+    const o = new InscribeMintOrchestrator(depsAnswering(answers));
+    await o.setWallet(wallet);
+    o.setContent(content({ satTarget: { kind: 'in-utxo', utxo: { ...satSource, offset: 0 }, offset: 0 } }));
+    o.setFeeRate(10);
+    const before = await waitFor(o, (x) => x.resolvedFundingStatus === 'ready');
+    expect(before.actionInputRefusal).toBeNull();
+
+    const other = `${'cd'.repeat(32)}i0`;
+    answers[`${satSource.txid}:0`] = detail({ inscriptionIds: [other] });
+    o.setFeeRate(11);
+    const refused = await waitFor(o, (x) => x.actionInputRefusal !== null);
+    expect(refused.resolvedFundingStatus).toBeNull();
+    expect(refused.resolvedFundingUtxo).toBeNull();
+    expect(refused.actionInputRefusal).toEqual({
+      role: 'sat-source',
+      outpoint: `${satSource.txid}:0`,
+      code: 'action-input-carries-assets',
+      userMessage: refused.userMessage,
+      assets: expect.objectContaining({ inscriptionIds: [other] }),
+    });
+
+    delete answers[`${satSource.txid}:0`];
+    o.setFeeRate(12);
+    const fine = await waitFor(o, (x) => x.resolvedFundingStatus === 'ready');
+    expect(fine.actionInputRefusal).toBeNull();
+  });
+
   it('mint checks again: a coin that gained an asset after a clean preview is refused before signing', async () => {
     const answers: Record<string, UtxoClassification> = {};
     const o = new InscribeMintOrchestrator(depsAnswering(answers));

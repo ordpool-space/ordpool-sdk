@@ -30,7 +30,7 @@ import {
   UtxoClassification,
 } from '../cat21-core/ports.js';
 import { coinAssetLines } from '../cat21-fee/coin-card.js';
-import { failInscribe } from './inscribe-errors.js';
+import { failInscribe, InscribeInputError } from './inscribe-errors.js';
 
 export type ActionInputRole = 'sat-source' | 'satpoint' | 'parent';
 
@@ -132,4 +132,22 @@ export async function checkActionInputs(scan: ContentScanPort, expected: Readonl
     }
   }));
   expected.forEach((e, i) => assertActionInput(e, judgeActionInput(e, answers[i])));
+}
+
+/** A refused coin as a snapshot carries it, so a page can gate on it and show why. */
+export interface ActionInputRefusal {
+  role: ActionInputRole;
+  outpoint: string;
+  code: 'action-input-carries-assets' | 'action-input-unchecked' | 'parent-not-found';
+  userMessage: string;
+  /** What else is on the coin, for `action-input-carries-assets`. */
+  assets: UtxoAssetDetail | null;
+}
+
+/** The refusal an error from `checkActionInputs` stands for, or null for any other error. */
+export function actionInputRefusalOf(err: InscribeInputError): ActionInputRefusal | null {
+  const { role, outpoint, assets } = err.details as { role?: ActionInputRole; outpoint?: string; assets?: UtxoAssetDetail };
+  if (role === undefined || outpoint === undefined) return null;
+  if (err.code !== 'action-input-carries-assets' && err.code !== 'action-input-unchecked' && err.code !== 'parent-not-found') return null;
+  return { role, outpoint, code: err.code, userMessage: err.userMessage, assets: assets ?? null };
 }
