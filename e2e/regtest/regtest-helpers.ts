@@ -1545,6 +1545,85 @@ export async function seedRareSatCoin(
   return { txid, vout: 0, value: output.value, sat, rarity, address: output.address };
 }
 
+/**
+ * Whether `sat` is a rare palindrome sat of the 1D, 2D or 3D form: its decimal
+ * number reads the same both ways and uses at most three distinct digits.
+ * Written here from the definition (docs/sat-palindrome-mapping.md, the Xverse
+ * sattributes it cites), not from the SDK's detector, so a spec's expectation
+ * does not come from the code it checks. Perfect palinception and paliblock
+ * are not covered: a seed only needs one form to be present.
+ */
+export function isFewDigitPalindrome(sat: number): boolean {
+  const digits = String(sat);
+  return digits === [...digits].reverse().join('') && new Set(digits).size <= 3;
+}
+
+/** A coin seeded by `seedPalindromeCoin`, with the first few-digit palindrome sat in it. */
+export interface SeededPalindromeCoin {
+  txid: string;
+  vout: number;
+  value: number;
+  sat: number;
+}
+
+/**
+ * Seeds `address` with one coin of `valueSats` that holds a rare palindrome sat
+ * and no block start, and returns the coin with the first such sat in it.
+ *
+ * A coinbase output carries its block's sats from the block's first one, so a
+ * transaction spending it gives vout 0 the first `SKIP` sats (the block start,
+ * an uncommon sat, goes there, back to the regtest wallet) and vout 1, the
+ * seeded coin, the next `valueSats`; change follows at vout 2. The earliest
+ * unspent coinbase is taken because its block's sat numbers are the shortest,
+ * where palindromes sit closest together. Which palindrome the coin holds is
+ * found by searching its ranges with `isFewDigitPalindrome`, and the seed
+ * throws when there is none rather than handing a spec a coin without one.
+ * Electrs and stock ord are waited on, so the coin is scannable when this
+ * returns.
+ */
+export async function seedPalindromeCoin(options: { address: string; valueSats: number }): Promise<SeededPalindromeCoin> {
+  const { address, valueSats } = options;
+  const SKIP = 50_000;
+  const unspent = JSON.parse(rpc(RPC_WALLET_ARG, 'listunspent', '100')) as Array<{ txid: string; vout: number; amount: number }>;
+  let coinbase: { txid: string; vout: number; height: number } | undefined;
+  for (const candidate of unspent) {
+    if (candidate.vout !== 0) continue; // a coinbase pays its subsidy to vout 0
+    const tx = JSON.parse(rpc('getrawtransaction', candidate.txid, '1')) as { vin: Array<{ coinbase?: string }>; blockhash?: string };
+    if (tx.vin[0]?.coinbase === undefined || !tx.blockhash) continue;
+    const height = (JSON.parse(rpc('getblockheader', tx.blockhash)) as { height: number }).height;
+    if (!coinbase || height < coinbase.height) coinbase = { txid: candidate.txid, vout: candidate.vout, height };
+  }
+  if (!coinbase) throw new Error('seedPalindromeCoin: no unspent mature coinbase output to seed from');
+
+  const back = rpc(RPC_WALLET_ARG, 'getnewaddress').trim();
+  const raw = rpc(
+    'createrawtransaction',
+    JSON.stringify([{ txid: coinbase.txid, vout: coinbase.vout }]),
+    JSON.stringify([{ [back]: SKIP / 1e8 }, { [address]: Number((valueSats / 1e8).toFixed(8)) }]),
+  );
+  // changePosition 2 keeps vout 0 and vout 1 first in line for the input's sats.
+  const funded = JSON.parse(rpc(RPC_WALLET_ARG, 'fundrawtransaction', raw, JSON.stringify({ changePosition: 2 }))) as { hex: string };
+  const signed = JSON.parse(rpc(RPC_WALLET_ARG, 'signrawtransactionwithwallet', funded.hex)) as { hex: string };
+  const txid = rpc('sendrawtransaction', signed.hex).trim();
+  const tip = mineBlocks(1);
+  await waitForElectrsSync(tip);
+  await waitForOrdStockSync(tip);
+
+  const output = await getStockOrdOutput(`${txid}:1`);
+  if (output.value !== valueSats) {
+    throw new Error(`seedPalindromeCoin: ${txid}:1 holds ${output.value} sats, not the ${valueSats} asked for`);
+  }
+  for (const [start, end] of output.sat_ranges) {
+    for (let sat = start; sat < end; sat++) {
+      if (isFewDigitPalindrome(sat)) return { txid, vout: 1, value: output.value, sat };
+    }
+  }
+  throw new Error(
+    `seedPalindromeCoin: ${txid}:1 (sats ${JSON.stringify(output.sat_ranges)}, from the coinbase of block ${coinbase.height}) ` +
+    'holds no palindrome of at most three distinct digits',
+  );
+}
+
 /** ord's own verdict on a sat: `GET /sat/<sat>`, which carries its rarity. */
 export async function getStockOrdSat(sat: number): Promise<{ rarity: string; number: number }> {
   const res = await fetch(`${ORD_STOCK_URL}/sat/${sat}`, {
