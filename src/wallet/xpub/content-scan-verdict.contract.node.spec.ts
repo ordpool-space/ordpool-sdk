@@ -43,8 +43,9 @@ function answer({ indexed, rarityChecked, found }: (typeof CASES)[number]) {
     // ord sends `runes: null` without a rune index: not indexed.
     runes: !indexed ? null : found === 'rune' ? { 'UNCOMMON•GOODS': { amount: 1, divisibility: 0, symbol: '⧉' } } : {},
     sat_ranges: ranges,
+    address: 'bcrt1p4sd4g25lc6a5nxf73xuu2dughw5xs79dcfzpqvafg2x2nc9ta5pqq987la',
   };
-  const cat21 = { value: 10_000, cats: found === 'cat' ? [CAT_KEY] : [], runes: null, sat_ranges: COMMON };
+  const cat21 = { value: 10_000, cats: found === 'cat' ? [CAT_KEY] : [], runes: null, sat_ranges: COMMON, address: 'bcrt1p4sd4g25lc6a5nxf73xuu2dughw5xs79dcfzpqvafg2x2nc9ta5pqq987la' };
   globalThis.fetch = jest.fn((input: string | URL | Request) => {
     const url = String(input);
     if (url.includes('/inscription/')) return Promise.resolve(new Response('not found', { status: 404 }));

@@ -146,8 +146,8 @@ describe('UtxoContentScanner catSat', () => {
     const ranges: Array<[number, number]> = [[5_000_000_000, 5_000_000_001]];
     for (let i = 0; i < 500; i++) ranges.push([5_000_000_001 + i * 2, 5_000_000_002 + i * 2]);
     const { scanner } = buildScanner(
-      { value: 546, inscriptions: [], runes: {}, sat_ranges: ranges },
-      { value: 546, cats: [], sat_ranges: [[5_000_000_000, 5_000_000_546]] },
+      { value: 546, inscriptions: [], runes: {}, sat_ranges: ranges, address: 'bcrt1p4sd4g25lc6a5nxf73xuu2dughw5xs79dcfzpqvafg2x2nc9ta5pqq987la' },
+      { value: 546, cats: [], sat_ranges: [[5_000_000_000, 5_000_000_546]], address: 'bcrt1p4sd4g25lc6a5nxf73xuu2dughw5xs79dcfzpqvafg2x2nc9ta5pqq987la' },
     );
 
     const state = await firstValueFrom(scanner.scan(OUTPOINT));
@@ -340,7 +340,7 @@ describe('UtxoContentScanner cat numbers', () => {
         return answer(r.status, r.body);
       }
       if (url.startsWith(cat21OrdApiUrl)) return answer(200, cat21OrdOutputWithCatFixture);
-      return answer(200, { value: 546, inscriptions: [], runes: {}, sat_ranges: cat21OrdOutputWithCatFixture.sat_ranges });
+      return answer(200, { value: 546, inscriptions: [], runes: {}, sat_ranges: cat21OrdOutputWithCatFixture.sat_ranges, address: cat21OrdOutputWithCatFixture.address });
     });
     globalThis.fetch = fetchMock as unknown as typeof fetch;
     return { scanner: new UtxoContentScanner(cfg), calls };

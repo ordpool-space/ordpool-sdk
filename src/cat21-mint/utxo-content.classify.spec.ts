@@ -2,6 +2,8 @@ import {
   classifyUtxoContent,
   detectRareSat,
   firstSat,
+  scanOutcome,
+  type UtxoContentClassification,
 } from './utxo-content.classify.js';
 import {
   Cat21OrdOutputResponse,
@@ -341,5 +343,25 @@ describe('firstSat — the cat sat (offset 0 of the first range)', () => {
   it('null when ord supplied no ranges', () => {
     expect(firstSat(undefined)).toBeNull();
     expect(firstSat([])).toBeNull();
+  });
+});
+
+describe('scanOutcome does not trust `clean` alone', () => {
+  const said = (over: Partial<UtxoContentClassification>): UtxoContentClassification => ({
+    clean: true, indexed: true, rarityChecked: true, networkChecked: true,
+    inscriptionIds: [], runes: null, catIds: [], catSat: null, rareSat: null, rareSats: [],
+    ...over,
+  });
+
+  it('clean with every check: clean', () => {
+    expect(scanOutcome(said({}), 'x:0')).toEqual({ kind: 'clean' });
+  });
+
+  it.each([
+    ['an index that has not caught up', { indexed: false }, 'ord has not indexed x:0 yet, so its content is unknown'],
+    ['no network check', { networkChecked: false }, 'the indexes gave no address for x:0, so its network cannot be checked and its content is unknown'],
+    ['no rare-sat check', { rarityChecked: false }, 'x:0 carries more sat ranges or rare sats than the rare-sat check covers, so its rarity is unknown'],
+  ] as const)('a classification that says clean but has %s is unknown', (_name, over, message) => {
+    expect(scanOutcome(said(over), 'x:0')).toEqual({ kind: 'unknown', message });
   });
 });

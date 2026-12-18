@@ -54,6 +54,14 @@ export interface UtxoContentClassification {
    * such an output is not `clean`.
    */
   rarityChecked: boolean;
+  /**
+   * Whether both answers named the output's address, so the network check
+   * (`assertAddressOnScanNetwork`) ran on each. An answer without an address
+   * (ord gives none for a non-standard script) cannot be checked against the
+   * scan's network, so such an output is not `clean`. Wallet coins always
+   * sit at an address.
+   */
+  networkChecked: boolean;
   inscriptionIds: string[];
   runes: { [runeName: string]: unknown } | null;
   /** The cats on the output, by id (mint txid). */
@@ -115,7 +123,9 @@ export function classifyUtxoContent(
 
   const rarityChecked = (ord.sat_ranges?.length ?? 0) <= RARE_SAT_MAX_RANGES && rareSats !== null;
 
-  const clean = indexed && rarityChecked
+  const networkChecked = typeof ord.address === 'string' && typeof cat21Ord.address === 'string';
+
+  const clean = indexed && rarityChecked && networkChecked
     && inscriptionIds.length === 0 && !runes && catIds.length === 0 && (rareSats ?? []).length === 0;
 
   // Source the cat's sat from cat21-ord (the cat indexer, authoritative and
@@ -126,7 +136,7 @@ export function classifyUtxoContent(
     ? (firstSat(cat21Ord.sat_ranges) ?? firstSat(ord.sat_ranges))
     : null;
 
-  return { clean, indexed, rarityChecked, inscriptionIds, runes, catIds, catSat, rareSat, rareSats: rareSats ?? [] };
+  return { clean, indexed, rarityChecked, networkChecked, inscriptionIds, runes, catIds, catSat, rareSat, rareSats: rareSats ?? [] };
 }
 
 /**
@@ -206,8 +216,8 @@ export function detectRareSat(
  * output: an index has not caught up with it, or the rare-sat check did not
  * run (`UtxoAssetDetail.incomplete`).
  */
-export function partialScan(c: Pick<UtxoContentClassification, 'indexed' | 'rarityChecked'>): boolean {
-  return !c.indexed || !c.rarityChecked;
+export function partialScan(c: Pick<UtxoContentClassification, 'indexed' | 'rarityChecked' | 'networkChecked'>): boolean {
+  return !c.indexed || !c.rarityChecked || !c.networkChecked;
 }
 
 /** What one classification means for a spend, the rule every content scan applies. */
@@ -230,14 +240,18 @@ export type ScanOutcome =
  *     the rest of the output was not checked.
  */
 export function scanOutcome(c: UtxoContentClassification, outpoint: string): ScanOutcome {
-  if (c.clean) return { kind: 'clean' };
+  // `clean` alone is not trusted: a classification built elsewhere could
+  // say clean for an output an index has not read. Every check must agree.
+  if (c.clean && !partialScan(c)) return { kind: 'clean' };
   const foundSomething = c.inscriptionIds.length > 0 || c.runes !== null || c.catIds.length > 0 || c.rareSat !== null;
   if (!foundSomething) {
     return {
       kind: 'unknown',
-      message: c.indexed
-        ? `${outpoint} carries more sat ranges or rare sats than the rare-sat check covers, so its rarity is unknown`
-        : `ord has not indexed ${outpoint} yet, so its content is unknown`,
+      message: !c.indexed
+        ? `ord has not indexed ${outpoint} yet, so its content is unknown`
+        : !c.networkChecked
+          ? `the indexes gave no address for ${outpoint}, so its network cannot be checked and its content is unknown`
+          : `${outpoint} carries more sat ranges or rare sats than the rare-sat check covers, so its rarity is unknown`,
     };
   }
   return { kind: 'assets', incomplete: partialScan(c) };

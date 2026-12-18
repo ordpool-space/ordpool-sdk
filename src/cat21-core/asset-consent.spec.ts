@@ -101,6 +101,17 @@ describe('assetConsentRequest: statements', () => {
     ]);
   });
 
+  it('an output that is neither the counterparty nor the fee is named as not yours, with its address', () => {
+    const r = assetConsentRequest({ ...BASE, items: [
+      { text: 'Cat #7', destination: { kind: 'other', vout: 2, script: RECIPIENT, address: 'bc1ptip' } },
+      { text: 'Cat #8', destination: { kind: 'other', vout: 3, script: RECIPIENT, address: null } },
+    ] });
+    expect(r.statements).toEqual([
+      'I know that Cat #7 goes to an address that is not yours (bc1ptip).',
+      'I know that Cat #8 goes to an output that is not yours (output 3).',
+    ]);
+  });
+
   it('needs a confirmation only when something leaves', () => {
     expect(needsConsent({ items: [], unchecked: null })).toBe(false);
     expect(needsConsent({ items: [], unchecked: { destinations: [] } })).toBe(false);

@@ -193,7 +193,7 @@ function destinationPhrase(d: AssetDestination): string {
     case 'recipient': return 'the recipient';
     case 'buyer': return 'the buyer';
     case 'fee': return 'the miner as fee, where it is lost';
-    case 'other': return d.address ?? `output ${d.vout}`;
+    case 'other': return d.address ? `an address that is not yours (${d.address})` : `an output that is not yours (output ${d.vout})`;
   }
 }
 

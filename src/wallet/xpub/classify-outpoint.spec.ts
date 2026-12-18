@@ -167,7 +167,7 @@ describe('classifyOutpoint cat numbers', () => {
 
 describe('assetDetailOfClassification', () => {
   const base = {
-    outpoint: 'aa:0', clean: false, indexed: true, rarityChecked: true,
+    outpoint: 'aa:0', clean: false, indexed: true, rarityChecked: true, networkChecked: true,
     inscriptionIds: ['abc123i0'], catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false,
   };
 

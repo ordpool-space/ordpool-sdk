@@ -38,12 +38,15 @@ const coin = (assets: UtxoAssetDetail, value = 100_000): AnnotatedFundingUtxo & 
 
 afterEach(() => { jest.restoreAllMocks(); });
 
+/** Real answers name the output's address; the network check reads it. */
+const REGTEST_ADDRESS = 'bcrt1p4sd4g25lc6a5nxf73xuu2dughw5xs79dcfzpqvafg2x2nc9ta5pqq987la';
+
 describe('the scanner marks a partial answer incomplete', () => {
   function scannerAnswering(ordBody: unknown) {
     globalThis.fetch = jest.fn((input: string | URL | Request) => {
       const body = String(input).startsWith('https://cat21ord.test')
-        ? { value: 10_000, cats: [], runes: null, sat_ranges: [[5_000_000_001, 5_000_010_001]] }
-        : ordBody;
+        ? { value: 10_000, cats: [], runes: null, sat_ranges: [[5_000_000_001, 5_000_010_001]], address: REGTEST_ADDRESS }
+        : { ...(ordBody as object), address: REGTEST_ADDRESS };
       return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) } as unknown as Response);
     }) as unknown as typeof fetch;
     return new UtxoContentScanner({ mempoolApiUrl: '', cat21ApiUrl: '', ordApiUrl: 'https://ord.test', cat21OrdApiUrl: 'https://cat21ord.test', contentScan: SCAN_WITHOUT_PALINDROMES });
@@ -68,11 +71,12 @@ describe('the scanner marks a partial answer incomplete', () => {
 
   it('classifyOutpoint\'s detail is incomplete when either half of the check is missing', () => {
     const base = {
-      outpoint: OUTPOINT, clean: false, inscriptionIds: [INSCRIPTION], runes: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [],
+      outpoint: OUTPOINT, clean: false, networkChecked: true, inscriptionIds: [INSCRIPTION], runes: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [],
     };
     expect(assetDetailOfClassification({ ...base, indexed: false, rarityChecked: true }).incomplete).toBe(true);
     expect(assetDetailOfClassification({ ...base, indexed: true, rarityChecked: false }).incomplete).toBe(true);
     expect(assetDetailOfClassification({ ...base, indexed: true, rarityChecked: true }).incomplete).toBe(false);
+    expect(assetDetailOfClassification({ ...base, indexed: true, rarityChecked: true, networkChecked: false }).incomplete).toBe(true);
   });
 });
 

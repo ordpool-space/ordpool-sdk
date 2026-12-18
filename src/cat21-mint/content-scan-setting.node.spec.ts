@@ -20,7 +20,7 @@ import { fundingNoticeView } from '../cat21-fee/funding-notice-view.js';
 import { coinCardView } from '../cat21-fee/coin-card.js';
 import { assertAddressOnScanNetwork, ContentScanSetting, rarePalindromesOn } from './content-scan-setting.js';
 import { Cat21Service } from './cat21.service.js';
-import { classifyUtxoContent } from './utxo-content.classify.js';
+import { classifyUtxoContent, scanOutcome } from './utxo-content.classify.js';
 import { cleanOutputFixture } from './utxo-content.fixtures.js';
 import { UtxoContentScanner } from './utxo-content-scanner.service.js';
 import { classifyOutpoint } from '../wallet/xpub/classify-outpoint.js';
@@ -186,14 +186,21 @@ describe('an output without an address (P2PK, bare multisig, non-standard script
   // ord sends no address for these (`api::Output.address` is an Option). The
   // classifier has nothing to read the network from, so it neither throws nor
   // pretends a check ran: it classifies under the configured setting, which
-  // is itself still validated.
+  // is itself still validated, and never calls the output clean.
   const { address: _a, ...ordNoAddress } = CLEAN.ord as typeof CLEAN.ord & { address?: string };
   const { address: _b, ...cat21NoAddress } = CLEAN.cat21Ord as typeof CLEAN.cat21Ord & { address?: string | null };
 
-  it('is classified under the setting: the 3D palindrome with on, clean with off', () => {
+  it('is classified under the setting (the 3D palindrome with on, none with off) and is never clean: its network cannot be checked', () => {
     const on = classifyUtxoContent(ordNoAddress, { ...cat21NoAddress, address: null }, { network: Network.Mainnet });
     expect(on.rareSats.map((r) => r.kind)).toEqual(['palindrome-3d']);
-    expect(classifyUtxoContent(ordNoAddress, cat21NoAddress, { network: Network.Regtest, rarePalindromes: 'off' }).clean).toBe(true);
+    const off = classifyUtxoContent(ordNoAddress, cat21NoAddress, { network: Network.Regtest, rarePalindromes: 'off' });
+    expect({ rareSats: off.rareSats, networkChecked: off.networkChecked, clean: off.clean }).toEqual({ rareSats: [], networkChecked: false, clean: false });
+    expect(scanOutcome(off, 'x:0')).toEqual({ kind: 'unknown', message: 'the indexes gave no address for x:0, so its network cannot be checked and its content is unknown' });
+  });
+
+  it('one answer with an address and one without is not clean either', () => {
+    const c = classifyUtxoContent(CLEAN.ord, cat21NoAddress, { network: Network.Regtest, rarePalindromes: 'off' });
+    expect({ networkChecked: c.networkChecked, clean: c.clean }).toEqual({ networkChecked: false, clean: false });
   });
 
   it('a setting the type forbids still throws', () => {
