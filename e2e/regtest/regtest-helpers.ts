@@ -1661,6 +1661,40 @@ export async function getStockOrdSat(sat: number): Promise<{ rarity: string; num
   return (await res.json()) as { rarity: string; number: number };
 }
 
+/**
+ * Where a sat is, from stock ord's `/sat/<n>`: its satpoint and the address
+ * holding it (null while the sat is unspent-from-coinbase-unknown or spent
+ * into no address), with ord's rarity and number. For a read-back of a cat
+ * or a rare sat by its sat number after a transaction moved it.
+ */
+export async function getStockOrdSatPlace(sat: number): Promise<{ satpoint: string | null; address: string | null; rarity: string; number: number }> {
+  const res = await fetch(`${ORD_STOCK_URL}/sat/${sat}`, { headers: { Accept: 'application/json' } });
+  if (!res.ok) throw new Error(`stock ord /sat/${sat} returned ${res.status}: ${await res.text()}`);
+  const body = (await res.json()) as { satpoint?: unknown; address?: unknown; rarity: string; number: number };
+  return {
+    satpoint: typeof body.satpoint === 'string' ? body.satpoint : null,
+    address: typeof body.address === 'string' ? body.address : null,
+    rarity: body.rarity,
+    number: body.number,
+  };
+}
+
+/**
+ * Wait until cat21-ord reports the cat `catKey` (its cat21-ord key) at
+ * `expectedSatpoint`, the counterpart of `waitForOrdStockSatpoint` for cats.
+ */
+export async function waitForCat21OrdSatpoint(catKey: string, expectedSatpoint: string): Promise<OrdInscription> {
+  const deadline = Date.now() + e2eTimeoutMs();
+  let last = '<never read>';
+  while (Date.now() < deadline) {
+    const cat = await getOrdInscription(catKey);
+    last = cat.satpoint ?? '';
+    if (cat.satpoint === expectedSatpoint) return cat;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  throw new Error(`waitForCat21OrdSatpoint: ${catKey} still at ${last}, expected ${expectedSatpoint}`);
+}
+
 export async function getStockOrdOutput(outpoint: string): Promise<StockOrdOutput> {
   const res = await fetch(`${ORD_STOCK_URL}/output/${outpoint}`, {
     headers: { Accept: 'application/json' },

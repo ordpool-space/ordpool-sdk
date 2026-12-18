@@ -713,6 +713,23 @@ export declare function getStockOrdSat(sat: number): Promise<{
     rarity: string;
     number: number;
 }>;
+/**
+ * Where a sat is, from stock ord's `/sat/<n>`: its satpoint and the address
+ * holding it (null while the sat is unspent-from-coinbase-unknown or spent
+ * into no address), with ord's rarity and number. For a read-back of a cat
+ * or a rare sat by its sat number after a transaction moved it.
+ */
+export declare function getStockOrdSatPlace(sat: number): Promise<{
+    satpoint: string | null;
+    address: string | null;
+    rarity: string;
+    number: number;
+}>;
+/**
+ * Wait until cat21-ord reports the cat `catKey` (its cat21-ord key) at
+ * `expectedSatpoint`, the counterpart of `waitForOrdStockSatpoint` for cats.
+ */
+export declare function waitForCat21OrdSatpoint(catKey: string, expectedSatpoint: string): Promise<OrdInscription>;
 export declare function getStockOrdOutput(outpoint: string): Promise<StockOrdOutput>;
 /** A fresh receive address of an ord-stock wallet (`ord wallet receive`). */
 export declare function ordStockWalletReceive(walletName: string): string;
