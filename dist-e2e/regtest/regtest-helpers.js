@@ -90,6 +90,8 @@ exports.seedRareSatCoin = seedRareSatCoin;
 exports.isFewDigitPalindrome = isFewDigitPalindrome;
 exports.seedPalindromeCoin = seedPalindromeCoin;
 exports.getStockOrdSat = getStockOrdSat;
+exports.getStockOrdSatPlace = getStockOrdSatPlace;
+exports.waitForCat21OrdSatpoint = waitForCat21OrdSatpoint;
 exports.getStockOrdOutput = getStockOrdOutput;
 exports.ordStockWalletReceive = ordStockWalletReceive;
 exports.ordStockWalletOutputs = ordStockWalletOutputs;
@@ -1287,6 +1289,40 @@ async function getStockOrdSat(sat) {
         throw new Error(`stock ord /sat/${sat} returned ${res.status}: ${await res.text()}`);
     }
     return (await res.json());
+}
+/**
+ * Where a sat is, from stock ord's `/sat/<n>`: its satpoint and the address
+ * holding it (null while the sat is unspent-from-coinbase-unknown or spent
+ * into no address), with ord's rarity and number. For a read-back of a cat
+ * or a rare sat by its sat number after a transaction moved it.
+ */
+async function getStockOrdSatPlace(sat) {
+    const res = await fetch(`${exports.ORD_STOCK_URL}/sat/${sat}`, { headers: { Accept: 'application/json' } });
+    if (!res.ok)
+        throw new Error(`stock ord /sat/${sat} returned ${res.status}: ${await res.text()}`);
+    const body = (await res.json());
+    return {
+        satpoint: typeof body.satpoint === 'string' ? body.satpoint : null,
+        address: typeof body.address === 'string' ? body.address : null,
+        rarity: body.rarity,
+        number: body.number,
+    };
+}
+/**
+ * Wait until cat21-ord reports the cat `catKey` (its cat21-ord key) at
+ * `expectedSatpoint`, the counterpart of `waitForOrdStockSatpoint` for cats.
+ */
+async function waitForCat21OrdSatpoint(catKey, expectedSatpoint) {
+    const deadline = Date.now() + (0, e2e_timeout_1.e2eTimeoutMs)();
+    let last = '<never read>';
+    while (Date.now() < deadline) {
+        const cat = await getOrdInscription(catKey);
+        last = cat.satpoint ?? '';
+        if (cat.satpoint === expectedSatpoint)
+            return cat;
+        await new Promise((r) => setTimeout(r, 300));
+    }
+    throw new Error(`waitForCat21OrdSatpoint: ${catKey} still at ${last}, expected ${expectedSatpoint}`);
 }
 async function getStockOrdOutput(outpoint) {
     const res = await fetch(`${exports.ORD_STOCK_URL}/output/${outpoint}`, {

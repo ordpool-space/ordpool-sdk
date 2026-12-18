@@ -24,6 +24,8 @@ import {
   getOrdInscription,
   getStockOrdInscription,
   getStockOrdOutputInscriptions,
+  getStockOrdSatPlace,
+  waitForCat21OrdSatpoint,
   seedCatCoin,
   seedDirtyCoin,
   seedInscribedCoin,
@@ -60,6 +62,9 @@ describe('seed helpers report where each asset sits, as the indexes do', () => {
     const c = await seedListedCat({ ordinalsAddress: freshAddress(), valueSats: 9_000 });
     expect({ satpoint: c.satpoint, sat: c.sat }).toEqual(await catPlace(c.inscriptionId));
     expect(c.satpoint).toBe(`${c.txid}:0:0`);
+    // The read-back helpers agree: the cat's sat by number in stock ord, and the wait on cat21-ord.
+    expect(await getStockOrdSatPlace(c.sat)).toMatchObject({ satpoint: c.satpoint, address: c.sellerOrdinalsAddress });
+    expect((await waitForCat21OrdSatpoint(c.inscriptionId, c.satpoint)).satpoint).toBe(c.satpoint);
   }, 600_000);
 
   it.each(['inscription', 'cat', 'rareSat'] as const)('seedDirtyCoin %s: satpoint and sat on the first sat', async (asset) => {
