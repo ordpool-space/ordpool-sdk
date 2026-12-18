@@ -17,8 +17,8 @@
  *   - `parent`: the parent inscription must be on it. Anything else on it may
  *     stay: the reveal returns parent `i` at output `i` with exactly its value
  *     to the script it was found at (`assertParentsReturnHome`), so every sat
- *     of the coin goes back unchanged. What else is there is named before the
- *     click (`parentCoinView`). A scan that cannot show the parent refuses.
+ *     of the coin goes back unchanged, which needs no notice. A scan that
+ *     cannot show the parent refuses.
  *   - `padding`: nothing at all. Its sats go to the padding output (or the
  *     payment address), so a padding coin must be clean; its `offset` is -1,
  *     a position no sat has, so every asset on it counts.
@@ -36,7 +36,7 @@ import {
   UtxoAssetDetail,
   UtxoClassification,
 } from '../cat21-core/ports.js';
-import { coinAssetLines, type CoinCardContentLine, INCOMPLETE_LINE } from '../cat21-fee/coin-card.js';
+import { coinAssetLines } from '../cat21-fee/coin-card.js';
 import { failInscribe, InscribeInputError } from './inscribe-errors.js';
 
 export type ActionInputRole = 'sat-source' | 'satpoint' | 'parent' | 'padding';
@@ -53,7 +53,7 @@ export interface ActionInputExpectation {
 }
 
 export type ActionInputVerdict =
-  | { ok: true; returning?: UtxoAssetDetail | null }
+  | { ok: true }
   | { ok: false; reason: 'unknown-content' | 'unnamed-assets' | 'parent-missing' }
   | { ok: false; reason: 'carries-assets'; others: UtxoAssetDetail };
 
@@ -74,10 +74,7 @@ export function judgeActionInput(expected: ActionInputExpectation, answer: UtxoC
   }
   if (expected.role === 'parent') {
     // The parent coin returns home whole, so only the parent itself matters.
-    if (detail?.inscriptionIds.includes(expected.parentInscriptionId ?? '')) {
-      const returning: UtxoAssetDetail = { ...detail, inscriptionIds: detail.inscriptionIds.filter((id) => id !== expected.parentInscriptionId) };
-      return { ok: true, returning: namesAssets({ ...returning, incomplete: false }) || returning.incomplete ? returning : null };
-    }
+    if (detail?.inscriptionIds.includes(expected.parentInscriptionId ?? '')) return { ok: true };
     if (detail?.incomplete) return { ok: false, reason: 'unknown-content' };
     if (!detail || !namesAssets(detail)) return { ok: false, reason: 'unnamed-assets' };
     return { ok: false, reason: 'parent-missing' };
@@ -136,15 +133,8 @@ export function assertActionInput(expected: ActionInputExpectation, verdict: Act
   }
 }
 
-/**
- * Scan every coin the action spends for its own sake and refuse the first
- * that may not be spent. Returns each coin's verdict, in order: a parent's
- * carries what else on its coin returns home with it.
- */
-export async function checkActionInputs(
-  scan: ContentScanPort,
-  expected: ReadonlyArray<ActionInputExpectation>,
-): Promise<Array<ActionInputVerdict & { ok: true }>> {
+/** Scan every coin the action spends for its own sake and refuse the first that may not be spent. */
+export async function checkActionInputs(scan: ContentScanPort, expected: ReadonlyArray<ActionInputExpectation>): Promise<void> {
   const answers = await Promise.all(expected.map(async (e) => {
     try {
       return await scan.classify(`${e.txid}:${e.vout}`);
@@ -152,28 +142,7 @@ export async function checkActionInputs(
       return 'failed' as const;
     }
   }));
-  return expected.map((e, i) => {
-    const verdict = judgeActionInput(e, answers[i]);
-    assertActionInput(e, verdict);
-    return verdict as ActionInputVerdict & { ok: true };
-  });
-}
-
-/** The words for what else sits on a parent's coin, which goes back with it. */
-export interface ParentCoinView {
-  /** One line per named asset, as on the coin card; plus the unchecked-rest line for a partial scan. */
-  lines: CoinCardContentLine[];
-  sentence: 'These stay on the parent\'s coin and go back to the same address unchanged.';
-}
-
-/** The view for `returning` (a parent verdict's), or null when nothing else is on the coin. */
-export function parentCoinView(returning: UtxoAssetDetail | null | undefined): ParentCoinView | null {
-  if (!returning) return null;
-  const lines = coinAssetLines(returning);
-  return {
-    lines: returning.incomplete ? [...lines, INCOMPLETE_LINE] : lines,
-    sentence: 'These stay on the parent\'s coin and go back to the same address unchanged.',
-  };
+  expected.forEach((e, i) => assertActionInput(e, judgeActionInput(e, answers[i])));
 }
 
 /** A refused coin as a snapshot carries it, so a page can gate on it and show why. */

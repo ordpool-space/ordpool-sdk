@@ -89,7 +89,7 @@ import { batchParentFromInscriptionId } from './parent-resolve.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { PreviewSnapshotFields, refuseStalePreview, sameInput } from '../cat21-core/orchestrator-support.js';
-import { ActionInputExpectation, ActionInputRefusal, actionInputRefusalOf, ActionInputVerdict, checkActionInputs, ParentCoinView, parentCoinView } from './action-input-check.js';
+import { ActionInputExpectation, ActionInputRefusal, actionInputRefusalOf, checkActionInputs } from './action-input-check.js';
 
 /**
  * What is being inscribed: a file, or a delegate that points at another
@@ -382,13 +382,6 @@ export interface InscribeSnapshot extends PreviewSnapshotFields {
    */
   actionInputRefusal: ActionInputRefusal | null;
   /**
-   * What else sits on each parent's coin, for the page to name before the
-   * click: it goes back to the same address unchanged with the parent
-   * (`parentCoinView`). Only parents with something else on their coin; empty
-   * otherwise and outside a batch with parents.
-   */
-  parentCoinContents: Array<{ parentId: string; outpoint: string; view: ParentCoinView }>;
-  /**
    * Why `resolvedFundingUtxo` is not plain bitcoin, from `pickedFundingStatus`:
    * `named-assets`, `unnamed-assets` or `unknown-content`. Null when it is
    * clean or no coin resolves. The notice's title reads this.
@@ -570,17 +563,6 @@ function batchActionInputs(ready: InscribeBatchContent): ActionInputExpectation[
   ];
 }
 
-/** The parents whose coin carries more than the parent, with the view that names it. */
-function parentCoinContentsOf(
-  ready: InscribeBatchContent,
-  verdicts: ReadonlyArray<ActionInputVerdict & { ok: true }>,
-): InscribeSnapshot['parentCoinContents'] {
-  return (ready.parents ?? []).flatMap((parent, i) => {
-    const view = parentCoinView(verdicts[i]?.returning);
-    return view ? [{ parentId: parent.id, outpoint: `${parent.utxo.txid}:${parent.utxo.vout}`, view }] : [];
-  });
-}
-
 /** The batch builder's args for a wallet + fee rate. */
 function batchArgs(
   batch: InscribeBatchContent,
@@ -666,7 +648,7 @@ export class InscribeMintOrchestrator {
     resolvedFundingUtxo: null,
     resolvedAbsorbedSubDustSats: null,
     previewUpToDate: false,
-    resolvedFundingStatus: 'scanning', resolvedFundingCause: null, actionInputRefusal: null, parentCoinContents: [],
+    resolvedFundingStatus: 'scanning', resolvedFundingCause: null, actionInputRefusal: null,
     droppedSelection: null,
     errorMessage: null,
     userMessage: null,
@@ -753,7 +735,7 @@ export class InscribeMintOrchestrator {
       this.utxosRead = false;
       this.patch({
         state: 'idle', simulations: [], fundingRecommendation: EMPTY_RECOMMENDATION,
-        resolvedFundingUtxo: null, resolvedFundingStatus: 'scanning', resolvedFundingCause: null, actionInputRefusal: null, parentCoinContents: [], revealWeight: null,
+        resolvedFundingUtxo: null, resolvedFundingStatus: 'scanning', resolvedFundingCause: null, actionInputRefusal: null, revealWeight: null,
       });
       // Back to the pre-connect price for the content still held.
       await this.recompute();
@@ -1042,7 +1024,7 @@ export class InscribeMintOrchestrator {
       simulations: [],
       fundingRecommendation: EMPTY_RECOMMENDATION,
       resolvedFundingUtxo: null,
-      resolvedFundingStatus: 'scanning', resolvedFundingCause: null, actionInputRefusal: null, parentCoinContents: [],
+      resolvedFundingStatus: 'scanning', resolvedFundingCause: null, actionInputRefusal: null,
       droppedSelection: null,
       errorMessage: null,
       userMessage: null,
@@ -1130,7 +1112,7 @@ export class InscribeMintOrchestrator {
         simulations: [],
         fundingRecommendation: measuredEmpty ? INSUFFICIENT_RECOMMENDATION : EMPTY_RECOMMENDATION,
         resolvedFundingUtxo: null,
-        resolvedFundingStatus: measuredEmpty ? 'insufficient' : 'scanning', resolvedFundingCause: null, actionInputRefusal: null, parentCoinContents: [],
+        resolvedFundingStatus: measuredEmpty ? 'insufficient' : 'scanning', resolvedFundingCause: null, actionInputRefusal: null,
         droppedSelection: null,
         revealWeight: null,
         ...this.settle(seq),
@@ -1252,7 +1234,7 @@ export class InscribeMintOrchestrator {
       : unpickedFundingStatus(fundingRecommendation.status);
     const resolvedFundingCause = picked ? picked.pickCause : null;
     this.fundingTarget = target;
-    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo, resolvedFundingStatus, resolvedFundingCause, actionInputRefusal: null, parentCoinContents: [], droppedSelection, revealWeight, ...this.settle(seq) });
+    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo, resolvedFundingStatus, resolvedFundingCause, actionInputRefusal: null, droppedSelection, revealWeight, ...this.settle(seq) });
   }
 
   /** The same grid and funding pick as a single inscription, for a batch. */
@@ -1281,12 +1263,11 @@ export class InscribeMintOrchestrator {
       });
 
     let probe: SimulateInscribeFeesResult;
-    let parentCoinContents: InscribeSnapshot['parentCoinContents'] = [];
     try {
       await this.ensureBatchBrotli(batch);
       ready = await this.resolveBatchCompression(batch, seq);
       ready = await this.resolveBatchParents(ready, wallet, seq);
-      parentCoinContents = parentCoinContentsOf(ready, await checkActionInputs(this.deps.scan, batchActionInputs(ready)));
+      await checkActionInputs(this.deps.scan, batchActionInputs(ready));
       // Measured with noLimit so the weight is known even when it is over the
       // limit: the page shows it against the limit either way.
       probe = simulateFor({ txid: '0'.repeat(64), vout: 0, value: 100_000_000, status: { confirmed: true } }, true);
@@ -1357,7 +1338,7 @@ export class InscribeMintOrchestrator {
       : unpickedFundingStatus(fundingRecommendation.status);
     const resolvedFundingCause = picked ? picked.pickCause : null;
     this.fundingTarget = target;
-    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo, resolvedFundingStatus, resolvedFundingCause, actionInputRefusal: null, parentCoinContents, droppedSelection, revealWeight, ...this.settle(seq) });
+    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo, resolvedFundingStatus, resolvedFundingCause, actionInputRefusal: null, droppedSelection, revealWeight, ...this.settle(seq) });
   }
 
   /**
@@ -1428,7 +1409,7 @@ export class InscribeMintOrchestrator {
   ): Promise<void> {
     const idle = {
       simulations: [], fundingRecommendation: EMPTY_RECOMMENDATION, resolvedFundingUtxo: null,
-      resolvedFundingStatus: 'scanning' as const, resolvedFundingCause: null, actionInputRefusal: null, parentCoinContents: [], droppedSelection: null,
+      resolvedFundingStatus: 'scanning' as const, resolvedFundingCause: null, actionInputRefusal: null, droppedSelection: null,
     };
     const pre = preConnectWallet(this.deps.network);
     const wallet: InscribeWalletContext = {
@@ -1724,7 +1705,6 @@ export class InscribeMintOrchestrator {
       resolvedFundingStatus: null,
       resolvedFundingCause: null,
       actionInputRefusal: fromInput ? actionInputRefusalOf(err) : null,
-      parentCoinContents: [],
       droppedSelection: null,
       revealWeight,
       ...this.settle(seq),

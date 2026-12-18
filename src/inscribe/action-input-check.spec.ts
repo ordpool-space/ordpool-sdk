@@ -13,7 +13,7 @@ import { describe, expect, it } from '@jest/globals';
 
 import { UtxoAssetDetail, UtxoClassification } from '../cat21-core/ports.js';
 import { parseCatId } from '../cat21-core/cat-id.js';
-import { ActionInputExpectation, checkActionInputs, judgeActionInput, parentCoinView } from './action-input-check.js';
+import { ActionInputExpectation, checkActionInputs, judgeActionInput } from './action-input-check.js';
 import { InscribeInputError } from './inscribe-errors.js';
 
 const PARENT = `${'ab'.repeat(32)}i0`;
@@ -71,19 +71,6 @@ describe('judgeActionInput: parent', () => {
     const v = judgeActionInput(parent, answer);
     expect(v.ok ? 'ok' : v.reason).toBe(expected);
   });
-
-  it('what else is on the parent coin comes back as returning, named for the page', () => {
-    const v = judgeActionInput(parent, has({ inscriptionIds: [PARENT, OTHER], rareSats: [rare(8)] }));
-    expect(v.ok && v.returning && { inscriptionIds: v.returning.inscriptionIds, rareSats: v.returning.rareSats })
-      .toEqual({ inscriptionIds: [OTHER], rareSats: [rare(8)] });
-    const view = parentCoinView(v.ok ? v.returning : null);
-    expect(view).toEqual({
-      lines: [expect.objectContaining({ text: 'Inscription cdcdcdcd…cdcdcdi0' }), expect.objectContaining({ text: 'Uncommon sat from block\u00a01' })],
-      sentence: 'These stay on the parent\'s coin and go back to the same address unchanged.',
-    });
-    expect(judgeActionInput(parent, has({ inscriptionIds: [PARENT] }))).toEqual({ ok: true, returning: null });
-    expect(parentCoinView(null)).toBeNull();
-  });
 });
 
 describe('judgeActionInput: padding', () => {
@@ -127,7 +114,7 @@ describe('checkActionInputs', () => {
     await expect(checkActionInputs(scanAnswering({}), [parent])).rejects.toMatchObject({ code: 'parent-not-found' });
   });
 
-  it('clean coins pass, each with its verdict', async () => {
-    await expect(checkActionInputs(scanAnswering({}), [satSource])).resolves.toEqual([{ ok: true }]);
+  it('clean coins pass', async () => {
+    await expect(checkActionInputs(scanAnswering({}), [satSource])).resolves.toBeUndefined();
   });
 });
