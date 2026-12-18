@@ -79,6 +79,12 @@ jobs:
         working-directory: ordpool-sdk
         run: npm run build
 
+      # A spec that does not compile fails here, in seconds, instead of after
+      # the stack has started and the lane has run for twenty minutes.
+      - name: Typecheck the regtest and chain specs
+        working-directory: ordpool-sdk
+        run: npm run check:e2e-specs
+
       # The stack's slot (e2e/stack-slots.ts): its host ports, E2E_PREFIX and
       # container names, exported to every later step. A runner holds one
       # stack, so this is slot 0, the ports and names below. Held by the

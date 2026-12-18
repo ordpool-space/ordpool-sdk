@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noEmit": true, "rootDir": "." },
+  "include": ["e2e/regtest/*.spec.ts", "e2e/chain/*.spec.ts", "e2e/globals.d.ts"]
+}

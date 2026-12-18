@@ -116,7 +116,7 @@
     "build:e2e": "tsc -p tsconfig.e2e.json",
     "prepare": "npm run build:main",
     "start": "npm run test",
-    "test": "npm run check:playwright-slots && npm run check:test-kinds:selftest && npm run check:harness-types && npm run check:dist-e2e && npm run test:node && npm run test:browser",
+    "test": "npm run check:playwright-slots && npm run check:test-kinds:selftest && npm run check:harness-types && npm run check:e2e-specs && npm run check:dist-e2e && npm run test:node && npm run test:browser",
     "check:playwright-slots": "node scripts/check-playwright-arg-slots.mjs",
     "check:test-kinds": "node scripts/check-test-kinds.mjs --report .",
     "check:test-kinds:selftest": "node scripts/check-test-kinds-selftest.mjs",
@@ -136,6 +136,7 @@
     "check:net-log": "node scripts/check-net-log.mjs",
     "e2e:slots": "node scripts/e2e-slots.mjs",
     "check:harness-types": "tsc -p e2e/playwright/tsconfig.harness.json",
+    "check:e2e-specs": "tsc -p tsconfig.e2e-specs.json",
     "check:dist-e2e": "npm run build:e2e && node -e \"require('./dist-e2e/index.js')\" && git diff --exit-code dist-e2e/",
     "dupes": "jscpd"
   },
