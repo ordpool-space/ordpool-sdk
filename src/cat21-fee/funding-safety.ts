@@ -250,10 +250,19 @@ export function recommendFunding<T extends AnnotatedFundingUtxo>(
   //    biasing toward the bigger coin could burn the more valuable asset.
   //    Consequence a surface must RENDER rather than hide: the recommended row
   //    can carry an over-pay flag at the same time as the recommendation.
+  //
+  //    Within the named tier a coin carrying an inscription or a cat is the
+  //    last choice: an inscribe or a mint puts its new inscription or cat onto
+  //    the funding coin's first sat, which would make it a reinscription, and
+  //    those assets are the ones a person least wants to spend. The scan does
+  //    not say where on the coin they sit, so any inscription or cat counts.
   const namedAssets = covering.filter((c) => isNamedAssetCoin(c));
   const unnamedAssets = covering.filter((c) => c.bucket === 'assets' && !isNamedAssetCoin(c));
+  const namedWithoutInscriptionOrCat = namedAssets.filter((c) => (c.assets?.inscriptionIds.length ?? 0) + (c.assets?.catIds.length ?? 0) === 0);
   const pool =
-    namedAssets.length > 0 ? namedAssets : unnamedAssets.length > 0 ? unnamedAssets : covering;
+    namedWithoutInscriptionOrCat.length > 0 ? namedWithoutInscriptionOrCat
+      : namedAssets.length > 0 ? namedAssets
+        : unnamedAssets.length > 0 ? unnamedAssets : covering;
   const pick = selectCardinalUtxo(pool, targetSpendSats, false);
   if (!pick) throw new Error('recommendFunding: no covering coin selected from a non-empty covering pool');
   const recommended = annotatedFor(pick);

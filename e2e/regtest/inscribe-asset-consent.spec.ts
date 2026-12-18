@@ -75,7 +75,7 @@ describe('a reinscription on regtest is refused until confirmed, and confirmed i
       network: Network.Regtest,
     });
     const flow = inscribeFlowOf(built, Network.Regtest);
-    const ctx = inscribeConsentContext({ network: Network.Regtest, paymentAddress: f.fundingAddr, spentCoinScripts: [owner.script], tipAddress: null });
+    const ctx = inscribeConsentContext({ action: 'inscribe', network: Network.Regtest, paymentAddress: f.fundingAddr, spentCoinScripts: [owner.script], tipAddress: null });
 
     let refused: unknown;
     try {

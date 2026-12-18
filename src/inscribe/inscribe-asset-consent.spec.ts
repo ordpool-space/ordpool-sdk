@@ -68,7 +68,7 @@ const refusal = () => new InscribeInputError('action-input-carries-assets', 'sat
 const leaving = (over: Partial<InscribeLeaving> = {}): InscribeLeaving => ({
   role: 'sat-source', outpoint: OUTPOINT, refusal: refusal(), placed: [], rareSats: [], runes: [], unchecked: false, ...over,
 });
-const ctx = (tipAddress: string | null = null) => inscribeConsentContext({ network: NETWORK, paymentAddress, spentCoinScripts: [owner.script], tipAddress });
+const ctx = (tipAddress: string | null = null) => inscribeConsentContext({ action: 'inscribe', network: NETWORK, paymentAddress, spentCoinScripts: [owner.script], tipAddress });
 const placedAt = (offset: number, text = 'Cat #7') => ({ text, offset: BigInt(offset), onChosenSat: false });
 
 describe('an asset on the sat-source coin, followed through commit and reveal', () => {

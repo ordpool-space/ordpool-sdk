@@ -144,7 +144,7 @@ describe('funding safety end to end: an asset-bearing coin is never auto-spent',
           recipientAddress: ordinalsAddress,
           feeRatePerVbyte: 2,
         },
-        { utxos, scan, sign, broadcast },
+        { utxos, scan, catUtxoContent: scanner, sign, broadcast },
         { assetSpend: 'after-notice' },
       );
       expect(out.txid).toMatch(/^[0-9a-f]{64}$/);

@@ -15,6 +15,7 @@ import { outpointKey } from '../cat21-fee/candidate-fees.js';
 import { changeDustFloor } from '../cat21-script/address-format.js';
 import { preConnectWallet } from '../cat21-fee/pre-connect-funding.js';
 import { estimateMintBeforeConnect } from './mint-pre-connect-estimate.js';
+import { unreadCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 
 // Node unit test — no browser. Real keys so simulateMintTransaction
 // actually builds a PSBT. Pins the framework-agnostic orchestration: the state
@@ -42,6 +43,7 @@ const coin = (id: string, value: number): TxnOutput => ({
 });
 
 const deps = (over: Partial<MintOrchestratorDeps> = {}): MintOrchestratorDeps => ({
+  catUtxoContent: unreadCatUtxoPort,
   getUtxos: async () => [coin('c', 100_000)],
   scan: { classify: async () => 'clean' },
   broadcast: async () => 'broadcast-txid',

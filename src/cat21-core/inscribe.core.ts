@@ -17,7 +17,7 @@ import { changeDustFloor } from '../cat21-script/address-format.js';
 import { ContentScanPort, CoreFundingUtxo, UtxosPort } from './ports.js';
 import type { InscribeBroadcastTransport } from '../inscribe/inscribe-package-broadcast.js';
 import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, selectFunding, unpickedFundingStatus, withoutActionInputs } from './select-funding.js';
-import { assertInscribeConsented, inscribeConsentContext, inscribeFlowOf, readActionInputs, type InscribeLeaving } from '../inscribe/inscribe-asset-consent.js';
+import { assertInscribeConsented, inscribeConsentContext, inscribeFlowOf, readActionInputs, readFundingReinscription, type InscribeLeaving } from '../inscribe/inscribe-asset-consent.js';
 import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
 import type { CatUtxoContentPort } from './cat-utxo-content.js';
 
@@ -289,13 +289,25 @@ function inscribeCandidateFees(
 type InscribePlanPorts = { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort };
 
 /**
- * The plan, with what leaves with the action inputs checked against the
- * confirmations on the transactions the pick builds. A coin with something
- * leaving and no funding coin to build with stays refused: there is no
- * destination to confirm yet.
+ * The funding plan plus everything that leaves with a spent coin: what sits
+ * on the action inputs and, without a sat source, what already sits on the
+ * funding coin's sat the inscription goes onto (its first, or the one at
+ * satOffset), which makes it a reinscription.
  */
 async function planInscribe(params: InscribeCoreParams, ports: InscribePlanPorts): Promise<InscribePlan> {
-  const plan = await planInscribeFunding(params, ports);
+  const funded = await planInscribeFunding(params, ports);
+  const fundingLeaving = funded.pick && !params.satSource
+    ? await readFundingReinscription(funded.pick, params.satOffset ?? 0, 'inscribe', ports.catUtxoContent)
+    : null;
+  return fundingLeaving ? { ...funded, leavings: [...funded.leavings, fundingLeaving] } : funded;
+}
+
+/**
+ * The plan with its leavings checked against the confirmations on the
+ * transactions the pick builds. A coin with something leaving and no funding
+ * coin to build with stays refused: there is no destination to confirm yet.
+ */
+function consentedInscribe(params: InscribeCoreParams, plan: InscribePlan): InscribePlan {
   if (plan.leavings.length === 0) return plan;
   if (!plan.pick) throw plan.leavings[0].refusal;
   const { selectedFundingUtxo: _ignored, assetConsents, ...inscribeArgs } = params;
@@ -304,6 +316,7 @@ async function planInscribe(params: InscribeCoreParams, ports: InscribePlanPorts
     plan.leavings,
     inscribeFlowOf(built, params.network),
     inscribeConsentContext({
+      action: 'inscribe',
       network: params.network,
       paymentAddress: params.paymentAddress,
       spentCoinScripts: params.satSource ? [params.satSource.scriptPubKey] : [],
@@ -387,7 +400,7 @@ export async function simulateInscribe(
   params: InscribeCoreParams,
   ports: InscribePlanPorts,
 ): Promise<InscribeSimulation> {
-  const plan = await planInscribe(params, ports);
+  const plan = consentedInscribe(params, await planInscribe(params, ports));
   return {
     assetConsentRequests: plan.assetConsentRequests,
     status: plan.status,
@@ -441,6 +454,8 @@ export async function executeInscribe(
     );
   }
   assertAssetSpendPermitted(options, plan.pick, plan.recommendation);
+  // Which coin may be spent is settled above; what leaves with it is checked
+  // against the confirmations by the engine, before anything is signed.
   const { selectedFundingUtxo: _ignored, assetConsents, ...inscribeArgs } = params;
   const prompt = ports.promptForSignedPsbt;
   return firstValueFrom(

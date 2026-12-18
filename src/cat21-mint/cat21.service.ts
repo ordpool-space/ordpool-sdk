@@ -5,6 +5,7 @@ import {
   catchError,
   concatMap,
   forkJoin,
+  from,
   interval,
   map,
   mergeMap,
@@ -43,6 +44,10 @@ import {
   selectMatchingPendingMints,
 } from './pending-mints.helper.js';
 import { assertScanNetwork } from './content-scan-setting.js';
+import { UtxoContentScanner } from './utxo-content-scanner.service.js';
+import { consentedMint } from '../cat21-core/mint.core.js';
+import type { AssetConsent } from '../cat21-core/asset-consent.js';
+import type { CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 
 /**
  * How often `pendingMints$` polls electrs for each subscribed address
@@ -83,9 +88,18 @@ export class Cat21Service {
 
   private txHexCache: { [transactionId: string]: string } = {}; // Cache object
 
-  constructor(config: Cat21SdkConfig, network: Network) {
+  /** Reads where cats and inscriptions sit on the funding coin of a mint (`createCat21Transaction`). */
+  private readonly catUtxoContent: CatUtxoContentPort;
+
+  /**
+   * `ports.catUtxoContent` reads where cats and inscriptions sit on a mint's
+   * funding coin; omitted, the SDK's own scanner reads both indexes of
+   * `config` fresh on every mint.
+   */
+  constructor(config: Cat21SdkConfig, network: Network, ports: { catUtxoContent?: CatUtxoContentPort } = {}) {
     assertScanNetwork(config.contentScan, network, 'Cat21Service');
     this.network = network;
+    this.catUtxoContent = ports.catUtxoContent ?? new UtxoContentScanner(config);
     this.mempoolApiUrl = config.mempoolApiUrl;
     // Assigned here (not as a field initializer) so `mempoolApiUrl` is set
     // first — field initializers would run before the constructor sets it.
@@ -244,6 +258,12 @@ export class Cat21Service {
     // export/paste callback; injected browser-wallet signers ignore it.
     // Required for a `xpub` wallet — psbtExportSigner throws without it.
     promptForSignedPsbt?: (unsigned: { base64: string; hex: string }) => Observable<string>,
+
+    // Confirmations that the new cat goes onto a sat of the funding coin that
+    // already carries a cat or an inscription (`consentRequestsOf` on the
+    // refusal). Omitted means none: such a funding coin is refused before
+    // anything is signed.
+    assetConsents?: ReadonlyArray<AssetConsent>,
   ): Observable<{ txId: string }> {
 
     // create the real transaction
@@ -262,8 +282,16 @@ export class Cat21Service {
     // PSBT as Uint8Array
     const psbtBytes = tx.toPSBT(0);
 
+    // What sits on the funding coin's first sat, the one the new cat goes
+    // onto, is read and must be confirmed before the wallet is asked.
+    const checked = from(consentedMint(
+      { network: this.network, paymentAddress, assetConsents },
+      paymentOutput,
+      psbtBytes,
+      this.catUtxoContent,
+    ));
     const signer = findSignerOrThrow(walletType);
-    const result = signer.signSingleFundingInput({
+    const result = checked.pipe(switchMap(() => signer.signSingleFundingInput({
       psbtBytes,
       paymentAddress,
       // Enables the wallet-side-address shim so Unisat/Wizz/OKX see
@@ -275,7 +303,7 @@ export class Cat21Service {
       network: this.network,
       broadcast: (txHex: string) => this.postTransaction(txHex),
       promptForSignedPsbt,
-    });
+    })));
 
     return result;
   }

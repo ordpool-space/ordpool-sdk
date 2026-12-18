@@ -31,6 +31,7 @@ import type { InscribeSatSource } from './inscription-commit.helper.js';
 import type { ChildRevealParent } from './inscription-child-reveal.helper.js';
 import {
   createBatchChildInscribeTransactions,
+  createBatchInscribeTransactions,
   simulateBatchInscribeFees,
   type BatchInscribeMode,
   type BatchParent,
@@ -93,7 +94,7 @@ import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { PreviewSnapshotFields, refuseStalePreview, sameInput } from '../cat21-core/orchestrator-support.js';
 import { ActionInputExpectation, ActionInputRefusal, actionInputRefusalOf } from './action-input-check.js';
-import { assertInscribeConsented, consentRequestsOf, inscribeConsentContext, inscribeFlowOf, readActionInputs, type InscribeLeaving } from './inscribe-asset-consent.js';
+import { assertInscribeConsented, consentRequestsOf, inscribeConsentContext, inscribeFlowOf, readActionInputs, readFundingReinscription, type InscribeLeaving } from './inscribe-asset-consent.js';
 import type { AssetConsent, AssetConsentRequest } from '../cat21-core/asset-consent.js';
 import type { CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 
@@ -939,7 +940,7 @@ export class InscribeMintOrchestrator {
       const result = await firstValueFrom(
         inscribeAndBroadcast({
           ...this.singleArgs(ready, wallet, feeRate, selected),
-          actionInputs: { leavings, assetConsents: this.assetConsents },
+          actionInputs: { leavings: await this.withFundingSingle(leavings, ready, selected), assetConsents: this.assetConsents },
           transport: this.deps.transport,
           promptForSignedPsbt: promptForSignedPsbt
             ? (unsigned) => from(promptForSignedPsbt(unsigned))
@@ -957,7 +958,7 @@ export class InscribeMintOrchestrator {
   }
 
   /** The engine's args for a single inscription with this content, wallet, fee rate and funding coin. */
-  private singleArgs(ready: InscribeContent, wallet: InscribeWalletContext, feeRate: number, selected: TxnOutput): Omit<InscribeAndBroadcastArgs, 'transport'> {
+  private singleArgs(ready: InscribeContent, wallet: InscribeWalletContext, feeRate: number, selected: TxnOutput): Omit<InscribeAndBroadcastArgs, 'transport' | 'actionInputs'> {
     return {
       walletType: wallet.type,
       paymentOutput: selected,
@@ -1001,6 +1002,7 @@ export class InscribeMintOrchestrator {
       leavings,
       inscribeFlowOf(createInscribeTransactionsOf(args), this.deps.network),
       inscribeConsentContext({
+        action: 'inscribe',
         network: this.deps.network,
         paymentAddress: wallet.paymentAddress,
         spentCoinScripts: args.satSource ? [args.satSource.scriptPubKey] : [],
@@ -1010,15 +1012,40 @@ export class InscribeMintOrchestrator {
     );
   }
 
+  /**
+   * The action inputs' leavings plus what already sits on the funding coin's
+   * sat the inscription goes onto: its first, or the chosen one inside it. A
+   * sat source carries the inscription instead, so then nothing is added.
+   */
+  private async withFundingSingle(leavings: InscribeLeaving[], ready: InscribeContent, coin: (TxnOutput & { bucket?: string }) | null): Promise<InscribeLeaving[]> {
+    const inputs = contentInputs(ready);
+    if (!coin || inputs.satSource) return leavings;
+    const funding = await readFundingReinscription(coin, inputs.satOffset ?? 0, 'inscribe', this.deps.catUtxoContent);
+    return funding ? [...leavings, funding] : leavings;
+  }
+
+  /** The same for a batch: the funding coin's first sat carries the first inscription, except in satpoints mode. */
+  private async withFundingBatch(leavings: InscribeLeaving[], ready: InscribeBatchContent, coin: (TxnOutput & { bucket?: string }) | null): Promise<InscribeLeaving[]> {
+    if (!coin || ready.mode === 'satpoints') return leavings;
+    const funding = await readFundingReinscription(coin, 0, 'inscribe', this.deps.catUtxoContent);
+    return funding ? [...leavings, funding] : leavings;
+  }
+
   /** The same for a batch: its satpoint coins, checked on the build for the resolved coin. */
   private consentedBatch(leavings: InscribeLeaving[], ready: InscribeBatchContent, wallet: InscribeWalletContext, feeRate: number, coin: TxnOutput | null): AssetConsentRequest[] {
     if (leavings.length === 0) return [];
     if (!coin) throw leavings[0].refusal;
     const args = batchArgs(ready, wallet, feeRate, this.deps.network, coin);
+    // The same builder the engine signs: with wallet inputs (parents,
+    // satpoints) the child build, otherwise the plain batch.
+    const built = args.parents.length > 0 || args.mode === 'satpoints'
+      ? createBatchChildInscribeTransactions(args)
+      : createBatchInscribeTransactions({ ...args, walletType: wallet.type });
     return assertInscribeConsented(
       leavings,
-      inscribeFlowOf(createBatchChildInscribeTransactions(args), this.deps.network),
+      inscribeFlowOf(built, this.deps.network),
       inscribeConsentContext({
+        action: 'inscribe',
         network: this.deps.network,
         paymentAddress: wallet.paymentAddress,
         spentCoinScripts: ready.inscriptions.flatMap((entry) => (entry.satpoint ? [entry.satpoint.scriptPubKey] : [])),
@@ -1085,7 +1112,7 @@ export class InscribeMintOrchestrator {
       const result = await firstValueFrom(
         inscribeBatchAndBroadcast({
           ...args,
-          actionInputs: { leavings, assetConsents: this.assetConsents },
+          actionInputs: { leavings: await this.withFundingBatch(leavings, ready, selected), assetConsents: this.assetConsents },
           walletType: wallet.type,
           parents: args.parents.length > 0 ? args.parents : undefined,
           transport: this.deps.transport,
@@ -1331,7 +1358,7 @@ export class InscribeMintOrchestrator {
     const resolvedFundingCause = picked ? picked.pickCause : null;
     let assetConsentRequests: AssetConsentRequest[] = [];
     try {
-      assetConsentRequests = this.consentedSingle(leavings, ready, wallet, feeRate, resolvedFundingUtxo);
+      assetConsentRequests = this.consentedSingle(await this.withFundingSingle(leavings, ready, resolvedFundingUtxo), ready, wallet, feeRate, resolvedFundingUtxo);
     } catch (err) {
       this.reportRecomputeFailure(seq, err);
       return;
@@ -1443,7 +1470,7 @@ export class InscribeMintOrchestrator {
     const resolvedFundingCause = picked ? picked.pickCause : null;
     let assetConsentRequests: AssetConsentRequest[] = [];
     try {
-      assetConsentRequests = this.consentedBatch(leavings, ready, wallet, feeRate, resolvedFundingUtxo);
+      assetConsentRequests = this.consentedBatch(await this.withFundingBatch(leavings, ready, resolvedFundingUtxo), ready, wallet, feeRate, resolvedFundingUtxo);
     } catch (err) {
       this.reportRecomputeFailure(seq, err);
       return;

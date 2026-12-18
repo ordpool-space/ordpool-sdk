@@ -140,7 +140,7 @@ function cat21MintHarness(): Harness {
   return {
     name: 'Cat21MintOrchestrator',
     async start(getUtxos, scan) {
-      o = new Cat21MintOrchestrator({ getUtxos, scan, broadcast: async () => 'unused', network: Network.Mainnet });
+      o = new Cat21MintOrchestrator({ catUtxoContent: unreadCatUtxoPort, getUtxos, scan, broadcast: async () => 'unused', network: Network.Mainnet });
       await o.setWallet({
         type: KnownOrdinalWalletType.cat21wallet,
         ordinalsAddress: ORDINALS_ADDR,

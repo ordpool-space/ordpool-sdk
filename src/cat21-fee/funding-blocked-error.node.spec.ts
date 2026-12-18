@@ -193,6 +193,7 @@ describe.each(SCENARIOS)('core flows throw FundingBlockedError, cause $cause', (
           fundingTopology: s.topology,
         },
         {
+          catUtxoContent: unreadCatUtxoPort,
           utxos,
           scan: s.scan,
           sign: { sign: async () => { signed.push('sign'); return { hex: 'signed', weight: 500 }; } },
@@ -324,6 +325,7 @@ describe.each(SCENARIOS)('orchestrators throw FundingBlockedError, cause $cause'
   it('Cat21MintOrchestrator.mint: typed error, nothing broadcast', async () => {
     const broadcast: string[] = [];
     const o = new Cat21MintOrchestrator({
+      catUtxoContent: unreadCatUtxoPort,
       getUtxos: txnPool,
       scan: s.scan,
       broadcast: async (h) => { broadcast.push(h); return 't'; },
@@ -433,6 +435,7 @@ describe('FundingBlockedError as data', () => {
           fundingTopology: named.topology,
         },
         {
+          catUtxoContent: unreadCatUtxoPort,
           utxos,
           scan: named.scan,
           sign: { sign: async () => ({ hex: 'signed', weight: 500 }) },

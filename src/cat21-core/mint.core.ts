@@ -26,6 +26,9 @@ import {
 import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, selectFunding, unpickedFundingStatus } from './select-funding.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 import { broadcastSigned, spendOfSignedTx } from './broadcast-spend.js';
+import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
+import type { CatUtxoContentPort } from './cat-utxo-content.js';
+import { assertInscribeConsented, inscribeConsentContext, readFundingReinscription, singleTxFlowOf } from '../inscribe/inscribe-asset-consent.js';
 
 
 /**
@@ -67,6 +70,13 @@ export interface MintCoreParams {
    * is the correct direction for a caller that forgot.
    */
   fundingTopology?: WalletAddressTopology;
+  /**
+   * Confirmations that the new cat goes onto a sat of the funding coin that
+   * already carries a cat or an inscription (`AssetConsentRequest`, from a
+   * refusal's `consentRequestsOf` or `MintSimulationResult.assetConsentRequests`).
+   * Omitted means none: such a funding coin is refused.
+   */
+  assetConsents?: ReadonlyArray<AssetConsent>;
 }
 
 /**
@@ -79,6 +89,11 @@ export interface MintCoreParams {
 export type MintStatus = 'ready' | 'asset-notice' | 'expert-required' | 'scanning' | 'insufficient';
 
 export interface MintSimulationResult {
+  /**
+   * The confirmed request when the new cat goes onto a sat of the funding
+   * coin that already carries something; empty otherwise.
+   */
+  assetConsentRequests: AssetConsentRequest[];
   status: MintStatus;
   /**
    * Set when an explicit pick was silently replaced: the coin the user chose
@@ -319,10 +334,12 @@ async function planMint(
  */
 export async function simulateMint(
   params: MintCoreParams,
-  ports: { utxos: UtxosPort; scan: ContentScanPort },
+  ports: { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort },
 ): Promise<MintSimulationResult> {
   const plan = await planMint(params, ports);
+  const assetConsentRequests = await consentedMint(params, plan.pick, plan.built?.psbt ?? null, ports.catUtxoContent);
   return {
+    assetConsentRequests,
     status: plan.status,
     droppedSelection: plan.droppedSelection,
     recommendation: plan.recommendation,
@@ -353,7 +370,7 @@ export async function simulateMint(
 
 export async function executeMint(
   params: MintCoreParams,
-  ports: { utxos: UtxosPort; scan: ContentScanPort; sign: SignPort; broadcast: BroadcastPort },
+  ports: { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort; sign: SignPort; broadcast: BroadcastPort },
   options: ExecuteFundingOptions,
 ): Promise<BroadcastOutcome & { feeSats: number }> {
   const plan = await planMint(params, ports);
@@ -374,10 +391,42 @@ export async function executeMint(
   }
   assertAssetSpendPermitted(options, plan.pick, plan.recommendation);
   const built = buildMint(params, plan.pick, plan.buildFeeSats, false);
+  await consentedMint(params, plan.pick, built.psbt, ports.catUtxoContent);
   const signed = await ports.sign.sign(built.psbt, 'all');
   const outcome = await broadcastSigned(ports.broadcast, signed.hex, () =>
     spendOfSignedTx(built.psbt, signed.hex, params.paymentAddress, params.network));
   // Realised miner fee (incl. absorbed sub-dust change) so consumers can record
   // the spend / display the fee without re-simulating.
   return { ...outcome, feeSats: built.finalFeeSats };
+}
+
+/**
+ * The new cat goes onto the funding coin's first sat (output 0 takes the
+ * funding coin's leading sats). What already sits there is stated and needs
+ * a confirmation (`readFundingReinscription`), checked on `psbt`; without a
+ * built transaction there is nothing to confirm yet, so such a coin stays
+ * refused. Returns the confirmed requests.
+ */
+export async function consentedMint(
+  params: Pick<MintCoreParams, 'network' | 'paymentAddress' | 'tip' | 'assetConsents'>,
+  pick: { txid: string; vout: number; bucket?: string } | null,
+  psbt: Uint8Array | null,
+  port: CatUtxoContentPort,
+): Promise<AssetConsentRequest[]> {
+  if (!pick) return [];
+  const leaving = await readFundingReinscription(pick, 0, 'mint', port);
+  if (!leaving) return [];
+  if (!psbt) throw leaving.refusal;
+  return assertInscribeConsented(
+    [leaving],
+    singleTxFlowOf(psbt, params.network),
+    inscribeConsentContext({
+      action: 'mint',
+      network: params.network,
+      paymentAddress: params.paymentAddress,
+      spentCoinScripts: [],
+      tipAddress: params.tip && params.tip.valueSats > 0 ? params.tip.address : null,
+    }),
+    params.assetConsents,
+  );
 }

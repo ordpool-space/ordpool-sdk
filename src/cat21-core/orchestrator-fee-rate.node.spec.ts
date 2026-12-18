@@ -31,7 +31,7 @@ interface FeeRateTarget {
 }
 
 const ORCHESTRATORS: Array<[string, () => FeeRateTarget]> = [
-  ['Cat21MintOrchestrator', () => new Cat21MintOrchestrator({ ...common, broadcast: async () => 'unused' })],
+  ['Cat21MintOrchestrator', () => new Cat21MintOrchestrator({ catUtxoContent: unreadCatUtxoPort, ...common, broadcast: async () => 'unused' })],
   ['InscribeMintOrchestrator', () => new InscribeMintOrchestrator({ catUtxoContent: unreadCatUtxoPort,  ...common, transport: recordingInscribeTransport() })],
   ['Cat21TransferOrchestrator', () => new Cat21TransferOrchestrator({ catUtxoContent: oneCatUtxoPort, ...common, broadcast: async () => 'unused' })],
   ['Cat21CreateBidOrchestrator', () => new Cat21CreateBidOrchestrator({ catUtxoContent: oneCatUtxoPort, ...common })],

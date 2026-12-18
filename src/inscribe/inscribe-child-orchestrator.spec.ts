@@ -89,6 +89,7 @@ describe('inscribeChildAndBroadcast orchestrator', () => {
     const { paymentPublicKey, paymentAddress } = paymentContext();
     const parent = parentUtxo();
     return firstValueFrom(inscribeChildAndBroadcast({
+      actionInputs: { leavings: [] },
       walletType: KnownOrdinalWalletType.xverse,
       paymentOutput: { txid: 'd'.repeat(64), vout: 0, value: 100_000, status: { confirmed: true } },
       paymentPublicKey,
@@ -159,6 +160,7 @@ describe('inscribeChildAndBroadcast orchestrator', () => {
     const sentWhenSigned: number[] = [];
     const { paymentPublicKey, paymentAddress } = paymentContext();
     await firstValueFrom(inscribeChildAndBroadcast({
+      actionInputs: { leavings: [] },
       walletType: KnownOrdinalWalletType.xverse,
       paymentOutput: { txid: 'd'.repeat(64), vout: 0, value: 100_000, status: { confirmed: true } },
       paymentPublicKey, paymentAddress,
@@ -180,6 +182,7 @@ describe('inscribeChildAndBroadcast orchestrator', () => {
   it('propagates a builder error (insufficient funds) as an error observable', async () => {
     const { paymentPublicKey, paymentAddress } = paymentContext();
     await expect(firstValueFrom(inscribeChildAndBroadcast({
+      actionInputs: { leavings: [] },
       walletType: KnownOrdinalWalletType.xverse,
       paymentOutput: { txid: 'd'.repeat(64), vout: 0, value: 500, status: { confirmed: true } },
       paymentPublicKey, paymentAddress,

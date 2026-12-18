@@ -127,7 +127,7 @@ describe('cat21-core flows over REAL ports (high-level orchestrated flow, on-cha
         recipientAddress: ordinalsAddress,
         feeRatePerVbyte: 2,
       },
-      { utxos, scan, sign, broadcast },
+      { utxos, scan, catUtxoContent, sign, broadcast },
       { assetSpend: 'after-notice' },
     );
     expect(out.txid).toMatch(/^[0-9a-f]{64}$/);
@@ -216,8 +216,8 @@ describe('cat21-core flows over REAL ports (high-level orchestrated flow, on-cha
       recipientAddress: mpOrdinals,
       feeRatePerVbyte: RATE,
     };
-    const simPorts = { utxos, scan };
-    const execPorts = { utxos, scan, sign: mpSign, broadcast };
+    const simPorts = { utxos, scan, catUtxoContent };
+    const execPorts = { utxos, scan, catUtxoContent, sign: mpSign, broadcast };
 
     // Fund the exact 3-coin pool on COMMON sats: one dust-cliff coin + two
     // headroom coins. fundCommonSats mines + syncs per coin, so all three
@@ -286,7 +286,7 @@ describe('cat21-core flows over REAL ports (high-level orchestrated flow, on-cha
         recipientAddress: ordinalsAddress,
         feeRatePerVbyte: 2,
       },
-      { utxos, scan, sign, broadcast },
+      { utxos, scan, catUtxoContent, sign, broadcast },
       { assetSpend: 'after-notice' },
     );
     expect(out.txid).toMatch(/^[0-9a-f]{64}$/);

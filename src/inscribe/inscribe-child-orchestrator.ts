@@ -15,6 +15,7 @@ import { OrdEnvelopeField } from './inscription-envelope.js';
 import type { InscriptionContentEncoding } from './inscribe-compression.helper.js';
 import type { InscribeBroadcastTransport } from './inscribe-package-broadcast.js';
 import { holdSigned, sendPair } from './inscribe-signed-pair.js';
+import { assertBuiltInscribeConsented, type ActionInputsChecked } from './inscribe-orchestrator.js';
 
 /**
  * Public orchestrator for the ord parent/child (provenance) inscribe.
@@ -71,6 +72,8 @@ export interface InscribeChildAndBroadcastArgs {
    */
   parentUtxo: ChildRevealParent;
   network: Network;
+  /** See `InscribeAndBroadcastArgs.actionInputs`: what sits on the funding coin's sat the child goes onto, and the confirmations. */
+  actionInputs: ActionInputsChecked;
   /** Where the signed pair goes; see `InscribeAndBroadcastArgs.transport`. */
   transport: InscribeBroadcastTransport;
   /** Fired with the wallet-signed commit hex, before anything is sent. */
@@ -124,6 +127,8 @@ export function inscribeChildAndBroadcast(
         parentUtxo: args.parentUtxo,
         network: args.network,
       });
+      // The parent returns home whole; the check is for the funding coin's sat.
+      assertBuiltInscribeConsented(built, args, [args.parentUtxo.utxo.scriptPubKey]);
     } catch (err) {
       return throwError(() => err);
     }

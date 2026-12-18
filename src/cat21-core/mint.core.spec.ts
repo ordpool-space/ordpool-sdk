@@ -10,6 +10,7 @@ import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { BroadcastPort, ContentScanPort, CoreFundingUtxo, SignPort, UtxoClassification, UtxosPort } from './ports.js';
 import { MintCoreParams, executeMint, simulateMint } from './mint.core.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
+import { inscriptionOffFirstSatPort } from './cat-utxo-content.fixtures.js';
 
 // Plain NODE unit test — no jsdom.
 
@@ -68,7 +69,7 @@ describe('mint.core — simulateMint', () => {
     const probeRow = async (paymentAddress: string, value: number) => {
       const sim = await simulateMint(
         params({ paymentAddress }),
-        { utxos: utxosPort([coin('c', value)]), scan: scanPort() },
+        { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosPort([coin('c', value)]), scan: scanPort() },
       );
       const row = sim.candidateFees[0];
       const fee = row.finalFeeSats;
@@ -102,7 +103,7 @@ describe('mint.core — simulateMint', () => {
     // the no-change size from a coin with nothing left over.
     const rate = 2;
     const row = async (value: number) =>
-      (await simulateMint(params({ feeRatePerVbyte: rate }), { utxos: utxosPort([coin('c', value)]), scan: scanPort() })).candidateFees[0];
+      (await simulateMint(params({ feeRatePerVbyte: rate }), { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosPort([coin('c', value)]), scan: scanPort() })).candidateFees[0];
     const roomy = await row(100_000);
     const withChangeFee = roomy.finalFeeSats ?? 0;
     const floor = changeDustFloor(PAYMENT_ADDR);
@@ -127,7 +128,7 @@ describe('mint.core — simulateMint', () => {
 
   it('AUTO: a clean covering coin => ready with a positive fee', async () => {
     const clean = coin('c', 100_000);
-    const sim = await simulateMint(params(), { utxos: utxosPort([clean]), scan: scanPort() });
+    const sim = await simulateMint(params(), { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosPort([clean]), scan: scanPort() });
     expect(sim.status).toBe('ready');
     expect(sim.fundingUtxo?.txid).toBe(clean.txid);
     expect(sim.feeSats).toBeGreaterThan(0);
@@ -138,7 +139,7 @@ describe('mint.core — simulateMint', () => {
   // so the effective rate never drops under the chosen one.
   it.each([0.1, 0.85, 1.5, 1.501, 3.51])('a fractional rate %s => a whole fee at or above vsize x rate', async (rate) => {
     const clean = coin('c', 100_000);
-    const sim = await simulateMint(params({ feeRatePerVbyte: rate }), { utxos: utxosPort([clean]), scan: scanPort() });
+    const sim = await simulateMint(params({ feeRatePerVbyte: rate }), { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosPort([clean]), scan: scanPort() });
     if (sim.vsize === null || sim.feeSats === null) throw new Error(`no measurement: ${sim.status}`);
     const milli = Math.round(rate * 1000);
     expect({
@@ -156,7 +157,7 @@ describe('mint.core — simulateMint', () => {
   it('a coin one sat under the rounded-up threshold at a fractional rate is insufficient', async () => {
     const PROBE = coin('e', 100_000);
     // The no-change vsize, measured: at 1 sat/vB the threshold is 546 + vsize.
-    const atOne = await simulateMint(params({ feeRatePerVbyte: 1 }), { utxos: utxosPort([PROBE]), scan: scanPort() });
+    const atOne = await simulateMint(params({ feeRatePerVbyte: 1 }), { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosPort([PROBE]), scan: scanPort() });
     const vsize = atOne.fundingRequirementSats - 546;
     // A rate whose fee for that vsize lands below .5, so round-to-nearest is
     // one sat under rounding up. Found from the measured vsize, not assumed.
@@ -168,20 +169,20 @@ describe('mint.core — simulateMint', () => {
     expect(roundedUpFee - nearestFee).toBe(1);
 
     const short = coin('d', 546 + nearestFee);
-    const sim = await simulateMint(params({ feeRatePerVbyte: rate }), { utxos: utxosPort([short]), scan: scanPort() });
+    const sim = await simulateMint(params({ feeRatePerVbyte: rate }), { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosPort([short]), scan: scanPort() });
     expect({ status: sim.status, requirementSats: sim.fundingRequirementSats, fundingUtxo: sim.fundingUtxo })
       .toEqual({ status: 'insufficient', requirementSats: 546 + roundedUpFee, fundingUtxo: null });
   });
 
   it('EXPERT-REQUIRED: only an asset coin covers', async () => {
     const asset = coin('d', 100_000);
-    const sim = await simulateMint(params(), { utxos: utxosPort([asset]), scan: scanPort({ [op(asset)]: 'has-assets' }) });
+    const sim = await simulateMint(params(), { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosPort([asset]), scan: scanPort({ [op(asset)]: 'has-assets' }) });
     expect(sim.status).toBe('expert-required');
     expect(sim.fundingUtxo).toBeNull();
   });
 
   it('INSUFFICIENT: a coin too small for postage + fee', async () => {
-    const sim = await simulateMint(params(), { utxos: utxosPort([coin('c', 600)]), scan: scanPort() });
+    const sim = await simulateMint(params(), { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosPort([coin('c', 600)]), scan: scanPort() });
     expect(sim.status).toBe('insufficient');
   });
 
@@ -190,7 +191,7 @@ describe('mint.core — simulateMint', () => {
     // vB ceiling reported insufficient — but the coin fits a real mint (the
     // with-change fee's leftover is sub-dust, so it settles as no-change/absorb).
     const small = coin('c', 2200);
-    const sim = await simulateMint(params({ feeRatePerVbyte: 10 }), { utxos: utxosPort([small]), scan: scanPort() });
+    const sim = await simulateMint(params({ feeRatePerVbyte: 10 }), { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosPort([small]), scan: scanPort() });
     expect(sim.status).toBe('ready');
     expect(sim.fundingUtxo?.txid).toBe(small.txid);
     // Real fee, and never more than the coin's spendable surplus (no over-charge).
@@ -199,7 +200,7 @@ describe('mint.core — simulateMint', () => {
   });
 
   it('a coin below the true no-change floor is still insufficient (no false-mint)', async () => {
-    const sim = await simulateMint(params({ feeRatePerVbyte: 10 }), { utxos: utxosPort([coin('c', 1000)]), scan: scanPort() });
+    const sim = await simulateMint(params({ feeRatePerVbyte: 10 }), { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosPort([coin('c', 1000)]), scan: scanPort() });
     expect(sim.status).toBe('insufficient');
   });
 });
@@ -209,6 +210,7 @@ describe('mint.core — executeMint', () => {
     const sign = signPort();
     const broadcast = broadcastPort();
     const out = await executeMint(params(), {
+      catUtxoContent: inscriptionOffFirstSatPort,
       utxos: utxosPort([coin('c', 100_000)]),
       scan: scanPort(),
       sign: sign.port,
@@ -226,7 +228,7 @@ describe('mint.core — executeMint', () => {
     const sign = signPort();
     const broadcast = broadcastPort();
     await expect(
-      executeMint(params(), { utxos: utxosPort([asset]), scan: scanPort({ [op(asset)]: 'has-assets' }), sign: sign.port, broadcast: broadcast.port }, { assetSpend: 'after-notice' }),
+      executeMint(params(), { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosPort([asset]), scan: scanPort({ [op(asset)]: 'has-assets' }), sign: sign.port, broadcast: broadcast.port }, { assetSpend: 'after-notice' }),
     ).rejects.toThrow(/Select a funding UTXO/);
     expect(sign.calls).toHaveLength(0);
   });
@@ -238,6 +240,7 @@ describe('mint.core — executeMint', () => {
     const failingScan: ContentScanPort = { classify: async () => { throw new Error('ord unreachable'); } };
     await expect(
       executeMint(params({ fundingTopology: 'separate-payment-address' }), {
+        catUtxoContent: inscriptionOffFirstSatPort,
         utxos: utxosPort([unknown]), scan: failingScan, sign: sign.port, broadcast: broadcast.port,
       },
         { assetSpend: 'after-notice' }),
@@ -253,7 +256,7 @@ describe('mint.core — executeMint', () => {
     const asset = coin('d', 100_000);
     const sign = signPort();
     const broadcast = broadcastPort();
-    const ports = { utxos: utxosPort([asset]), scan: scanPort({ [op(asset)]: 'has-assets' }) };
+    const ports = { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosPort([asset]), scan: scanPort({ [op(asset)]: 'has-assets' }) };
 
     const sim = await simulateMint(params({ fundingTopology: 'separate-payment-address' }), ports);
     expect(sim.status).toBe('expert-required');
@@ -277,6 +280,7 @@ describe('mint.core — executeMint', () => {
     const sign = signPort();
     const broadcast = broadcastPort();
     const out = await executeMint(params({ fundingTopology: 'separate-payment-address' }), {
+      catUtxoContent: inscriptionOffFirstSatPort,
       utxos: utxosPort([asset]), scan: scanPort({ [op(asset)]: NAMED }), sign: sign.port, broadcast: broadcast.port,
     },
       { assetSpend: 'after-notice' });
@@ -289,6 +293,7 @@ describe('mint.core — executeMint', () => {
     const sign = signPort();
     const broadcast = broadcastPort();
     const out = await executeMint(params({ selectedFundingUtxo: { ...asset, bucket: 'assets' } }), {
+      catUtxoContent: inscriptionOffFirstSatPort,
       utxos: utxosPort([asset]),
       scan: scanPort({ [op(asset)]: 'has-assets' }),
       sign: sign.port,
@@ -303,6 +308,7 @@ describe('mint.core — executeMint', () => {
     const asset = coin('d', 100_000);
     const sign = signPort();
     const err = await executeMint(params({ selectedFundingUtxo: asset }), {
+      catUtxoContent: inscriptionOffFirstSatPort,
       utxos: utxosPort([asset]),
       scan: scanPort({ [op(asset)]: 'has-assets' }),
       sign: sign.port,
@@ -327,7 +333,7 @@ describe('mint.core — change-headroom coin selection (dust-cliff over-pay guar
   // the fix must pick a headroom coin (99301/100000) with rate == 100.
   it('REGRESSION {13689, 99301, 100000} @ rate 100: picks a headroom coin, not the 13689 dust-cliff', async () => {
     const utxos = [coin('a', 13689), coin('b', 99301), coin('c', 100000)];
-    const sim = await simulateMint(params({ feeRatePerVbyte: 100 }), { utxos: utxosPort(utxos), scan: scanPort() });
+    const sim = await simulateMint(params({ feeRatePerVbyte: 100 }), { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosPort(utxos), scan: scanPort() });
     expect(sim.status).toBe('ready');
     expect(sim.fundingUtxo?.value).not.toBe(13689);
     expect([99301, 100000]).toContain(sim.fundingUtxo?.value);
@@ -341,7 +347,7 @@ describe('mint.core — change-headroom coin selection (dust-cliff over-pay guar
   // builder absorbs it into the fee → over-pay. A second coin has headroom.
   const learnF = async () => {
     const big = coin('a', 1_000_000);
-    const s = await simulateMint(params({ feeRatePerVbyte: RATE }), { utxos: utxosPort([big]), scan: scanPort() });
+    const s = await simulateMint(params({ feeRatePerVbyte: RATE }), { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosPort([big]), scan: scanPort() });
     return s.feeSats!;
   };
 
@@ -351,6 +357,7 @@ describe('mint.core — change-headroom coin selection (dust-cliff over-pay guar
     const headroom = coin('c', FIXED + F + 546 + 500); // budget clears the with-change fee + dust
 
     const sim = await simulateMint(params({ feeRatePerVbyte: RATE }), {
+      catUtxoContent: inscriptionOffFirstSatPort,
       utxos: utxosPort([tight, headroom]),
       scan: scanPort(),
     });
@@ -365,7 +372,7 @@ describe('mint.core — change-headroom coin selection (dust-cliff over-pay guar
   it('FALLBACK: a tight-only wallet still MINTS (never a false insufficient), even though it over-pays', async () => {
     const F = await learnF();
     const tight = coin('b', FIXED + F + 200);
-    const sim = await simulateMint(params({ feeRatePerVbyte: RATE }), { utxos: utxosPort([tight]), scan: scanPort() });
+    const sim = await simulateMint(params({ feeRatePerVbyte: RATE }), { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosPort([tight]), scan: scanPort() });
     expect(sim.status).toBe('ready'); // a doable mint is never rejected
     expect(sim.feeSats!).toBeGreaterThan(0);
     // This coin CANNOT avoid the over-pay (its sub-dust change is absorbed) —
@@ -381,7 +388,7 @@ describe('mint.core — the pre-click preview is where a notice comes from', () 
   // computation the execute path will later repeat.
   const dirtyOnly = () => {
     const asset = coin('d', 100_000);
-    return { asset, ports: { utxos: utxosPort([asset]), scan: scanPort({ [op(asset)]: NAMED }) } };
+    return { asset, ports: { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosPort([asset]), scan: scanPort({ [op(asset)]: NAMED }) } };
   };
 
   it('a separate-address wallet previews ASSET-NOTICE and gets a spendable coin', async () => {
@@ -421,7 +428,7 @@ describe('mint.core — the pre-click preview is where a notice comes from', () 
       const clean = coin('c', 100_000);
       const sim = await simulateMint(
         params({ fundingTopology }),
-        { utxos: utxosPort([clean]), scan: scanPort() },
+        { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosPort([clean]), scan: scanPort() },
       );
       expect(sim.status).toBe('ready');
       expect(sim.fundingUtxo?.txid).toBe(clean.txid);
@@ -434,7 +441,7 @@ describe('mint.core — a caller sizing a coin needs BOTH targets', () => {
   // prefers a candidate clearing the change-headroom target whenever any does,
   // so a coin between the two is fundable in principle and never selected.
   it('reports the feasibility target and the change-headroom target', async () => {
-    const sim = await simulateMint(params(), { utxos: utxosPort([coin('c', 100_000)]), scan: scanPort() });
+    const sim = await simulateMint(params(), { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosPort([coin('c', 100_000)]), scan: scanPort() });
     expect(sim.status).toBe('ready');
     expect(sim.fundingRequirementSats).toBeGreaterThan(0);
     // Headroom is strictly above feasibility: it adds a with-change fee and a
@@ -455,10 +462,10 @@ describe('mint.core — a caller sizing a coin needs BOTH targets', () => {
     // native-segwit one needs 294. If the headroom target hardcodes one number,
     // these two gaps are identical and the target disagrees with the builder,
     // which applies getMinimumUtxoSize(paymentAddress).
-    const segwit = await simulateMint(params(), { utxos: utxosPort([coin('c', 500_000)]), scan: scanPort() });
+    const segwit = await simulateMint(params(), { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosPort([coin('c', 500_000)]), scan: scanPort() });
     const legacy = await simulateMint(
       params({ paymentAddress: LEGACY_PAYMENT_ADDR }),
-      { utxos: utxosPort([coin('c', 500_000)]), scan: scanPort() },
+      { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosPort([coin('c', 500_000)]), scan: scanPort() },
     );
     const segwitGap = segwit.fundingPreferredSats - segwit.fundingRequirementSats;
     const legacyGap = legacy.fundingPreferredSats - legacy.fundingRequirementSats;
@@ -472,20 +479,20 @@ describe('mint.core — a caller sizing a coin needs BOTH targets', () => {
   it('a coin between the two targets funds a mint when nothing better exists', async () => {
     // Proves the gap is a PREFERENCE, not a floor: with no headroom candidate
     // the flow falls back and the in-between coin mints.
-    const probe = await simulateMint(params(), { utxos: utxosPort([coin('c', 100_000)]), scan: scanPort() });
+    const probe = await simulateMint(params(), { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosPort([coin('c', 100_000)]), scan: scanPort() });
     const between = Math.floor((probe.fundingRequirementSats + probe.fundingPreferredSats) / 2);
-    const sim = await simulateMint(params(), { utxos: utxosPort([coin('d', between)]), scan: scanPort() });
+    const sim = await simulateMint(params(), { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosPort([coin('d', between)]), scan: scanPort() });
     expect(sim.status).toBe('ready');
     expect(sim.fundingUtxo?.value).toBe(between);
   });
 
   it('but is SKIPPED when another coin clears headroom', async () => {
-    const probe = await simulateMint(params(), { utxos: utxosPort([coin('c', 100_000)]), scan: scanPort() });
+    const probe = await simulateMint(params(), { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosPort([coin('c', 100_000)]), scan: scanPort() });
     const between = Math.floor((probe.fundingRequirementSats + probe.fundingPreferredSats) / 2);
     const clears = probe.fundingPreferredSats + 1_000;
     const sim = await simulateMint(
       params(),
-      { utxos: utxosPort([coin('d', between), coin('e', clears)]), scan: scanPort() },
+      { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosPort([coin('d', between), coin('e', clears)]), scan: scanPort() },
     );
     // The smaller coin would win a plain best-fit. It loses because it cannot
     // leave an above-dust change, which is the whole reason both targets exist.
@@ -507,7 +514,7 @@ describe('the asset verdict is about the COIN, not the wallet topology', () => {
     for (const topology of ['separate-payment-address', 'one-address-for-everything'] as const) {
       const sim = await simulateMint(
         params({ fundingTopology: topology, selectedFundingUtxo: { ...dirty, bucket: 'assets', assets: NAMED_DETAIL } }),
-        { utxos, scan },
+        { catUtxoContent: inscriptionOffFirstSatPort, utxos, scan },
       );
       expect(sim.fundingUtxo?.txid).toBe(dirty.txid);
       expect(sim.status).toBe('asset-notice');
@@ -522,7 +529,7 @@ describe('the asset verdict is about the COIN, not the wallet topology', () => {
     const broadcast = broadcastPort();
     const out = await executeMint(
       params({ fundingTopology: 'separate-payment-address' }),
-      { utxos, scan, sign: sign.port, broadcast: broadcast.port },
+      { catUtxoContent: inscriptionOffFirstSatPort, utxos, scan, sign: sign.port, broadcast: broadcast.port },
       { assetSpend: 'after-notice' },
     );
     expect(out.txid).toBe('mint-txid');
@@ -533,7 +540,7 @@ describe('the asset verdict is about the COIN, not the wallet topology', () => {
     const clean = coin('c', 100_000);
     const sim = await simulateMint(
       params({ fundingTopology: 'one-address-for-everything' }),
-      { utxos: utxosPort([clean]), scan: scanPort() },
+      { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosPort([clean]), scan: scanPort() },
     );
     expect(sim.status).toBe('ready');
   });
@@ -544,7 +551,7 @@ describe('simulateMint: the spent coin carries what it pays over the rate', () =
     // Seam: a consumer reads the figure off the result for the coin it spends,
     // and the picker reads it off that coin's row. Both must be the one
     // definition, or the card and the summary disagree about the same coin.
-    const run = (value: number) => simulateMint(params(), { utxos: utxosPort([coin('c', value)]), scan: scanPort() });
+    const run = (value: number) => simulateMint(params(), { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosPort([coin('c', value)]), scan: scanPort() });
     const roomy = await run(100_000);
     // Sized so the change would be one sat under the payment address's floor.
     const folds = await run(100_000 - (roomy.changeSats ?? 0) + changeDustFloor(PAYMENT_ADDR) - 1);

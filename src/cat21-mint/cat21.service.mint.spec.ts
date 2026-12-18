@@ -19,6 +19,7 @@ import { findSignerOrThrow } from '../wallet/signers/index.js';
 import { Cat21SdkConfig } from './cat21-sdk-config.js';
 import { Cat21Service } from './cat21.service.js';
 import { TxnOutput } from './cat21.service.types.js';
+import { nothingOnCoinPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 
 /**
  * Happy-path pin for `createCat21Transaction` on the injected
@@ -81,7 +82,7 @@ describe('Cat21Service.createCat21Transaction (injected browser-wallet path)', (
     };
     (findSignerOrThrow as unknown as jest.Mock).mockReturnValue(fakeSigner as never);
 
-    const service = new Cat21Service(config, Network.Mainnet);
+    const service = new Cat21Service(config, Network.Mainnet, { catUtxoContent: nothingOnCoinPort });
     const result$ = service.createCat21Transaction(
       KnownOrdinalWalletType.cat21wallet,
       RECIPIENT_ORDINALS,

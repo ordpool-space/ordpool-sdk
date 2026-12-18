@@ -76,6 +76,7 @@ describe('inscribeAndBroadcast orchestrator', () => {
 
     let capturedSignedCommit: string | undefined;
     const result = await firstValueFrom(inscribeAndBroadcast({
+      actionInputs: { leavings: [] },
       walletType: KnownOrdinalWalletType.xpub,
       paymentOutput: paymentOutputAt(100_000),
       paymentPublicKey,
@@ -128,6 +129,7 @@ describe('inscribeAndBroadcast orchestrator', () => {
     const broadcasts = transport.submitted;
 
     const result = await firstValueFrom(inscribeAndBroadcast({
+      actionInputs: { leavings: [] },
       walletType: KnownOrdinalWalletType.xpub,
       paymentOutput: paymentOutputAt(100_000),
       paymentPublicKey,
@@ -168,6 +170,7 @@ describe('inscribeAndBroadcast orchestrator', () => {
     const promptForSignedPsbt = jest.fn(() => of(''));
 
     await expect(firstValueFrom(inscribeAndBroadcast({
+      actionInputs: { leavings: [] },
       walletType: KnownOrdinalWalletType.xpub,
       paymentOutput: paymentOutputAt(500), // way too small
       paymentPublicKey,
@@ -189,6 +192,7 @@ describe('inscribeAndBroadcast orchestrator', () => {
     const { paymentPublicKey, paymentAddress } = paymentContext();
 
     await expect(firstValueFrom(inscribeAndBroadcast({
+      actionInputs: { leavings: [] },
       walletType: 'not-a-wallet' as unknown as KnownOrdinalWalletType,
       paymentOutput: paymentOutputAt(100_000),
       paymentPublicKey,
@@ -217,6 +221,7 @@ describe('inscribeBatchAndBroadcast orchestrator', () => {
     const bodies = ['first', 'second'].map(s => new TextEncoder().encode(s));
 
     const result = await firstValueFrom(inscribeBatchAndBroadcast({
+      actionInputs: { leavings: [] },
       mode: 'separate-outputs',
       inscriptions: bodies.map(body => ({ body, contentType: 'text/plain' })),
       walletType: KnownOrdinalWalletType.xpub,
@@ -276,6 +281,7 @@ describe('inscribeBatchAndBroadcast with parents', () => {
     const broadcasts = transport.submitted;
 
     const result = await firstValueFrom(inscribeBatchAndBroadcast({
+      actionInputs: { leavings: [] },
       mode: 'shared-output',
       inscriptions: [{ body: new TextEncoder().encode('a'), contentType: 'text/plain' },
         { body: new TextEncoder().encode('b'), contentType: 'text/plain' }],
@@ -344,6 +350,7 @@ describe('inscribeBatchAndBroadcast with parents', () => {
   it('refuses parents held by different owners, since the wallet signs them at one address', async () => {
     const { paymentPublicKey, paymentAddress } = paymentContext();
     await expect(firstValueFrom(inscribeBatchAndBroadcast({
+      actionInputs: { leavings: [] },
       mode: 'separate-outputs',
       inscriptions: [{ body: new TextEncoder().encode('a'), contentType: 'text/plain' }],
       parents: [parentAt(1, 546), parentAt(2, 546, new Uint8Array(32).fill(0x12))],

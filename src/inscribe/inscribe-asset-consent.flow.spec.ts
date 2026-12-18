@@ -134,7 +134,9 @@ const signingPrompt = () => jest.fn((unsigned: { base64: string }) => {
 describe('the engine signs nothing for an unread or unconfirmed action input', () => {
   it('a sat source without actionInputs: refused before the wallet is asked', async () => {
     const prompt = signingPrompt();
-    await expect(firstValueFrom(inscribeAndBroadcast({ ...engineArgs(), promptForSignedPsbt: prompt })))
+    // The type requires actionInputs; a caller that bypasses it still gets the runtime refusal.
+    const unread = { ...engineArgs(), promptForSignedPsbt: prompt } as unknown as Parameters<typeof inscribeAndBroadcast>[0];
+    await expect(firstValueFrom(inscribeAndBroadcast(unread)))
       .rejects.toMatchObject({ code: 'action-input-unchecked' });
     expect(prompt).not.toHaveBeenCalled();
   });

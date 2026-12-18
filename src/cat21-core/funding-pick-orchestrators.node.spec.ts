@@ -23,7 +23,7 @@ import { FundingBlockedError } from '../cat21-fee/funding-blocked-error.js';
 import { InscribeMintOrchestrator, InscribeSnapshot } from '../inscribe/inscribe-mint-orchestrator.js';
 import { Cat21MintOrchestrator, MintSnapshot } from '../cat21-mint/cat21-mint-orchestrator.js';
 import { UtxoAssetDetail, UtxoClassification } from './ports.js';
-import { unreadCatUtxoPort } from './cat-utxo-content.fixtures.js';
+import { inscriptionOffFirstSatPort } from './cat-utxo-content.fixtures.js';
 
 const PAYMENT_PRIV = new Uint8Array(32).fill(0xab);
 const PAYMENT_PUB = secp256k1.getPublicKey(PAYMENT_PRIV, true);
@@ -82,7 +82,7 @@ describe('InscribeMintOrchestrator.mint spends the recommended coin on asset-not
   const inscribeOrchestrator = (layout: 'separate' | 'one-address') => {
     const transport = recordingInscribeTransport();
     const o = new InscribeMintOrchestrator({
-      catUtxoContent: unreadCatUtxoPort,
+      catUtxoContent: inscriptionOffFirstSatPort,
       getUtxos: async () => [ASSET_COIN],
       scan,
       transport,
@@ -134,6 +134,7 @@ describe('Cat21MintOrchestrator.mint spends the recommended coin on asset-notice
   const mintOrchestrator = (layout: 'separate' | 'one-address') => {
     const broadcast: string[] = [];
     const o = new Cat21MintOrchestrator({
+      catUtxoContent: inscriptionOffFirstSatPort,
       getUtxos: async () => [ASSET_COIN],
       scan,
       broadcast: async (h) => { broadcast.push(h); return btc.Transaction.fromRaw(hex.decode(h)).id; },

@@ -33,7 +33,7 @@ import { isFundingBlockedError } from './funding-blocked-error.js';
 import * as mainEntry from '../index.js';
 import * as coreEntry from '../core.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
-import { unreadCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
+import { inscriptionOffFirstSatPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 
 const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
 const ORDINALS_XONLY = '5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37';
@@ -79,7 +79,7 @@ const FLOWS: Flow[] = [
     name: 'executeMint',
     run: (coin, pin, assetSpend, rec) => executeMint(
       { ...base, recipientAddress: ORDINALS_ADDR, selectedFundingUtxo: pin },
-      { utxos: utxosOf(coin), scan, sign: sign(rec), broadcast: broadcast(rec) },
+      { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosOf(coin), scan, sign: sign(rec), broadcast: broadcast(rec) },
       { assetSpend },
     ),
   },
@@ -129,7 +129,7 @@ const FLOWS: Flow[] = [
           contentType: 'text/plain',
           selectedFundingUtxo: pin,
         },
-        { catUtxoContent: unreadCatUtxoPort, utxos: utxosOf(coin), scan, transport, promptForSignedPsbt: async (u) => { rec.signed.push(u.hex); return 'signed'; } },
+        { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosOf(coin), scan, transport, promptForSignedPsbt: async (u) => { rec.signed.push(u.hex); return 'signed'; } },
         { assetSpend },
       ).finally(() => rec.sent.push(...transport.calls));
     },

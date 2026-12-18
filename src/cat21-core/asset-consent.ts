@@ -34,10 +34,14 @@ import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 import type { Network } from '../network.js';
 
 /** The action that would move the coin. */
-export type AssetConsentAction = 'inscribe' | 'transfer' | 'bid' | 'accept-bid';
+export type AssetConsentAction = 'inscribe' | 'mint' | 'transfer' | 'bid' | 'accept-bid';
 
-/** Which coin of the action: the cat coin of a transfer, the seller's coin of a bid, an inscribe input. */
-export type AssetConsentRole = 'cat-utxo' | 'seller-utxo' | 'sat-source' | 'satpoint' | 'padding';
+/**
+ * Which coin of the action: the cat coin of a transfer, the seller's coin of
+ * a bid, an inscribe input, or the funding coin whose sat a new inscription
+ * or cat goes onto.
+ */
+export type AssetConsentRole = 'cat-utxo' | 'seller-utxo' | 'sat-source' | 'satpoint' | 'padding' | 'funding';
 
 /**
  * Who receives an output of the action. `counterparty` is the recipient of a
@@ -75,11 +79,12 @@ export interface AssetConsentRequest {
   /** Set when the coin's content could not be checked: every destination its sats go to. Null otherwise. */
   unchecked: { destinations: AssetDestination[] } | null;
   /**
-   * Set when an inscription goes onto a sat that already carries one: the
-   * inscription already there and where both go (null: back to the wallet's
-   * own address). Null on every other action.
+   * Set when a new inscription (`subject: 'inscription'`) or a new cat
+   * (`subject: 'cat'`) goes onto a sat that already carries something: what
+   * is already there and where both go (null: back to the wallet's own
+   * address). Null on every other action.
    */
-  reinscription: { text: string; destination: AssetDestination | null } | null;
+  reinscription: { subject: 'inscription' | 'cat'; text: string; destination: AssetDestination | null } | null;
   /** The sentences to confirm, one per item, then one for unchecked content. Shown word for word. */
   statements: string[];
   /** Binds a confirmation to this request; see the module doc. */
@@ -291,7 +296,9 @@ function itemStatement(item: AssetConsentItem): string {
 }
 
 function reinscriptionStatement(r: NonNullable<AssetConsentRequestInput['reinscription']>): string {
-  const first = `I know that this is a reinscription: the new inscription goes onto a sat that already carries ${r.text}`;
+  const first = r.subject === 'cat'
+    ? `I know that the new cat goes onto a sat that already carries ${r.text}`
+    : `I know that this is a reinscription: the new inscription goes onto a sat that already carries ${r.text}`;
   return r.destination ? `${first}, and both go to ${destinationPhrase(r.destination)}.` : `${first}.`;
 }
 
@@ -331,7 +338,7 @@ export function assetConsentToken(input: AssetConsentRequestInput): string {
     input.reason,
     input.items.map((i) => [i.text, destinationKey(i.destination)]),
     input.unchecked ? input.unchecked.destinations.map(destinationKey) : null,
-    input.reinscription ? [input.reinscription.text, input.reinscription.destination ? destinationKey(input.reinscription.destination) : 'home'] : null,
+    input.reinscription ? [input.reinscription.subject, input.reinscription.text, input.reinscription.destination ? destinationKey(input.reinscription.destination) : 'home'] : null,
   ]);
   return bytesToHex(sha256(utf8ToBytes(canonical)));
 }

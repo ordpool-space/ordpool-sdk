@@ -19,6 +19,8 @@ import { base58, base64 } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
 import { executeMint } from '../../src/cat21-core/mint.core';
+import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.service';
+import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import { BroadcastPort, ContentScanPort, SignPort, UtxosPort } from '../../src/cat21-core/ports';
 import { broadcastCommitAndReveal, esploraInscribeTransport } from '../../src/inscribe/inscribe-package-broadcast';
 import { createInscribeTransactions } from '../../src/inscribe/inscription.service.helper';
@@ -26,6 +28,8 @@ import { Network, toScureNetwork } from '../../src/network';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
   ELECTRS_URL,
+  ORD_STOCK_URL,
+  ORD_URL,
   fundCommonSats,
   fundUninscribed,
   getFundedAccount,
@@ -96,7 +100,7 @@ describe('fractional fee rates on regtest (bitcoind v30.2)', () => {
           recipientAddress: ordinalsAddress,
           feeRatePerVbyte: rate,
         },
-        { utxos, scan, sign, broadcast },
+        { utxos, scan, catUtxoContent: new UtxoContentScanner({ mempoolApiUrl: ELECTRS_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES }), sign, broadcast },
         { assetSpend: 'after-notice' },
       );
 

@@ -298,7 +298,7 @@ describe('sat unit on regtest: an inscription and its cats move together through
     // cat lands at offset 0, the inscription at offset 546.
     const mint = await executeMint(
       { walletType: KnownOrdinalWalletType.cat21wallet, network: net, paymentPublicKey: seller.pub, paymentAddress: seller.payment, recipientAddress: seller.ordinals, feeRatePerVbyte: FEE_RATE },
-      { utxos, scan, sign: signWith(seller), broadcast },
+      { utxos, scan, catUtxoContent: scanner, sign: signWith(seller), broadcast },
       { assetSpend: 'refuse' },
     );
     await confirm(mint.txid);

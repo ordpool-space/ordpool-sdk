@@ -152,13 +152,13 @@ export interface InscribeAndBroadcastArgs {
   paddingUtxo?: TxnOutput;
   /**
    * What leaves with the coins the action spends for its own sake
-   * (`readActionInputs`) and the person's confirmations of it. Required
-   * whenever `satSource` or `paddingUtxo` (or a batch entry's `satpoint`) is
-   * set: without it nothing is signed. The built commit and reveal are
-   * checked against it before the wallet is asked to sign
-   * (`assertInscribeConsented`).
+   * (`readActionInputs`), what already sits on the funding coin's sat the
+   * inscription goes onto (`readFundingReinscription`), and the person's
+   * confirmations of it. The built commit and reveal are checked against it
+   * before the wallet is asked to sign (`assertInscribeConsented`); an empty
+   * `leavings` says every coin was read and nothing leaves.
    */
-  actionInputs?: ActionInputsChecked;
+  actionInputs: ActionInputsChecked;
   /**
    * Compress `gallery`/`title` as ord's `--compress` does (see
    * `CreateInscribeTransactionsArgs.compressProperties`). Load the brotli
@@ -206,7 +206,7 @@ export interface InscribeAndBroadcastResult {
 }
 
 /** The single inscribe's commit and reveal, built from the engine's args: what it signs, and what a preview checks. */
-export function createInscribeTransactionsOf(args: Omit<InscribeAndBroadcastArgs, 'transport'>): CreateInscribeTransactionsResult {
+export function createInscribeTransactionsOf(args: Omit<InscribeAndBroadcastArgs, 'transport' | 'actionInputs'>): CreateInscribeTransactionsResult {
   return createInscribeTransactions({
     paymentOutput: args.paymentOutput,
     paymentPublicKey: args.paymentPublicKey,
@@ -253,12 +253,12 @@ export function inscribeAndBroadcast(
       return throwError(() => err);
     }
 
+    try {
+      assertBuiltInscribeConsented(built, args, args.satSource ? [args.satSource.scriptPubKey] : []);
+    } catch (err) {
+      return throwError(() => err);
+    }
     if (args.satSource !== undefined || args.paddingUtxo !== undefined) {
-      try {
-        assertBuiltInscribeConsented(built, args, args.satSource ? [args.satSource.scriptPubKey] : []);
-      } catch (err) {
-        return throwError(() => err);
-      }
       return signMultiInputCommitAndBroadcast(built, args);
     }
     return signAndBroadcast(built, args);
@@ -347,7 +347,7 @@ export interface ActionInputsChecked {
  * The confirmation check on a built inscribe, before any signature: throws
  * when action inputs are spent unread, or when what leaves is not confirmed.
  */
-function assertBuiltInscribeConsented(
+export function assertBuiltInscribeConsented(
   built: { commitPsbt: Uint8Array; commitTxid: string; commitAddress: string; revealPsbt?: Uint8Array; revealHex?: string },
   args: { network: Network; paymentAddress: string; tip?: { address: string; value: number }; actionInputs?: ActionInputsChecked },
   spentCoinScripts: ReadonlyArray<Uint8Array>,
@@ -359,15 +359,15 @@ function assertBuiltInscribeConsented(
   assertInscribeConsented(
     args.actionInputs.leavings,
     inscribeFlowOf(built, args.network),
-    inscribeConsentContext({ network: args.network, paymentAddress: args.paymentAddress, spentCoinScripts, tipAddress: args.tip && args.tip.value > 0 ? args.tip.address : null }),
+    inscribeConsentContext({ action: 'inscribe', network: args.network, paymentAddress: args.paymentAddress, spentCoinScripts, tipAddress: args.tip && args.tip.value > 0 ? args.tip.address : null }),
     args.actionInputs.assetConsents,
   );
 }
 
 export interface InscribeBatchAndBroadcastArgs
   extends Omit<CreateBatchInscribeTransactionsArgs, 'walletType'>, SignAndBroadcastArgs {
-  /** See `InscribeAndBroadcastArgs.actionInputs`; required when an entry has a `satpoint`. */
-  actionInputs?: ActionInputsChecked;
+  /** See `InscribeAndBroadcastArgs.actionInputs`. */
+  actionInputs: ActionInputsChecked;
   /**
    * ord's batch `parents`. The reveal spends them, so the connected wallet
    * signs them after the commit (`signChildRevealParentInputs`). They must
@@ -398,6 +398,7 @@ export function inscribeBatchAndBroadcast(
     let built: CreateBatchInscribeTransactionsResult;
     try {
       built = createBatchInscribeTransactions(args);
+      assertBuiltInscribeConsented(built, args, []);
     } catch (err) {
       return throwError(() => err);
     }
@@ -439,9 +440,7 @@ function inscribeBatchWithWalletInputs(
     let built: CreateBatchChildInscribeTransactionsResult;
     try {
       built = createBatchChildInscribeTransactions(args);
-      if (args.mode === 'satpoints') {
-        assertBuiltInscribeConsented(built, args, walletUtxos.map((u) => u.scriptPubKey));
-      }
+      assertBuiltInscribeConsented(built, args, walletUtxos.map((u) => u.scriptPubKey));
     } catch (err) {
       return throwError(() => err);
     }

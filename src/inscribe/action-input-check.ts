@@ -150,11 +150,15 @@ export function scanActionInputs(scan: ContentScanPort, expected: ReadonlyArray<
   }));
 }
 
-/** A refused coin as a snapshot carries it, so a page can gate on it and show why. */
+/**
+ * A refused coin as a snapshot carries it, so a page can gate on it and show
+ * why: an action input, or the funding coin whose sat the new inscription
+ * goes onto and already carries something (`funding-reinscription-unconfirmed`).
+ */
 export interface ActionInputRefusal {
-  role: ActionInputRole;
+  role: ActionInputRole | 'funding';
   outpoint: string;
-  code: 'action-input-carries-assets' | 'action-input-unchecked' | 'parent-not-found';
+  code: 'action-input-carries-assets' | 'action-input-unchecked' | 'parent-not-found' | 'funding-reinscription-unconfirmed';
   userMessage: string;
   /** What else is on the coin, for `action-input-carries-assets`. */
   assets: UtxoAssetDetail | null;
@@ -162,8 +166,9 @@ export interface ActionInputRefusal {
 
 /** The refusal an error from `checkActionInputs` stands for, or null for any other error. */
 export function actionInputRefusalOf(err: InscribeInputError): ActionInputRefusal | null {
-  const { role, outpoint, assets } = err.details as { role?: ActionInputRole; outpoint?: string; assets?: UtxoAssetDetail };
+  const { role, outpoint, assets } = err.details as { role?: ActionInputRefusal['role']; outpoint?: string; assets?: UtxoAssetDetail };
   if (role === undefined || outpoint === undefined) return null;
-  if (err.code !== 'action-input-carries-assets' && err.code !== 'action-input-unchecked' && err.code !== 'parent-not-found') return null;
+  if (err.code !== 'action-input-carries-assets' && err.code !== 'action-input-unchecked' && err.code !== 'parent-not-found'
+    && err.code !== 'funding-reinscription-unconfirmed') return null;
   return { role, outpoint, code: err.code, userMessage: err.userMessage, assets: assets ?? null };
 }

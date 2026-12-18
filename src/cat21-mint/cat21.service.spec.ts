@@ -8,6 +8,7 @@ import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { Cat21SdkConfig } from './cat21-sdk-config.js';
 import { Cat21Service } from './cat21.service.js';
 import { MempoolTx, RecommendedFees, TxnOutput } from './cat21.service.types.js';
+import { nothingOnCoinPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 
 
 const mempoolApiUrl = 'https://mempool.test';
@@ -51,7 +52,9 @@ const buildService = (): {
   fetchMock.mockResolvedValue(textOk(''));
   globalThis.fetch = fetchMock;
 
-  const service = new Cat21Service(config, Network.Mainnet);
+  // The mint reads its funding coin's first sat before the wallet is asked:
+  // a plain coin here, so the mint tests reach the signer.
+  const service = new Cat21Service(config, Network.Mainnet, { catUtxoContent: nothingOnCoinPort });
   return { service, fetchMock };
 };
 

@@ -45,6 +45,8 @@ export type InscribeErrorCode =
   | 'parent-must-be-taproot'
   | 'action-input-carries-assets'
   | 'action-input-unchecked'
+  /** The funding coin carries something on the sat the new inscription or cat goes onto, and no confirmation of that was given. */
+  | 'funding-reinscription-unconfirmed'
   | 'reveal-too-heavy'
   | 'properties-too-large'
   | 'property-compression-ratio'

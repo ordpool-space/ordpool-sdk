@@ -1,0 +1,317 @@
+/**
+ * @test-kind unit
+ * Real:   InscribeMintOrchestrator (single and batch: preview, consent,
+ *         mint), Cat21MintOrchestrator, Cat21Service.createCat21Transaction,
+ *         inscribeChildAndBroadcast, the commit and reveal builders
+ * Faked:  the content scan and the coin read (ports), the broadcast
+ *         transport, the wallet's signer
+ * Proves: every surface that inscribes or mints without a sat source reads
+ *         what already sits on the funding coin's sat the new inscription or
+ *         cat goes onto, shows the request in its snapshot, and asks no
+ *         wallet before the token of exactly that request is given. A batch
+ *         puts its first inscription there; in satpoints mode the
+ *         inscriptions sit on their own coins and the funding coin carries
+ *         none.
+ */
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { hex } from '@scure/base';
+import * as btc from '@scure/btc-signer';
+import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
+import { firstValueFrom } from 'rxjs';
+
+import { Network } from '../network.js';
+import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
+import { TxnOutput } from '../cat21-mint/cat21.service.types.js';
+import { recordingInscribeTransport } from '../testing/inscribe-transport.js';
+import { InscribeMintOrchestrator, InscribeOrchestratorDeps, InscribeSnapshot, InscribeWalletContext } from './inscribe-mint-orchestrator.js';
+import type { UtxoAssetDetail, UtxoClassification } from '../cat21-core/ports.js';
+import { normalizeInscriptionId } from '../cat21-core/inscription-id.js';
+import { parseCatId } from '../cat21-core/cat-id.js';
+import type { CatUtxoAsset, CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
+import { Cat21Service } from '../cat21-mint/cat21.service.js';
+import { Cat21MintOrchestrator, type MintSnapshot } from '../cat21-mint/cat21-mint-orchestrator.js';
+import type { Cat21SdkConfig } from '../cat21-mint/cat21-sdk-config.js';
+import { consentRequestsOf } from './inscribe-asset-consent.js';
+import { InscribeInputError } from './inscribe-errors.js';
+import { inscribeChildAndBroadcast } from './inscribe-child-orchestrator.js';
+import { inscribeBatchAndBroadcast } from './inscribe-orchestrator.js';
+import { readFundingReinscription } from './inscribe-asset-consent.js';
+
+// Only the signer registry is faked: every surface runs its real build and
+// check, and the fake signer records whether a wallet was asked at all.
+jest.mock('../wallet/signers', () => {
+  const actual = jest.requireActual('../wallet/signers') as Record<string, unknown>;
+  return { ...actual, findSignerOrThrow: jest.fn() };
+});
+import { findSignerOrThrow } from '../wallet/signers/index.js';
+
+const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
+const PAYMENT_ADDR = btc.p2wpkh(hex.decode(PAYMENT_PUB), btc.NETWORK).address!;
+const ordKey = schnorr.utils.randomPrivateKey();
+const ordTr = btc.p2tr(schnorr.getPublicKey(ordKey), undefined, btc.NETWORK, true);
+/** Someone else's addresses (the x-only keys of 1G and 2G). */
+const FOREIGN = btc.p2tr(hex.decode('79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798'), undefined, btc.NETWORK).address!;
+const FOREIGN_2 = btc.p2tr(hex.decode('c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5'), undefined, btc.NETWORK).address!;
+
+const wallet: InscribeWalletContext = {
+  type: KnownOrdinalWalletType.cat21wallet,
+  ordinalsAddress: ordTr.address!,
+  paymentAddress: PAYMENT_ADDR,
+  paymentPublicKey: PAYMENT_PUB,
+};
+const funding: TxnOutput = { txid: 'a'.repeat(64), vout: 0, status: { confirmed: true }, value: 200_000 };
+const FUNDING = `${funding.txid}:0`;
+const OTHER = normalizeInscriptionId(`${'b'.repeat(64)}i0`);
+const inscriptionAt = (offset: number): CatUtxoAsset => ({ kind: 'inscription', inscriptionId: OTHER, number: 7, satpoint: `${FUNDING}:${offset}`, sat: null });
+
+const NOTHING: UtxoAssetDetail = {
+  inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false,
+};
+const named: UtxoClassification = { verdict: 'has-assets', assets: { ...NOTHING, inscriptionIds: [OTHER] } };
+const reading = (assets: CatUtxoAsset[]): CatUtxoContentPort => ({
+  inspectCatUtxo: async () => ({ indexed: true, assets, runeNames: [], runeBalances: null }),
+});
+const deps = (assets: CatUtxoAsset[]): InscribeOrchestratorDeps => ({
+  catUtxoContent: reading(assets),
+  getUtxos: async () => [funding],
+  scan: { classify: async (outpoint) => (outpoint === FUNDING ? named : 'clean') },
+  transport: recordingInscribeTransport(),
+  network: Network.Mainnet,
+  // A separate payment address: a coin with named assets is spent after the notice.
+  fundingTopology: 'derive',
+});
+
+function waitFor(o: InscribeMintOrchestrator, pred: (s: InscribeSnapshot) => boolean): Promise<InscribeSnapshot> {
+  return new Promise((resolve) => {
+    let unsub: () => void = () => {};
+    unsub = o.subscribe((s) => { if (pred(s)) { unsub(); resolve(s); } });
+  });
+}
+/** Scanned and priced: either refused with a request, or resolved to a coin. */
+const decided = (x: InscribeSnapshot) => x.actionInputRefusal !== null || (x.resolvedFundingStatus !== null && x.resolvedFundingStatus !== 'scanning');
+const settled = (o: InscribeMintOrchestrator) => waitFor(o, decided);
+const file = (text: string) => ({ kind: 'file' as const, body: new TextEncoder().encode(text), contentType: 'text/plain' });
+
+afterEach(() => { (findSignerOrThrow as unknown as jest.Mock).mockReset(); });
+
+describe('InscribeMintOrchestrator: a funding coin whose sat already carries an inscription', () => {
+  const SENTENCE = `I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${OTHER}, and both go to the recipient.`;
+
+  it('single: the snapshot carries the request, mint asks no wallet without it, and the confirmation clears the refusal', async () => {
+    const o = new InscribeMintOrchestrator(deps([inscriptionAt(0)]));
+    await o.setWallet(wallet);
+    o.setContent({ source: file('onto the funding coin'), recipient: FOREIGN });
+    o.setFeeRate(10);
+    const refused = await settled(o);
+    expect({
+      role: refused.actionInputRefusal?.role, code: refused.actionInputRefusal?.code, status: refused.resolvedFundingStatus,
+      given: refused.assetConsentGiven, statements: refused.assetConsentRequests.flatMap((r) => r.statements),
+    }).toEqual({ role: 'funding', code: 'funding-reinscription-unconfirmed', status: null, given: false, statements: [SENTENCE] });
+    await expect(o.mint()).rejects.toMatchObject({ code: 'funding-reinscription-unconfirmed' });
+    expect(findSignerOrThrow).not.toHaveBeenCalled();
+
+    const [request] = refused.assetConsentRequests;
+    o.setAssetConsents([{ token: request.token }]);
+    const ready = await waitFor(o, (x) => x.assetConsentGiven && decided(x));
+    expect({ refusal: ready.actionInputRefusal, given: ready.assetConsentGiven, requests: ready.assetConsentRequests, status: ready.resolvedFundingStatus })
+      .toEqual({ refusal: null, given: true, requests: [request], status: 'asset-notice' });
+  });
+
+  it('single: the inscription elsewhere on the coin, nothing to confirm', async () => {
+    const o = new InscribeMintOrchestrator(deps([inscriptionAt(5_000)]));
+    await o.setWallet(wallet);
+    o.setContent({ source: file('onto the funding coin'), recipient: FOREIGN });
+    o.setFeeRate(10);
+    const s = await settled(o);
+    expect({ refusal: s.actionInputRefusal, requests: s.assetConsentRequests, status: s.resolvedFundingStatus })
+      .toEqual({ refusal: null, requests: [], status: 'asset-notice' });
+  });
+
+  it('batch: the first inscription goes onto the funding coin\'s first sat and takes what sits there to its own destination', async () => {
+    const o = new InscribeMintOrchestrator(deps([inscriptionAt(0)]));
+    await o.setWallet(wallet);
+    o.setFeeRate(10);
+    o.setBatch({ mode: 'separate-outputs', inscriptions: [
+      { source: file('first'), destination: FOREIGN },
+      { source: file('second'), destination: FOREIGN_2 },
+    ] });
+    const refused = await settled(o);
+    const [request] = refused.assetConsentRequests;
+    expect({ role: refused.actionInputRefusal?.role, destination: request?.reinscription?.destination?.address, statements: request?.statements })
+      .toEqual({ role: 'funding', destination: FOREIGN, statements: [SENTENCE] });
+    await expect(o.mint()).rejects.toMatchObject({ code: 'funding-reinscription-unconfirmed' });
+    o.setAssetConsents([{ token: request.token }]);
+    const ready = await waitFor(o, (x) => x.assetConsentGiven && decided(x));
+    expect({ refusal: ready.actionInputRefusal, given: ready.assetConsentGiven }).toEqual({ refusal: null, given: true });
+  });
+
+  it('batch in satpoints mode: the inscriptions sit on their own coins, the funding coin\'s first sat carries none', async () => {
+    const satpointCoin = { txid: 'c'.repeat(64), vout: 0, value: 20_000, scriptPubKey: ordTr.script, tapInternalKey: schnorr.getPublicKey(ordKey) };
+    const o = new InscribeMintOrchestrator(deps([inscriptionAt(0)]));
+    await o.setWallet(wallet);
+    o.setFeeRate(10);
+    o.setBatch({ mode: 'satpoints', inscriptions: [{ source: file('on its own sat'), satpoint: satpointCoin, destination: ordTr.address! }] });
+    const s = await settled(o);
+    expect({ refusal: s.actionInputRefusal, requests: s.assetConsentRequests }).toEqual({ refusal: null, requests: [] });
+  });
+});
+
+describe('Cat21MintOrchestrator: the new cat goes onto the funding coin\'s first sat', () => {
+  const cat = { kind: 'cat' as const, catId: parseCatId('d'.repeat(64)), number: 42, satpoint: `${FUNDING}:0`, sat: null };
+  const CAT_SENTENCE = 'I know that the new cat goes onto a sat that already carries Cat #42, and both go to the recipient.';
+  const waitMint = (o: Cat21MintOrchestrator, pred: (s: MintSnapshot) => boolean): Promise<MintSnapshot> => new Promise((resolve) => {
+    let unsub: () => void = () => {};
+    unsub = o.subscribe((s) => { if (pred(s)) { unsub(); resolve(s); } });
+  });
+  const mintDecided = (x: MintSnapshot) => x.assetConsentRequests.length > 0 || (x.resolvedFundingStatus !== null && x.resolvedFundingStatus !== 'scanning');
+  const orchestrator = (port: CatUtxoContentPort) => new Cat21MintOrchestrator({
+    catUtxoContent: port,
+    getUtxos: async () => [funding],
+    scan: { classify: async (outpoint) => (outpoint === FUNDING ? named : 'clean') },
+    broadcast: async () => 'broadcast-txid',
+    network: Network.Mainnet,
+    fundingTopology: 'derive',
+  });
+  const signer = () => {
+    const signSingleFundingInput = jest.fn(() => { throw new Error('signed'); });
+    (findSignerOrThrow as unknown as jest.Mock).mockReturnValue({ providerId: KnownOrdinalWalletType.cat21wallet, signSingleFundingInput } as never);
+    return signSingleFundingInput;
+  };
+
+  it('the snapshot states the cat and turns the CTA off; mint asks no wallet; the confirmation clears it and mint asks once', async () => {
+    const sign = signer();
+    const o = orchestrator(reading([cat]));
+    await o.setWallet(wallet);
+    o.setFeeRate(10);
+    const refused = await waitMint(o, mintDecided);
+    expect({ given: refused.assetConsentGiven, status: refused.resolvedFundingStatus, statements: refused.assetConsentRequests.flatMap((r) => r.statements) })
+      .toEqual({ given: false, status: null, statements: [CAT_SENTENCE] });
+    // While unconfirmed the preview resolves no coin, so mint stops there.
+    await expect(o.mint()).rejects.toThrow('No UTXO selected');
+    expect(sign).not.toHaveBeenCalled();
+
+    o.setAssetConsents([{ token: refused.assetConsentRequests[0].token }]);
+    const ready = await waitMint(o, (x) => x.assetConsentGiven && mintDecided(x));
+    expect({ status: ready.resolvedFundingStatus, requests: ready.assetConsentRequests }).toEqual({ status: 'asset-notice', requests: refused.assetConsentRequests });
+    await expect(o.mint()).rejects.toThrow('signed');
+    expect(sign).toHaveBeenCalledTimes(1);
+  });
+
+  it('mint reads the coin again: confirmed for the cat, an inscription now on that sat too is refused before the wallet', async () => {
+    const sign = signer();
+    const now: { assets: CatUtxoAsset[] } = { assets: [cat] };
+    const o = orchestrator({ inspectCatUtxo: async () => ({ indexed: true, assets: now.assets, runeNames: [], runeBalances: null }) });
+    await o.setWallet(wallet);
+    o.setFeeRate(10);
+    const refused = await waitMint(o, mintDecided);
+    o.setAssetConsents([{ token: refused.assetConsentRequests[0].token }]);
+    await waitMint(o, (x) => x.assetConsentGiven && mintDecided(x));
+    now.assets = [cat, inscriptionAt(0)];
+    await expect(o.mint()).rejects.toMatchObject({ code: 'funding-reinscription-unconfirmed' });
+    expect(sign).not.toHaveBeenCalled();
+  });
+});
+
+describe('Cat21Service: the mint reads the funding coin\'s first sat before the wallet is asked', () => {
+  const config: Cat21SdkConfig = { mempoolApiUrl: 'https://mempool.test', cat21ApiUrl: '', ordApiUrl: '', cat21OrdApiUrl: '', contentScan: { network: Network.Mainnet } };
+  const pub = secp256k1.getPublicKey(new Uint8Array(32).fill(0x22), true);
+  const payment = btc.p2wpkh(pub, btc.NETWORK).address!;
+  const coin: TxnOutput = { txid: funding.txid, vout: 0, value: 50_000, status: { confirmed: true } };
+  const cat = { kind: 'cat' as const, catId: parseCatId('d'.repeat(64)), number: 42, satpoint: `${FUNDING}:0`, sat: null };
+  const signer = () => {
+    const signSingleFundingInput = jest.fn(() => { throw new Error('signed'); });
+    (findSignerOrThrow as unknown as jest.Mock).mockReturnValue({ providerId: KnownOrdinalWalletType.cat21wallet, signSingleFundingInput } as never);
+    return signSingleFundingInput;
+  };
+  const mint = (service: Cat21Service, consents?: { token: string }[]) => firstValueFrom(service.createCat21Transaction(
+    KnownOrdinalWalletType.cat21wallet, ordTr.address!, coin, payment, pub, 1_000n, undefined, consents,
+  ));
+
+  it('a cat on it: refused with "… already carries Cat #42", the signer never asked; with the token the signer is asked', async () => {
+    const sign = signer();
+    const service = new Cat21Service(config, Network.Mainnet, { catUtxoContent: reading([cat]) });
+    const err = await mint(service).then(() => null, (e: unknown) => e) as InscribeInputError;
+    const [request] = consentRequestsOf(err);
+    expect({ code: err.code, statements: request.statements }).toEqual({
+      code: 'funding-reinscription-unconfirmed',
+      statements: ['I know that the new cat goes onto a sat that already carries Cat #42, and both go to the recipient.'],
+    });
+    expect(sign).not.toHaveBeenCalled();
+    await expect(mint(service, [{ token: request.token }])).rejects.toThrow('signed');
+    expect(sign).toHaveBeenCalledTimes(1);
+  });
+
+  it('a read that fails: refused as unchecked, the signer never asked', async () => {
+    const sign = signer();
+    const service = new Cat21Service(config, Network.Mainnet, { catUtxoContent: { inspectCatUtxo: async () => { throw new Error('ord down'); } } });
+    await expect(mint(service)).rejects.toMatchObject({ code: 'funding-reinscription-unconfirmed' });
+    expect(sign).not.toHaveBeenCalled();
+  });
+});
+
+describe('inscribeBatchAndBroadcast checks the funding coin\'s first sat before the wallet is asked', () => {
+  const PRIV = new Uint8Array(32).fill(0xab);
+  const payer = btc.p2tr(schnorr.getPublicKey(PRIV), undefined, btc.NETWORK, true);
+  const signer = () => {
+    const signSingleFundingInput = jest.fn(() => { throw new Error('signed'); });
+    (findSignerOrThrow as unknown as jest.Mock).mockReturnValue({ providerId: KnownOrdinalWalletType.cat21wallet, signSingleFundingInput } as never);
+    return signSingleFundingInput;
+  };
+  const run = async (consents: { token: string }[]) => {
+    const fundingLeaving = await readFundingReinscription({ txid: funding.txid, vout: 0, bucket: 'assets' }, 0, 'inscribe', reading([inscriptionAt(0)]));
+    return firstValueFrom(inscribeBatchAndBroadcast({
+      actionInputs: { leavings: fundingLeaving ? [fundingLeaving] : [], assetConsents: consents },
+      mode: 'separate-outputs',
+      inscriptions: [
+        { body: new TextEncoder().encode('first'), contentType: 'text/plain', destination: FOREIGN },
+        { body: new TextEncoder().encode('second'), contentType: 'text/plain', destination: FOREIGN_2 },
+      ],
+      walletType: KnownOrdinalWalletType.cat21wallet,
+      paymentOutput: { ...funding, value: 100_000 },
+      paymentPublicKey: secp256k1.getPublicKey(PRIV, true),
+      paymentAddress: payer.address!,
+      recipientAddress: FOREIGN,
+      feeRatePerVbyte: 5,
+      network: Network.Mainnet,
+      transport: recordingInscribeTransport(),
+    }));
+  };
+
+  it('refused with the reinscription to the first inscription\'s destination; with its token the wallet signs', async () => {
+    const sign = signer();
+    const err = await run([]).then(() => null, (e: unknown) => e) as InscribeInputError;
+    const [request] = consentRequestsOf(err);
+    expect({ code: err.code, destination: request.reinscription?.destination?.address }).toEqual({ code: 'funding-reinscription-unconfirmed', destination: FOREIGN });
+    expect(sign).not.toHaveBeenCalled();
+    await expect(run([{ token: request.token }])).rejects.toThrow('signed');
+    expect(sign).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('inscribeChildAndBroadcast checks the funding coin\'s leavings before the wallet is asked', () => {
+  it('without actionInputs nothing is signed', async () => {
+    const parentKey = schnorr.utils.randomPrivateKey();
+    const parent = btc.p2tr(schnorr.getPublicKey(parentKey), undefined, btc.NETWORK, true);
+    const prompt = jest.fn();
+    const args = {
+      walletType: KnownOrdinalWalletType.xpub,
+      paymentOutput: { ...funding, value: 100_000 },
+      paymentPublicKey: hex.decode(PAYMENT_PUB),
+      paymentAddress: PAYMENT_ADDR,
+      recipientAddress: FOREIGN,
+      body: new TextEncoder().encode('child'),
+      contentType: 'text/plain',
+      feeRatePerVbyte: 3,
+      parentInscriptionId: normalizeInscriptionId(`${'e'.repeat(64)}i0`),
+      parentUtxo: {
+        utxo: { txid: 'e'.repeat(64), vout: 0, value: 546, scriptPubKey: parent.script, tapInternalKey: schnorr.getPublicKey(parentKey) },
+        returnAddress: parent.address!,
+      },
+      network: Network.Mainnet,
+      transport: recordingInscribeTransport(),
+      promptForSignedPsbt: prompt,
+    } as unknown as Parameters<typeof inscribeChildAndBroadcast>[0];
+    await expect(firstValueFrom(inscribeChildAndBroadcast(args))).rejects.toMatchObject({ code: 'action-input-unchecked' });
+    expect(prompt).not.toHaveBeenCalled();
+  });
+});

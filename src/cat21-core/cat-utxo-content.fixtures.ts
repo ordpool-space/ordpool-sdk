@@ -1,4 +1,5 @@
 import { parseCatId, type CatId } from './cat-id.js';
+import { normalizeInscriptionId } from './inscription-id.js';
 import type { CatUtxoContent, CatUtxoContentPort } from './cat-utxo-content.js';
 
 /**
@@ -34,4 +35,27 @@ export const unreadCatUtxoPort: CatUtxoContentPort = {
   inspectCatUtxo: async (outpoint: string): Promise<CatUtxoContent> => {
     throw new Error(`no cat coin read in this spec (${outpoint})`);
   },
+};
+
+/**
+ * Test port for specs about which funding coin is picked, not about where
+ * its assets sit: every coin is indexed and carries one inscription at
+ * offset 330, away from the first sat a mint or an inscribe without a sat
+ * source uses, so no reinscription is stated. The shape is
+ * `inspectCatUtxoViaOrd`'s answer for such a coin.
+ */
+export const inscriptionOffFirstSatPort: CatUtxoContentPort = {
+  inspectCatUtxo: async (outpoint: string): Promise<CatUtxoContent> => ({
+    indexed: true,
+    assets: [{ kind: 'inscription', inscriptionId: normalizeInscriptionId(`${'e'.repeat(64)}i0`), number: 7, satpoint: `${outpoint}:330`, sat: null }],
+    runeNames: [], runeBalances: null,
+  }),
+};
+
+/**
+ * Test port: every coin is indexed by both indexes and carries nothing, the
+ * answer `inspectCatUtxoViaOrd` gives for a plain bitcoin coin.
+ */
+export const nothingOnCoinPort: CatUtxoContentPort = {
+  inspectCatUtxo: async (): Promise<CatUtxoContent> => ({ indexed: true, assets: [], runeNames: [], runeBalances: null }),
 };

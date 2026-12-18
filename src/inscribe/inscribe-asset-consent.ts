@@ -41,9 +41,12 @@ import { InscribeInputError } from './inscribe-errors.js';
 /** The roles whose refusal a confirmation can lift. */
 export type ConsentableActionInputRole = 'sat-source' | 'satpoint' | 'padding';
 
+/** Every coin a request can be about: an action input, or the funding coin whose sat the new inscription or cat goes onto. */
+export type InscribeConsentRole = ConsentableActionInputRole | 'funding';
+
 /** What leaves with one action input, read with positions. */
 export interface InscribeLeaving {
-  role: ConsentableActionInputRole;
+  role: InscribeConsentRole;
   outpoint: string;
   /** The refusal a matching confirmation lifts, with the words it carries. */
   refusal: InscribeInputError;
@@ -100,11 +103,11 @@ export async function readInscribeLeaving(
   return { ...base, placed, rareSats, runes, unchecked: false };
 }
 
-/** The built commit and reveal, as far as sats flow through them. */
+/** The built transactions (commit and reveal, or a mint's one), as far as sats flow through them. */
 export interface InscribeFlow {
-  chain: [FlowStep, FlowStep];
-  /** Where each action input coin is spent: step 0 (commit) or 1 (reveal) and its input index. */
-  inputAt(outpoint: string): { step: 0 | 1; inputIndex: number } | null;
+  chain: FlowStep[];
+  /** Where each spent coin is spent: its step in the chain and its input index there. */
+  inputAt(outpoint: string): { step: number; inputIndex: number } | null;
 }
 
 function outpointsOf(tx: btc.Transaction): string[] {
@@ -166,9 +169,24 @@ export function inscribeFlowOf(
   };
 }
 
+/** The flow of a single built transaction (a mint): one step, its inputs found by outpoint. */
+export function singleTxFlowOf(psbt: Uint8Array, network: Network): InscribeFlow {
+  const tx = btc.Transaction.fromPSBT(psbt, { allowUnknownInputs: true, allowUnknownOutputs: true });
+  const inputs = outpointsOf(tx);
+  return {
+    chain: [{ tx: flowTxOfPsbt(psbt, network), next: null }],
+    inputAt(outpoint) {
+      const i = inputs.indexOf(outpoint);
+      return i === -1 ? null : { step: 0, inputIndex: i };
+    },
+  };
+}
+
 /** Who receives what: the wallet's own scripts (home) and the scripts that are neither the wallet's nor the recipient's (the tip). */
 export interface InscribeConsentContext {
   network: Network;
+  /** The action the request is for: an inscribe puts a new inscription on a sat, a mint a new cat. */
+  action: 'inscribe' | 'mint';
   /** Output scripts (hex) of the wallet's payment and ordinals addresses, from the wallet connection. */
   ownScripts: ReadonlySet<string>;
   /** Output scripts (hex) of outputs that go to someone other than the recipient: the tip. */
@@ -179,9 +197,9 @@ function destinationOfEnd(flow: InscribeFlow, end: SatEnd, ctx: InscribeConsentC
   if (end.vout === null) return { kind: 'fee', vout: null, script: null, address: null };
   const output = flow.chain[end.step].tx.outputs[end.vout];
   if (ctx.ownScripts.has(output.script)) return 'home';
-  // The vout alone does not say which transaction: the commit's outputs come
-  // first in the numbering of a request, the reveal's after them.
-  const vout = end.step === 0 ? end.vout : flow.chain[0].tx.outputs.length + end.vout;
+  // The vout alone does not say which transaction: each step's outputs are
+  // numbered after those of the steps before it.
+  const vout = flow.chain.slice(0, end.step).reduce((n, step) => n + step.tx.outputs.length, 0) + end.vout;
   return { kind: ctx.otherScripts.has(output.script) ? 'other' : 'recipient', vout, script: output.script, address: output.address };
 }
 
@@ -195,11 +213,20 @@ export function inscribeConsentRequest(leaving: InscribeLeaving, flow: InscribeF
   if (!at) throw new Error(`Internal error: ${leaving.outpoint} is not an input of the built inscribe`);
   const endOf = (offset: bigint) => destinationOfEnd(flow, traceSat(flow.chain, at.step, at.inputIndex, offset), ctx);
   const items: AssetConsentItem[] = [];
-  let reinscription: { text: string; destination: AssetDestination | null } | null = null;
+  const onChosen = leaving.placed.filter((p) => p.onChosenSat);
+  let reinscription: { subject: 'inscription' | 'cat'; text: string; destination: AssetDestination | null } | null = null;
+  if (onChosen.length > 0) {
+    const destination = endOf(onChosen[0].offset);
+    reinscription = {
+      subject: ctx.action === 'mint' ? 'cat' : 'inscription',
+      text: onChosen.map((p) => p.text).join(' and '),
+      destination: destination === 'home' ? null : destination,
+    };
+  }
   for (const p of leaving.placed) {
+    if (p.onChosenSat) continue;
     const destination = endOf(p.offset);
-    if (p.onChosenSat) reinscription = { text: p.text, destination: destination === 'home' ? null : destination };
-    else if (destination !== 'home') items.push({ text: p.text, destination });
+    if (destination !== 'home') items.push({ text: p.text, destination });
   }
   for (const r of leaving.rareSats) {
     const destination = endOf(r.offset);
@@ -220,7 +247,7 @@ export function inscribeConsentRequest(leaving: InscribeLeaving, flow: InscribeF
     : null;
   const input = {
     network: ctx.network,
-    action: 'inscribe' as const,
+    action: ctx.action,
     role: leaving.role,
     outpoint: leaving.outpoint,
     reason: reinscription ? 'reinscription' : leaving.refusal.code,
@@ -232,14 +259,11 @@ export function inscribeConsentRequest(leaving: InscribeLeaving, flow: InscribeF
 }
 
 /** Runes on an input of `step` go to its first non-OP_RETURN output, and on through the commit output into the reveal. */
-function runeEnd(flow: InscribeFlow, step: 0 | 1): SatEnd | null {
+function runeEnd(flow: InscribeFlow, step: number): SatEnd | null {
   const vout = runeDestinationVout(flow.chain[step].tx);
   if (vout === null) return null;
   const next = flow.chain[step].next;
-  if (step === 0 && next && vout === next.vout) {
-    const revealVout = runeDestinationVout(flow.chain[1].tx);
-    return revealVout === null ? null : { step: 1, vout: revealVout };
-  }
+  if (next && vout === next.vout) return runeEnd(flow, step + 1);
   return { step, vout };
 }
 
@@ -322,13 +346,66 @@ function refusalOf(e: ActionInputExpectation, verdict: ActionInputVerdict): Insc
  */
 export function inscribeConsentContext(args: {
   network: Network;
+  /** What the action puts on a sat: an inscribe a new inscription, a mint a new cat. */
+  action: 'inscribe' | 'mint';
   paymentAddress: string;
   spentCoinScripts: ReadonlyArray<Uint8Array>;
   tipAddress: string | null;
 }): InscribeConsentContext {
   return {
     network: args.network,
+    action: args.action,
     ownScripts: new Set([scriptHexOf(args.paymentAddress, args.network), ...args.spentCoinScripts.map((s) => hex.encode(s))]),
     otherScripts: new Set(args.tipAddress ? [scriptHexOf(args.tipAddress, args.network)] : []),
+  };
+}
+
+/**
+ * What the funding coin already carries on the sat a new inscription (or a
+ * new cat) goes onto: without a chosen sat that is the funding coin's first
+ * sat, with one chosen inside it the sat at that offset. A reinscription
+ * that is not stated otherwise, so it needs a confirmation like one on a
+ * chosen sat. Null when the coin is clean or nothing sits on that sat; a
+ * coin whose content could not be read is unchecked, also confirmed, since
+ * nothing says the sat is free.
+ */
+export async function readFundingReinscription(
+  funding: { txid: string; vout: number; bucket?: string },
+  satOffset: number,
+  action: 'inscribe' | 'mint',
+  port: CatUtxoContentPort,
+): Promise<InscribeLeaving | null> {
+  if (funding.bucket === 'clean') return null;
+  const outpoint = `${funding.txid}:${funding.vout}`;
+  const subject = action === 'mint' ? 'cat' : 'inscription';
+  const paying = action === 'mint' ? 'this mint' : 'this inscription';
+  const refusal = (what: string) => new InscribeInputError(
+    'funding-reinscription-unconfirmed',
+    `funding ${outpoint}: ${what} on the sat the new ${subject} goes onto, unconfirmed`,
+    `The coin paying for ${paying} ${what} on the sat the new ${subject} goes onto. Confirm it to go on.`,
+    { role: 'funding', outpoint },
+  );
+  const unchecked = (): InscribeLeaving => ({
+    role: 'funding', outpoint, refusal: refusal('could not be checked for what sits'), placed: [], rareSats: [], runes: [], unchecked: true,
+  });
+  let content;
+  try {
+    content = await port.inspectCatUtxo(outpoint);
+  } catch {
+    // Nothing says the sat is free: confirmed as unchecked, never assumed clean.
+    return unchecked();
+  }
+  if (!content.indexed || content.assets.some((a) => a.satpoint === null)) return unchecked();
+  const onSat = content.assets.filter((a) => BigInt(satpointOffset(a.satpoint)) === BigInt(satOffset));
+  if (onSat.length === 0) return null;
+  const texts = onSat.map((a) => { const l = catUtxoAssetLabel(a); return l.charAt(0).toUpperCase() + l.slice(1); });
+  return {
+    role: 'funding',
+    outpoint,
+    refusal: refusal(`carries ${texts.join(' and ')}`),
+    placed: texts.map((text) => ({ text, offset: BigInt(satOffset), onChosenSat: true })),
+    rareSats: [],
+    runes: [],
+    unchecked: false,
   };
 }

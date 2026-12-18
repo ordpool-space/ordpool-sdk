@@ -88,7 +88,7 @@ type Case = [name: string, start: () => Promise<Observed>, same: (o: never) => v
 
 const CASES: Case[] = [
   ['Cat21MintOrchestrator.setFeeRate', async () => {
-    const o = new Cat21MintOrchestrator({ ...common, broadcast: async () => 'x' });
+    const o = new Cat21MintOrchestrator({ catUtxoContent: unreadCatUtxoPort, ...common, broadcast: async () => 'x' });
     await o.setWallet(wallet); o.setFeeRate(5); await current(o); return o;
   }, (o: Cat21MintOrchestrator) => o.setFeeRate(5), (o: Cat21MintOrchestrator) => o.setFeeRate(6)],
   ...(['setCatUtxo', 'setRecipientAddress', 'setFeeRate', 'setTargetPostageSats'] as const).map((setter): Case => [
