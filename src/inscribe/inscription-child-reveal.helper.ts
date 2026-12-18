@@ -1,3 +1,4 @@
+import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import type { P2TROut } from '@scure/btc-signer/payment';
 // `tapLeafHash` is NOT on the package barrel in 1.6.x; it lives on the
@@ -166,6 +167,33 @@ export interface ChildInscribeRevealResult {
  * Build the child reveal PSBT: parent input (unsigned) + commit input
  * (ephemeral-finalized), parent-return output + child output.
  */
+/**
+ * Throws unless every parent goes back exactly as it came: parent `i` is
+ * input `i`, and output `i` carries exactly that coin's value to the script
+ * it was found at. With the parents as inputs `0..n-1` and outputs `0..n-1`
+ * of the same values in the same order, ord's first-in-first-out sat
+ * assignment hands every sat of parent `i`, and whatever sits on it, to
+ * output `i` and nowhere else. That is why a parent coin may carry more
+ * than its parent inscription (`checkActionInputs`, role `parent`): it all
+ * returns home unchanged. A reveal that breaks it is never built.
+ */
+export function assertParentsReturnHome(tx: btc.Transaction, parents: ReadonlyArray<ChildRevealParent>): void {
+  for (const [i, parent] of parents.entries()) {
+    const input = tx.getInput(i);
+    const output = tx.getOutput(i);
+    const txid = input.txid === undefined ? undefined : hex.encode(input.txid);
+    if (txid !== parent.utxo.txid || input.index !== parent.utxo.vout) {
+      throw new Error(`Internal error: reveal input ${i} is not parent ${i} (${parent.utxo.txid}:${parent.utxo.vout})`);
+    }
+    if (output.amount !== BigInt(parent.utxo.value)) {
+      throw new Error(`Internal error: reveal output ${i} carries ${String(output.amount)} sats, parent ${i} has ${parent.utxo.value}`);
+    }
+    if (output.script === undefined || hex.encode(output.script) !== hex.encode(parent.utxo.scriptPubKey)) {
+      throw new Error(`Internal error: reveal output ${i} does not return parent ${i} to the script it was found at`);
+    }
+  }
+}
+
 export function buildChildInscribeRevealTx(args: ChildInscribeRevealArgs): ChildInscribeRevealResult {
   const scureNetwork = toScureNetwork(args.network);
   const tipValueSats = args.tip?.value ?? 0;
@@ -279,6 +307,7 @@ export function buildChildInscribeRevealTx(args: ChildInscribeRevealArgs): Child
     return t;
   };
   const tx = assemble(false);
+  assertParentsReturnHome(tx, parents);
 
   // Ephemeral script-path finalization of the COMMIT input. SIGHASH_DEFAULT
   // commits to ALL inputs + outputs, so the sighash needs every prevout

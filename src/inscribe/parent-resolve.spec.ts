@@ -48,13 +48,6 @@ const opts = (fetchFn: typeof fetch) => ({
 });
 
 describe('batchParentFromInscriptionId', () => {
-  it('carries the parent inscription\'s offset in its coin, from ord\'s satpoint', async () => {
-    const at = (satpoint: string) => ord({ inscription: { address: ADDR, satpoint, value: 606, id: PARENT_ID, number: 0, content_type: 'image/png' } });
-    expect((await batchParentFromInscriptionId(PARENT_ID, opts(at(`${PARENT_TXID}:0:0`)))).offset).toBe(0);
-    expect((await batchParentFromInscriptionId(PARENT_ID, opts(at(`${PARENT_TXID}:0:42`)))).offset).toBe(42);
-    await expect(batchParentFromInscriptionId(PARENT_ID, opts(at(`${PARENT_TXID}:0`)))).rejects.toMatchObject({ code: 'parent-not-found' });
-  });
-
 
   it('resolves the id to the coin it sits on, with the keys the reveal signs with', async () => {
     const parent = await batchParentFromInscriptionId(PARENT_ID, opts(ord()));

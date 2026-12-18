@@ -79,10 +79,9 @@ export async function batchParentFromInscriptionId(
       'That parent inscription could not be found. Check the id, or try again if the explorer is busy.',
       { id });
   }
-  const [txid, voutText, offsetText] = inscription.satpoint.split(':');
+  const [txid, voutText] = inscription.satpoint.split(':');
   const vout = Number(voutText);
-  const offset = Number(offsetText);
-  if (txid === undefined || !Number.isInteger(vout) || !Number.isInteger(offset)) {
+  if (txid === undefined || !Number.isInteger(vout)) {
     failInscribe('parent-not-found',
       `ord returned an unreadable satpoint for ${id}: ${inscription.satpoint}`,
       'That parent inscription could not be located.',
@@ -109,6 +108,5 @@ export async function batchParentFromInscriptionId(
     id,
     utxo: { txid, vout, value, scriptPubKey, tapInternalKey },
     returnAddress: address,
-    offset,
   };
 }

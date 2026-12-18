@@ -13,7 +13,7 @@ import { describe, expect, it } from '@jest/globals';
 
 import { UtxoAssetDetail, UtxoClassification } from '../cat21-core/ports.js';
 import { parseCatId } from '../cat21-core/cat-id.js';
-import { ActionInputExpectation, checkActionInputs, judgeActionInput } from './action-input-check.js';
+import { ActionInputExpectation, checkActionInputs, judgeActionInput, parentCoinView } from './action-input-check.js';
 import { InscribeInputError } from './inscribe-errors.js';
 
 const PARENT = `${'ab'.repeat(32)}i0`;
@@ -57,9 +57,13 @@ describe('judgeActionInput: parent', () => {
   it.each<[string, UtxoClassification | 'failed', string]>([
     ['only the parent', has({ inscriptionIds: [PARENT] }), 'ok'],
     ['the parent on a rare sat', has({ inscriptionIds: [PARENT], rareSats: [rare(7)] }), 'ok'],
-    ['the parent and another inscription', has({ inscriptionIds: [PARENT, OTHER] }), 'carries-assets'],
-    ['the parent and a rare sat elsewhere', has({ inscriptionIds: [PARENT], rareSats: [rare(8)] }), 'carries-assets'],
-    ['the parent and a rune', has({ inscriptionIds: [PARENT], runeNames: ['UNCOMMON•GOODS'] }), 'carries-assets'],
+    // Anything else on the parent coin returns home with it (assertParentsReturnHome).
+    ['the parent and another inscription', has({ inscriptionIds: [PARENT, OTHER] }), 'ok'],
+    ['the parent and a rare sat elsewhere', has({ inscriptionIds: [PARENT], rareSats: [rare(8)] }), 'ok'],
+    ['the parent and a rune', has({ inscriptionIds: [PARENT], runeNames: ['UNCOMMON•GOODS'] }), 'ok'],
+    ['a partial scan that still shows the parent', has({ inscriptionIds: [PARENT], incomplete: true }), 'ok'],
+    ['a partial scan without the parent', has({ inscriptionIds: [OTHER], incomplete: true }), 'unknown-content'],
+    ['assets the scan could not name', 'has-assets', 'unnamed-assets'],
     ['a clean coin: the parent is gone', 'clean', 'parent-missing'],
     ['another inscription only', has({ inscriptionIds: [OTHER] }), 'parent-missing'],
     ['a scan that failed', 'failed', 'unknown-content'],
@@ -68,8 +72,17 @@ describe('judgeActionInput: parent', () => {
     expect(v.ok ? 'ok' : v.reason).toBe(expected);
   });
 
-  it('a parent without a known offset counts every rare sat against its coin', () => {
-    expect(judgeActionInput({ ...parent, offset: -1 }, has({ inscriptionIds: [PARENT], rareSats: [rare(7)] })).ok).toBe(false);
+  it('what else is on the parent coin comes back as returning, named for the page', () => {
+    const v = judgeActionInput(parent, has({ inscriptionIds: [PARENT, OTHER], rareSats: [rare(8)] }));
+    expect(v.ok && v.returning && { inscriptionIds: v.returning.inscriptionIds, rareSats: v.returning.rareSats })
+      .toEqual({ inscriptionIds: [OTHER], rareSats: [rare(8)] });
+    const view = parentCoinView(v.ok ? v.returning : null);
+    expect(view).toEqual({
+      lines: [expect.objectContaining({ text: 'Inscription cdcdcdcd…cdcdcdi0' }), expect.objectContaining({ text: 'Uncommon sat from block\u00a01' })],
+      sentence: 'These stay on the parent\'s coin and go back to the same address unchanged.',
+    });
+    expect(judgeActionInput(parent, has({ inscriptionIds: [PARENT] }))).toEqual({ ok: true, returning: null });
+    expect(parentCoinView(null)).toBeNull();
   });
 });
 
@@ -114,7 +127,7 @@ describe('checkActionInputs', () => {
     await expect(checkActionInputs(scanAnswering({}), [parent])).rejects.toMatchObject({ code: 'parent-not-found' });
   });
 
-  it('clean coins pass', async () => {
-    await expect(checkActionInputs(scanAnswering({}), [satSource])).resolves.toBeUndefined();
+  it('clean coins pass, each with its verdict', async () => {
+    await expect(checkActionInputs(scanAnswering({}), [satSource])).resolves.toEqual([{ ok: true }]);
   });
 });

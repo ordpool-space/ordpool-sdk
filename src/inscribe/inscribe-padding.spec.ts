@@ -514,7 +514,7 @@ describe('InscribeMintOrchestrator: a coin the inscription spends for its own sa
     expect(s.userMessage).toContain('The coin holding a chosen satpoint also carries Rune UNCOMMON•GOODS');
   });
 
-  it('batch: a parent coin with a second inscription is refused, the second one named', async () => {
+  it('batch: a parent coin with a second inscription is accepted, and the second one is named before the click', async () => {
     const parentCoin = coin('b', 10_000);
     const parentId = `${'ab'.repeat(32)}i0`;
     const other = `${'cd'.repeat(32)}i0`;
@@ -525,14 +525,22 @@ describe('InscribeMintOrchestrator: a coin the inscription spends for its own sa
       mode: 'separate-outputs',
       inscriptions: [{ source: { kind: 'file' as const, body: new TextEncoder().encode('child'), contentType: 'text/plain' } }],
       parents: [{
-        id: parentId, offset: 0,
+        id: parentId,
         utxo: { txid: parentCoin.txid, vout: 0, value: parentCoin.value, scriptPubKey: satTr.script, tapInternalKey: satXonly },
         returnAddress: satTr.address!,
       }],
     });
     const s = await failed(o);
-    expect(s.simulations).toEqual([]);
-    expect(s.userMessage).toContain('The coin holding the parent inscription also carries Inscription cdcdcdcd…cdcdcdi0');
+    expect(s.userMessage).toBeNull();
+    expect(s.simulations.length).toBeGreaterThan(0);
+    expect(s.parentCoinContents).toEqual([{
+      parentId,
+      outpoint: `${parentCoin.txid}:0`,
+      view: {
+        lines: [expect.objectContaining({ text: 'Inscription cdcdcdcd…cdcdcdi0' })],
+        sentence: 'These stay on the parent\'s coin and go back to the same address unchanged.',
+      },
+    }]);
   });
 
   it('a refusal turns the CTA off in the snapshot itself, carries what was found, and clears once the coin is fine', async () => {
