@@ -12,6 +12,7 @@
  *         with 'off' the same coin is clean and auto-picked
  */
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { firstValueFrom } from 'rxjs';
 
 import { Network } from '../network.js';
 import { selectFunding } from '../cat21-core/select-funding.js';
@@ -150,5 +151,53 @@ describe('the scan network must agree with the network the caller runs on', () =
     const setting = (network === Network.Mainnet ? { network } : { network, rarePalindromes: 'off' }) as ContentScanSetting;
     const check = () => assertAddressOnScanNetwork(setting, `${prefix}example`, 'spec');
     if (ok) expect(check).not.toThrow(); else expect(check).toThrow('is not an address on it');
+  });
+});
+
+describe('a mismatch inside the scanner ends as scan-failed, never as clean', () => {
+  const MAINNET_ADDRESS = 'bc1qtutkcfr563dssq9zm7t2fpfwmkt9cf9vfx8kpz';
+  function regtestScannerSeeingMainnet() {
+    globalThis.fetch = jest.fn((input: string | URL | Request) => {
+      const body = String(input).startsWith('https://cat21ord.test') ? CLEAN.cat21Ord : { ...CLEAN.ord, address: MAINNET_ADDRESS };
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) } as unknown as Response);
+    }) as unknown as typeof fetch;
+    return new UtxoContentScanner({
+      mempoolApiUrl: '', cat21ApiUrl: '', ordApiUrl: 'https://ord.test', cat21OrdApiUrl: 'https://cat21ord.test',
+      contentScan: { network: Network.Regtest, rarePalindromes: 'off' },
+    });
+  }
+
+  it('the scan state is scan-failed, naming the mismatch', async () => {
+    const state = await firstValueFrom(regtestScannerSeeingMainnet().scan(OUTPOINT));
+    expect(state).toEqual({ kind: 'scan-failed', message: `classifyUtxoContent: the content scan is set for regtest, but ${MAINNET_ADDRESS} is not an address on it` });
+  });
+
+  it('the port rejects, so selectFunding marks the coin failed and blocks it with unknown-content', async () => {
+    const scanner = regtestScannerSeeingMainnet();
+    await expect(scanner.classify(OUTPOINT)).rejects.toThrow('content of');
+    const [txid, vout] = OUTPOINT.split(':');
+    const rec = await selectFunding([{ txid, vout: Number(vout), value: 100_000 }], 10_000, scanner, undefined, 'separate-payment-address');
+    expect(rec.status).toBe('expert-required');
+    expect(rec.recommended?.bucket).toBe('failed');
+  });
+});
+
+describe('an output without an address (P2PK, bare multisig, non-standard script)', () => {
+  // ord sends no address for these (`api::Output.address` is an Option). The
+  // classifier has nothing to read the network from, so it neither throws nor
+  // pretends a check ran: it classifies under the configured setting, which
+  // is itself still validated.
+  const { address: _a, ...ordNoAddress } = CLEAN.ord as typeof CLEAN.ord & { address?: string };
+  const { address: _b, ...cat21NoAddress } = CLEAN.cat21Ord as typeof CLEAN.cat21Ord & { address?: string | null };
+
+  it('is classified under the setting: the 3D palindrome with on, clean with off', () => {
+    const on = classifyUtxoContent(ordNoAddress, { ...cat21NoAddress, address: null }, { network: Network.Mainnet });
+    expect(on.rareSats.map((r) => r.kind)).toEqual(['palindrome-3d']);
+    expect(classifyUtxoContent(ordNoAddress, cat21NoAddress, { network: Network.Regtest, rarePalindromes: 'off' }).clean).toBe(true);
+  });
+
+  it('a setting the type forbids still throws', () => {
+    expect(() => classifyUtxoContent(ordNoAddress, cat21NoAddress, { network: Network.Mainnet, rarePalindromes: 'off' } as unknown as ContentScanSetting))
+      .toThrow('cannot be turned off on mainnet');
   });
 });
