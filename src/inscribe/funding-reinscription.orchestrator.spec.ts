@@ -133,6 +133,18 @@ describe('InscribeMintOrchestrator: a funding coin whose sat already carries an 
     });
   });
 
+  it('single: a hard refusal of the funding coin (an asset without a position) keeps the coins and their rows, the only way out being another coin', async () => {
+    const o = new InscribeMintOrchestrator(deps([{ ...inscriptionAt(0), satpoint: null }]));
+    await o.setWallet(wallet);
+    o.setContent({ source: file('onto the funding coin'), recipient: FOREIGN });
+    o.setFeeRate(10);
+    const s = await settled(o);
+    expect({
+      role: s.actionInputRefusal?.role, requests: s.assetConsentRequests, status: s.resolvedFundingStatus,
+      candidates: s.fundingRecommendation.candidates.map((c) => c.txid), rows: s.simulations.map((r) => r.utxo.txid),
+    }).toEqual({ role: 'funding', requests: [], status: null, candidates: [funding.txid], rows: [funding.txid] });
+  });
+
   it('single: the inscription elsewhere on the coin, nothing to confirm', async () => {
     const o = new InscribeMintOrchestrator(deps([inscriptionAt(5_000)]));
     await o.setWallet(wallet);
