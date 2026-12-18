@@ -267,6 +267,8 @@ export type Cat21GateRejectReason =
   | 'operation-kind-not-allowed'
   /** The intent carries `assetConsents`: confirming that assets leave is for a person, never an agent. */
   | 'asset-consent-not-allowed'
+  /** The intent carries `ownAddresses`: the wallet's own addresses come from its connection, never from an agent. */
+  | 'own-addresses-not-allowed'
 
   // Address validation (recipient, tip, payment, counterparty)
   | 'recipient-not-a-bitcoin-address'

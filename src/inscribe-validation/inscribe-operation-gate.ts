@@ -49,6 +49,12 @@ export function validateInscribeOperation(args: {
   if ('assetConsents' in operation.intent) {
     return reject('asset-consent-not-allowed', operation.kind);
   }
+  // Which addresses are the wallet's own comes from the wallet connection,
+  // never from an intent: an address named there would make a foreign
+  // destination "home" and suppress its confirmation.
+  if ('ownAddresses' in operation.intent) {
+    return reject('own-addresses-not-allowed', operation.kind);
+  }
 
   switch (operation.kind) {
     case 'inscribe':

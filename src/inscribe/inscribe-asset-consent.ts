@@ -403,6 +403,8 @@ export function inscribeConsentContext(args: {
    * The wallet's other addresses (its ordinals address): what goes there
    * stays the wallet's own, like what goes to the payment address. Empty
    * when unknown; a sat sent there is then named as going to the recipient.
+   * Only from the wallet connection, never from a request or user input:
+   * every address here suppresses a confirmation.
    */
   ownAddresses: ReadonlyArray<string>;
   spentCoinScripts: ReadonlyArray<Uint8Array>;

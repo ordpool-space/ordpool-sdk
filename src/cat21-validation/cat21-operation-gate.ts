@@ -76,6 +76,12 @@ export function validateCat21Operation(args: {
   if ('assetConsents' in operation.intent) {
     return reject('asset-consent-not-allowed', operation.kind);
   }
+  // Which addresses are the wallet's own comes from the wallet connection,
+  // never from an intent: a mint's new cat onto the sat of an inscription
+  // sent to an address named there would go unconfirmed.
+  if ('ownAddresses' in operation.intent) {
+    return reject('own-addresses-not-allowed', operation.kind);
+  }
 
   switch (operation.kind) {
     case 'mint':

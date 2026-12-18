@@ -42,6 +42,13 @@ export interface InscribeCoreParams
    * The wallet's other addresses (its ordinals address): what goes there is
    * stated as staying yours. Omitted means none, and that destination is
    * named as the recipient.
+   *
+   * SECURITY: only from the wallet connection (its ordinals address), never
+   * from a request, an intent or user input. Every address here makes a
+   * destination the wallet's own, so what goes there is told as information
+   * and needs no confirmation; a recipient taken from a request would send
+   * an asset away unconfirmed. The operation gates refuse an intent that
+   * carries it.
    */
   ownAddresses?: ReadonlyArray<string>;
   /**

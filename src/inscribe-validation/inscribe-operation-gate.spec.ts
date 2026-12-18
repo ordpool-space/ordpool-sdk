@@ -537,3 +537,15 @@ describe('validateInscribeOperation — an agent never confirms what an inscribe
     expect(validateInscribeOperation({ config: mainnetConfig, operation: { ...op, intent } as never })).toMatchObject({ ok: true });
   });
 });
+
+describe('validateInscribeOperation — an agent never names the wallet\'s own addresses', () => {
+  it.each([
+    ['inscribe', () => ({ kind: 'inscribe' as const, intent: { ...inscribeIntent(), ownAddresses: [ANOTHER_MAINNET_TAPROOT] } })],
+    ['inscribe_batch', () => ({ kind: 'inscribe_batch' as const, intent: { recipient: MAINNET_TAPROOT, feeRate: 2, inscriptions: [{ body: new TextEncoder().encode('x'), contentType: 'text/plain' }], ownAddresses: [] } })],
+  ])('%s with ownAddresses is refused, the same intent without them passes', (_kind, operation) => {
+    const op = operation();
+    expect(validateInscribeOperation({ config: mainnetConfig, operation: op as never })).toEqual({ ok: false, reason: 'own-addresses-not-allowed', detail: op.kind });
+    const { ownAddresses: _dropped, ...intent } = op.intent;
+    expect(validateInscribeOperation({ config: mainnetConfig, operation: { ...op, intent } as never })).toMatchObject({ ok: true });
+  });
+});

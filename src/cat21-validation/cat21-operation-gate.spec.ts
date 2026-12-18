@@ -996,3 +996,19 @@ describe('validateCat21Operation — an agent never confirms that assets leave',
     expect(validateCat21Operation({ config: mainnetConfig, operation: { ...op, intent } as typeof op })).toMatchObject({ ok: true });
   });
 });
+
+describe('validateCat21Operation — an agent never names the wallet\'s own addresses', () => {
+  const own = ['bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0'];
+  it.each([
+    ['transfer', () => ({ kind: 'transfer' as const, intent: { ...transferIntent(), ownAddresses: own } })],
+    ['accept_bid', () => ({ kind: 'accept_bid' as const, intent: { ...acceptBidIntent(), ownAddresses: own } })],
+    ['place_bid', () => ({ kind: 'place_bid' as const, intent: { ...buyIntent(), ownAddresses: own } })],
+    ['create_ask', () => ({ kind: 'create_ask' as const, intent: { ...createAskIntent(), ownAddresses: own } })],
+    ['mint', () => ({ kind: 'mint' as const, intent: { ...mintIntent(), ownAddresses: [] } })],
+  ])('%s with ownAddresses is refused, the same intent without them passes', (_kind, operation) => {
+    const op = operation();
+    expect(validateCat21Operation({ config: mainnetConfig, operation: op as never })).toEqual({ ok: false, reason: 'own-addresses-not-allowed', detail: op.kind });
+    const { ownAddresses: _dropped, ...intent } = op.intent;
+    expect(validateCat21Operation({ config: mainnetConfig, operation: { ...op, intent } as never })).toMatchObject({ ok: true });
+  });
+});
