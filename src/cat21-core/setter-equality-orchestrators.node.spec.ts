@@ -27,6 +27,7 @@ import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { ContentScanPort } from './ports.js';
 import { sameInput } from './orchestrator-support.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
+import { unreadCatUtxoPort } from './cat-utxo-content.fixtures.js';
 
 const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
 const ORDINALS_XONLY = '5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37';
@@ -138,7 +139,7 @@ const CASES: Case[] = [
   ...(['setFeeRate', 'setContent'] as const).map((setter): Case => [
     `InscribeMintOrchestrator.${setter}`,
     async () => {
-      const o = new InscribeMintOrchestrator({ ...common, transport: recordingInscribeTransport() });
+      const o = new InscribeMintOrchestrator({ catUtxoContent: unreadCatUtxoPort,  ...common, transport: recordingInscribeTransport() });
       await o.setWallet(wallet); o.setContent(content('hello')); o.setFeeRate(5);
       await current(o); return o;
     },
@@ -146,7 +147,7 @@ const CASES: Case[] = [
     (o: InscribeMintOrchestrator) => ({ setFeeRate: () => o.setFeeRate(6), setContent: () => o.setContent(content('hello!')) })[setter](),
   ]),
   ['InscribeMintOrchestrator.setBatch', async () => {
-    const o = new InscribeMintOrchestrator({ ...common, transport: recordingInscribeTransport() });
+    const o = new InscribeMintOrchestrator({ catUtxoContent: unreadCatUtxoPort,  ...common, transport: recordingInscribeTransport() });
     await o.setWallet(wallet); o.setBatch(batch('one')); o.setFeeRate(5);
     await current(o); return o;
   }, (o: InscribeMintOrchestrator) => o.setBatch(batch('one')), (o: InscribeMintOrchestrator) => o.setBatch(batch('two'))],

@@ -14,6 +14,7 @@ import {
   InscribeWalletContext,
 } from './inscribe-mint-orchestrator.js';
 import { scanWithParents } from '../testing/parent-scan.js';
+import { unreadCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 
 // Node unit test. Real keys/addresses so simulateInscribeFees +
 // prepareInscribeFundingInput actually run. Pins the framework-agnostic
@@ -45,6 +46,7 @@ const coin = (id: string, value: number): TxnOutput => ({
 });
 
 const deps = (over: Partial<InscribeOrchestratorDeps> = {}): InscribeOrchestratorDeps => ({
+  catUtxoContent: unreadCatUtxoPort,
   getUtxos: async () => [coin('c', 100_000)],
   scan: { classify: async () => 'clean' },
   transport: recordingInscribeTransport(),

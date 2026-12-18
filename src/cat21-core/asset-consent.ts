@@ -74,6 +74,12 @@ export interface AssetConsentRequest {
   items: AssetConsentItem[];
   /** Set when the coin's content could not be checked: every destination its sats go to. Null otherwise. */
   unchecked: { destinations: AssetDestination[] } | null;
+  /**
+   * Set when an inscription goes onto a sat that already carries one: the
+   * inscription already there and where both go (null: back to the wallet's
+   * own address). Null on every other action.
+   */
+  reinscription: { text: string; destination: AssetDestination | null } | null;
   /** The sentences to confirm, one per item, then one for unchecked content. Shown word for word. */
   statements: string[];
   /** Binds a confirmation to this request; see the module doc. */
@@ -132,6 +138,88 @@ export function satDestinationVout(tx: FlowTx, inputIndex: number, offset: bigin
   const range = satRangesOfInput(tx, inputIndex).find((r) => offset >= r.from && offset < r.to);
   if (!range) throw new Error(`Internal error: offset ${offset} is outside input ${inputIndex}`);
   return range.vout;
+}
+
+/**
+ * Where the sat at `offset` of input `inputIndex` lands: its output (null:
+ * the fee) and its offset inside that output, so a chain of transactions can
+ * be followed (`traceSat`).
+ */
+export function satLanding(tx: FlowTx, inputIndex: number, offset: bigint): { vout: number | null; offsetInOutput: bigint } {
+  const start = tx.inputValues.slice(0, inputIndex).reduce((a, b) => a + b, 0n);
+  const value = tx.inputValues[inputIndex];
+  if (value === undefined) throw new Error(`Internal error: input ${inputIndex} is not in the transaction`);
+  if (offset < 0n || offset >= value) throw new Error(`Internal error: offset ${offset} is outside input ${inputIndex}`);
+  const position = start + offset;
+  let outStart = 0n;
+  for (const [vout, output] of tx.outputs.entries()) {
+    if (position < outStart + output.value) return { vout, offsetInOutput: position - outStart };
+    outStart += output.value;
+  }
+  return { vout: null, offsetInOutput: position - outStart };
+}
+
+/** One transaction of a chain and, for the next one, which of its outputs that one spends as which input. */
+export interface FlowStep {
+  tx: FlowTx;
+  /** The output the next step spends, and the input it is there; null for the last step. */
+  next: { vout: number; inputIndex: number } | null;
+}
+
+/** Where a sat ends: a step's output (null vout: that step's fee). */
+export interface SatEnd {
+  step: number;
+  vout: number | null;
+}
+
+/**
+ * Follows the sat at `offset` of input `inputIndex` of step `from` through
+ * the chain: while it lands in the output the next step spends, it continues
+ * there at its offset inside that output.
+ */
+export function traceSat(chain: ReadonlyArray<FlowStep>, from: number, inputIndex: number, offset: bigint): SatEnd {
+  let step = from;
+  let input = inputIndex;
+  let at = offset;
+  for (;;) {
+    const landing = satLanding(chain[step].tx, input, at);
+    const next = chain[step].next;
+    if (landing.vout === null || !next || landing.vout !== next.vout) return { step, vout: landing.vout };
+    step += 1;
+    input = next.inputIndex;
+    at = landing.offsetInOutput;
+  }
+}
+
+/**
+ * Every distinct end the sats of input `inputIndex` of step `from` reach,
+ * following the chain like `traceSat`, in the order they are met.
+ */
+export function satEndsOfInput(chain: ReadonlyArray<FlowStep>, from: number, inputIndex: number): SatEnd[] {
+  const ends: SatEnd[] = [];
+  const seen = new Set<string>();
+  const add = (end: SatEnd) => {
+    const key = `${end.step}:${end.vout}`;
+    if (!seen.has(key)) { seen.add(key); ends.push(end); }
+  };
+  const walk = (step: number, input: number, lo: bigint, hi: bigint) => {
+    const next = chain[step].next;
+    for (const range of satRangesOfInput(chain[step].tx, input)) {
+      const a = range.from > lo ? range.from : lo;
+      const b = range.to < hi ? range.to : hi;
+      if (a >= b) continue;
+      if (next && range.vout === next.vout) {
+        const outStart = satLanding(chain[step].tx, input, range.from).offsetInOutput;
+        walk(step + 1, next.inputIndex, outStart + (a - range.from), outStart + (b - range.from));
+      } else {
+        add({ step, vout: range.vout });
+      }
+    }
+  };
+  const value = chain[from].tx.inputValues[inputIndex];
+  if (value === undefined) throw new Error(`Internal error: input ${inputIndex} is not in the transaction`);
+  walk(from, inputIndex, 0n, value);
+  return ends;
 }
 
 /** OP_RETURN, and OP_RETURN OP_13: a runestone. */
@@ -202,6 +290,11 @@ function itemStatement(item: AssetConsentItem): string {
   return `I know that ${item.text} goes to ${destinationPhrase(item.destination)}.`;
 }
 
+function reinscriptionStatement(r: NonNullable<AssetConsentRequestInput['reinscription']>): string {
+  const first = `I know that this is a reinscription: the new inscription goes onto a sat that already carries ${r.text}`;
+  return r.destination ? `${first}, and both go to ${destinationPhrase(r.destination)}.` : `${first}.`;
+}
+
 function uncheckedStatement(destinations: readonly AssetDestination[]): string {
   const phrases = destinations.map(destinationPhrase);
   const list = phrases.length <= 1 ? (phrases[0] ?? '') : `${phrases.slice(0, -1).join(', ')} and ${phrases[phrases.length - 1]}`;
@@ -211,6 +304,7 @@ function uncheckedStatement(destinations: readonly AssetDestination[]): string {
 /** The request with its statements and token. */
 export function assetConsentRequest(input: AssetConsentRequestInput): AssetConsentRequest {
   const statements = [
+    ...(input.reinscription ? [reinscriptionStatement(input.reinscription)] : []),
     ...input.items.map(itemStatement),
     ...(input.unchecked ? [uncheckedStatement(input.unchecked.destinations)] : []),
   ];
@@ -218,8 +312,8 @@ export function assetConsentRequest(input: AssetConsentRequestInput): AssetConse
 }
 
 /** True when the request needs a confirmation at all: something leaves, or unknown content leaves. */
-export function needsConsent(input: Pick<AssetConsentRequestInput, 'items' | 'unchecked'>): boolean {
-  return input.items.length > 0 || (input.unchecked !== null && input.unchecked.destinations.length > 0);
+export function needsConsent(input: Pick<AssetConsentRequestInput, 'items' | 'unchecked' | 'reinscription'>): boolean {
+  return input.items.length > 0 || input.reinscription !== null || (input.unchecked !== null && input.unchecked.destinations.length > 0);
 }
 
 function destinationKey(d: AssetDestination): [string, number | null, string | null] {
@@ -237,6 +331,7 @@ export function assetConsentToken(input: AssetConsentRequestInput): string {
     input.reason,
     input.items.map((i) => [i.text, destinationKey(i.destination)]),
     input.unchecked ? input.unchecked.destinations.map(destinationKey) : null,
+    input.reinscription ? [input.reinscription.text, input.reinscription.destination ? destinationKey(input.reinscription.destination) : 'home'] : null,
   ]);
   return bytesToHex(sha256(utf8ToBytes(canonical)));
 }

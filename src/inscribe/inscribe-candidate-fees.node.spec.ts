@@ -25,6 +25,7 @@ import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { builderRefusal } from './inscribe-candidate-fees.js';
 import { InscribeInputError } from './inscribe-errors.js';
 import { InscribeMintOrchestrator, InscribeSnapshot } from './inscribe-mint-orchestrator.js';
+import { unreadCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 
 const PAYMENT_PRIV = new Uint8Array(32).fill(0xab);
 const PAYMENT_PUB = secp256k1.getPublicKey(PAYMENT_PRIV, true);
@@ -65,6 +66,7 @@ const outputsSum = (tx: btc.Transaction): bigint => {
 async function orchestratorWith(utxos: TxnOutput[]) {
   const transport = recordingInscribeTransport();
   const o = new InscribeMintOrchestrator({
+    catUtxoContent: unreadCatUtxoPort,
     getUtxos: async () => utxos,
     scan: { classify: async () => 'clean' },
     network: Network.Mainnet,

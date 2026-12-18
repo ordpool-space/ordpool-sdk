@@ -19,6 +19,7 @@ import { Network } from '../network.js';
 import { recordingInscribeTransport } from '../testing/inscribe-transport.js';
 import { ContentScanPort } from './ports.js';
 import { oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
+import { unreadCatUtxoPort } from './cat-utxo-content.fixtures.js';
 
 const getUtxos = async (): Promise<TxnOutput[]> => [];
 const scan: ContentScanPort = { classify: async () => 'clean' };
@@ -31,7 +32,7 @@ interface FeeRateTarget {
 
 const ORCHESTRATORS: Array<[string, () => FeeRateTarget]> = [
   ['Cat21MintOrchestrator', () => new Cat21MintOrchestrator({ ...common, broadcast: async () => 'unused' })],
-  ['InscribeMintOrchestrator', () => new InscribeMintOrchestrator({ ...common, transport: recordingInscribeTransport() })],
+  ['InscribeMintOrchestrator', () => new InscribeMintOrchestrator({ catUtxoContent: unreadCatUtxoPort,  ...common, transport: recordingInscribeTransport() })],
   ['Cat21TransferOrchestrator', () => new Cat21TransferOrchestrator({ catUtxoContent: oneCatUtxoPort, ...common, broadcast: async () => 'unused' })],
   ['Cat21CreateBidOrchestrator', () => new Cat21CreateBidOrchestrator({ catUtxoContent: oneCatUtxoPort, ...common })],
 ];

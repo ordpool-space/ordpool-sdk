@@ -19,15 +19,18 @@ import { estimateInscribeBeforeConnect } from '../inscribe/inscribe-pre-connect-
 import { Network } from '../network.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { preConnectWallet } from './pre-connect-funding.js';
+import { unreadCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
+import type { CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 
 const TIP_ADDR = 'bc1p33wm0auhr9kkahzd6l0kqj85af4cswn276hsxg6zpz85xe2r0y8syx4e5t';
 const BODY = new TextEncoder().encode('<html><!--cubes--></html>');
 const CONTENT_TYPE = 'text/html;charset=utf-8';
 
 /** The connected flow's ports for a wallet that holds exactly the pre-connect coin. */
-function walletWithThePreConnectCoin(): { utxos: UtxosPort; scan: ContentScanPort } {
+function walletWithThePreConnectCoin(): { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort } {
   const { fundingUtxo } = preConnectWallet(Network.Mainnet);
   return {
+    catUtxoContent: unreadCatUtxoPort,
     utxos: { spendableUtxos: async () => [{ txid: fundingUtxo.txid, vout: fundingUtxo.vout, value: fundingUtxo.value }] },
     scan: { classify: async () => 'clean' },
   };
@@ -50,6 +53,7 @@ describe('the pre-connect coin\'s value is not part of the price', () => {
   // a claim about what people hold.
   const wallet = preConnectWallet(Network.Mainnet);
   const holding = (value: number) => ({
+    catUtxoContent: unreadCatUtxoPort,
     utxos: { spendableUtxos: async () => [{ txid: 'e'.repeat(64), vout: 0, value }] },
     scan: { classify: async () => 'clean' as const },
   });

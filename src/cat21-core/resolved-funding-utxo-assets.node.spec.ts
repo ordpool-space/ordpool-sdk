@@ -26,6 +26,7 @@ import { Cat21TransferOrchestrator } from '../cat21-transfer/cat21-transfer-orch
 import { Cat21CreateBidOrchestrator } from '../cat21-bid/cat21-create-bid-orchestrator.js';
 import { ContentScanPort, UtxoAssetDetail, UtxoClassification } from './ports.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
+import { unreadCatUtxoPort } from './cat-utxo-content.fixtures.js';
 
 const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
 const ORDINALS_XONLY = '5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37';
@@ -117,6 +118,7 @@ function inscribeHarness(): Harness {
     name: 'InscribeMintOrchestrator',
     async start(utxos) {
       o = new InscribeMintOrchestrator({
+        catUtxoContent: unreadCatUtxoPort,
         getUtxos: async () => utxos, scan, transport: recordingInscribeTransport(), network: Network.Mainnet,
         fundingTopology: 'derive',
       });

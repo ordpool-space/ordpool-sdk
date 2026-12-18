@@ -24,6 +24,9 @@ import type {
 import { OrdEnvelopeField } from './inscription-envelope.js';
 import type { InscribeBroadcastTransport } from './inscribe-package-broadcast.js';
 import { holdSigned, sendPair } from './inscribe-signed-pair.js';
+import { assertInscribeConsented, inscribeConsentContext, inscribeFlowOf, type InscribeLeaving } from './inscribe-asset-consent.js';
+import type { AssetConsent } from '../cat21-core/asset-consent.js';
+import { InscribeInputError } from './inscribe-errors.js';
 
 /**
  * Public orchestrator for the inscribe operation. Build commit +
@@ -148,6 +151,15 @@ export interface InscribeAndBroadcastArgs {
    */
   paddingUtxo?: TxnOutput;
   /**
+   * What leaves with the coins the action spends for its own sake
+   * (`readActionInputs`) and the person's confirmations of it. Required
+   * whenever `satSource` or `paddingUtxo` (or a batch entry's `satpoint`) is
+   * set: without it nothing is signed. The built commit and reveal are
+   * checked against it before the wallet is asked to sign
+   * (`assertInscribeConsented`).
+   */
+  actionInputs?: ActionInputsChecked;
+  /**
    * Compress `gallery`/`title` as ord's `--compress` does (see
    * `CreateInscribeTransactionsArgs.compressProperties`). Load the brotli
    * wasm first; `compressLikeOrd` on the body does that.
@@ -193,50 +205,60 @@ export interface InscribeAndBroadcastResult {
   fees: CreateInscribeTransactionsResult['fees'];
 }
 
+/** The single inscribe's commit and reveal, built from the engine's args: what it signs, and what a preview checks. */
+export function createInscribeTransactionsOf(args: Omit<InscribeAndBroadcastArgs, 'transport'>): CreateInscribeTransactionsResult {
+  return createInscribeTransactions({
+    paymentOutput: args.paymentOutput,
+    paymentPublicKey: args.paymentPublicKey,
+    paymentAddress: args.paymentAddress,
+    recipientAddress: args.recipientAddress,
+    body: args.body,
+    contentType: args.contentType,
+    envelopeFields: args.envelopeFields,
+    feeRatePerVbyte: args.feeRatePerVbyte,
+    commitFeeRatePerVbyte: args.commitFeeRatePerVbyte,
+    noLimit: args.noLimit,
+    walletType: args.walletType,
+    tip: args.tip,
+    note: args.note,
+    contentEncoding: args.contentEncoding,
+    pointer: args.pointer,
+    metadata: args.metadata,
+    metaprotocol: args.metaprotocol,
+    delegate: args.delegate,
+    rune: args.rune,
+    properties: args.properties,
+    postageSats: args.postageSats,
+    satOffset: args.satOffset,
+    satSource: args.satSource,
+    paddingUtxo: args.paddingUtxo,
+    gallery: args.gallery,
+    title: args.title,
+    traits: args.traits,
+    compressProperties: args.compressProperties,
+    propertyEncoding: args.propertyEncoding,
+    minimalTagPush: args.minimalTagPush,
+    network: args.network,
+  });
+}
+
 export function inscribeAndBroadcast(
   args: InscribeAndBroadcastArgs,
 ): Observable<InscribeAndBroadcastResult> {
   return defer(() => {
     let built: CreateInscribeTransactionsResult;
     try {
-      built = createInscribeTransactions({
-        paymentOutput: args.paymentOutput,
-        paymentPublicKey: args.paymentPublicKey,
-        paymentAddress: args.paymentAddress,
-        recipientAddress: args.recipientAddress,
-        body: args.body,
-        contentType: args.contentType,
-        envelopeFields: args.envelopeFields,
-        feeRatePerVbyte: args.feeRatePerVbyte,
-        commitFeeRatePerVbyte: args.commitFeeRatePerVbyte,
-        noLimit: args.noLimit,
-        walletType: args.walletType,
-        tip: args.tip,
-        note: args.note,
-        contentEncoding: args.contentEncoding,
-        pointer: args.pointer,
-        metadata: args.metadata,
-        metaprotocol: args.metaprotocol,
-        delegate: args.delegate,
-        rune: args.rune,
-        properties: args.properties,
-        postageSats: args.postageSats,
-        satOffset: args.satOffset,
-        satSource: args.satSource,
-        paddingUtxo: args.paddingUtxo,
-        gallery: args.gallery,
-        title: args.title,
-        traits: args.traits,
-        compressProperties: args.compressProperties,
-        propertyEncoding: args.propertyEncoding,
-        minimalTagPush: args.minimalTagPush,
-        network: args.network,
-      });
+      built = createInscribeTransactionsOf(args);
     } catch (err) {
       return throwError(() => err);
     }
 
     if (args.satSource !== undefined || args.paddingUtxo !== undefined) {
+      try {
+        assertBuiltInscribeConsented(built, args, args.satSource ? [args.satSource.scriptPubKey] : []);
+      } catch (err) {
+        return throwError(() => err);
+      }
       return signMultiInputCommitAndBroadcast(built, args);
     }
     return signAndBroadcast(built, args);
@@ -315,8 +337,37 @@ function signAndBroadcast(
 }
 
 /** Args for {@link inscribeBatchAndBroadcast}: the batch builder's inputs plus signing and broadcast. */
+/** What was read off the action inputs, and what the person confirmed. */
+export interface ActionInputsChecked {
+  leavings: ReadonlyArray<InscribeLeaving>;
+  assetConsents?: ReadonlyArray<AssetConsent>;
+}
+
+/**
+ * The confirmation check on a built inscribe, before any signature: throws
+ * when action inputs are spent unread, or when what leaves is not confirmed.
+ */
+function assertBuiltInscribeConsented(
+  built: { commitPsbt: Uint8Array; commitTxid: string; commitAddress: string; revealPsbt?: Uint8Array; revealHex?: string },
+  args: { network: Network; paymentAddress: string; tip?: { address: string; value: number }; actionInputs?: ActionInputsChecked },
+  spentCoinScripts: ReadonlyArray<Uint8Array>,
+): void {
+  if (!args.actionInputs) {
+    throw new InscribeInputError('action-input-unchecked', 'action inputs spent without being read (actionInputs missing)',
+      'The coins this inscription would spend were not checked, so nothing is signed.');
+  }
+  assertInscribeConsented(
+    args.actionInputs.leavings,
+    inscribeFlowOf(built, args.network),
+    inscribeConsentContext({ network: args.network, paymentAddress: args.paymentAddress, spentCoinScripts, tipAddress: args.tip && args.tip.value > 0 ? args.tip.address : null }),
+    args.actionInputs.assetConsents,
+  );
+}
+
 export interface InscribeBatchAndBroadcastArgs
   extends Omit<CreateBatchInscribeTransactionsArgs, 'walletType'>, SignAndBroadcastArgs {
+  /** See `InscribeAndBroadcastArgs.actionInputs`; required when an entry has a `satpoint`. */
+  actionInputs?: ActionInputsChecked;
   /**
    * ord's batch `parents`. The reveal spends them, so the connected wallet
    * signs them after the commit (`signChildRevealParentInputs`). They must
@@ -388,6 +439,9 @@ function inscribeBatchWithWalletInputs(
     let built: CreateBatchChildInscribeTransactionsResult;
     try {
       built = createBatchChildInscribeTransactions(args);
+      if (args.mode === 'satpoints') {
+        assertBuiltInscribeConsented(built, args, walletUtxos.map((u) => u.scriptPubKey));
+      }
     } catch (err) {
       return throwError(() => err);
     }

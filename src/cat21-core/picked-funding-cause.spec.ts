@@ -27,6 +27,7 @@ import { describeFundingPick, pickedFundingStatus, unpickedFundingStatus } from 
 import { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
 import { AnnotatedFundingUtxo, ExpertRequiredCause, FundingRecommendation } from '../cat21-fee/funding-safety.js';
 import { UtxoAssetDetail } from './ports.js';
+import { unreadCatUtxoPort } from './cat-utxo-content.fixtures.js';
 
 const PAYMENT_PUB = hex.decode('0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b');
 const ORDINALS_PUB = hex.decode('5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37');
@@ -101,7 +102,7 @@ const CORES: Array<{
         paymentPublicKey: PAYMENT_PUB, paymentAddress: PAYMENT_ADDR, recipientAddress: ORDINALS_ADDR,
         body: new TextEncoder().encode('<html><!--cubes--></html>'), contentType: 'text/html;charset=utf-8',
         feeRatePerVbyte: 10, selectedFundingUtxo: { ...COIN, ...pin },
-      }, { utxos, scan });
+      }, { catUtxoContent: unreadCatUtxoPort, utxos, scan });
       return { status: sim.status, coin: sim.fundingUtxo, cause: sim.fundingCause };
     },
   },

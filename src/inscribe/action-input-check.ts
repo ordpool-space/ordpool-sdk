@@ -135,14 +135,19 @@ export function assertActionInput(expected: ActionInputExpectation, verdict: Act
 
 /** Scan every coin the action spends for its own sake and refuse the first that may not be spent. */
 export async function checkActionInputs(scan: ContentScanPort, expected: ReadonlyArray<ActionInputExpectation>): Promise<void> {
-  const answers = await Promise.all(expected.map(async (e) => {
+  const answers = await scanActionInputs(scan, expected);
+  expected.forEach((e, i) => assertActionInput(e, judgeActionInput(e, answers[i])));
+}
+
+/** Each action input's scan answer, in order; a rejected scan is `'failed'`, which `judgeActionInput` reads as unchecked. */
+export function scanActionInputs(scan: ContentScanPort, expected: ReadonlyArray<ActionInputExpectation>): Promise<Array<UtxoClassification | 'failed'>> {
+  return Promise.all(expected.map(async (e) => {
     try {
       return await scan.classify(`${e.txid}:${e.vout}`);
     } catch {
       return 'failed' as const;
     }
   }));
-  expected.forEach((e, i) => assertActionInput(e, judgeActionInput(e, answers[i])));
 }
 
 /** A refused coin as a snapshot carries it, so a page can gate on it and show why. */

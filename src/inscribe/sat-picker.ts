@@ -47,11 +47,26 @@ export interface SatPickerRow<T> {
   contentLines: CoinCardContentLine[];
   /**
    * Why inscribing onto this row's rare sat is refused, in words for the
-   * person, or null when it is allowed (`checkActionInputs`, role
-   * `sat-source`): the coin may carry nothing besides that sat. Null too when
-   * the row has no rare sat to inscribe onto.
+   * person, or null when it may go on. Everything the picker can see on a
+   * coin (other assets, content it could not check) is confirmed on the
+   * next step instead (`warning`), so this is null on every row today; it
+   * stays for a refusal no confirmation lifts.
    */
   refusal: { code: InscribeErrorCode; userMessage: string } | null;
+  /**
+   * What would go along with this row's rare sat, for the page to show next
+   * to "Inscribe here": the named assets (or that the content could not be
+   * checked) and the sentence that the person confirms it on the next step.
+   * Null for a coin that carries nothing besides the sat, and for a row
+   * without a rare sat.
+   */
+  warning: SatPickerWarning | null;
+}
+
+/** The words for what goes along with a chosen sat, confirmed on the next step (`assetConsentRequests`). */
+export interface SatPickerWarning {
+  lines: CoinCardContentLine[];
+  sentence: 'You confirm this on the next step.';
 }
 
 export interface FindRareSatsOptions {
@@ -90,7 +105,7 @@ export async function findRareSatsInOutputs<T extends { txid: string; vout: numb
   const { fetchFn, timeoutMs, concurrency, base } = resolveOrdFetchParams(options);
 
   const rows: Array<SatPickerRow<T>> = outputs.map((utxo) => ({
-    utxo, address: null, rareSat: null, status: 'unknown', contentLines: [], refusal: null,
+    utxo, address: null, rareSat: null, status: 'unknown', contentLines: [], refusal: null, warning: null,
   }));
 
   const scan = async (index: number): Promise<void> => {
@@ -117,7 +132,8 @@ export async function findRareSatsInOutputs<T extends { txid: string; vout: numb
         rareSat,
         status: 'scanned',
         contentLines: contentLinesOf(answer),
-        refusal: rareSat === null ? null : refusalOf({ role: 'sat-source', txid, vout, offset: rareSat.offset }, answer),
+        refusal: null,
+        warning: rareSat === null ? null : warningOf({ role: 'sat-source', txid, vout, offset: rareSat.offset }, answer),
       };
     } catch {
       // Leaves the row 'unknown': a failed lookup is not an answer.
@@ -143,15 +159,14 @@ function contentLinesOf(answer: UtxoClassification | 'failed'): CoinCardContentL
   return detail.incomplete ? [...coinAssetLines(detail), INCOMPLETE_LINE] : coinAssetLines(detail);
 }
 
-/** Why inscribing onto this coin is refused, or null. */
-function refusalOf(expected: Parameters<typeof judgeActionInput>[0], answer: UtxoClassification | 'failed'): SatPickerRow<unknown>['refusal'] {
-  try {
-    assertActionInput(expected, judgeActionInput(expected, answer));
-    return null;
-  } catch (err) {
-    if (err instanceof InscribeInputError) return { code: err.code, userMessage: err.userMessage };
-    throw err;
-  }
+/** What goes along with the chosen sat, or null when nothing does. */
+function warningOf(expected: Parameters<typeof judgeActionInput>[0], answer: UtxoClassification | 'failed'): SatPickerWarning | null {
+  const verdict = judgeActionInput(expected, answer);
+  if (verdict.ok) return null;
+  const lines = verdict.reason === 'carries-assets'
+    ? (verdict.others.incomplete ? [...coinAssetLines(verdict.others), INCOMPLETE_LINE] : coinAssetLines(verdict.others))
+    : contentLinesOf(answer);
+  return { lines, sentence: 'You confirm this on the next step.' };
 }
 
 /** The rarest sat across an output's ranges, with its offset within the output. */

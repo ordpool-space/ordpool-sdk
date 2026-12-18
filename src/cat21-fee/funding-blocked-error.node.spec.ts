@@ -37,6 +37,7 @@ import * as mainEntry from '../index.js';
 import * as coreEntry from '../core.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 import { parseCatId } from '../cat21-core/cat-id.js';
+import { unreadCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 
 const CAT_CAFE = parseCatId('cafe'.repeat(16));
 
@@ -283,6 +284,7 @@ describe.each(SCENARIOS)('core flows throw FundingBlockedError, cause $cause', (
           fundingTopology: s.topology,
         },
         {
+          catUtxoContent: unreadCatUtxoPort,
           utxos,
           scan: s.scan,
           transport,
@@ -390,6 +392,7 @@ describe.each(SCENARIOS)('orchestrators throw FundingBlockedError, cause $cause'
   it('InscribeMintOrchestrator.mint: typed error, nothing reaches the transport', async () => {
     const transport = recordingInscribeTransport();
     const o = new InscribeMintOrchestrator({
+      catUtxoContent: unreadCatUtxoPort,
       getUtxos: txnPool,
       scan: s.scan,
       transport,

@@ -162,7 +162,7 @@ describe('findRareSatsInOutputs', () => {
       ordBaseUrl: 'https://ord.example', scan: CLEAN_SCAN,
       fetchFn: ord({ [outpoint]: withoutRanges as ReturnType<typeof ordOutput> }),
     });
-    expect(rows[0]).toEqual({ utxo: expect.anything(), address: GENESIS_ADDR, rareSat: null, status: 'scanned', contentLines: [], refusal: null });
+    expect(rows[0]).toEqual({ utxo: expect.anything(), address: GENESIS_ADDR, rareSat: null, status: 'scanned', contentLines: [], refusal: null, warning: null });
   });
 });
 
@@ -218,6 +218,7 @@ describe('inscribeSatSourceFromRow', () => {
     status: 'scanned' as const,
     contentLines: [],
     refusal: null,
+    warning: null,
     ...over,
   });
 
@@ -295,42 +296,37 @@ describe('findRareSatsInOutputs: what else is on the coin', () => {
 
   it('a coin whose only asset is the chosen sat may be inscribed onto; its line names that sat', async () => {
     const row = await rowFor(scanAnswering({ verdict: 'has-assets', assets: detail({ rareSats: [theSat] }) }));
-    expect(row.refusal).toBeNull();
+    expect({ refusal: row.refusal, warning: row.warning }).toEqual({ refusal: null, warning: null });
     expect(row.contentLines.map((l) => l.text)).toEqual(['Uncommon sat from block 119392']);
   });
 
-  it('a coin with an inscription on it names it and is refused, and no sat source can be built from it', async () => {
+  it('a coin with an inscription on it names it as going along, to be confirmed on the next step, and is not refused', async () => {
     const row = await rowFor(scanAnswering({ verdict: 'has-assets', assets: detail({ rareSats: [theSat], inscriptionIds: [`${'cd'.repeat(32)}i0`] }) }));
     expect(row.contentLines.map((l) => l.text)).toEqual(['Inscription cdcdcdcd…cdcdcdi0', 'Uncommon sat from block 119392']);
-    expect(row.refusal).toEqual({
-      code: 'action-input-carries-assets',
-      userMessage: 'The coin holding the chosen sat also carries Inscription cdcdcdcd…cdcdcdi0. Spending it would move or lose them, so it is not used.',
+    expect({ refusal: row.refusal, warning: row.warning && { lines: row.warning.lines.map((l) => l.text), sentence: row.warning.sentence } }).toEqual({
+      refusal: null,
+      warning: { lines: ['Inscription cdcdcdcd…cdcdcdi0'], sentence: 'You confirm this on the next step.' },
     });
-    let thrown: unknown;
-    try {
-      inscribeSatSourceFromRow({ ...row, utxo: { ...row.utxo, value: 546 } }, { ordinalsPublicKey: '00'.repeat(32), network: Network.Mainnet });
-    } catch (err) {
-      thrown = err;
-    }
-    expect(thrown).toBeInstanceOf(InscribeInputError);
-    expect(thrown).toMatchObject({ code: 'action-input-carries-assets' });
   });
 
-  it('a scan that fails says so and refuses the coin as unchecked', async () => {
+  it('a scan that fails says so, as a warning confirmed on the next step', async () => {
     const row = await rowFor(scanAnswering(new Error('ord down')));
     expect(row.contentLines.map((l) => l.text)).toEqual(['What it carries could not be checked.']);
-    expect(row.refusal?.code).toBe('action-input-unchecked');
+    expect({ refusal: row.refusal, lines: row.warning?.lines.map((l) => l.text), sentence: row.warning?.sentence })
+      .toEqual({ refusal: null, lines: ['What it carries could not be checked.'], sentence: 'You confirm this on the next step.' });
   });
 
   it('a partial answer names what it found plus the unchecked rest', async () => {
     const row = await rowFor(scanAnswering({ verdict: 'has-assets', assets: detail({ rareSats: [theSat], incomplete: true }) }));
     expect(row.contentLines.map((l) => l.text)).toEqual(['Uncommon sat from block 119392', 'Other content on this coin could not be checked']);
-    expect(row.refusal?.code).toBe('action-input-unchecked');
+    expect({ refusal: row.refusal, lines: row.warning?.lines.map((l) => l.text) })
+      .toEqual({ refusal: null, lines: ['Uncommon sat from block 119392', 'Other content on this coin could not be checked'] });
   });
 
-  it('assets the scan could not name are said so and refused', async () => {
+  it('assets the scan could not name are said so, as a warning confirmed on the next step', async () => {
     const row = await rowFor(scanAnswering('has-assets'));
     expect(row.contentLines.map((l) => l.text)).toEqual(['It carries assets that could not be named.']);
-    expect(row.refusal?.code).toBe('action-input-unchecked');
+    expect({ refusal: row.refusal, lines: row.warning?.lines.map((l) => l.text) })
+      .toEqual({ refusal: null, lines: ['It carries assets that could not be named.'] });
   });
 });

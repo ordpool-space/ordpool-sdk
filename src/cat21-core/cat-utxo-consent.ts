@@ -59,7 +59,7 @@ export function catUtxoConsentRequest(leaving: CatUtxoLeaving, content: CatUtxoC
   const unchecked = leaving.unchecked
     ? { destinations: leavingDestinationsOfInput(ctx.tx, ctx.inputIndex, ctx.counterparty, ctx.ownScripts) }
     : null;
-  const input = { network: ctx.network, action: ctx.action, role: ctx.role, outpoint: ctx.outpoint, reason: leaving.refusal.reason, items, unchecked };
+  const input = { network: ctx.network, action: ctx.action, role: ctx.role, outpoint: ctx.outpoint, reason: leaving.refusal.reason, items, unchecked, reinscription: null };
   return needsConsent(input) ? assetConsentRequest(input) : null;
 }
 

@@ -30,6 +30,7 @@ import {
 import * as mainEntry from '../index.js';
 import * as coreEntry from '../core.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
+import { unreadCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 
 const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
 const ORDINALS_XONLY = '5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37';
@@ -151,6 +152,7 @@ const FLOWS: Flow[] = [
           selectedFundingUtxo: pin,
         },
         {
+          catUtxoContent: unreadCatUtxoPort,
           utxos,
           scan,
           transport,

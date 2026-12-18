@@ -7,6 +7,7 @@ import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { ContentScanPort, CoreFundingUtxo, UtxosPort } from './ports.js';
 import { InscribeCoreParams, executeInscribe, simulateInscribe } from './inscribe.core.js';
 import { recordingInscribeTransport } from '../testing/inscribe-transport.js';
+import { unreadCatUtxoPort } from './cat-utxo-content.fixtures.js';
 
 // Plain NODE unit test — no jsdom.
 
@@ -49,14 +50,14 @@ describe('inscribe.core — simulateInscribe', () => {
     const rowFor = async (value: number) => {
       const sim = await simulateInscribe(
         params(),
-        { utxos: utxosPort([coin('c', value)]), scan: scanPort() },
+        { catUtxoContent: unreadCatUtxoPort, utxos: utxosPort([coin('c', value)]), scan: scanPort() },
       );
       return sim.candidateFees[0];
     };
 
     const probe = await simulateInscribe(
       params(),
-      { utxos: utxosPort([coin('c', 200_000)]), scan: scanPort() },
+      { catUtxoContent: unreadCatUtxoPort, utxos: utxosPort([coin('c', 200_000)]), scan: scanPort() },
     );
     const target = probe.fundingRequirementSats;
     if (target === null) throw new Error('the probe did not report a funding requirement');
@@ -71,7 +72,7 @@ describe('inscribe.core — simulateInscribe', () => {
 
   it('AUTO: a clean covering coin => ready with a positive funding requirement', async () => {
     const clean = coin('c', 200_000);
-    const sim = await simulateInscribe(params(), { utxos: utxosPort([clean]), scan: scanPort() });
+    const sim = await simulateInscribe(params(), { catUtxoContent: unreadCatUtxoPort, utxos: utxosPort([clean]), scan: scanPort() });
     expect(sim.status).toBe('ready');
     expect(sim.fundingUtxo?.txid).toBe(clean.txid);
     expect(sim.fundingRequirementSats).toBeGreaterThan(0);
@@ -80,7 +81,7 @@ describe('inscribe.core — simulateInscribe', () => {
   it('mixed pool: a dust-cliff coin + a headroom coin => auto-picks the headroom coin (change-headroom)', async () => {
     // The funding requirement (with-change commit fee) is pool-independent
     // (simulated against a synthetic input), so learn it from a large coin.
-    const target = (await simulateInscribe(params(), { utxos: utxosPort([coin('a', 500_000)]), scan: scanPort() }))
+    const target = (await simulateInscribe(params(), { catUtxoContent: unreadCatUtxoPort, utxos: utxosPort([coin('a', 500_000)]), scan: scanPort() }))
       .fundingRequirementSats!;
     // dust-cliff: covers the requirement but its 100-sat over-requirement is
     // below the P2WPKH change dust floor (294) => sub-dust commit change =>
@@ -88,7 +89,7 @@ describe('inscribe.core — simulateInscribe', () => {
     const dustCliff = coin('b', target + 100);
     // headroom: clears the requirement + the 294 floor comfortably.
     const headroom = coin('c', target + 2000);
-    const sim = await simulateInscribe(params(), { utxos: utxosPort([dustCliff, headroom]), scan: scanPort() });
+    const sim = await simulateInscribe(params(), { catUtxoContent: unreadCatUtxoPort, utxos: utxosPort([dustCliff, headroom]), scan: scanPort() });
     expect(sim.status).toBe('ready');
     // Best-fit-by-value alone would take the SMALLER dust-cliff coin; the
     // preferred-target bias must skip it for the headroom coin.
@@ -97,13 +98,13 @@ describe('inscribe.core — simulateInscribe', () => {
 
   it('EXPERT-REQUIRED: only an asset coin covers', async () => {
     const asset = coin('d', 200_000);
-    const sim = await simulateInscribe(params(), { utxos: utxosPort([asset]), scan: scanPort({ [op(asset)]: 'has-assets' }) });
+    const sim = await simulateInscribe(params(), { catUtxoContent: unreadCatUtxoPort, utxos: utxosPort([asset]), scan: scanPort({ [op(asset)]: 'has-assets' }) });
     expect(sim.status).toBe('expert-required');
     expect(sim.fundingUtxo).toBeNull();
   });
 
   it('INSUFFICIENT: a coin too small for the commit requirement', async () => {
-    const sim = await simulateInscribe(params(), { utxos: utxosPort([coin('c', 900)]), scan: scanPort() });
+    const sim = await simulateInscribe(params(), { catUtxoContent: unreadCatUtxoPort, utxos: utxosPort([coin('c', 900)]), scan: scanPort() });
     expect(sim.status).toBe('insufficient');
   });
 });
@@ -113,6 +114,7 @@ describe('inscribe.core — executeInscribe', () => {
     const asset = coin('d', 200_000);
     await expect(
       executeInscribe(params(), {
+        catUtxoContent: unreadCatUtxoPort,
         utxos: utxosPort([asset]),
         scan: scanPort({ [op(asset)]: 'has-assets' }),
         transport: recordingInscribeTransport(),
@@ -127,6 +129,7 @@ describe('inscribe.core — executeInscribe', () => {
     // downstream finalize/broadcast may fail with the fake ports, which is fine.
     const prompt = jest.fn((u: { base64: string; hex: string }) => Promise.resolve(u.base64));
     await executeInscribe(params({ walletType: KnownOrdinalWalletType.xpub, paymentPublicKey: ORDINALS_PUB, paymentAddress: RECIPIENT_ADDR }), {
+      catUtxoContent: unreadCatUtxoPort,
       utxos: utxosPort([coin('c', 200_000)]),
       scan: scanPort(),
       transport: recordingInscribeTransport(),
@@ -142,7 +145,7 @@ describe('inscribe.core — both funding targets are reachable', () => {
   // too, because a coin between the two is fundable in principle and skipped
   // whenever anything else clears headroom.
   it('reports the headroom target above the requirement', async () => {
-    const sim = await simulateInscribe(params(), { utxos: utxosPort([coin('a', 500_000)]), scan: scanPort() });
+    const sim = await simulateInscribe(params(), { catUtxoContent: unreadCatUtxoPort, utxos: utxosPort([coin('a', 500_000)]), scan: scanPort() });
     expect(sim.fundingRequirementSats).not.toBeNull();
     expect(sim.fundingPreferredSats).not.toBeNull();
     expect(sim.fundingPreferredSats!).toBeGreaterThan(sim.fundingRequirementSats!);
@@ -156,7 +159,7 @@ describe('inscribe.core — both funding targets are reachable', () => {
     // inscribe target comes from the envelope and the fee rate alone. So a
     // caller can ask what it needs BEFORE funding anything, which is what a
     // page-driven spec wants when it is deciding what size coin to seed.
-    const sim = await simulateInscribe(params(), { utxos: utxosPort([]), scan: scanPort() });
+    const sim = await simulateInscribe(params(), { catUtxoContent: unreadCatUtxoPort, utxos: utxosPort([]), scan: scanPort() });
     expect(sim.status).toBe('insufficient');
     expect(sim.fundingRequirementSats).toBeGreaterThan(0);
     expect(sim.fundingPreferredSats!).toBeGreaterThan(sim.fundingRequirementSats!);
@@ -172,7 +175,7 @@ describe('inscribe.core — an unmeasurable target says WHY', () => {
       // A payment address that is not a real address throws deep in address
       // handling, which is the shape a missing `network` also produces.
       { ...params(), paymentAddress: 'not-an-address' },
-      { utxos: utxosPort([coin('a', 10_000_000)]), scan: scanPort() },
+      { catUtxoContent: unreadCatUtxoPort, utxos: utxosPort([coin('a', 10_000_000)]), scan: scanPort() },
     );
     expect(sim.status).toBe('insufficient');
     expect(sim.fundingRequirementSats).toBeNull();
@@ -184,13 +187,13 @@ describe('inscribe.core — an unmeasurable target says WHY', () => {
   it('reports the reason for a non-positive fee rate rather than a bare null', async () => {
     const sim = await simulateInscribe(
       { ...params(), feeRatePerVbyte: 0 },
-      { utxos: utxosPort([coin('a', 10_000_000)]), scan: scanPort() },
+      { catUtxoContent: unreadCatUtxoPort, utxos: utxosPort([coin('a', 10_000_000)]), scan: scanPort() },
     );
     expect(sim.fundingTargetError).toContain('feeRatePerVbyte must be positive');
   });
 
   it('carries NO error on a healthy plan, so the field cannot be read as a warning', async () => {
-    const sim = await simulateInscribe(params(), { utxos: utxosPort([coin('a', 500_000)]), scan: scanPort() });
+    const sim = await simulateInscribe(params(), { catUtxoContent: unreadCatUtxoPort, utxos: utxosPort([coin('a', 500_000)]), scan: scanPort() });
     expect(sim.fundingTargetError).toBeNull();
     expect(sim.fundingRequirementSats).toBeGreaterThan(0);
   });
@@ -211,7 +214,7 @@ describe('inscribe.core: a coin the commit already spends never funds it', () =>
 
   it('the sat source is no candidate', async () => {
     const other = coin('c', 200_000);
-    const sim = await simulateInscribe(params({ satSource }), { utxos: utxosPort([satCoin, other]), scan: scanPort() });
+    const sim = await simulateInscribe(params({ satSource }), { catUtxoContent: unreadCatUtxoPort, utxos: utxosPort([satCoin, other]), scan: scanPort() });
     expect(sim.recommendation.candidates.map(op)).toEqual([op(other)]);
     expect(sim.fundingUtxo && op(sim.fundingUtxo)).toBe(op(other));
   });
@@ -221,7 +224,7 @@ describe('inscribe.core: a coin the commit already spends never funds it', () =>
     const other = coin('c', 200_000);
     const sim = await simulateInscribe(
       params({ paddingUtxo: { txid: padding.txid, vout: padding.vout, value: padding.value, status: { confirmed: true } } }),
-      { utxos: utxosPort([padding, other]), scan: scanPort() },
+      { catUtxoContent: unreadCatUtxoPort, utxos: utxosPort([padding, other]), scan: scanPort() },
     );
     expect(sim.recommendation.candidates.map(op)).toEqual([op(other)]);
     expect(sim.fundingUtxo && op(sim.fundingUtxo)).toBe(op(other));
@@ -242,7 +245,7 @@ describe('inscribe.core: the coin holding the chosen sat carries nothing else', 
     const scan: ContentScanPort = { classify: async (outpoint) => (outpoint === op(satCoin)
       ? { verdict: 'has-assets', assets: { inscriptionIds: [`${'cd'.repeat(32)}i0`], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false } }
       : 'clean') };
-    await expect(simulateInscribe(params({ satSource }), { utxos: utxosPort([coin('c', 200_000)]), scan }))
+    await expect(simulateInscribe(params({ satSource }), { catUtxoContent: unreadCatUtxoPort, utxos: utxosPort([coin('c', 200_000)]), scan }))
       .rejects.toMatchObject({ code: 'action-input-carries-assets', details: { role: 'sat-source', outpoint: op(satCoin) } });
   });
 });
@@ -252,12 +255,14 @@ describe('inscribe.core: the padding coin carries nothing, and execute refuses b
     ? { verdict: 'has-assets', assets: { inscriptionIds: [`${'cd'.repeat(32)}i0`], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false } }
     : 'clean') });
 
-  it('simulate refuses a padding coin that carries an inscription, naming it', async () => {
+  it('simulate uses a padding coin that carries an inscription without a confirmation: its sats go to the wallet\'s own padding output', async () => {
     const padding = coin('9', 300_000);
-    await expect(simulateInscribe(
-      params({ paddingUtxo: { txid: padding.txid, vout: padding.vout, value: padding.value, status: { confirmed: true } } }),
-      { utxos: utxosPort([coin('c', 200_000)]), scan: inscribed([op(padding)]) },
-    )).rejects.toMatchObject({ code: 'action-input-carries-assets', details: { role: 'padding', outpoint: op(padding) } });
+    // A chosen sat 100 sats into the funding coin: below dust, so the padding coin fills the padding output.
+    const sim = await simulateInscribe(
+      params({ satOffset: 100, paddingUtxo: { txid: padding.txid, vout: padding.vout, value: padding.value, status: { confirmed: true } } }),
+      { catUtxoContent: unreadCatUtxoPort, utxos: utxosPort([coin('c', 200_000)]), scan: inscribed([op(padding)]) },
+    );
+    expect({ status: sim.status, requests: sim.assetConsentRequests }).toEqual({ status: 'ready', requests: [] });
   });
 
   it('execute refuses a sat source with an inscription before the wallet is asked to sign', async () => {
@@ -270,7 +275,7 @@ describe('inscribe.core: the padding coin carries nothing, and execute refuses b
     const prompt = jest.fn((u: { base64: string; hex: string }) => Promise.resolve(u.base64));
     await expect(executeInscribe(
       params({ satSource, walletType: KnownOrdinalWalletType.xpub, paymentPublicKey: ORDINALS_PUB, paymentAddress: RECIPIENT_ADDR }),
-      { utxos: utxosPort([coin('c', 200_000)]), scan: inscribed([op(satCoin)]), transport: recordingInscribeTransport(), promptForSignedPsbt: prompt },
+      { catUtxoContent: unreadCatUtxoPort, utxos: utxosPort([coin('c', 200_000)]), scan: inscribed([op(satCoin)]), transport: recordingInscribeTransport(), promptForSignedPsbt: prompt },
       { assetSpend: 'after-notice' },
     )).rejects.toMatchObject({ code: 'action-input-carries-assets' });
     expect(prompt).not.toHaveBeenCalled();

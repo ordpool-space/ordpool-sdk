@@ -6,6 +6,7 @@ import { assertPinnedFundingHeld } from '../cat21-fee/funding-selection-changed-
 import { assertAssetSpendPermitted, ExecuteFundingOptions } from '../cat21-fee/asset-spend-not-permitted-error.js';
 import { CandidateFeeRow } from '../cat21-fee/candidate-fees.js';
 import {
+  createInscribeTransactionsOf,
   InscribeAndBroadcastArgs,
   InscribeAndBroadcastResult,
   inscribeAndBroadcast,
@@ -16,7 +17,9 @@ import { changeDustFloor } from '../cat21-script/address-format.js';
 import { ContentScanPort, CoreFundingUtxo, UtxosPort } from './ports.js';
 import type { InscribeBroadcastTransport } from '../inscribe/inscribe-package-broadcast.js';
 import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, selectFunding, unpickedFundingStatus, withoutActionInputs } from './select-funding.js';
-import { checkActionInputs } from '../inscribe/action-input-check.js';
+import { assertInscribeConsented, inscribeConsentContext, inscribeFlowOf, readActionInputs, type InscribeLeaving } from '../inscribe/inscribe-asset-consent.js';
+import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
+import type { CatUtxoContentPort } from './cat-utxo-content.js';
 
 /**
  * Everything the inscribe core needs, framework-agnostic. Reuses the existing
@@ -27,7 +30,14 @@ import { checkActionInputs } from '../inscribe/action-input-check.js';
  * core selects it) and the transport (injected as ports).
  */
 export interface InscribeCoreParams
-  extends Omit<InscribeAndBroadcastArgs, 'paymentOutput' | 'transport' | 'promptForSignedPsbt'> {
+  extends Omit<InscribeAndBroadcastArgs, 'paymentOutput' | 'transport' | 'promptForSignedPsbt' | 'actionInputs'> {
+  /**
+   * Confirmations of what leaves with the coin holding the chosen sat or the
+   * padding coin (`AssetConsentRequest`, from a refusal's `consentRequest`
+   * or `InscribeSimulation.assetConsentRequests`). Omitted means none: such
+   * a coin is refused, as without confirmations.
+   */
+  assetConsents?: ReadonlyArray<AssetConsent>;
   /**
    * Expert-mode explicit funding pick; omitted ⇒ the safe auto coin.
    * Carries what was shown on the coin when it was chosen (`bucket`,
@@ -62,6 +72,13 @@ export interface InscribeCoreParams
 export type InscribeStatus = 'ready' | 'asset-notice' | 'expert-required' | 'scanning' | 'insufficient';
 
 export interface InscribeSimulation {
+  /**
+   * What the inscribe moves off the coin holding the chosen sat or the
+   * padding coin beyond the chosen sat, as confirmed by `assetConsents`:
+   * shown with its statements while the confirmation stands. Empty when
+   * nothing leaves.
+   */
+  assetConsentRequests: AssetConsentRequest[];
   status: InscribeStatus;
   /**
    * Set when an explicit pick was replaced: the coin the user chose is gone,
@@ -112,6 +129,10 @@ export interface InscribeSimulation {
 }
 
 interface InscribePlan {
+  /** What leaves with the action inputs, read with positions (`readActionInputs`). */
+  leavings: InscribeLeaving[];
+  /** The confirmed requests for the pick's build; empty when nothing leaves. */
+  assetConsentRequests: AssetConsentRequest[];
   status: InscribeStatus;
   droppedSelection: DroppedSelection | null;
   recommendation: FundingRecommendation<CoreFundingUtxo & AnnotatedFundingUtxo>;
@@ -264,21 +285,53 @@ function inscribeCandidateFees(
   });
 }
 
-async function planInscribe(
-  params: InscribeCoreParams,
-  ports: { utxos: UtxosPort; scan: ContentScanPort },
-): Promise<InscribePlan> {
+/** The ports a plan reads: funding coins, their scan, and the positions of what sits on an action input. */
+type InscribePlanPorts = { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort };
+
+/**
+ * The plan, with what leaves with the action inputs checked against the
+ * confirmations on the transactions the pick builds. A coin with something
+ * leaving and no funding coin to build with stays refused: there is no
+ * destination to confirm yet.
+ */
+async function planInscribe(params: InscribeCoreParams, ports: InscribePlanPorts): Promise<InscribePlan> {
+  const plan = await planInscribeFunding(params, ports);
+  if (plan.leavings.length === 0) return plan;
+  if (!plan.pick) throw plan.leavings[0].refusal;
+  const { selectedFundingUtxo: _ignored, assetConsents, ...inscribeArgs } = params;
+  const built = createInscribeTransactionsOf({ ...inscribeArgs, paymentOutput: fundingOutputOf(plan.pick) });
+  const assetConsentRequests = assertInscribeConsented(
+    plan.leavings,
+    inscribeFlowOf(built, params.network),
+    inscribeConsentContext({
+      network: params.network,
+      paymentAddress: params.paymentAddress,
+      spentCoinScripts: params.satSource ? [params.satSource.scriptPubKey] : [],
+      tipAddress: params.tip && params.tip.value > 0 ? params.tip.address : null,
+    }),
+    assetConsents,
+  );
+  return { ...plan, assetConsentRequests };
+}
+
+function fundingOutputOf(pick: CoreFundingUtxo): InscribeAndBroadcastArgs['paymentOutput'] {
+  return { txid: pick.txid, vout: pick.vout, value: pick.value, status: { confirmed: true }, transactionHex: pick.transactionHex };
+}
+
+async function planInscribeFunding(params: InscribeCoreParams, ports: InscribePlanPorts): Promise<InscribePlan> {
   // The coin holding the chosen sat and the padding coin are spent whole:
-  // refuse either, naming what else is on it, before anything is priced or
-  // signed.
-  await checkActionInputs(ports.scan, [
+  // read what else is on each, with positions, before anything is priced.
+  // What no confirmation lifts refuses here.
+  const leavings = await readActionInputs(ports.scan, ports.catUtxoContent, [
     ...(params.satSource ? [{ role: 'sat-source' as const, txid: params.satSource.txid, vout: params.satSource.vout, offset: params.satSource.offset }] : []),
     ...(params.paddingUtxo ? [{ role: 'padding' as const, txid: params.paddingUtxo.txid, vout: params.paddingUtxo.vout, offset: -1 }] : []),
   ]);
+  const base = { leavings, assetConsentRequests: [] };
   const empty = recommendFunding<CoreFundingUtxo & AnnotatedFundingUtxo>([], 0);
   const { target, error: targetError } = inscribeFundingTarget(params);
   if (target == null) {
     return {
+      ...base,
       status: 'insufficient', droppedSelection: null, recommendation: empty, pick: null, pickCause: null,
       fundingRequirementSats: null, fundingPreferredSats: null, fundingTargetError: targetError,
       candidateFees: [],
@@ -297,6 +350,7 @@ async function planInscribe(
   const { pick, droppedSelection } = describeFundingPick(recommendation, target, params.selectedFundingUtxo);
   if (!pick) {
     return {
+      ...base,
       status: unpickedFundingStatus(recommendation.status),
       droppedSelection,
       recommendation,
@@ -311,6 +365,7 @@ async function planInscribe(
   // 'asset-notice' is enabled-with-warning; the blocking answers return above
   // with pick === null.
   return {
+    ...base,
     ...pickedFundingStatus(pick),
     droppedSelection,
     recommendation,
@@ -330,10 +385,11 @@ async function planInscribe(
 
 export async function simulateInscribe(
   params: InscribeCoreParams,
-  ports: { utxos: UtxosPort; scan: ContentScanPort },
+  ports: InscribePlanPorts,
 ): Promise<InscribeSimulation> {
   const plan = await planInscribe(params, ports);
   return {
+    assetConsentRequests: plan.assetConsentRequests,
     status: plan.status,
     droppedSelection: plan.droppedSelection,
     recommendation: plan.recommendation,
@@ -361,9 +417,7 @@ export async function simulateInscribe(
  */
 export async function executeInscribe(
   params: InscribeCoreParams,
-  ports: {
-    utxos: UtxosPort;
-    scan: ContentScanPort;
+  ports: InscribePlanPorts & {
     /** Where the signed commit and reveal go, validated and sent together. */
     transport: InscribeBroadcastTransport;
     promptForSignedPsbt?: (unsigned: { base64: string; hex: string }) => Promise<string>;
@@ -387,18 +441,13 @@ export async function executeInscribe(
     );
   }
   assertAssetSpendPermitted(options, plan.pick, plan.recommendation);
-  const { selectedFundingUtxo: _ignored, ...inscribeArgs } = params;
+  const { selectedFundingUtxo: _ignored, assetConsents, ...inscribeArgs } = params;
   const prompt = ports.promptForSignedPsbt;
   return firstValueFrom(
     inscribeAndBroadcast({
       ...inscribeArgs,
-      paymentOutput: {
-        txid: plan.pick.txid,
-        vout: plan.pick.vout,
-        value: plan.pick.value,
-        status: { confirmed: true },
-        transactionHex: plan.pick.transactionHex,
-      },
+      paymentOutput: fundingOutputOf(plan.pick),
+      actionInputs: { leavings: plan.leavings, assetConsents },
       transport: ports.transport,
       promptForSignedPsbt: prompt ? (unsigned) => from(prompt(unsigned)) : undefined,
     }),

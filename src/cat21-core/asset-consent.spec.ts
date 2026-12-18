@@ -80,6 +80,7 @@ const BASE: AssetConsentRequestInput = {
   reason: 'additional-inscriptions',
   items: [{ text: 'Inscription cc…i0', destination: { kind: 'recipient', vout: 0, script: RECIPIENT, address: null } }],
   unchecked: null,
+  reinscription: null,
 };
 
 describe('assetConsentRequest: statements', () => {
@@ -113,8 +114,8 @@ describe('assetConsentRequest: statements', () => {
   });
 
   it('needs a confirmation only when something leaves', () => {
-    expect(needsConsent({ items: [], unchecked: null })).toBe(false);
-    expect(needsConsent({ items: [], unchecked: { destinations: [] } })).toBe(false);
+    expect(needsConsent({ items: [], unchecked: null, reinscription: null })).toBe(false);
+    expect(needsConsent({ items: [], unchecked: { destinations: [] }, reinscription: null })).toBe(false);
     expect(needsConsent(BASE)).toBe(true);
   });
 });

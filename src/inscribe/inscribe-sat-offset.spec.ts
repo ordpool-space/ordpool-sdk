@@ -148,6 +148,8 @@ describe('satSource', () => {
       body: new TextEncoder().encode('rare'),
       contentType: 'text/plain',
       satSource: source(20_000, 5_000),
+      // The sat's coin was read and nothing else leaves with it.
+      actionInputs: { leavings: [] },
       feeRatePerVbyte: 3,
       network: NETWORK,
       transport,
@@ -218,6 +220,8 @@ describe('paddingUtxo', () => {
       contentType: 'text/plain',
       satOffset: 100,
       paddingUtxo: pad,
+      // The padding coin was read and nothing else leaves with it.
+      actionInputs: { leavings: [] },
       feeRatePerVbyte: 3,
       network: NETWORK,
       transport,

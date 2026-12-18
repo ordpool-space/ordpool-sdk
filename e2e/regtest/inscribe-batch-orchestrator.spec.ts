@@ -108,6 +108,7 @@ async function orchestratorFor(batch: Parameters<InscribeMintOrchestrator['setBa
   const deps: InscribeOrchestratorDeps = {
     getUtxos: async () => [{ ...f.utxo, status: { confirmed: true } }],
     scan: { classify: (outpoint) => (outpoint === fundingOutpoint ? Promise.resolve('clean' as const) : realScan.classify(outpoint)) },
+    catUtxoContent: realScan,
     transport: esploraInscribeTransport([ELECTRS_URL]),
     network: Network.Regtest,
     ordBaseUrl: extra.ordBaseUrl,

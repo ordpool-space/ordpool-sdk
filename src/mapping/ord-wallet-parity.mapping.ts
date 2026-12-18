@@ -699,12 +699,15 @@ export const ORD_WALLET_PARITY_MAPPING: readonly MappingRow[] = [
   {
     id: 'INS-04',
     source: 'reinscribe guard: refuse a sat that already carries an inscription unless --reinscribe (plan.rs:338-365)',
-    code: 'no reinscribe guard on satOffset or satSource (inscribe/inscription-commit.helper.ts:400-460)',
+    code: "readActionInputs (inscribe/inscribe-asset-consent.ts) reads the coin holding the chosen sat, and a satpoint coin, with positions; an inscription on the chosen sat makes it a reinscription, which goes on only with a confirmation of its request (assertInscribeConsented, statement 'I know that this is a reinscription: ...'), checked again on the built commit and reveal before the wallet signs; an inscription elsewhere on the coin is named with where it goes",
     variants: 'inscribe; satOffset, satSource',
     status: 'deliberate',
-    note: 'A guard on ord\'s own wallet, not an inscription capability; whether to add it is an open question recorded in docs/ord-parity-masterplan.md. Funding stays behind the content scan',
+    note: "Deviation, maintainer's yes 2026-12-18: ord refuses a sat that already carries an inscription unless --reinscribe; the SDK goes on only when the person confirms the reinscription and everything else that leaves the coin, by name and destination (AssetConsentRequest); an agent never confirms",
     tests: [
       { file: 'src/inscribe/inscribe-sat-offset.spec.ts', title: 'padding and remainder return to its address, the funding pays only the fee' },
+      { file: 'src/inscribe/inscribe-asset-consent.spec.ts', title: 'to someone else: both go to the recipient' },
+      { file: 'src/inscribe/inscribe-asset-consent.spec.ts', title: 'back to the wallet: still stated, without where both go' },
+      { file: 'src/inscribe/inscribe-asset-consent.flow.spec.ts', title: 'an inscription on the chosen sat is a reinscription' },
     ],
   },
   {

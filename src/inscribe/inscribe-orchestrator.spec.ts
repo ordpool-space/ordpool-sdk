@@ -317,6 +317,8 @@ describe('inscribeBatchAndBroadcast with parents', () => {
 
     const result = await firstValueFrom(inscribeBatchAndBroadcast({
       mode: 'satpoints',
+      // The satpoint coins were read and nothing else leaves with them.
+      actionInputs: { leavings: [] },
       inscriptions: [
         { body: new TextEncoder().encode('a'), contentType: 'text/plain', satpoint: utxoOf(5, 4_000) },
         { body: new TextEncoder().encode('b'), contentType: 'text/plain', satpoint: utxoOf(6, 6_000) },

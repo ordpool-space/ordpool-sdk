@@ -23,3 +23,15 @@ export const oneCatUtxoPort: CatUtxoContentPort = {
     runeNames: [], runeBalances: null,
   }),
 };
+
+/**
+ * Test port for specs that do not test where assets sit on a coin: every
+ * read fails, as a network error does. A coin an inscribe spends for its own
+ * sake and that carries something is then named as unchecked, the answer an
+ * unread coin gets; a clean coin is never read.
+ */
+export const unreadCatUtxoPort: CatUtxoContentPort = {
+  inspectCatUtxo: async (outpoint: string): Promise<CatUtxoContent> => {
+    throw new Error(`no cat coin read in this spec (${outpoint})`);
+  },
+};

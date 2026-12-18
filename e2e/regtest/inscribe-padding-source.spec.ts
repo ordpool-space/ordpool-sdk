@@ -18,10 +18,14 @@ import {
   type InscribeSnapshot,
 } from '../../src/inscribe/inscribe-mint-orchestrator';
 import { esploraInscribeTransport } from '../../src/inscribe/inscribe-package-broadcast';
+import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.service';
+import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import { Network } from '../../src/network';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
   ELECTRS_URL,
+  ORD_STOCK_URL,
+  ORD_URL,
   fundUninscribed,
   getStockOrdOutput,
   getStockOrdOutputInscriptions,
@@ -150,6 +154,11 @@ describe('a sat below the dust floor of its coin, padded by a coin the SDK sourc
         { ...paddingCoin, status: { confirmed: true } },
       ],
       scan: { classify: async () => 'clean' },
+      // Where assets sit on a coin the inscription spends for its own sake;
+      // read only for a coin the scan does not call clean.
+      catUtxoContent: new UtxoContentScanner({
+        mempoolApiUrl: ELECTRS_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES,
+      }),
       transport: esploraInscribeTransport([ELECTRS_URL]),
       network: Network.Regtest,
     };
