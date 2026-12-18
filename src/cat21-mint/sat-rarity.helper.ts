@@ -170,3 +170,40 @@ export function findRareSatInRanges(
   }
   return rarest;
 }
+
+/** A block-first sat inside a coin, with its offset in that coin. */
+export interface RareSatHit {
+  sat: bigint;
+  /** Position of the sat within the coin: sats before it in the ranges. */
+  offset: number;
+  block: number;
+  rarity: Exclude<SatRarity, 'common'>;
+}
+
+/**
+ * Every uncommon-or-rarer sat (the first sat of a block) in ord's
+ * `sat_ranges`, in coin order, with each sat's offset in the coin. One step
+ * per block start found, never per sat. Null when there are more than
+ * `limit`: the coin is then not checked, never assumed common.
+ */
+export function findRareSatsInRanges(
+  ranges: ReadonlyArray<readonly [bigint, bigint]>,
+  limit: number,
+): RareSatHit[] | null {
+  const hits: RareSatHit[] = [];
+  let coinOffset = 0n;
+  for (const [start, end] of ranges) {
+    if (end > start) {
+      const startInfo = locateSat(start);
+      const lastBlock = locateSat(end - 1n).block;
+      const firstBlock = start === startInfo.firstSatOfBlock ? startInfo.block : startInfo.block + 1;
+      for (let block = firstBlock; block <= lastBlock; block++) {
+        const sat = firstSatOfBlock(block);
+        hits.push({ sat, offset: Number(coinOffset + sat - start), block, rarity: rarityOfBlockFirstSat(block) as RareSatHit['rarity'] });
+        if (hits.length > limit) return null;
+      }
+      coinOffset += end - start;
+    }
+  }
+  return hits;
+}

@@ -169,7 +169,7 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
           return {
             kind: 'scan-failed',
             message: c.indexed
-              ? `${outpoint} carries more sat ranges than the rare-sat check covers, so its rarity is unknown`
+              ? `${outpoint} carries more sat ranges or rare sats than the rare-sat check covers, so its rarity is unknown`
               : `ord has not indexed ${outpoint} yet, so its content is unknown`,
           };
         }
@@ -181,6 +181,7 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
           cats: await this.catsWithNumbers(c.catIds),
           catSat: c.catSat,
           rareSat: c.rareSat,
+          rareSats: c.rareSats,
         };
         return { kind: 'scanned-with-assets', content };
       }),
@@ -299,6 +300,7 @@ export function toAssetDetail(content: UtxoContent): UtxoAssetDetail {
     cats: content.cats,
     catSat: content.catSat,
     rareSat: content.rareSat,
+    rareSats: content.rareSats,
     runeBalances: readRuneBalances(content.runes),
   };
 }

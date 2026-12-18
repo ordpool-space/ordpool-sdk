@@ -57,6 +57,24 @@ function buildScanner(ordBody: HttpGetResult, cat21OrdBody: HttpGetResult) {
   return { scanner, fetchMock };
 }
 
+describe('UtxoContentScanner rare sats', () => {
+  it('carries every rare sat on the output, with its offset, into the content', async () => {
+    // Two epoch-0 block starts in one range: block 1 at 5_000_000_000 and block 2 at 10_000_000_000.
+    const { scanner } = buildScanner(
+      { value: 546, inscriptions: [], runes: null, sat_ranges: [[4_999_999_998, 10_000_000_001]] },
+      { value: 546, cats: [], sat_ranges: [[4_999_999_998, 10_000_000_001]] },
+    );
+
+    const state = await firstValueFrom(scanner.scan(OUTPOINT));
+
+    if (state.kind !== 'scanned-with-assets') throw new Error('expected assets');
+    expect(state.content.rareSats).toEqual([
+      { sat: '5000000000', offset: 2, block: 1, kind: 'uncommon' },
+      { sat: '10000000000', offset: 5_000_000_002, block: 2, kind: 'uncommon' },
+    ]);
+  });
+});
+
 describe('UtxoContentScanner catSat', () => {
   it('reports the sat the cat sits on', async () => {
     const { scanner } = buildScanner(
@@ -177,7 +195,7 @@ describe('UtxoContentScanner.classify (ContentScanPort adapter)', () => {
           catIds: [CAT_DE],
           cats: [{ catId: CAT_DE, number: 1234 }],
           catSat: 1857900000000000,
-          rareSat: { sat: '1857900000000000', block: 371, rarity: 'uncommon' },
+          rareSat: { sat: '1857900000000000', block: 371, rarity: 'uncommon' }, rareSats: [{ sat: '1857900000000000', offset: 0, block: 371, kind: 'uncommon' }],
         },
       }),
     );
@@ -194,7 +212,7 @@ describe('UtxoContentScanner.classify (ContentScanPort adapter)', () => {
         cats: [{ catId: CAT_DE, number: 1234 }],
         // The sat the cats sit on, for a cat whose number is unknown.
         catSat: 1857900000000000,
-        rareSat: { sat: '1857900000000000', block: 371, rarity: 'uncommon' },
+        rareSat: { sat: '1857900000000000', block: 371, rarity: 'uncommon' }, rareSats: [{ sat: '1857900000000000', offset: 0, block: 371, kind: 'uncommon' }],
       },
     });
   });
@@ -342,7 +360,7 @@ describe('UtxoContentScanner cat numbers', () => {
         cats: [{ catId: REGTEST_CAT_ID, number: 2 }],
         // The opening sat of cat21-ord's first range, which is the cat's sat.
         catSat: cat21OrdOutputWithCatFixture.sat_ranges[0][0],
-        rareSat: null,
+        rareSat: null, rareSats: [],
         runeBalances: null,
       },
     });

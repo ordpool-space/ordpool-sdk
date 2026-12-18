@@ -1,6 +1,7 @@
 import {
   findRareSatInRange,
   findRareSatInRanges,
+  findRareSatsInRanges,
   locateSat,
   rarityOfBlockFirstSat,
   rarityOfSat,
@@ -139,5 +140,33 @@ describe('sat rarity math', () => {
       const hit = findRareSatInRanges(ranges);
       expect(hit?.rarity).toBe('mythic');
     });
+  });
+});
+
+describe('findRareSatsInRanges', () => {
+  const SUBSIDY_0 = 5_000_000_000n;
+
+  it('lists every block start in coin order with its offset, not just the rarest', () => {
+    // Blocks 1, 2 and 3 start at 1x, 2x and 3x the epoch-0 subsidy. The second
+    // range is block 2016's first sat, a rare one.
+    const ranges: Array<[bigint, bigint]> = [
+      [SUBSIDY_0 - 10n, 3n * SUBSIDY_0 + 1n],
+      [2016n * SUBSIDY_0, 2016n * SUBSIDY_0 + 5n],
+    ];
+    const width0 = 2n * SUBSIDY_0 + 11n;
+    expect(findRareSatsInRanges(ranges, 10)).toEqual([
+      { sat: SUBSIDY_0, offset: 10, block: 1, rarity: 'uncommon' },
+      { sat: 2n * SUBSIDY_0, offset: Number(SUBSIDY_0 + 10n), block: 2, rarity: 'uncommon' },
+      { sat: 3n * SUBSIDY_0, offset: Number(2n * SUBSIDY_0 + 10n), block: 3, rarity: 'uncommon' },
+      { sat: 2016n * SUBSIDY_0, offset: Number(width0), block: 2016, rarity: 'rare' },
+    ]);
+  });
+
+  it('a range that starts one sat after a block start and ends on the next one finds nothing', () => {
+    expect(findRareSatsInRanges([[SUBSIDY_0 + 1n, 2n * SUBSIDY_0]], 10)).toEqual([]);
+  });
+
+  it('more hits than the limit answer null', () => {
+    expect(findRareSatsInRanges([[0n, 5n * SUBSIDY_0]], 3)).toBeNull();
   });
 });

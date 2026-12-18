@@ -6,6 +6,7 @@ import {
 import {
   Cat21OrdOutputResponse,
   OrdOutputResponse,
+  RARE_SAT_MAX_HITS,
   RARE_SAT_MAX_RANGES,
 } from './utxo-content.types.js';
 import { cleanOutputFixture } from './utxo-content.fixtures.js';
@@ -193,6 +194,41 @@ describe('classifyUtxoContent — the content-safety gate', () => {
     expect(r.clean).toBe(false);
     expect(r.catIds).toEqual([catId]);
     expect(r.rareSat).toEqual({ sat: String(BLOCK2016_FIRST_SAT), block: 2016, rarity: 'rare' });
+  });
+});
+
+describe('every rare sat on an output is listed, with its offset', () => {
+  it('two block starts in two ranges: both listed in coin order, the headline is the rarer one', () => {
+    const r = classifyUtxoContent(
+      ord({ sat_ranges: [[BLOCK1_FIRST_SAT - 4, BLOCK1_FIRST_SAT + 1], [BLOCK2016_FIRST_SAT, BLOCK2016_FIRST_SAT + 3]] }),
+      cat21(),
+    );
+    expect(r.clean).toBe(false);
+    expect(r.rareSats).toEqual([
+      { sat: String(BLOCK1_FIRST_SAT), offset: 4, block: 1, kind: 'uncommon' },
+      { sat: String(BLOCK2016_FIRST_SAT), offset: 5, block: 2016, kind: 'rare' },
+    ]);
+    expect(r.rareSat).toEqual({ sat: String(BLOCK2016_FIRST_SAT), block: 2016, rarity: 'rare' });
+  });
+
+  it('more rare sats than RARE_SAT_MAX_HITS: the check counts as not done, never clean', () => {
+    // One range spanning RARE_SAT_MAX_HITS + 1 epoch-0 block starts.
+    const r = classifyUtxoContent(
+      ord({ sat_ranges: [[BLOCK1_FIRST_SAT, BLOCK1_FIRST_SAT + (RARE_SAT_MAX_HITS + 1) * EPOCH0_SUBSIDY]] }),
+      cat21(),
+    );
+    expect(r.rarityChecked).toBe(false);
+    expect(r.clean).toBe(false);
+    expect(r.rareSats).toEqual([]);
+  });
+
+  it('exactly RARE_SAT_MAX_HITS rare sats are all listed', () => {
+    const r = classifyUtxoContent(
+      ord({ sat_ranges: [[BLOCK1_FIRST_SAT, BLOCK1_FIRST_SAT + RARE_SAT_MAX_HITS * EPOCH0_SUBSIDY]] }),
+      cat21(),
+    );
+    expect(r.rarityChecked).toBe(true);
+    expect(r.rareSats).toHaveLength(RARE_SAT_MAX_HITS);
   });
 });
 

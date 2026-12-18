@@ -23,10 +23,12 @@
 
 import type { CatId } from '../cat21-core/cat-id.js';
 import { catIdOfCat21OrdKey } from '../cat21-ord/cat21-ord-cat-key.js';
-import { findRareSatInRanges, SatRarity } from './sat-rarity.helper.js';
+import type { RareSatKind, RareSatOnCoin } from '../cat21-core/ports.js';
+import { findRareSatInRanges, findRareSatsInRanges, SatRarity } from './sat-rarity.helper.js';
 import {
   Cat21OrdOutputResponse,
   OrdOutputResponse,
+  RARE_SAT_MAX_HITS,
   RARE_SAT_MAX_RANGES,
 } from './utxo-content.types.js';
 
@@ -45,8 +47,9 @@ export interface UtxoContentClassification {
   indexed: boolean;
   /**
    * Whether the rare-sat check actually ran over this output's sat ranges.
-   * It is skipped above `RARE_SAT_MAX_RANGES`, and a skipped check is an
-   * unknown rarity, never a common one, so such an output is not `clean`.
+   * It is skipped above `RARE_SAT_MAX_RANGES` ranges or `RARE_SAT_MAX_HITS`
+   * hits, and a skipped check is an unknown rarity, never a common one, so
+   * such an output is not `clean`.
    */
   rarityChecked: boolean;
   inscriptionIds: string[];
@@ -55,7 +58,10 @@ export interface UtxoContentClassification {
   catIds: CatId[];
   /** Sat the cats sit on (offset 0), or null when no cats / no ranges. */
   catSat: number | null;
-  rareSat: { sat: string; block: number; rarity: SatRarity } | null;
+  /** The rarest sat in `rareSats`, the first of equals; null when it is empty. */
+  rareSat: { sat: string; block: number; rarity: RareSatKind } | null;
+  /** Every rare sat on the output, palindromes included, in coin order. Empty when not checked. */
+  rareSats: RareSatOnCoin[];
 }
 
 /**
@@ -71,7 +77,8 @@ export function classifyUtxoContent(
   const inscriptionIds = ord.inscriptions ?? [];
   const runes = ord.runes && Object.keys(ord.runes).length > 0 ? ord.runes : null;
   const catIds = (cat21Ord.cats ?? []).map(catIdOfCat21OrdKey);
-  const rareSat = detectRareSat(ord.sat_ranges);
+  const rareSats = detectRareSats(ord.sat_ranges);
+  const rareSat = rareSats === null ? null : headlineRareSat(rareSats);
 
   // Two SEPARATE indexes answer this question, and a coin is only safe to
   // spend once BOTH have caught up to the output. The full ord knows
@@ -92,10 +99,10 @@ export function classifyUtxoContent(
     && Array.isArray(cat21Ord.cats);
   const indexed = ordIndexed && cat21Indexed;
 
-  const rarityChecked = (ord.sat_ranges?.length ?? 0) <= RARE_SAT_MAX_RANGES;
+  const rarityChecked = (ord.sat_ranges?.length ?? 0) <= RARE_SAT_MAX_RANGES && rareSats !== null;
 
   const clean = indexed && rarityChecked
-    && inscriptionIds.length === 0 && !runes && catIds.length === 0 && !rareSat;
+    && inscriptionIds.length === 0 && !runes && catIds.length === 0 && (rareSats ?? []).length === 0;
 
   // Source the cat's sat from cat21-ord (the cat indexer, authoritative and
   // always in step with `cats`); fall back to the full ord only if cat21-ord
@@ -105,7 +112,37 @@ export function classifyUtxoContent(
     ? (firstSat(cat21Ord.sat_ranges) ?? firstSat(ord.sat_ranges))
     : null;
 
-  return { clean, indexed, rarityChecked, inscriptionIds, runes, catIds, catSat, rareSat };
+  return { clean, indexed, rarityChecked, inscriptionIds, runes, catIds, catSat, rareSat, rareSats: rareSats ?? [] };
+}
+
+/**
+ * Every rare sat in ord's `sat_ranges`: each block start (ord's rarity), in
+ * coin order. Null when the check
+ * does not run: more than `RARE_SAT_MAX_RANGES` ranges or more than
+ * `RARE_SAT_MAX_HITS` hits. Empty when there are no ranges.
+ */
+export function detectRareSats(
+  ranges: ReadonlyArray<readonly [number, number]> | null | undefined,
+): RareSatOnCoin[] | null {
+  if (!ranges || ranges.length === 0) return [];
+  if (ranges.length > RARE_SAT_MAX_RANGES) return null;
+  const bigints = ranges.map(([start, end]) => [BigInt(start), BigInt(end)] as [bigint, bigint]);
+  const blockStarts = findRareSatsInRanges(bigints, RARE_SAT_MAX_HITS);
+  if (blockStarts === null) return null;
+  return blockStarts.map((h): RareSatOnCoin => ({ sat: h.sat.toString(), offset: h.offset, block: h.block, kind: h.rarity }));
+}
+
+const HEADLINE_RANK: Record<RareSatKind, number> = {
+  'mythic': 5, 'legendary': 4, 'epic': 3, 'rare': 2, 'uncommon': 1,
+};
+
+/** The one rare sat a single-line consumer shows: the rarest, the first of equals. */
+function headlineRareSat(rareSats: ReadonlyArray<RareSatOnCoin>): { sat: string; block: number; rarity: RareSatKind } | null {
+  const best = rareSats.reduce<RareSatOnCoin | null>(
+    (top, r) => (top === null || HEADLINE_RANK[r.kind] > HEADLINE_RANK[top.kind] ? r : top),
+    null,
+  );
+  return best ? { sat: best.sat, block: best.block, rarity: best.kind } : null;
 }
 
 /**

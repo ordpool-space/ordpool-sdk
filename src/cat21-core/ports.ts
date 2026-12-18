@@ -56,8 +56,18 @@ export interface UtxoAssetDetail {
    * when there are no cats or no sat ranges.
    */
   catSat: number | null;
-  /** The rare sat, when one is present. */
+  /**
+   * The rarest sat on the coin. Kept for consumers that render one line;
+   * `rareSats` holds every one.
+   */
   rareSat: { sat: string; block: number; rarity: string } | null;
+  /**
+   * Every rare sat on the coin, in coin order: each block start (ord's
+   * uncommon to mythic), with its offset in the coin. A notice
+   * names each of them. Required, so a mapping that forgets it fails to
+   * compile instead of dropping all but one.
+   */
+  rareSats: RareSatOnCoin[];
   /**
    * How much of each rune in `runeNames` sits on this outpoint, read from
    * ord's `/output` `runes` map (`readRuneBalances`), so a line says what
@@ -69,6 +79,20 @@ export interface UtxoAssetDetail {
   runeBalances: Record<string, RuneBalance> | null;
 }
 
+/** What makes a sat rare for the content scan: ord's rarity of a block start. */
+export type RareSatKind = 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic';
+
+/** One rare sat on an outpoint, where it sits and why it counts. */
+export interface RareSatOnCoin {
+  /** Sat number, as a decimal string (sats exceed 2^53). */
+  sat: string;
+  /** Position of the sat within the coin. */
+  offset: number;
+  /** Block the sat was mined in. */
+  block: number;
+  kind: RareSatKind;
+}
+
 /** One CAT-21 cat on an outpoint: its id (mint txid) and, when known, its cat number. */
 export interface CatOnOutpoint {
   catId: CatId;
@@ -77,7 +101,7 @@ export interface CatOnOutpoint {
 
 /**
  * True when `detail` NAMES at least one asset: a non-empty `inscriptionIds`,
- * `runeNames` or `catIds`, or a non-null `rareSat`. Those four fields are what
+ * `runeNames` or `catIds`, a non-null `rareSat` or a non-empty `rareSats`. Those are what
  * a notice or a picker row renders, so they are the only ones that count.
  *
  * An absent detail names nothing, and so does a detail whose three arrays are
@@ -94,7 +118,8 @@ export function namesAssets(detail: UtxoAssetDetail | undefined): boolean {
     detail.inscriptionIds.length > 0 ||
     detail.runeNames.length > 0 ||
     detail.catIds.length > 0 ||
-    detail.rareSat !== null
+    detail.rareSat !== null ||
+    detail.rareSats.length > 0
   );
 }
 

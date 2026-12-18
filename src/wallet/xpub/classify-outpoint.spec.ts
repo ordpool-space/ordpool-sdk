@@ -167,7 +167,7 @@ describe('classifyOutpoint cat numbers', () => {
 describe('assetDetailOfClassification', () => {
   const base = {
     outpoint: 'aa:0', clean: false, indexed: true, rarityChecked: true,
-    inscriptionIds: ['abc123i0'], catIds: [], cats: [], catSat: null, rareSat: null,
+    inscriptionIds: ['abc123i0'], catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [],
   };
 
   it('carries every rune with the amount ord reports, so a line says what would be lost', () => {
@@ -178,8 +178,13 @@ describe('assetDetailOfClassification', () => {
       inscriptionIds: ['abc123i0'],
       runeNames: ['TEST•RUNE', 'BAD•RUNE'],
       runeBalances: { 'TEST•RUNE': { amount: '100000', divisibility: 2, symbol: '@' } },
-      catIds: [], cats: [], catSat: null, rareSat: null,
+      catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [],
     });
+  });
+
+  it('carries every rare sat', () => {
+    const rareSats = [{ sat: '5000000000', offset: 2, block: 1, kind: 'uncommon' as const }];
+    expect(assetDetailOfClassification({ ...base, runes: null, rareSats }).rareSats).toEqual(rareSats);
   });
 
   it('no runes map: no names, balances null', () => {

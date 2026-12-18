@@ -233,7 +233,7 @@ function unnumberedCatsPart(count: number, catSat: number | null, link: CoinLink
 
 /**
  * The asset lines of {@link coinAssetLines} in parts, same order and links:
- * inscriptions, runes, cats, the rare sat.
+ * inscriptions, runes, cats, then every rare sat.
  */
 export function coinAssetParts(
   assets: UtxoAssetDetail,
@@ -253,24 +253,32 @@ export function coinAssetParts(
   for (const cat of cats) if (cat.number !== null) parts.push(numberedCatPart(cat.number, link));
   const unnumbered = cats.filter((cat) => cat.number === null).length;
   if (unnumbered > 0) parts.push(unnumberedCatsPart(unnumbered, assets.catSat, link));
-  if (assets.rareSat) {
-    const { rarity, sat, block } = assets.rareSat;
-    const kind = rarity.charAt(0).toUpperCase() + rarity.slice(1);
-    parts.push({
-      kind: 'rare-sat',
-      label: `${kind} sat from block${NBSP}${block}`,
-      id: null,
-      short: null,
-      href: link('sat', sat),
-      title: `${kind} sat${NBSP}${sat}${NBSP}from block${NBSP}${block}`,
-    });
-  }
+  // Every rare sat on the coin. A detail from a port that fills only the
+  // headline `rareSat` still names that one.
+  const rareSats = assets.rareSats.length > 0
+    ? assets.rareSats.map((r) => ({ sat: r.sat, block: r.block, kind: r.kind as string }))
+    : assets.rareSat ? [{ sat: assets.rareSat.sat, block: assets.rareSat.block, kind: assets.rareSat.rarity }] : [];
+  for (const r of rareSats) parts.push(rareSatPart(r, link));
   return parts;
+}
+
+/** One rare sat, linked to its sat page: "Uncommon sat from block 73". */
+function rareSatPart(r: { sat: string; block: number; kind: string }, link: CoinLinkFor): CoinAssetPart {
+  const kind = r.kind.charAt(0).toUpperCase() + r.kind.slice(1);
+  const label = `${kind} sat from block${NBSP}${r.block}`;
+  return {
+    kind: 'rare-sat',
+    label,
+    id: null,
+    short: null,
+    href: link('sat', r.sat),
+    title: `${kind} sat${NBSP}${r.sat}${NBSP}from block${NBSP}${r.block}`,
+  };
 }
 
 /**
  * One line per named asset, in the order the notice names them: inscriptions,
- * runes, cats, the rare sat. Each line carries its `parts`.
+ * runes, cats, then every rare sat. Each line carries its `parts`.
  */
 export function coinAssetLines(
   assets: UtxoAssetDetail,

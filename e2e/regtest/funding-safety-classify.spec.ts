@@ -124,12 +124,13 @@ describe('funding-safety classification vs real ord (regtest)', () => {
       runes: c.runes,
       catIds: c.catIds,
       rareSat: c.rareSat,
+      rareSats: c.rareSats,
     }).toEqual({
       clean: true,
       inscriptionIds: [],
       runes: null,
       catIds: [],
-      rareSat: null,
+      rareSat: null, rareSats: [],
     });
   });
 

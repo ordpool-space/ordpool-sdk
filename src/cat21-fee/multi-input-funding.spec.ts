@@ -15,7 +15,7 @@ import { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
 import { AnnotatedFundingUtxo } from './funding-safety.js';
 import { recommendMultiInputFunding } from './multi-input-funding.js';
 
-const NAMED: UtxoAssetDetail = { inscriptionIds: ['0'.repeat(64) + 'i0'], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null };
+const NAMED: UtxoAssetDetail = { inscriptionIds: ['0'.repeat(64) + 'i0'], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: []};
 
 let n = 0;
 const coin = (value: number, bucket: UtxoScanBucket, assets?: UtxoAssetDetail): AnnotatedFundingUtxo => ({

@@ -62,7 +62,7 @@ const NAMED_DETAIL: UtxoAssetDetail = {
   catIds: [CAT_CAFE],
   cats: [{ catId: CAT_CAFE, number: null }],
   catSat: null,
-  rareSat: { sat: '1953000000000000', block: 390_600, rarity: 'uncommon' },
+  rareSat: { sat: '1953000000000000', block: 390_600, rarity: 'uncommon' }, rareSats: [],
 };
 
 type Cause = 'named-assets' | 'unnamed-assets' | 'unknown-content';
@@ -461,7 +461,7 @@ describe('FundingBlockedError as data', () => {
             catIds: [CAT_CAFE],
             cats: [{ catId: CAT_CAFE, number: null }],
             catSat: null,
-            rareSat: { sat: '1953000000000000', block: 390_600, rarity: 'uncommon' },
+            rareSat: { sat: '1953000000000000', block: 390_600, rarity: 'uncommon' }, rareSats: [],
           },
         },
         candidates: [
@@ -476,7 +476,7 @@ describe('FundingBlockedError as data', () => {
               catIds: [CAT_CAFE],
               cats: [{ catId: CAT_CAFE, number: null }],
               catSat: null,
-              rareSat: { sat: '1953000000000000', block: 390_600, rarity: 'uncommon' },
+              rareSat: { sat: '1953000000000000', block: 390_600, rarity: 'uncommon' }, rareSats: [],
             },
           },
           { txid: SMALL_TXID, vout: 0, value: SMALL_VALUE, bucket: 'unscanned', assets: null },

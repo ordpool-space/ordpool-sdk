@@ -54,7 +54,7 @@ const opts = (over: Partial<CoinCardOptions> = {}): CoinCardOptions => ({
   ...over,
 });
 const detail = (over: Partial<UtxoAssetDetail> = {}): UtxoAssetDetail => ({
-  inscriptionIds: [], runeNames: [], catIds: [], cats: [], catSat: null, rareSat: null, runeBalances: null, ...over,
+  inscriptionIds: [], runeNames: [], catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], runeBalances: null, ...over,
 });
 
 describe('number and identifier formatting', () => {
@@ -235,6 +235,20 @@ describe('coinCardView', () => {
     });
   });
 
+  it('names every rare sat on the coin, one line each, in coin order, each linked to its sat', () => {
+    const lines = coinAssetLines(detail({
+      rareSat: { sat: '10080000000000', block: 2016, rarity: 'rare' },
+      rareSats: [
+        { sat: '5000000000', offset: 4, block: 1, kind: 'uncommon' },
+        { sat: '10080000000000', offset: 5, block: 2016, kind: 'rare' },
+      ],
+    }));
+    expect(lines.map(({ text, href }) => ({ text, href }))).toEqual([
+      { text: 'Uncommon sat from block\u00a01', href: 'https://cat21.space/sat/5000000000' },
+      { text: 'Rare sat from block\u00a02016', href: 'https://cat21.space/sat/10080000000000' },
+    ]);
+  });
+
   it('names every asset on the coin, one line each, in notice order', () => {
     const assets = detail({
       inscriptionIds: [INSCRIPTION],
@@ -242,7 +256,7 @@ describe('coinCardView', () => {
       catIds: [CAT_ID],
       cats: [{ catId: CAT_ID, number: 1385 }],
       catSat: 1_000_000,
-      rareSat: { sat: '1234567', block: 73, rarity: 'uncommon' },
+      rareSat: { sat: '1234567', block: 73, rarity: 'uncommon' }, rareSats: [],
       runeBalances: { 'UNCOMMON•GOODS': { amount: '1', divisibility: 0, symbol: '⧉' } },
     });
     const view = coinCardView(coin({ bucket: 'assets', assets }), opts({
@@ -357,7 +371,7 @@ describe('coinAssetParts: each line with its identifier apart', () => {
     catIds: [CAT_ID, D_CAT_ID],
     cats: [{ catId: CAT_ID, number: 1385 }, { catId: D_CAT_ID, number: null }],
     catSat: 42,
-    rareSat: { sat: '1234567', block: 73, rarity: 'uncommon' },
+    rareSat: { sat: '1234567', block: 73, rarity: 'uncommon' }, rareSats: [],
   });
 
   it('splits an inscription into label, full id and short id; the other lines, cats included, carry none', () => {
@@ -409,7 +423,7 @@ describe('linkFor', () => {
     catIds: [CAT_ID, D_CAT_ID],
     cats: [{ catId: CAT_ID, number: 1385 }, { catId: D_CAT_ID, number: null }],
     catSat: 42,
-    rareSat: { sat: '1234567', block: 73, rarity: 'uncommon' },
+    rareSat: { sat: '1234567', block: 73, rarity: 'uncommon' }, rareSats: [],
   });
 
   it('a custom linkFor is asked for every kind, with its ref, and its answer is the href', () => {
@@ -476,7 +490,7 @@ describe('scanAction', () => {
 });
 
 describe('expertRequiredListLine', () => {
-  const named = { inscriptionIds: ['abc123i0'], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null };
+  const named = { inscriptionIds: ['abc123i0'], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: []};
   it.each([
     ['unnamed assets', { bucket: 'assets' as const }, 'No plain coin covers this. Pick one of the coins below to pay with it anyway, or send plain bitcoin to your payment address.'],
     ['a failed scan', { bucket: 'failed' as const }, 'What these coins carry could not be checked. Check again, or pick one below to pay with it anyway.'],

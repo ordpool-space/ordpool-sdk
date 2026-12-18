@@ -15,7 +15,7 @@ const CAT_DE = parseCatId('de'.repeat(32));
 
 let n = 0;
 /** What an `assets` coin built by `u` carries: one named inscription. */
-const NAMED: UtxoAssetDetail = { inscriptionIds: ['0'.repeat(64) + 'i0'], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null };
+const NAMED: UtxoAssetDetail = { inscriptionIds: ['0'.repeat(64) + 'i0'], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: []};
 /** An `assets` coin from `u` is NAMED, so these specs pin the named-asset branch. */
 const u = (value: number, bucket: UtxoScanBucket): AnnotatedFundingUtxo => ({
   txid: (n++).toString(16).padStart(64, '0'),
@@ -32,7 +32,7 @@ const unnamed = (value: number, assets?: UtxoAssetDetail): AnnotatedFundingUtxo 
   bucket: 'assets',
   ...(assets ? { assets } : {}),
 });
-const EMPTY: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null };
+const EMPTY: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: []};
 
 describe('recommendFunding — safe-auto with expert fallback', () => {
   it('AUTO: picks the best-fit (smallest covering) CLEAN UTXO', () => {
@@ -291,7 +291,7 @@ describe('recommendFunding — a coin with unknown content is never behind a not
     catIds: [],
     cats: [],
     catSat: null,
-    rareSat: null,
+    rareSat: null, rareSats: [],
   };
 
   describe('only failed coins cover', () => {
@@ -400,7 +400,7 @@ describe('namesAssets: what counts as a NAMED asset', () => {
     expect(namesAssets({ ...EMPTY, inscriptionIds: ['abc123i0'] })).toBe(true);
     expect(namesAssets({ ...EMPTY, runeNames: ['UNCOMMON•GOODS'] })).toBe(true);
     expect(namesAssets({ ...EMPTY, catIds: [CAT_DE] })).toBe(true);
-    expect(namesAssets({ ...EMPTY, rareSat: { sat: '1857900000000000', block: 371, rarity: 'uncommon' } })).toBe(true);
+    expect(namesAssets({ ...EMPTY, rareSat: { sat: '1857900000000000', block: 371, rarity: 'uncommon' }, rareSats: []})).toBe(true);
   });
 });
 

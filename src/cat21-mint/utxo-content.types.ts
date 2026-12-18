@@ -14,8 +14,7 @@
  */
 
 import type { CatId } from '../cat21-core/cat-id.js';
-import type { CatOnOutpoint } from '../cat21-core/ports.js';
-import type { SatRarity } from './sat-rarity.helper.js';
+import type { CatOnOutpoint, RareSatKind, RareSatOnCoin } from '../cat21-core/ports.js';
 
 /**
  * Raw `/output/{outpoint}` shape returned by ord with the JSON API
@@ -117,7 +116,9 @@ export interface UtxoContent {
    * `RARE_SAT_MAX_RANGES` ranges) never reaches `scanned-with-assets` on that
    * account alone: it is `scan-failed`, unknown content.
    */
-  rareSat: { sat: string; block: number; rarity: SatRarity } | null;
+  rareSat: { sat: string; block: number; rarity: RareSatKind } | null;
+  /** Every rare sat in the UTXO's `sat_ranges`, palindromes included (`UtxoAssetDetail.rareSats`). */
+  rareSats: RareSatOnCoin[];
 }
 
 
@@ -135,6 +136,13 @@ export interface UtxoContent {
  * unless another asset was detected, so the coin is never auto-spent.
  */
 export const RARE_SAT_MAX_RANGES = 500;
+
+/**
+ * Most rare sats (block starts plus palindromes) the scan lists for one UTXO.
+ * A work bound, not a rarity statement: above it the UTXO's rare-sat check
+ * counts as not done (`rarityChecked: false`), so the coin is never clean.
+ */
+export const RARE_SAT_MAX_HITS = 1_000;
 
 /**
  * Per-UTXO scan state — drives the bucket-and-badge UI in both
