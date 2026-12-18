@@ -200,3 +200,45 @@ export function detectRareSat(
   if (!hit) return null;
   return { sat: hit.sat.toString(), block: hit.block, rarity: hit.rarity };
 }
+
+/**
+ * True when the scan found what it names but could not check the whole
+ * output: an index has not caught up with it, or the rare-sat check did not
+ * run (`UtxoAssetDetail.incomplete`).
+ */
+export function partialScan(c: Pick<UtxoContentClassification, 'indexed' | 'rarityChecked'>): boolean {
+  return !c.indexed || !c.rarityChecked;
+}
+
+/** What one classification means for a spend, the rule every content scan applies. */
+export type ScanOutcome =
+  | { kind: 'clean' }
+  | { kind: 'unknown'; message: string }
+  | { kind: 'assets'; incomplete: boolean };
+
+/**
+ * The one rule from a classification to a scan answer, shared by
+ * `UtxoContentScanner` and `contentScanVerdictOf` so they cannot drift:
+ *
+ *   - `clean`: indexed, rarity checked, nothing found.
+ *   - `unknown`: nothing found, yet not clean. ord answers 200 with empty
+ *     fields both for an output it has not indexed and for one that is empty,
+ *     and a skipped rare-sat check is an unknown rarity, so "nothing found"
+ *     here is no answer, never "no assets".
+ *   - `assets`: something was found. A positive find stands even when an
+ *     index lags, because cat21-ord reports cats on its own; `incomplete` says
+ *     the rest of the output was not checked.
+ */
+export function scanOutcome(c: UtxoContentClassification, outpoint: string): ScanOutcome {
+  if (c.clean) return { kind: 'clean' };
+  const foundSomething = c.inscriptionIds.length > 0 || c.runes !== null || c.catIds.length > 0 || c.rareSat !== null;
+  if (!foundSomething) {
+    return {
+      kind: 'unknown',
+      message: c.indexed
+        ? `${outpoint} carries more sat ranges or rare sats than the rare-sat check covers, so its rarity is unknown`
+        : `ord has not indexed ${outpoint} yet, so its content is unknown`,
+    };
+  }
+  return { kind: 'assets', incomplete: partialScan(c) };
+}

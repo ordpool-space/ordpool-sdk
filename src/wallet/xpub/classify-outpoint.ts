@@ -11,14 +11,11 @@
  */
 
 import { OrdHttpStatusError } from '../../cat21-ord/ord-http-status-error.js';
-import { CatOnOutpoint, UtxoAssetDetail } from '../../cat21-core/ports.js';
+import { CatOnOutpoint, UtxoAssetDetail, UtxoClassification } from '../../cat21-core/ports.js';
 import { readRuneBalances } from '../../cat21-mint/rune-amount.js';
 import type { ContentScanSetting } from '../../cat21-mint/content-scan-setting.js';
 import { lookupCatNumber } from '../../cat21-ord/cat-number.js';
-import {
-  classifyUtxoContent,
-  UtxoContentClassification,
-} from '../../cat21-mint/utxo-content.classify.js';
+import { classifyUtxoContent, partialScan, scanOutcome, UtxoContentClassification } from '../../cat21-mint/utxo-content.classify.js';
 import {
   Cat21OrdOutputResponse,
   OrdOutputResponse,
@@ -83,7 +80,7 @@ export function assetDetailOfClassification(c: OutpointClassification): UtxoAsse
     catSat: c.catSat,
     rareSat: c.rareSat,
     rareSats: c.rareSats,
-    incomplete: !c.indexed || !c.rarityChecked,
+    incomplete: partialScan(c),
     runeBalances: readRuneBalances(c.runes),
   };
 }
@@ -95,4 +92,20 @@ async function fetchOutput<T>(baseUrl: string, outpoint: string, signal?: AbortS
     throw new OrdHttpStatusError(`classifyOutpoint: ${url} returned ${response.status}`, response.status, url);
   }
   return (await response.json()) as T;
+}
+
+/**
+ * The `ContentScanPort` answer for a `classifyOutpoint` result, by the same
+ * rule `UtxoContentScanner` applies (`scanOutcome`): a clean coin is
+ * `{ verdict: 'clean' }`, a coin with something found is `has-assets` with
+ * its named detail (`incomplete` when the rest was not checked), and a coin
+ * with nothing found that is still not clean throws, because its content is
+ * unknown and a port signals that by rejecting. A wallet's port is
+ * `contentScanVerdictOf(await classifyOutpoint(outpoint, options))`.
+ */
+export function contentScanVerdictOf(c: OutpointClassification): UtxoClassification {
+  const outcome = scanOutcome(c, c.outpoint);
+  if (outcome.kind === 'clean') return { verdict: 'clean' };
+  if (outcome.kind === 'unknown') throw new Error(`content of ${c.outpoint} is unknown: ${outcome.message}`);
+  return { verdict: 'has-assets', assets: assetDetailOfClassification(c) };
 }

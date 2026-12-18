@@ -8,7 +8,7 @@ import type { CatId } from '../cat21-core/cat-id.js';
 import { lookupCatNumber } from '../cat21-ord/cat-number.js';
 import type { CatUtxoContent, CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import { inspectCatUtxoViaOrd } from '../cat21-ord/inspect-cat-utxo.js';
-import { classifyUtxoContent } from './utxo-content.classify.js';
+import { classifyUtxoContent, scanOutcome } from './utxo-content.classify.js';
 import {
   Cat21OrdOutputResponse,
   OrdOutputResponse,
@@ -152,27 +152,13 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
     }).pipe(
       mergeMap(async ({ ord, cat21Ord }): Promise<UtxoScanState> => {
         const c = classifyUtxoContent(ord, cat21Ord, this.config.contentScan);
-        if (c.clean) {
+        // The rule lives in `scanOutcome`, shared with `contentScanVerdictOf`.
+        const outcome = scanOutcome(c, outpoint);
+        if (outcome.kind === 'clean') {
           return { kind: 'scanned-clean' };
         }
-        // `clean` is false for different reasons and they are not the same
-        // answer. A POSITIVE detection means we know the output carries
-        // something, and that stands even when the full ord is lagging, because
-        // cat21-ord reports cats independently. No detection at all means
-        // `clean` was false only because the full ord has not indexed the
-        // output: 200 with empty fields, which is "no answer" rather than "no
-        // assets". The same holds when the rare-sat check was skipped for a
-        // range count above `RARE_SAT_MAX_RANGES`: rarity unknown, not common.
-        // Both go to scan-failed, which callers treat as unknown content.
-        const detectedSomething =
-          c.inscriptionIds.length > 0 || c.runes !== null || c.catIds.length > 0 || c.rareSat !== null;
-        if (!detectedSomething) {
-          return {
-            kind: 'scan-failed',
-            message: c.indexed
-              ? `${outpoint} carries more sat ranges or rare sats than the rare-sat check covers, so its rarity is unknown`
-              : `ord has not indexed ${outpoint} yet, so its content is unknown`,
-          };
+        if (outcome.kind === 'unknown') {
+          return { kind: 'scan-failed', message: outcome.message };
         }
         const content: UtxoContent = {
           outpoint,
@@ -183,7 +169,7 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
           catSat: c.catSat,
           rareSat: c.rareSat,
           rareSats: c.rareSats,
-          incomplete: !c.indexed || !c.rarityChecked,
+          incomplete: outcome.incomplete,
         };
         return { kind: 'scanned-with-assets', content };
       }),
