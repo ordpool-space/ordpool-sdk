@@ -164,6 +164,7 @@ export * from './wallet/wallet-identity.js';
 export * from './cat21-core/ports.js';
 export * from './cat21-core/cat-utxo-content.js';
 export * from './cat21-core/asset-consent.js';
+export * from './cat21-core/asset-consent-facts.js';
 export { rarePalindromesOn, type ContentScanSetting } from './cat21-mint/content-scan-setting.js';
 export * from './cat21-core/cat-utxo-consent.js';
 export * from './cat21-core/bid-cat-bundle.js';
