@@ -15,7 +15,18 @@
  * real data.
  */
 
-import { Network } from '../network.js';
+import type { Network } from '../network.js';
+
+// The network values as plain strings: this module sits on the server-facing
+// `cat-utxo-content` subpath, which must load without the wallet graph that
+// `network.ts` pulls in (@scure/btc-signer). Only the type is imported; these
+// are `Network`'s own values.
+const MAINNET = 'mainnet' as Network.Mainnet;
+const TESTNET3 = 'testnet3' as Network.Testnet3;
+const TESTNET4 = 'testnet4' as Network.Testnet4;
+const SIGNET = 'signet' as Network.Signet;
+const REGTEST = 'regtest' as Network.Regtest;
+const TEST_NETWORKS: ReadonlyArray<unknown> = [TESTNET3, TESTNET4, SIGNET, REGTEST];
 
 export type ContentScanSetting =
   | { network: Network.Mainnet; rarePalindromes?: 'on' }
@@ -28,13 +39,13 @@ export type ContentScanSetting =
 export function rarePalindromesOn(setting: ContentScanSetting): boolean {
   // Read loosely: a JavaScript caller or a cast can hand over any value.
   const { network, rarePalindromes } = setting as { network?: unknown; rarePalindromes?: unknown };
-  if (network === Network.Mainnet) {
+  if (network === MAINNET) {
     if (rarePalindromes !== undefined && rarePalindromes !== 'on') {
       throw new Error(`the rare palindrome check cannot be turned off on mainnet (got ${String(rarePalindromes)})`);
     }
     return true;
   }
-  if (network === Network.Testnet3 || network === Network.Testnet4 || network === Network.Signet || network === Network.Regtest) {
+  if (TEST_NETWORKS.includes(network)) {
     if (rarePalindromes !== 'on' && rarePalindromes !== 'off') {
       throw new Error(`on ${network} the rare palindrome check must be set to 'on' or 'off' (got ${String(rarePalindromes)})`);
     }
@@ -67,10 +78,10 @@ export function assertScanNetwork(setting: ContentScanSetting, network: Network,
  */
 export function assertAddressOnScanNetwork(setting: ContentScanSetting, address: string, where: string): void {
   const network = setting.network as Network;
-  const onIt = address.startsWith('bcrt1') ? network === Network.Regtest
-    : address.startsWith('bc1') || /^[13]/.test(address) ? network === Network.Mainnet
-    : address.startsWith('tb1') ? network === Network.Testnet3 || network === Network.Testnet4 || network === Network.Signet
-    : /^[mn2]/.test(address) ? network !== Network.Mainnet
+  const onIt = address.startsWith('bcrt1') ? network === REGTEST
+    : address.startsWith('bc1') || /^[13]/.test(address) ? network === MAINNET
+    : address.startsWith('tb1') ? network === TESTNET3 || network === TESTNET4 || network === SIGNET
+    : /^[mn2]/.test(address) ? network !== MAINNET
     : false;
   if (!onIt) {
     throw new Error(`${where}: the content scan is set for ${String(setting.network)}, but ${address} is not an address on it`);
