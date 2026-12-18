@@ -58,6 +58,7 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
     return inspectCatUtxoViaOrd(outpoint, {
       ordApiUrl: this.config.ordApiUrl,
       cat21OrdApiUrl: this.config.cat21OrdApiUrl,
+      contentScan: this.config.contentScan,
     });
   }
 
@@ -150,7 +151,7 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
       cat21Ord: this.fetchCat21Ord(outpoint),
     }).pipe(
       mergeMap(async ({ ord, cat21Ord }): Promise<UtxoScanState> => {
-        const c = classifyUtxoContent(ord, cat21Ord);
+        const c = classifyUtxoContent(ord, cat21Ord, this.config.contentScan);
         if (c.clean) {
           return { kind: 'scanned-clean' };
         }

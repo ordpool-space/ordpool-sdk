@@ -33,6 +33,7 @@ import {
   ORD_STOCK_URL,
   ELECTRS_URL,
 } from './regtest-helpers';
+import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 
 
 /** Regtest WIF → raw 32-byte private key (version byte 0xef, compressed). */
@@ -92,6 +93,7 @@ describe('cat21-core flows over REAL ports (high-level orchestrated flow, on-cha
       cat21ApiUrl: '',
       ordApiUrl: ORD_STOCK_URL,
       cat21OrdApiUrl: ORD_URL,
+      contentScan: SCAN_WITHOUT_PALINDROMES,
     });
     catUtxoContent = scanner;
     scan = {

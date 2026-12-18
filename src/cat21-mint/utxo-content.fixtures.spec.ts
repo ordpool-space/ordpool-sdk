@@ -12,6 +12,7 @@ import {
   runeOutputFixture,
   uncommonSatOutputFixture,
 } from './utxo-content.fixtures.js';
+import { SCAN_WITHOUT_PALINDROMES } from '../testing/content-scan.js';
 
 /**
  * The fixtures exist so consumers' mocks cannot drift from the classifier.
@@ -23,7 +24,7 @@ describe('canonical /output fixtures classify the way their names claim', () => 
 
   it('cleanOutputFixture is indexed AND clean', () => {
     const { ord, cat21Ord } = cleanOutputFixture();
-    const c = classifyUtxoContent(ord, cat21Ord);
+    const c = classifyUtxoContent(ord, cat21Ord, SCAN_WITHOUT_PALINDROMES);
 
     // Both halves matter: "clean" without "indexed" is the fail-open that
     // spent a real coin, and a fixture missing sat_ranges is how a consumer's
@@ -40,7 +41,7 @@ describe('canonical /output fixtures classify the way their names claim', () => 
     ['uncommonSatOutputFixture', uncommonSatOutputFixture, (c: ReturnType<typeof classifyUtxoContent>) => (c.rareSat === null ? 0 : 1)],
   ])('%s is indexed, NOT clean, and carries its own asset', (_name, build, count) => {
     const { ord, cat21Ord } = (build as () => ReturnType<typeof cleanOutputFixture>)();
-    const c = classifyUtxoContent(ord, cat21Ord);
+    const c = classifyUtxoContent(ord, cat21Ord, SCAN_WITHOUT_PALINDROMES);
 
     expect(c.indexed).toBe(true);
     expect(c.clean).toBe(false);
@@ -51,7 +52,7 @@ describe('canonical /output fixtures classify the way their names claim', () => 
 
   it('notIndexedOutputFixture is neither indexed nor clean, and names no asset', () => {
     const { ord, cat21Ord } = notIndexedOutputFixture();
-    const c = classifyUtxoContent(ord, cat21Ord);
+    const c = classifyUtxoContent(ord, cat21Ord, SCAN_WITHOUT_PALINDROMES);
 
     expect(c.indexed).toBe(false);
     expect(c.clean).toBe(false);
@@ -66,7 +67,7 @@ describe('canonical /output fixtures classify the way their names claim', () => 
 
   it('cat21LaggingOutputFixture is NOT indexed and NOT clean, though the full ord is caught up', () => {
     const { ord, cat21Ord } = cat21LaggingOutputFixture();
-    const c = classifyUtxoContent(ord, cat21Ord);
+    const c = classifyUtxoContent(ord, cat21Ord, SCAN_WITHOUT_PALINDROMES);
 
     // The full ord half is indexed (it has ranges and no explicit false), yet
     // the coin is unknown because cat21-ord lags. A classifier that derived
@@ -92,7 +93,7 @@ describe('catOutputFixture carries the /inscription answer for its own cat', () 
       return ok(fixture.ord);
     }) as unknown as typeof fetch;
     try {
-      const scanner = new UtxoContentScanner({ mempoolApiUrl: '', cat21ApiUrl: '', ordApiUrl: 'https://ord.test', cat21OrdApiUrl: 'https://cat21ord.test' });
+      const scanner = new UtxoContentScanner({ mempoolApiUrl: '', cat21ApiUrl: '', ordApiUrl: 'https://ord.test', cat21OrdApiUrl: 'https://cat21ord.test', contentScan: SCAN_WITHOUT_PALINDROMES });
 
       const classification = await scanner.classify(`${'d'.repeat(64)}:0`);
 
@@ -141,6 +142,6 @@ describe('notable-sat fixtures carry the rarity their name says', () => {
     ['uncommonSatOutputFixture', uncommonSatOutputFixture, { sat: '735000000000', block: 147, rarity: 'uncommon' }],
   ])('%s', (_name, build, expected) => {
     const { ord, cat21Ord } = build();
-    expect(classifyUtxoContent(ord, cat21Ord).rareSat).toEqual(expected);
+    expect(classifyUtxoContent(ord, cat21Ord, SCAN_WITHOUT_PALINDROMES).rareSat).toEqual(expected);
   });
 });

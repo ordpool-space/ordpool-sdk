@@ -62,6 +62,7 @@ import {
   waitForOrdSync,
   waitForTxConfirmed,
 } from '../regtest/regtest-helpers';
+import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 
 const net = Network.Regtest;
 const scure = toScureNetwork(net);
@@ -151,7 +152,7 @@ describe('sat unit on regtest: an inscription and its cats move together through
   let revealCat: CatId;
 
   beforeAll(async () => {
-    scanner = new UtxoContentScanner({ mempoolApiUrl: ELECTRS_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL });
+    scanner = new UtxoContentScanner({ mempoolApiUrl: ELECTRS_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES });
     scan = { classify: (outpoint) => scanner.classify(outpoint) };
     await fundCommonSats(seller.payment, 1);
     await fundCommonSats(buyer.payment, 1);

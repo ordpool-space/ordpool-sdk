@@ -24,6 +24,7 @@ import { recommendMultiInputFunding } from './multi-input-funding.js';
 import { fundingNoticeView } from './funding-notice-view.js';
 import { coinCardView, INCOMPLETE_LINE } from './coin-card.js';
 import { toFundingCoinJson } from './funding-coin-json.js';
+import { SCAN_WITHOUT_PALINDROMES } from '../testing/content-scan.js';
 
 const INSCRIPTION = 'b484e7b21ff8c08a3b0bcbce94d0c11e26d5a2465130626f09acc908208bbc71i0';
 const OUTPOINT = `${'a'.repeat(64)}:0`;
@@ -45,7 +46,7 @@ describe('the scanner marks a partial answer incomplete', () => {
         : ordBody;
       return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) } as unknown as Response);
     }) as unknown as typeof fetch;
-    return new UtxoContentScanner({ mempoolApiUrl: '', cat21ApiUrl: '', ordApiUrl: 'https://ord.test', cat21OrdApiUrl: 'https://cat21ord.test' });
+    return new UtxoContentScanner({ mempoolApiUrl: '', cat21ApiUrl: '', ordApiUrl: 'https://ord.test', cat21OrdApiUrl: 'https://cat21ord.test', contentScan: SCAN_WITHOUT_PALINDROMES });
   }
 
   it.each([

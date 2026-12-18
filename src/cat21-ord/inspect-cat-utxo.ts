@@ -1,4 +1,5 @@
 import type { CatUtxoAsset, CatUtxoAssetPlacement, CatUtxoContent } from '../cat21-core/cat-utxo-content.js';
+import type { ContentScanSetting } from '../cat21-mint/content-scan-setting.js';
 import { normalizeInscriptionId } from '../cat21-core/inscription-id.js';
 import { readRuneBalances } from '../cat21-mint/rune-amount.js';
 import { classifyOutpoint } from '../wallet/xpub/classify-outpoint.js';
@@ -18,7 +19,7 @@ import { cat21OrdFetchReader } from './cats-at-output.js';
  */
 export async function inspectCatUtxoViaOrd(
   outpoint: string,
-  options: { ordApiUrl: string; cat21OrdApiUrl: string; signal?: AbortSignal },
+  options: { ordApiUrl: string; cat21OrdApiUrl: string; contentScan: ContentScanSetting; signal?: AbortSignal },
 ): Promise<CatUtxoContent> {
   const c = await classifyOutpoint(outpoint, { ...options, catNumbers: false });
   const cat21Ord = cat21OrdFetchReader(options.cat21OrdApiUrl, { signal: options.signal });

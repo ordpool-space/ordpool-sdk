@@ -10,6 +10,7 @@ import { expertRequiredCause } from '../cat21-fee/funding-safety.js';
 import { cleanOutputFixture } from './utxo-content.fixtures.js';
 import { parseCatId } from '../cat21-core/cat-id.js';
 import { catIdOfCat21OrdKey } from '../cat21-ord/cat21-ord-cat-key.js';
+import { SCAN_WITHOUT_PALINDROMES } from '../testing/content-scan.js';
 
 const CAT_DE = parseCatId('de'.repeat(32));
 
@@ -20,7 +21,7 @@ afterEach(() => {
 
 const ordApiUrl = 'https://ord.test';
 const cat21OrdApiUrl = 'https://cat21ord.test';
-const cfg: Cat21SdkConfig = { mempoolApiUrl: '', cat21ApiUrl: '', ordApiUrl, cat21OrdApiUrl };
+const cfg: Cat21SdkConfig = { mempoolApiUrl: '', cat21ApiUrl: '', ordApiUrl, cat21OrdApiUrl, contentScan: SCAN_WITHOUT_PALINDROMES };
 
 /**
  * Genesis cat, with the two `GET /output/<outpoint>` bodies its hosts really

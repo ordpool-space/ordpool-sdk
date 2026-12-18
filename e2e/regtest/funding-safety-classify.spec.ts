@@ -45,6 +45,7 @@ import {
   waitForUtxoAt,
   ORD_URL,
 } from './regtest-helpers';
+import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 
 const FEE_SATS = 1_000;
 
@@ -55,6 +56,7 @@ function classify(txid: string, vout: number) {
   return classifyOutpoint(`${txid}:${vout}`, {
     ordApiUrl: ORD_STOCK_URL,
     cat21OrdApiUrl: ORD_URL,
+    contentScan: SCAN_WITHOUT_PALINDROMES,
   });
 }
 

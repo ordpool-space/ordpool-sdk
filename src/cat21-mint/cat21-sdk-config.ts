@@ -1,3 +1,5 @@
+import type { ContentScanSetting } from './content-scan-setting.js';
+
 /**
  * Runtime config the cat21-mint services need. The consumer passes it
  * to `new Cat21Service(config, network)` / `new Cat21ApiService(config)`
@@ -17,10 +19,14 @@
  * - `cat21OrdApiUrl` — base URL of cat21-ord (typically
  *   `ord.cat21.space`). Same scanner uses it to detect CAT-21 cats
  *   per outpoint.
+ * - `contentScan` — the network those ords index and, on a test network,
+ *   whether rare palindrome sats count (`ContentScanSetting`). Required: on
+ *   mainnet the check is always on.
  */
 export interface Cat21SdkConfig {
   mempoolApiUrl: string;
   cat21ApiUrl: string;
   ordApiUrl: string;
   cat21OrdApiUrl: string;
+  contentScan: ContentScanSetting;
 }

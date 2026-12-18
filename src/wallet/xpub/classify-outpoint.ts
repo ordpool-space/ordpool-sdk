@@ -13,6 +13,7 @@
 import { OrdHttpStatusError } from '../../cat21-ord/ord-http-status-error.js';
 import { CatOnOutpoint, UtxoAssetDetail } from '../../cat21-core/ports.js';
 import { readRuneBalances } from '../../cat21-mint/rune-amount.js';
+import type { ContentScanSetting } from '../../cat21-mint/content-scan-setting.js';
 import { lookupCatNumber } from '../../cat21-ord/cat-number.js';
 import {
   classifyUtxoContent,
@@ -28,6 +29,8 @@ export interface ClassifyOutpointOptions {
   ordApiUrl: string;
   /** cat21-ord (`--index-cat21`, cats), e.g. `https://ord.cat21.space`. */
   cat21OrdApiUrl: string;
+  /** The network those ords index; on a test network, whether rare palindromes count. Required. */
+  contentScan: ContentScanSetting;
   signal?: AbortSignal;
   /**
    * Look up each cat's number on cat21-ord (`lookupCatNumber`, one request
@@ -56,7 +59,7 @@ export async function classifyOutpoint(
     fetchOutput<OrdOutputResponse>(options.ordApiUrl, outpoint, options.signal),
     fetchOutput<Cat21OrdOutputResponse>(options.cat21OrdApiUrl, outpoint, options.signal),
   ]);
-  const classification = classifyUtxoContent(ord, cat21Ord);
+  const classification = classifyUtxoContent(ord, cat21Ord, options.contentScan);
   const lookUp = options.catNumbers ?? true;
   const cats = await Promise.all(classification.catIds.map(async (catId): Promise<CatOnOutpoint> => ({
     catId,

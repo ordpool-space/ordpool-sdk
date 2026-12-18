@@ -19,6 +19,7 @@ import {
   electrsUnconfirmedUtxoFixture,
 } from '../testing.js';
 import { Cat21Service } from './cat21.service.js';
+import { SCAN_WITHOUT_PALINDROMES } from '../testing/content-scan.js';
 
 /** The body ordpool-electrs 439ef85 answered, byte for byte. */
 const CAPTURED_BODY =
@@ -77,7 +78,7 @@ describe('electrsAddressUtxosFixture', () => {
 describe('Cat21Service.getUtxos on the captured electrs answer', () => {
   it('returns both captured rows as electrs listed them, read from the address it was asked for', async () => {
     const urls = fetchAnswering(electrsAddressUtxosFixture());
-    const service = new Cat21Service({ mempoolApiUrl: 'http://electrs.test', cat21ApiUrl: '', ordApiUrl: '', cat21OrdApiUrl: '' }, Network.Regtest);
+    const service = new Cat21Service({ mempoolApiUrl: 'http://electrs.test', cat21ApiUrl: '', ordApiUrl: '', cat21OrdApiUrl: '', contentScan: SCAN_WITHOUT_PALINDROMES }, Network.Regtest);
 
     const utxos = await firstValueFrom(service.getUtxos(electrsAddressUtxosFixtureAddress));
 
@@ -88,7 +89,7 @@ describe('Cat21Service.getUtxos on the captured electrs answer', () => {
   it('keeps one row per outpoint when electrs lists the confirmed coin twice', async () => {
     const [confirmed, unconfirmed] = electrsAddressUtxosFixture();
     fetchAnswering([confirmed, electrsConfirmedUtxoFixture({ status: { confirmed: false } }), unconfirmed]);
-    const service = new Cat21Service({ mempoolApiUrl: 'http://electrs.test', cat21ApiUrl: '', ordApiUrl: '', cat21OrdApiUrl: '' }, Network.Regtest);
+    const service = new Cat21Service({ mempoolApiUrl: 'http://electrs.test', cat21ApiUrl: '', ordApiUrl: '', cat21OrdApiUrl: '', contentScan: SCAN_WITHOUT_PALINDROMES }, Network.Regtest);
 
     const utxos = await firstValueFrom(service.getUtxos(electrsAddressUtxosFixtureAddress));
 

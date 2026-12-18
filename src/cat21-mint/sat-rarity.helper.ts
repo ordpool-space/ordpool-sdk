@@ -135,7 +135,7 @@ function firstMultipleInRange(low: number, high: number, step: number): number |
 }
 
 /** First sat of a block, O(1) via epoch arithmetic. */
-function firstSatOfBlock(block: number): bigint {
+export function firstSatOfBlock(block: number): bigint {
   const epoch = Math.floor(block / BLOCKS_PER_HALVING);
   // Sum of subsidies of every full prior epoch.
   let cum = 0n;

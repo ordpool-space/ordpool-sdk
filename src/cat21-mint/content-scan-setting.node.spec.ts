@@ -1,0 +1,113 @@
+/**
+ * @test-kind unit
+ * Real:   rarePalindromesOn, classifyUtxoContent, UtxoContentScanner (fetch
+ *         faked at its IO boundary), selectFunding, fundingNoticeView,
+ *         coinCardView
+ * Faked:  fetch, answering with the captured regtest clean coin
+ *         (`cleanOutputFixture`, outpoint d1aeb210…:1), whose sat range holds
+ *         one 3D palindrome, sat 664999999466
+ * Proves: on mainnet the rare palindrome check is always on and an 'off'
+ *         throws; a test network must say 'on' or 'off'; with 'on' a real
+ *         regtest palindrome sat is named in the notice and on the coin card;
+ *         with 'off' the same coin is clean and auto-picked
+ */
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
+
+import { Network } from '../network.js';
+import { selectFunding } from '../cat21-core/select-funding.js';
+import { fundingNoticeView } from '../cat21-fee/funding-notice-view.js';
+import { coinCardView } from '../cat21-fee/coin-card.js';
+import { ContentScanSetting, rarePalindromesOn } from './content-scan-setting.js';
+import { classifyUtxoContent } from './utxo-content.classify.js';
+import { cleanOutputFixture } from './utxo-content.fixtures.js';
+import { UtxoContentScanner } from './utxo-content-scanner.service.js';
+import { classifyOutpoint } from '../wallet/xpub/classify-outpoint.js';
+import { makeWatchOnlyProbe } from '../wallet/xpub/make-watch-only-probe.js';
+
+const PALINDROME_SAT = '664999999466';
+const CLEAN = cleanOutputFixture();
+/** The captured coin's outpoint (`cleanOutputFixture`). */
+const OUTPOINT = 'd1aeb2108799830d391f255d1a7a3f0c3672ad57db913fa6073aec8e83fbfaad:1';
+
+afterEach(() => { jest.restoreAllMocks(); });
+
+describe('rarePalindromesOn', () => {
+  it('mainnet without a value is on', () => {
+    expect(rarePalindromesOn({ network: Network.Mainnet })).toBe(true);
+    expect(rarePalindromesOn({ network: Network.Mainnet, rarePalindromes: 'on' })).toBe(true);
+  });
+
+  it('mainnet with off throws, also through the classifier', () => {
+    const off = { network: Network.Mainnet, rarePalindromes: 'off' } as unknown as ContentScanSetting;
+    expect(() => rarePalindromesOn(off)).toThrow('the rare palindrome check cannot be turned off on mainnet (got off)');
+    expect(() => classifyUtxoContent(CLEAN.ord, CLEAN.cat21Ord, off)).toThrow('cannot be turned off on mainnet');
+  });
+
+  it.each([Network.Testnet3, Network.Testnet4, Network.Signet, Network.Regtest] as const)('%s takes on and off, and nothing else', (network) => {
+    expect(rarePalindromesOn({ network, rarePalindromes: 'on' })).toBe(true);
+    expect(rarePalindromesOn({ network, rarePalindromes: 'off' })).toBe(false);
+    expect(() => rarePalindromesOn({ network } as unknown as ContentScanSetting)).toThrow(`on ${network} the rare palindrome check must be set to 'on' or 'off' (got undefined)`);
+  });
+
+  it('an unknown network throws', () => {
+    expect(() => rarePalindromesOn({ network: 'moonnet' } as unknown as ContentScanSetting)).toThrow('content scan for an unknown network: moonnet');
+  });
+});
+
+describe('the captured regtest coin under each setting', () => {
+  function scanner(contentScan: ContentScanSetting) {
+    globalThis.fetch = jest.fn((input: string | URL | Request) => {
+      const body = String(input).startsWith('https://cat21ord.test') ? CLEAN.cat21Ord : CLEAN.ord;
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) } as unknown as Response);
+    }) as unknown as typeof fetch;
+    return new UtxoContentScanner({ mempoolApiUrl: '', cat21ApiUrl: '', ordApiUrl: 'https://ord.test', cat21OrdApiUrl: 'https://cat21ord.test', contentScan });
+  }
+  const [txid, vout] = OUTPOINT.split(':');
+  const coin = { txid, vout: Number(vout), value: 100_000 };
+
+  it('on: the 3D palindrome is named in the notice and on the coin card, linked to its sat', async () => {
+    const rec = await selectFunding([coin], 10_000, scanner({ network: Network.Regtest, rarePalindromes: 'on' }), undefined, 'separate-payment-address');
+    expect(rec.status).toBe('asset-notice');
+    const picked = rec.recommended;
+    if (!picked) throw new Error('expected a recommended coin');
+    expect(picked.assets?.rareSats).toEqual([{ sat: PALINDROME_SAT, offset: 99_520, block: 132, kind: 'palindrome-3d' }]);
+
+    const line = { text: `Rare sat: 3D palindrome ${PALINDROME_SAT}`, href: `https://cat21.space/sat/${PALINDROME_SAT}` };
+    expect(fundingNoticeView(picked)?.assetLines.map(({ text, href }) => ({ text, href }))).toEqual([line]);
+    const card = coinCardView(picked, { feeRate: null, recommendation: null, pickedOutpoint: null });
+    expect(card.contentLines.map(({ text, href }) => ({ text, href }))).toEqual([line]);
+  });
+
+  it('off: the same coin is clean and auto-picked', async () => {
+    const rec = await selectFunding([coin], 10_000, scanner({ network: Network.Regtest, rarePalindromes: 'off' }), undefined, 'separate-payment-address');
+    expect(rec.status).toBe('auto');
+    expect(rec.recommended?.bucket).toBe('clean');
+  });
+});
+
+describe('the wallet path reads the same setting', () => {
+  function routeFetch() {
+    globalThis.fetch = jest.fn((input: string | URL | Request) => {
+      const url = String(input);
+      const body = url.startsWith('https://esplora.test')
+        ? [{ txid: OUTPOINT.split(':')[0], vout: 1, value: 100_000, status: { confirmed: true } }]
+        : url.startsWith('https://cat21ord.test') ? (url.includes('/address/') ? { outputs: [], cats: [], cat_numbers: [], sat_balance: 0, runes_balances: null } : CLEAN.cat21Ord)
+        : CLEAN.ord;
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+    }) as unknown as typeof fetch;
+  }
+  const urls = { ordApiUrl: 'https://ord.test', cat21OrdApiUrl: 'https://cat21ord.test' };
+
+  it.each([['on', false], ['off', true]] as const)('classifyOutpoint with %s: clean %s', async (rarePalindromes, clean) => {
+    routeFetch();
+    const c = await classifyOutpoint(OUTPOINT, { ...urls, contentScan: { network: Network.Regtest, rarePalindromes }, catNumbers: false });
+    expect(c.clean).toBe(clean);
+  });
+
+  it.each([['on', false], ['off', true]] as const)('the watch-only probe with %s: funded %s', async (rarePalindromes, funded) => {
+    routeFetch();
+    const probe = makeWatchOnlyProbe({ esploraApiUrl: 'https://esplora.test', ...urls, contentScan: { network: Network.Regtest, rarePalindromes } });
+    const answer = await probe('bcrt1qtutkcfr563dssq9zm7t2fpfwmkt9cf9vd7avc4');
+    expect(answer.funded).toBe(funded);
+  });
+});

@@ -54,6 +54,7 @@ import {
   ORD_STOCK_URL,
   ELECTRS_URL,
 } from './regtest-helpers';
+import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 
 
 /** Just above a mint's requirement, so best-fit would take it. */
@@ -112,6 +113,7 @@ describe('funding safety end to end: an asset-bearing coin is never auto-spent',
         cat21ApiUrl: '',
         ordApiUrl: ORD_STOCK_URL,
         cat21OrdApiUrl: ORD_URL,
+        contentScan: SCAN_WITHOUT_PALINDROMES,
       });
       const utxos: UtxosPort = {
         spendableUtxos: async (addr) =>

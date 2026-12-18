@@ -21,6 +21,7 @@
  *                 spendable.
  */
 
+import type { ContentScanSetting } from '../../cat21-mint/content-scan-setting.js';
 import { dedupeUtxosByOutpoint } from '../../cat21-core/dedupe-utxos.js';
 import { catsAtAddress } from './cats-at-address.js';
 import { classifyOutpoint } from './classify-outpoint.js';
@@ -36,6 +37,8 @@ export interface WatchOnlyProbeConfig {
   ordApiUrl: string;
   /** cat21-ord (`--index-cat21`, cats), e.g. `https://ord.cat21.space`. */
   cat21OrdApiUrl: string;
+  /** The network those ords index (`ContentScanSetting`). Required. */
+  contentScan: ContentScanSetting;
   signal?: AbortSignal;
 }
 
@@ -65,6 +68,7 @@ export function makeWatchOnlyProbe(
           const c = await classifyOutpoint(`${u.txid}:${u.vout}`, {
             ordApiUrl: config.ordApiUrl,
             cat21OrdApiUrl: config.cat21OrdApiUrl,
+            contentScan: config.contentScan,
             signal: config.signal,
             catNumbers: false,
           });

@@ -63,7 +63,9 @@ export interface UtxoAssetDetail {
   rareSat: { sat: string; block: number; rarity: string } | null;
   /**
    * Every rare sat on the coin, in coin order: each block start (ord's
-   * uncommon to mythic), with its offset in the coin. A notice
+   * uncommon to mythic) and, where the scan's setting counts them, each rare
+   * palindrome sat (`docs/sat-palindrome-mapping.md`), with its offset in the
+   * coin. A notice
    * names each of them. Required, so a mapping that forgets it fails to
    * compile instead of dropping all but one.
    */
@@ -88,8 +90,13 @@ export interface UtxoAssetDetail {
   runeBalances: Record<string, RuneBalance> | null;
 }
 
-/** What makes a sat rare for the content scan: ord's rarity of a block start. */
-export type RareSatKind = 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic';
+/**
+ * What makes a sat rare for the content scan: ord's rarity of a block start,
+ * or one of the rare palindrome forms (`docs/sat-palindrome-mapping.md`).
+ */
+export type RareSatKind =
+  | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic'
+  | 'palindrome-1d' | 'palindrome-2d' | 'palindrome-3d' | 'perfect-palinception' | 'paliblock';
 
 /** One rare sat on an outpoint, where it sits and why it counts. */
 export interface RareSatOnCoin {

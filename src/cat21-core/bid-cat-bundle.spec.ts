@@ -20,6 +20,7 @@ import { cat21OrdFetchReader, getCatsAtOutput } from '../cat21-ord/cats-at-outpu
 import { inspectCatUtxoViaOrd } from '../cat21-ord/inspect-cat-utxo.js';
 import { bidCatBundle } from './bid-cat-bundle.js';
 import { normalizeInscriptionId, parseCatId, type CatId, type CatUtxoAsset, type CatUtxoContent } from './cat-utxo-content.js';
+import { SCAN_WITHOUT_PALINDROMES } from '../testing/content-scan.js';
 
 /**
  * The orderbook backend's bundle comparison, copied verbatim from
@@ -61,7 +62,7 @@ function serveCoin(cats: CatAnswer[]): void {
 }
 
 const liveCats = () => getCatsAtOutput(cat21OrdFetchReader(CAT21ORD), TXID, VOUT);
-const content = () => inspectCatUtxoViaOrd(OUT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD });
+const content = () => inspectCatUtxoViaOrd(OUT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES });
 
 afterEach(() => { jest.restoreAllMocks(); });
 

@@ -10,6 +10,7 @@ import { assetDetailOfClassification, classifyOutpoint } from './classify-outpoi
 import { cat21OrdCatInscriptionFixture, cat21OrdOutputWithCatFixture } from '../../cat21-ord/cats-at-output.fixtures.js';
 import { cleanOutputFixture } from '../../cat21-mint/utxo-content.fixtures.js';
 import { catIdOfCat21OrdKey } from '../../cat21-ord/cat21-ord-cat-key.js';
+import { SCAN_WITHOUT_PALINDROMES } from '../../testing/content-scan.js';
 
 /** The captured clean answers (utxo-content.fixtures.ts); each case overrides only the fields it is about. */
 const CLEAN = cleanOutputFixture();
@@ -37,7 +38,7 @@ describe('classifyOutpoint', () => {
       { ...CLEAN.cat21Ord, cats: [], sat_ranges: [[1_000_000_000, 1_000_000_010]] },
     );
 
-    const c = await classifyOutpoint(OUTPOINT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD });
+    const c = await classifyOutpoint(OUTPOINT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES });
 
     expect(c.clean).toBe(true);
     expect(c.outpoint).toBe(OUTPOINT);
@@ -52,7 +53,7 @@ describe('classifyOutpoint', () => {
       { ...CLEAN.cat21Ord, cats: [], sat_ranges: [[1_000_000_000, 1_000_000_010]] },
     );
 
-    const c = await classifyOutpoint(OUTPOINT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD });
+    const c = await classifyOutpoint(OUTPOINT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES });
 
     expect(c.clean).toBe(false);
     expect(c.inscriptionIds).toEqual(['bb'.repeat(32) + 'i0']);
@@ -64,7 +65,7 @@ describe('classifyOutpoint', () => {
       { ...CLEAN.cat21Ord, cats: ['cc'.repeat(32) + 'i0'], sat_ranges: [[596_964_966_600_565, 596_964_966_600_566]] },
     );
 
-    const c = await classifyOutpoint(OUTPOINT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD });
+    const c = await classifyOutpoint(OUTPOINT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES });
 
     expect(c.clean).toBe(false);
     expect(c.catIds).toEqual(['cc'.repeat(32)]);
@@ -77,7 +78,7 @@ describe('classifyOutpoint', () => {
       { ...CLEAN.cat21Ord, cats: [], sat_ranges: [[1_000_000_000, 1_000_000_010]] },
     );
 
-    const c = await classifyOutpoint(OUTPOINT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD });
+    const c = await classifyOutpoint(OUTPOINT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES });
 
     expect(c.clean).toBe(false);
     expect(c.rareSat).not.toBeNull();
@@ -89,7 +90,7 @@ describe('classifyOutpoint', () => {
       { ...CLEAN.cat21Ord, cats: [], sat_ranges: [[1_000_000_000, 1_000_000_010]] },
     );
 
-    const c = await classifyOutpoint(OUTPOINT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD });
+    const c = await classifyOutpoint(OUTPOINT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES });
 
     expect(c.clean).toBe(false);
     expect(c.runes).not.toBeNull();
@@ -101,7 +102,7 @@ describe('classifyOutpoint', () => {
       { ...CLEAN.cat21Ord, cats: [], sat_ranges: [[1_000_000_000, 1_000_000_010]] },
     );
 
-    await classifyOutpoint(OUTPOINT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD });
+    await classifyOutpoint(OUTPOINT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES });
 
     const urls = spy.mock.calls.map((c) => (c as [string])[0]);
     expect(urls).toContain(`${ORD}/output/${OUTPOINT}`);
@@ -111,7 +112,7 @@ describe('classifyOutpoint', () => {
   it('throws when either ord returns a non-2xx', async () => {
     routeFetch({ inscriptions: [] }, { cats: [] }, { ordStatus: 502 });
 
-    await expect(classifyOutpoint(OUTPOINT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD }))
+    await expect(classifyOutpoint(OUTPOINT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES }))
       .rejects.toThrow(/returned 502/);
   });
 });
@@ -136,7 +137,7 @@ describe('classifyOutpoint cat numbers', () => {
   it('names each cat by its number from cat21-ord /inscription', async () => {
     const spy = route({ status: 200, body: cat21OrdCatInscriptionFixture });
 
-    const c = await classifyOutpoint(cat21OrdOutputWithCatFixture.outpoint, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD });
+    const c = await classifyOutpoint(cat21OrdOutputWithCatFixture.outpoint, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES });
 
     expect({ clean: c.clean, cats: c.cats }).toEqual({ clean: false, cats: [{ catId: CAT_ID, number: 2 }] });
     expect(inscriptionCalls(spy)).toEqual([`${CAT21ORD}/inscription/${CAT_KEY}`]);
@@ -148,7 +149,7 @@ describe('classifyOutpoint cat numbers', () => {
   ])('a lookup that %s gives number null and the coin stays not clean', async (_label, answer) => {
     route(answer);
 
-    const c = await classifyOutpoint(cat21OrdOutputWithCatFixture.outpoint, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD });
+    const c = await classifyOutpoint(cat21OrdOutputWithCatFixture.outpoint, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES });
 
     expect({ clean: c.clean, cats: c.cats }).toEqual({ clean: false, cats: [{ catId: CAT_ID, number: null }] });
   });
@@ -157,7 +158,7 @@ describe('classifyOutpoint cat numbers', () => {
     const spy = route({ status: 200, body: cat21OrdCatInscriptionFixture });
 
     const c = await classifyOutpoint(cat21OrdOutputWithCatFixture.outpoint, {
-      ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, catNumbers: false,
+      ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES, catNumbers: false,
     });
 
     expect({ cats: c.cats, lookups: inscriptionCalls(spy) }).toEqual({ cats: [{ catId: CAT_ID, number: null }], lookups: [] });

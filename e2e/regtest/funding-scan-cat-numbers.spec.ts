@@ -33,6 +33,7 @@ import {
   waitForTxConfirmed,
   waitForUtxoAt,
 } from './regtest-helpers';
+import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 
 const FEE_SATS = 1_000;
 const CAT_SATS = 546;
@@ -117,6 +118,7 @@ describe('funding scan: cat numbers from cat21-ord', () => {
       cat21ApiUrl: '',
       ordApiUrl: ORD_STOCK_URL,
       cat21OrdApiUrl: ORD_URL,
+      contentScan: SCAN_WITHOUT_PALINDROMES,
     });
     const classification = await scanner.classify(sharedOutpoint);
 

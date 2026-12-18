@@ -6,6 +6,7 @@
  */
 
 import { namesAssets } from '../cat21-core/ports.js';
+import { PALINDROME_KINDS } from '../cat21-mint/sat-palindrome.js';
 import type { CatOnOutpoint, UtxoAssetDetail } from '../cat21-core/ports.js';
 import type { DroppedSelection } from '../cat21-core/select-funding.js';
 import { formatRunePile } from '../cat21-mint/rune-amount.js';
@@ -262,10 +263,15 @@ export function coinAssetParts(
   return parts;
 }
 
-/** One rare sat, linked to its sat page: "Uncommon sat from block 73". */
+/**
+ * One rare sat, linked to its sat page. A block start reads "Uncommon sat
+ * from block 73"; a rare palindrome reads "Rare sat: 3D palindrome
+ * 1234554321", the form named as in `PALINDROME_KINDS`.
+ */
 function rareSatPart(r: { sat: string; block: number; kind: string }, link: CoinLinkFor): CoinAssetPart {
-  const kind = r.kind.charAt(0).toUpperCase() + r.kind.slice(1);
-  const label = `${kind} sat from block${NBSP}${r.block}`;
+  const form = PALINDROME_KINDS.find((k) => k.kind === r.kind);
+  const kind = form ? form.label : r.kind.charAt(0).toUpperCase() + r.kind.slice(1);
+  const label = form ? `Rare sat: ${form.label} ${r.sat}` : `${kind} sat from block${NBSP}${r.block}`;
   return {
     kind: 'rare-sat',
     label,

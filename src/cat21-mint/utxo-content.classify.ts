@@ -24,7 +24,9 @@
 import type { CatId } from '../cat21-core/cat-id.js';
 import { catIdOfCat21OrdKey } from '../cat21-ord/cat21-ord-cat-key.js';
 import type { RareSatKind, RareSatOnCoin } from '../cat21-core/ports.js';
-import { findRareSatInRanges, findRareSatsInRanges, SatRarity } from './sat-rarity.helper.js';
+import { ContentScanSetting, rarePalindromesOn } from './content-scan-setting.js';
+import { findPalindromeSats } from './sat-palindrome.js';
+import { findRareSatInRanges, findRareSatsInRanges, locateSat, SatRarity } from './sat-rarity.helper.js';
 import {
   Cat21OrdOutputResponse,
   OrdOutputResponse,
@@ -60,7 +62,7 @@ export interface UtxoContentClassification {
   catSat: number | null;
   /** The rarest sat in `rareSats`, the first of equals; null when it is empty. */
   rareSat: { sat: string; block: number; rarity: RareSatKind } | null;
-  /** Every rare sat (block start) on the output, in coin order. Empty when not checked. */
+  /** Every rare sat on the output (block starts, and rare palindromes where `contentScan` counts them), in coin order. Empty when not checked. */
   rareSats: RareSatOnCoin[];
 }
 
@@ -73,11 +75,12 @@ export interface UtxoContentClassification {
 export function classifyUtxoContent(
   ord: OrdOutputResponse,
   cat21Ord: Cat21OrdOutputResponse,
+  contentScan: ContentScanSetting,
 ): UtxoContentClassification {
   const inscriptionIds = ord.inscriptions ?? [];
   const runes = ord.runes && Object.keys(ord.runes).length > 0 ? ord.runes : null;
   const catIds = (cat21Ord.cats ?? []).map(catIdOfCat21OrdKey);
-  const rareSats = detectRareSats(ord.sat_ranges);
+  const rareSats = detectRareSats(ord.sat_ranges, rarePalindromesOn(contentScan));
   const rareSat = rareSats === null ? null : headlineRareSat(rareSats);
 
   // Two SEPARATE indexes answer this question, and a coin is only safe to
@@ -120,27 +123,38 @@ export function classifyUtxoContent(
 }
 
 /**
- * Every rare sat in ord's `sat_ranges`: each block start (ord's rarity), in
- * coin order. Null when the check
+ * Every rare sat in ord's `sat_ranges`: each block start (ord's rarity) and,
+ * when `rarePalindromes`, each rare palindrome sat, in coin order. Null when the check
  * does not run: more than `RARE_SAT_MAX_RANGES` ranges or more than
  * `RARE_SAT_MAX_HITS` hits. Empty when there are no ranges.
  */
 export function detectRareSats(
   ranges: ReadonlyArray<readonly [number, number]> | null | undefined,
+  rarePalindromes: boolean,
 ): RareSatOnCoin[] | null {
   if (!ranges || ranges.length === 0) return [];
   if (ranges.length > RARE_SAT_MAX_RANGES) return null;
   const bigints = ranges.map(([start, end]) => [BigInt(start), BigInt(end)] as [bigint, bigint]);
   const blockStarts = findRareSatsInRanges(bigints, RARE_SAT_MAX_HITS);
   if (blockStarts === null) return null;
-  return blockStarts.map((h): RareSatOnCoin => ({ sat: h.sat.toString(), offset: h.offset, block: h.block, kind: h.rarity }));
+  const palindromes = rarePalindromes ? findPalindromeSats(bigints, RARE_SAT_MAX_HITS - blockStarts.length) : [];
+  if (palindromes === null) return null;
+  return [
+    ...blockStarts.map((h): RareSatOnCoin => ({ sat: h.sat.toString(), offset: h.offset, block: h.block, kind: h.rarity })),
+    ...palindromes.map((h): RareSatOnCoin => ({ sat: h.sat.toString(), offset: h.offset, block: locateSat(h.sat).block, kind: h.kind })),
+  ].sort((a, b) => a.offset - b.offset);
 }
 
+/**
+ * Order for the single-line headline: block starts by ord's rarity, then the
+ * palindrome forms. A display order only; no gate reads it.
+ */
 const HEADLINE_RANK: Record<RareSatKind, number> = {
-  'mythic': 5, 'legendary': 4, 'epic': 3, 'rare': 2, 'uncommon': 1,
+  'mythic': 10, 'legendary': 9, 'epic': 8, 'rare': 7, 'uncommon': 6,
+  'palindrome-1d': 5, 'perfect-palinception': 4, 'paliblock': 3, 'palindrome-2d': 2, 'palindrome-3d': 1,
 };
 
-/** The one rare sat a single-line consumer shows: the rarest, the first of equals. */
+/** The one rare sat a single-line consumer shows: the highest ranked, the first of equals. */
 function headlineRareSat(rareSats: ReadonlyArray<RareSatOnCoin>): { sat: string; block: number; rarity: RareSatKind } | null {
   const best = rareSats.reduce<RareSatOnCoin | null>(
     (top, r) => (top === null || HEADLINE_RANK[r.kind] > HEADLINE_RANK[top.kind] ? r : top),

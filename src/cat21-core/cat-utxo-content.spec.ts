@@ -47,6 +47,7 @@ import {
 } from './cat-utxo-content.js';
 import { simulateTransfer } from './transfer.core.js';
 import { simulateCreateBid } from './create-bid.core.js';
+import { SCAN_WITHOUT_PALINDROMES } from '../testing/content-scan.js';
 
 /**
  * A satpoint for a sat in these fixtures: one satpoint per sat, the same sat the same satpoint (`<txid>:<vout>:<offset>`).
@@ -216,7 +217,7 @@ describe('inspectCatUtxoViaOrd', () => {
     (globalThis as unknown as { fetch: typeof fetch }).fetch = (async (url: string) => url.startsWith(CAT21ORD)
       ? new Response('busy', { status: 503 })
       : new Response(JSON.stringify(ordOutput()), { status: 200 })) as unknown as typeof fetch;
-    const port: CatUtxoContentPort = { inspectCatUtxo: (o) => inspectCatUtxoViaOrd(o, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD }) };
+    const port: CatUtxoContentPort = { inspectCatUtxo: (o) => inspectCatUtxoViaOrd(o, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES }) };
     const err = await assertCatUtxoMovable(port, OUT).catch((e: unknown) => e) as CatUtxoRefusedError;
     expect({ kind: err.unknownCause?.kind, status: err.unknownCause?.kind === 'http-status' ? err.unknownCause.status : null, message: err.message })
       .toEqual({ kind: 'http-status', status: 503, message: 'This coin could not be read (the index answered 503), so it cannot be moved safely. Try again.' });
@@ -226,7 +227,7 @@ describe('inspectCatUtxoViaOrd', () => {
     (globalThis as unknown as { fetch: typeof fetch }).fetch = (async () => {
       throw new DOMException('The user aborted a request.', 'AbortError');
     }) as unknown as typeof fetch;
-    const port: CatUtxoContentPort = { inspectCatUtxo: (o) => inspectCatUtxoViaOrd(o, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD }) };
+    const port: CatUtxoContentPort = { inspectCatUtxo: (o) => inspectCatUtxoViaOrd(o, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES }) };
     const err = await assertCatUtxoMovable(port, OUT).catch((e: unknown) => e) as CatUtxoRefusedError;
     expect({ reason: err.reason, unknownCause: err.unknownCause, message: err.message }).toEqual({
       reason: 'content-unknown',
@@ -237,7 +238,7 @@ describe('inspectCatUtxoViaOrd', () => {
 
   it('reads each cat from cat21-ord and each ord inscription from ord, with number, satpoint and sat; runes from ord', async () => {
     route(ordOutput({ inscriptions: [ordInscriptionFixture.id], runes: { 'UNCOMMON•GOODS': { amount: 1, divisibility: 0, symbol: '⧉' } } }), onCatSat);
-    await expect(inspectCatUtxoViaOrd(OUT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD }))
+    await expect(inspectCatUtxoViaOrd(OUT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES }))
       .resolves.toEqual({
         indexed: true,
         assets: [
@@ -251,7 +252,7 @@ describe('inspectCatUtxoViaOrd', () => {
   it('an ord running without --index-sats (no sat number) still places the inscription by satpoint, and it moves with the cat', async () => {
     const { sat: _sat, ...withoutSat } = onCatSat;
     route(ordOutput({ inscriptions: [ordInscriptionFixture.id] }), withoutSat);
-    const content = await inspectCatUtxoViaOrd(OUT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD });
+    const content = await inspectCatUtxoViaOrd(OUT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES });
     expect(content.assets[1]).toEqual({ kind: 'inscription', inscriptionId: ordInscriptionFixture.id, number: ordInscriptionFixture.number, satpoint: `${OUT}:0`, sat: null });
     expect(catUtxoRefusal(content)).toBeNull();
   });
@@ -261,7 +262,7 @@ describe('inspectCatUtxoViaOrd', () => {
     ['with a satpoint on another output', ordInscriptionFixture],
   ])('an ord inscription %s stays in the list unplaced, and the UTXO is refused with it named', async (_name, answer) => {
     route(ordOutput({ inscriptions: [ordInscriptionFixture.id] }), answer);
-    const content = await inspectCatUtxoViaOrd(OUT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD });
+    const content = await inspectCatUtxoViaOrd(OUT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES });
     expect(content.assets[1]).toMatchObject({ kind: 'inscription', inscriptionId: ordInscriptionFixture.id, satpoint: null });
     const err = await assertCatUtxoMovable({ inspectCatUtxo: async () => content }, OUT).catch((e: unknown) => e);
     expect((err as CatUtxoRefusedError).reason).toBe('content-unknown');
@@ -272,7 +273,7 @@ describe('inspectCatUtxoViaOrd', () => {
 
   it('an ord that has not indexed the output reads as not indexed', async () => {
     route(ordOutput({ indexed: false, sat_ranges: null }));
-    const content = await inspectCatUtxoViaOrd(cat21OrdOutputWithCatFixture.outpoint, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD });
+    const content = await inspectCatUtxoViaOrd(cat21OrdOutputWithCatFixture.outpoint, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES });
     expect(content.indexed).toBe(false);
   });
 });
