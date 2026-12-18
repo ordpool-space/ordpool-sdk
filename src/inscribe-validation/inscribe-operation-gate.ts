@@ -41,6 +41,15 @@ export function validateInscribeOperation(args: {
     return reject('intent-not-an-object');
   }
 
+  // An agent never confirms what an inscribe moves off a coin or onto the
+  // sat of an asset (`AssetConsent`): that is a person ticking a box on a
+  // page. An intent carrying confirmations is refused whole, as for the cat
+  // operations; what stays the wallet's own reaches the agent as facts
+  // (`InscribeSimulation.landingInfo`), never as a box to tick.
+  if ('assetConsents' in operation.intent) {
+    return reject('asset-consent-not-allowed', operation.kind);
+  }
+
   switch (operation.kind) {
     case 'inscribe':
       return validateInscribe(operation.intent, config);

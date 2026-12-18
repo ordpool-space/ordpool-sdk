@@ -197,6 +197,8 @@ export type InscribeGateRejectReason =
   // Generic shape errors
   | 'intent-not-an-object'
   | 'unsupported-operation-kind'
+  /** The intent carries `assetConsents`: confirming what leaves a coin is for a person, never an agent. */
+  | 'asset-consent-not-allowed'
 
   // Recipient address validation
   | 'recipient-not-a-bitcoin-address'

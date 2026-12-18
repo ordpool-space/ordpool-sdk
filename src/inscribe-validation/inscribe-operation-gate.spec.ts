@@ -525,3 +525,15 @@ describe('validateInscribeOperation — inscribe_batch', () => {
       .toEqual(['self-send', 'fee-rate-below-min-relay']);
   });
 });
+
+describe('validateInscribeOperation — an agent never confirms what an inscribe moves', () => {
+  it.each([
+    ['inscribe', () => ({ kind: 'inscribe' as const, intent: { ...inscribeIntent(), assetConsents: [{ token: 'a'.repeat(64) }] } })],
+    ['inscribe_batch', () => ({ kind: 'inscribe_batch' as const, intent: { recipient: MAINNET_TAPROOT, feeRate: 2, inscriptions: [{ body: new TextEncoder().encode('x'), contentType: 'text/plain' }], assetConsents: [] } })],
+  ])('%s with assetConsents is refused, the same intent without them passes', (_kind, operation) => {
+    const op = operation();
+    expect(validateInscribeOperation({ config: mainnetConfig, operation: op as never })).toEqual({ ok: false, reason: 'asset-consent-not-allowed', detail: op.kind });
+    const { assetConsents: _dropped, ...intent } = op.intent;
+    expect(validateInscribeOperation({ config: mainnetConfig, operation: { ...op, intent } as never })).toMatchObject({ ok: true });
+  });
+});
