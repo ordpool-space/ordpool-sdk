@@ -669,6 +669,41 @@ export declare function seedRareSatCoin(options?: {
     address?: string;
     valueSats?: number;
 }): Promise<SeededRareSatCoin>;
+/**
+ * Whether `sat` is a rare palindrome sat of the 1D, 2D or 3D form: its decimal
+ * number reads the same both ways and uses at most three distinct digits.
+ * Written here from the definition (docs/sat-palindrome-mapping.md, the Xverse
+ * sattributes it cites), not from the SDK's detector, so a spec's expectation
+ * does not come from the code it checks. Perfect palinception and paliblock
+ * are not covered: a seed only needs one form to be present.
+ */
+export declare function isFewDigitPalindrome(sat: number): boolean;
+/** A coin seeded by `seedPalindromeCoin`, with the first few-digit palindrome sat in it. */
+export interface SeededPalindromeCoin {
+    txid: string;
+    vout: number;
+    value: number;
+    sat: number;
+}
+/**
+ * Seeds `address` with one coin of `valueSats` that holds a rare palindrome sat
+ * and no block start, and returns the coin with the first such sat in it.
+ *
+ * A coinbase output carries its block's sats from the block's first one, so a
+ * transaction spending it gives vout 0 the first `SKIP` sats (the block start,
+ * an uncommon sat, goes there, back to the regtest wallet) and vout 1, the
+ * seeded coin, the next `valueSats`; change follows at vout 2. The earliest
+ * unspent coinbase is taken because its block's sat numbers are the shortest,
+ * where palindromes sit closest together. Which palindrome the coin holds is
+ * found by searching its ranges with `isFewDigitPalindrome`, and the seed
+ * throws when there is none rather than handing a spec a coin without one.
+ * Electrs and stock ord are waited on, so the coin is scannable when this
+ * returns.
+ */
+export declare function seedPalindromeCoin(options: {
+    address: string;
+    valueSats: number;
+}): Promise<SeededPalindromeCoin>;
 /** ord's own verdict on a sat: `GET /sat/<sat>`, which carries its rarity. */
 export declare function getStockOrdSat(sat: number): Promise<{
     rarity: string;
