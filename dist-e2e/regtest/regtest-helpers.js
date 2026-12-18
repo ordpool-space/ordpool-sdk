@@ -109,6 +109,8 @@ exports.fundOrdStockWallet = fundOrdStockWallet;
 exports.sendFromCleanFunderCoin = sendFromCleanFunderCoin;
 exports.makeWatchOnlyTestAccount = makeWatchOnlyTestAccount;
 exports.seedListedCat = seedListedCat;
+exports.seedCatCoin = seedCatCoin;
+exports.seedUnindexedCoin = seedUnindexedCoin;
 exports.seedDirtyCoin = seedDirtyCoin;
 const node_child_process_1 = require("node:child_process");
 const e2e_timeout_1 = require("../e2e-timeout");
@@ -1121,7 +1123,23 @@ async function seedInscribedCoin(options) {
         throw new Error(`seedInscribedCoin: ${outpoint} holds ${output.value} sats, not the ${postageSats} asked for. ` +
             'A guard spec positions this coin by value, so a different one silently changes what is proven.');
     }
-    return { txid: reveal, vout: 0, value: output.value, inscriptionId, address: output.address };
+    // The inscription must sit on the coin's first sat: a spec about the sat a
+    // new inscription or cat lands on (offset 0 of a funding coin) proves
+    // nothing on a coin whose inscription sits elsewhere.
+    const { satpoint, sat } = await firstSatOf('seedInscribedCoin', outpoint, inscriptionId, await getStockOrdInscription(inscriptionId));
+    return { txid: reveal, vout: 0, value: output.value, inscriptionId, address: output.address, satpoint, sat };
+}
+/**
+ * The satpoint and sat an index reports for an asset, checked to be the first
+ * sat of `outpoint`. Throws otherwise, naming what the index said.
+ */
+async function firstSatOf(seed, outpoint, assetId, answer) {
+    const satpoint = typeof answer.satpoint === 'string' ? answer.satpoint : null;
+    const sat = typeof answer.sat === 'number' ? answer.sat : null;
+    if (satpoint !== `${outpoint}:0` || sat === null) {
+        throw new Error(`${seed}: ${assetId} sits at satpoint ${String(satpoint)} (sat ${String(sat)}), not on the first sat of ${outpoint}`);
+    }
+    return { satpoint, sat };
 }
 /**
  * Seed a coin that really carries a notable sat, for a spec that needs a
@@ -1668,6 +1686,9 @@ function makeWatchOnlyTestAccount(options = {}) {
  * a bid builder that hardcoded 546 stayed green until it was run at 9000.
  */
 async function seedListedCat(options) {
+    return seedCat(options);
+}
+async function seedCat(options) {
     const valueSats = options.valueSats ?? 546;
     const fundingSats = Math.max(1_000_000, valueSats * 4);
     // Throwaway key that owns only the funding coin, so the cat's provenance is
@@ -1722,6 +1743,7 @@ async function seedListedCat(options) {
     if (catsOnOutput.length !== 1 || catsOnOutput[0] !== inscriptionId) {
         throw new Error(`seedListedCat: ${txid}:0 carries cats [${catsOnOutput.join(', ')}], expected only ${inscriptionId}`);
     }
+    const { satpoint, sat } = await firstSatOf('seedListedCat', `${txid}:0`, inscriptionId, await getOrdInscription(inscriptionId));
     return {
         txid,
         vout: 0,
@@ -1729,7 +1751,127 @@ async function seedListedCat(options) {
         sellerOrdinalsAddress: options.ordinalsAddress,
         inscriptionId,
         catNumber: indexed.number,
+        satpoint,
+        sat,
     };
+}
+/**
+ * Mint a real cat to `ordinalsAddress` on a coin that also carries what
+ * `extras` asks for, each asset checked against its index (cat21-ord for the
+ * cat, stock ord for inscriptions and runes) at the exact satpoint; anything
+ * else throws, naming what the index reported.
+ *
+ * The mint spends, in this order: the coin that opens output 0 (an inscribed
+ * coin for `inscriptionOnCatSat`, else a clean one; worth `inscriptionAt` when
+ * that is set, else `valueSats`), an inscribed coin for `inscriptionAt`, then
+ * the fee coin (a rune coin for `rune`). Output 0 is `valueSats` to
+ * `ordinalsAddress`; ord's first-in-first-out assignment puts the cat on its
+ * first sat and every asset where named. The change goes back to the
+ * throwaway key that owns the inputs.
+ */
+async function seedCatCoin(options) {
+    const extras = options.extras ?? {};
+    const at = extras.inscriptionAt;
+    const valueSats = options.valueSats ?? (at === undefined ? 546 : at + 546);
+    if (at !== undefined && (!Number.isInteger(at) || at < 546 || at >= valueSats)) {
+        throw new Error(`seedCatCoin: inscriptionAt must be a whole number from 546 up to below valueSats ${valueSats}; got ${at}`);
+    }
+    const seed = (0, node_crypto_1.randomBytes)(32);
+    const key = bip32_1.HDKey.fromMasterSeed(seed, WATCH_ONLY_TESTNET_VERSIONS);
+    if (key.privateKey === null || key.publicKey === null)
+        throw new Error('seedCatCoin: no key material');
+    const payment = btc.p2wpkh(key.publicKey, REGTEST_SCURE_NETWORK);
+    const owner = payment.address;
+    if (owner === undefined)
+        throw new Error('seedCatCoin: no funding address');
+    const clean = async (sats) => {
+        sendFromWalletChangeFirst(owner, Number((sats / 1e8).toFixed(8)));
+        const tip = mineBlocks(1);
+        await waitForElectrsSync(tip);
+        const u = await waitForUtxoAt(owner, sats);
+        return { txid: u.txid, vout: u.vout, value: u.value };
+    };
+    const inputs = [];
+    const expected = [];
+    const leadSats = at ?? valueSats;
+    if (extras.inscriptionOnCatSat) {
+        const c = await seedInscribedCoin({ address: owner, valueSats: leadSats });
+        inputs.push(c);
+        expected.push({ id: c.inscriptionId, offset: 0 });
+    }
+    else {
+        inputs.push(await clean(leadSats));
+    }
+    if (at !== undefined) {
+        const c = await seedInscribedCoin({ address: owner, valueSats: 546 });
+        inputs.push(c);
+        expected.push({ id: c.inscriptionId, offset: at });
+    }
+    const FEE_COIN = 1_000_000;
+    inputs.push(extras.rune ? await seedRuneCoin({ address: owner, valueSats: FEE_COIN }) : await clean(FEE_COIN));
+    const tx = new btc.Transaction({ lockTime: 21 });
+    for (const input of inputs) {
+        tx.addInput({ txid: input.txid, index: input.vout, sequence: 0xfffffffe, witnessUtxo: { script: payment.script, amount: BigInt(input.value) } });
+    }
+    const total = inputs.reduce((n, i) => n + i.value, 0);
+    tx.addOutputAddress(options.ordinalsAddress, BigInt(valueSats), REGTEST_SCURE_NETWORK);
+    tx.addOutputAddress(owner, BigInt(total - valueSats - 3_000), REGTEST_SCURE_NETWORK);
+    for (let i = 0; i < inputs.length; i++)
+        tx.signIdx(key.privateKey, i, [btc.SigHash.ALL]);
+    tx.finalize();
+    const txid = await postTx(tx.hex);
+    const tip = mineBlocks(1);
+    await waitForElectrsSync(tip);
+    await waitForTxConfirmed(txid);
+    await waitForOrdSync(tip);
+    await waitForOrdStockSync(tip);
+    const outpoint = `${txid}:0`;
+    const catId = cat21OrdKeyOfMint(txid);
+    const indexed = await waitForCatAtAddress(catId, options.ordinalsAddress);
+    if (indexed.value !== valueSats)
+        throw new Error(`seedCatCoin: cat21-ord reports ${indexed.value} sats on ${outpoint}, expected ${valueSats}`);
+    const cats = await getCat21OrdOutputCats(outpoint);
+    if (cats.length !== 1 || cats[0] !== catId)
+        throw new Error(`seedCatCoin: ${outpoint} carries cats [${cats.join(', ')}], expected only ${catId}`);
+    const cat = { id: catId, catNumber: indexed.number, ...await firstSatOf('seedCatCoin', outpoint, catId, await getOrdInscription(catId)) };
+    const stock = await getStockOrdOutput(outpoint);
+    const onOutput = [...(stock.inscriptions ?? [])].sort();
+    if (JSON.stringify(onOutput) !== JSON.stringify(expected.map((e) => e.id).sort())) {
+        throw new Error(`seedCatCoin: stock ord reports inscriptions [${onOutput.join(', ')}] on ${outpoint}, expected [${expected.map((e) => e.id).join(', ')}]`);
+    }
+    const inscriptions = [];
+    for (const e of expected) {
+        const answer = await getStockOrdInscription(e.id);
+        const satpoint = typeof answer.satpoint === 'string' ? answer.satpoint : null;
+        if (satpoint !== `${outpoint}:${e.offset}` || typeof answer.sat !== 'number') {
+            throw new Error(`seedCatCoin: ${e.id} sits at ${String(satpoint)}, expected ${outpoint}:${e.offset}`);
+        }
+        inscriptions.push({ id: e.id, satpoint, sat: answer.sat });
+    }
+    const runeNames = Object.keys(stock.runes ?? {});
+    if (runeNames.length !== (extras.rune ? 1 : 0)) {
+        throw new Error(`seedCatCoin: stock ord reports runes [${runeNames.join(', ')}] on ${outpoint}, expected ${extras.rune ? 'one' : 'none'}`);
+    }
+    return { txid, vout: 0, value: valueSats, address: options.ordinalsAddress, cat, inscriptions, runeName: runeNames[0] ?? null };
+}
+/**
+ * A coin whose content no index can know, deterministically: it is sent but
+ * not mined, and ord indexes only blocks. electrs lists it (unconfirmed), so
+ * a wallet sees it; stock ord answers it as not indexed. It stays that way
+ * until the next block is mined, so a spec uses it before mining anything
+ * else (the regtest specs run one at a time).
+ */
+async function seedUnindexedCoin(options) {
+    const txid = rpc(RPC_WALLET_ARG, 'sendtoaddress', options.address, (options.valueSats / 1e8).toFixed(8)).trim();
+    const utxo = await waitForUtxoMatching(options.address, (u) => u.txid === txid, `txid=${txid}`);
+    if (utxo.value !== options.valueSats)
+        throw new Error(`seedUnindexedCoin: ${txid}:${utxo.vout} holds ${utxo.value} sats, not ${options.valueSats}`);
+    const res = await fetch(`${exports.ORD_STOCK_URL}/output/${txid}:${utxo.vout}`, { headers: { Accept: 'application/json' } });
+    const body = res.ok ? (await res.json()) : null;
+    if (body !== null && body.indexed !== false) {
+        throw new Error(`seedUnindexedCoin: stock ord already reports ${txid}:${utxo.vout} as indexed (${JSON.stringify(body)})`);
+    }
+    return { txid, vout: utxo.vout, value: utxo.value, address: options.address };
 }
 /**
  * Seed a coin carrying a real asset, at an address and a value the caller
@@ -1787,17 +1929,17 @@ async function seedDirtyCoin(options) {
                 // A real nLockTime=21 mint, so cat21-ord indexes it as a cat rather
                 // than the coin merely looking like one.
                 const c = await seedListedCat({ ordinalsAddress: address, valueSats });
-                return { txid: c.txid, vout: c.vout, value: c.value, address: c.sellerOrdinalsAddress, assetId: c.inscriptionId };
+                return { txid: c.txid, vout: c.vout, value: c.value, address: c.sellerOrdinalsAddress, assetId: c.inscriptionId, satpoint: c.satpoint, sat: c.sat };
             }
             case 'rune': {
                 const c = await seedRuneCoin({ address, valueSats, walletName });
-                return { ...c, assetId: c.runeName };
+                return { ...c, assetId: c.runeName, satpoint: null, sat: null };
             }
             case 'rareSat': {
                 // The notable sat sits at offset 0 of this coin, which is where a
                 // rare-sat classifier reads it.
                 const c = await seedRareSatCoin({ address, valueSats });
-                return { ...c, assetId: String(c.sat) };
+                return { ...c, assetId: String(c.sat), satpoint: `${c.txid}:${c.vout}:0` };
             }
         }
     })();
@@ -1817,6 +1959,8 @@ async function seedDirtyCoin(options) {
         value: seeded.value,
         address: seeded.address,
         assetId: seeded.assetId,
+        satpoint: seeded.satpoint,
+        sat: seeded.sat,
     };
 }
 //# sourceMappingURL=regtest-helpers.js.map

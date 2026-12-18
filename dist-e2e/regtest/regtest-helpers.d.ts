@@ -583,6 +583,10 @@ export interface SeededInscribedCoin {
     inscriptionId: string;
     /** Where the coin sits. */
     address: string;
+    /** Where the inscription sits, from stock ord: always `<txid>:<vout>:0`, the coin's first sat. */
+    satpoint: string;
+    /** The sat number of that first sat (stock ord runs with `--index-sats`). */
+    sat: number;
 }
 /**
  * Seed a coin that really carries an inscription, for the spec that proves the
@@ -917,6 +921,10 @@ export interface SeededListedCat {
      * index contains nothing else.
      */
     catNumber: number;
+    /** Where the cat sits, from cat21-ord: always `<txid>:0:0`, the first sat of the mint's output 0. */
+    satpoint: string;
+    /** The cat's sat number (cat21-ord runs with `--index-sats`). */
+    sat: number;
 }
 /**
  * Mint a real `nLockTime=21` cat to an address the CALLER chooses, and wait
@@ -939,6 +947,76 @@ export declare function seedListedCat(options: {
     ordinalsAddress: string;
     valueSats?: number;
 }): Promise<SeededListedCat>;
+/** What `seedCatCoin` puts on the cat coin besides the cat. */
+export interface CatCoinExtras {
+    /** A rune on the cat's output (from a rune coin the mint spends; no runestone, so the rune goes to output 0). */
+    rune?: boolean;
+    /** An ord inscription on the cat's own sat, offset 0: the mint spends an inscribed coin first, so the cat lands on its sat. */
+    inscriptionOnCatSat?: boolean;
+    /** An ord inscription at this offset of the cat coin (above the dust floor and below `valueSats`), away from the cat. */
+    inscriptionAt?: number;
+}
+/** One asset of a seeded coin with where it sits, read back from its index. */
+export interface SeededAssetPlace {
+    /** The cat's cat21-ord key, or the ord inscription id. */
+    id: string;
+    /** `<txid>:<vout>:<offset>`. */
+    satpoint: string;
+    sat: number;
+}
+/** A cat coin seeded by `seedCatCoin`. */
+export interface SeededCatCoin {
+    txid: string;
+    vout: number;
+    /** The cat coin's value, equal to `valueSats`. */
+    value: number;
+    address: string;
+    /** The cat, on the first sat (`<txid>:0:0`), with its cat number. */
+    cat: SeededAssetPlace & {
+        catNumber: number;
+    };
+    /** The ord inscriptions on the coin, each where it was asked for. Empty without one. */
+    inscriptions: SeededAssetPlace[];
+    /** The rune on the output, as stock ord spells it; null without `extras.rune`. */
+    runeName: string | null;
+}
+/**
+ * Mint a real cat to `ordinalsAddress` on a coin that also carries what
+ * `extras` asks for, each asset checked against its index (cat21-ord for the
+ * cat, stock ord for inscriptions and runes) at the exact satpoint; anything
+ * else throws, naming what the index reported.
+ *
+ * The mint spends, in this order: the coin that opens output 0 (an inscribed
+ * coin for `inscriptionOnCatSat`, else a clean one; worth `inscriptionAt` when
+ * that is set, else `valueSats`), an inscribed coin for `inscriptionAt`, then
+ * the fee coin (a rune coin for `rune`). Output 0 is `valueSats` to
+ * `ordinalsAddress`; ord's first-in-first-out assignment puts the cat on its
+ * first sat and every asset where named. The change goes back to the
+ * throwaway key that owns the inputs.
+ */
+export declare function seedCatCoin(options: {
+    ordinalsAddress: string;
+    valueSats?: number;
+    extras?: CatCoinExtras;
+}): Promise<SeededCatCoin>;
+/** A coin that exists in the mempool but is in no ord index yet. */
+export interface SeededUnindexedCoin {
+    txid: string;
+    vout: number;
+    value: number;
+    address: string;
+}
+/**
+ * A coin whose content no index can know, deterministically: it is sent but
+ * not mined, and ord indexes only blocks. electrs lists it (unconfirmed), so
+ * a wallet sees it; stock ord answers it as not indexed. It stays that way
+ * until the next block is mined, so a spec uses it before mining anything
+ * else (the regtest specs run one at a time).
+ */
+export declare function seedUnindexedCoin(options: {
+    address: string;
+    valueSats: number;
+}): Promise<SeededUnindexedCoin>;
 /** An asset class a user destroys by spending the coin that carries it. */
 export type DirtyCoinAsset = 'inscription' | 'cat' | 'rune' | 'rareSat';
 /** A coin carrying a real, indexed asset, seeded where a guard spec needs it. */
@@ -957,6 +1035,14 @@ export interface SeededDirtyCoin {
      * inscription id, a rune name, or a sat number as a string.
      */
     assetId: string;
+    /**
+     * Where the asset sits, `<txid>:<vout>:0`, for an inscription, a cat and a
+     * rare sat (each on the coin's first sat, checked against the index); null
+     * for a rune, which sits on the output, not on a sat.
+     */
+    satpoint: string | null;
+    /** The sat the asset sits on; null for a rune. */
+    sat: number | null;
 }
 /**
  * Seed a coin carrying a real asset, at an address and a value the caller
