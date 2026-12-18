@@ -5,6 +5,7 @@ import {
   expertRequiredCause,
   expertRequiredMessage,
   isOneAddressWallet,
+  recommendationLabel,
   recommendFunding,
 } from './funding-safety.js';
 import { namesAssets, UtxoAssetDetail } from '../cat21-core/ports.js';
@@ -485,5 +486,17 @@ describe('recommendFunding: assets the scan did not NAME block like unknown cont
         'Select a funding UTXO (the covering coins carry assets the scan could not name)',
       );
     });
+  });
+});
+
+describe('recommendationLabel: a coin with assets is never "recommended"', () => {
+  it.each([
+    ['auto', { txid: 'a', vout: 0 }, 'Recommended'],
+    ['asset-notice', { txid: 'a', vout: 0 }, 'Best fit'],
+    ['expert-required', { txid: 'a', vout: 0 }, 'Best fit'],
+    ['scanning', null, null],
+    ['insufficient', null, null],
+  ] as const)('%s => %s', (status, recommended, label) => {
+    expect(recommendationLabel({ status, recommended })).toBe(label);
   });
 });

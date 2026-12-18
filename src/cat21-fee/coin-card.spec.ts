@@ -166,7 +166,8 @@ describe('coinCardView', () => {
   describe('badge', () => {
     it.each([
       ['auto', 'Recommended'],
-      ['asset-notice', 'Recommended'],
+      // A coin with assets is never "recommended" (maintainer's ruling).
+      ['asset-notice', 'Best fit'],
       ['expert-required', 'Best fit, not picked'],
     ] as const)('%s on the recommended coin, nothing picked: %s', (status, badge) => {
       expect(coinCardView(coin(), opts({ pickedOutpoint: null, recommendation: { status, recommended: { txid: TXID, vout: 0 } } })).badge).toBe(badge);
@@ -174,6 +175,11 @@ describe('coinCardView', () => {
 
     it('"Recommended" stays on the recommended coin while another coin is picked', () => {
       expect(coinCardView(coin(), opts({ pickedOutpoint: `${OTHER}:0` })).badge).toBe('Recommended');
+    });
+
+    it('"Best fit" stays on an asset-notice coin while another coin is picked', () => {
+      const rec = { status: 'asset-notice' as const, recommended: { txid: TXID, vout: 0 } };
+      expect(coinCardView(coin(), opts({ recommendation: rec, pickedOutpoint: `${OTHER}:0` })).badge).toBe('Best fit');
     });
 
     it.each([

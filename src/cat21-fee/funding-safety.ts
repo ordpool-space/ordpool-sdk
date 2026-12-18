@@ -270,6 +270,25 @@ function isNamedAssetCoin(c: { bucket: UtxoScanBucket; assets?: UtxoAssetDetail 
 }
 
 /**
+ * The label a page shows next to the recommended coin, decided here so no
+ * page phrases it: `'Recommended'` only for a clean coin the SDK picks on its
+ * own (`auto`); `'Best fit'` for a coin with assets it recommends behind a
+ * notice (`asset-notice`) or as the smallest covering coin when the person
+ * has to choose (`expert-required`). A coin with assets is never
+ * "recommended": that word reads as an endorsement of spending it. Null when
+ * there is no recommended coin.
+ */
+export function recommendationLabel(rec: {
+  status: FundingRecommendationStatus;
+  recommended: unknown | null;
+}): 'Recommended' | 'Best fit' | null {
+  if (rec.recommended === null) return null;
+  if (rec.status === 'auto') return 'Recommended';
+  if (rec.status === 'asset-notice' || rec.status === 'expert-required') return 'Best fit';
+  return null;
+}
+
+/**
  * Why a recommendation's coin is not simply spendable, read off the
  * recommended coin:
  *   - `named-assets`: it carries assets the scan named; this blocks only on

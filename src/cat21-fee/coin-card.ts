@@ -16,7 +16,7 @@ import { formatFiatAmount, formatSatAmount, NBSP } from '../format/mempool-forma
 import type { FiatDisplayOptions } from '../format/mempool-format.js';
 import { CandidateFeeRow, classifyCandidateFee, outpointKey } from './candidate-fees.js';
 import { COST_LINE_LABELS } from './cost-line-labels.js';
-import { expertRequiredCause } from './funding-safety.js';
+import { expertRequiredCause, recommendationLabel } from './funding-safety.js';
 import type { FundingRecommendationStatus } from './funding-safety.js';
 
 /**
@@ -74,7 +74,7 @@ export interface CoinCardView {
   outpoint: string;
   /** `"21 000 sat"`. */
   amountLabel: string;
-  badge: 'Recommended' | 'Best fit, not picked' | null;
+  badge: 'Recommended' | 'Best fit' | 'Best fit, not picked' | null;
   /**
    * `"Fee 954 sat"`, or with the folded change named when the coin over-pays.
    * Null while no fee is known. Rendered as its own muted line.
@@ -322,17 +322,17 @@ function contentLinesOf(candidate: CoinCardCandidate, options: CoinCardOptions):
 }
 
 /**
- * "Recommended" marks the coin the SDK would spend, also while the person has
- * picked another one. "Best fit, not picked" is a hint for the deliberate
- * choice on `expert-required`, so it goes away once a coin is picked: the
- * choice it pointed at has been made.
+ * The recommended coin's label (`recommendationLabel`), also while the person
+ * has picked another one: "Recommended" for a clean coin, "Best fit" for one
+ * with assets behind a notice. On `expert-required` it reads "Best fit, not
+ * picked", a hint for the deliberate choice that goes away once a coin is
+ * picked: the choice it pointed at has been made.
  */
 function badgeOf(key: string, options: CoinCardOptions): CoinCardView['badge'] {
   const rec = options.recommendation;
   if (!rec?.recommended || outpointKey(rec.recommended) !== key) return null;
-  if (rec.status === 'auto' || rec.status === 'asset-notice') return 'Recommended';
-  if (rec.status === 'expert-required' && options.pickedOutpoint === null) return 'Best fit, not picked';
-  return null;
+  if (rec.status === 'expert-required') return options.pickedOutpoint === null ? 'Best fit, not picked' : null;
+  return recommendationLabel(rec);
 }
 
 /**
