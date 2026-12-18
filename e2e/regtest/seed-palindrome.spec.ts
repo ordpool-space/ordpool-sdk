@@ -52,8 +52,10 @@ describe('seedPalindromeCoin', () => {
   it('with the check on, the scan names that sat as a palindrome', async () => {
     const answer = await scanner('on').classify(`${coin.txid}:${coin.vout}`);
     if (typeof answer !== 'object' || answer.verdict !== 'has-assets') throw new Error(`expected has-assets, got ${JSON.stringify(answer)}`);
-    const found = answer.assets?.rareSats.find((r) => r.sat === String(coin.sat));
-    expect(found?.kind).toMatch(/^palindrome-(1d|2d|3d)$/);
+    // A sat can be more than one form: on an early block its number is also a
+    // paliblock. The seed's sat must be named in one of the few-digit forms.
+    const kinds = (answer.assets?.rareSats ?? []).filter((r) => r.sat === String(coin.sat)).map((r) => r.kind);
+    expect(kinds.filter((k) => /^palindrome-(1d|2d|3d)$/.test(k))).toHaveLength(1);
   });
 
   it('with the check off, the same coin is plain bitcoin', async () => {
