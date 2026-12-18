@@ -23,7 +23,7 @@ import {
   SignPort,
   UtxosPort,
 } from './ports.js';
-import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, selectFunding, unpickedFundingStatus } from './select-funding.js';
+import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, readOncePerOutpoint, recommendAvoidingConfirmation, selectFunding, unpickedFundingStatus } from './select-funding.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 import { broadcastSigned, spendOfSignedTx } from './broadcast-spend.js';
 import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
@@ -224,7 +224,7 @@ function buildMint(
 
 async function planMint(
   params: MintCoreParams,
-  ports: { utxos: UtxosPort; scan: ContentScanPort },
+  ports: { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort },
 ): Promise<MintPlan> {
   const empty = recommendFunding<CoreFundingUtxo & AnnotatedFundingUtxo>([], 0);
   if (!params.feeRatePerVbyte || params.feeRatePerVbyte <= 0) {
@@ -281,7 +281,23 @@ async function planMint(
     feeSatsAtRate(withChangeVsize, params.feeRatePerVbyte) +
     changeDustFloor(params.paymentAddress);
 
-  const recommendation = await selectFunding(utxos, target, ports.scan, preferredTarget, params.fundingTopology);
+  const scanned = await selectFunding(utxos, target, ports.scan, preferredTarget, params.fundingTopology);
+  // Without an explicit pick, a coin whose first sat would need a checkbox
+  // or be refused is never taken automatically while another covers: it is
+  // set aside and the pick made again. Asked on the real mint build, without
+  // confirmations.
+  const recommendation = params.selectedFundingUtxo ? scanned : await recommendAvoidingConfirmation(
+    scanned, target, preferredTarget, params.fundingTopology,
+    async (coin) => {
+      const built = buildMint(params, coin, coin.value - fixedOutputs, true);
+      try {
+        await consentedMint({ ...params, assetConsents: [] }, coin, built.psbt, ports.catUtxoContent);
+        return false;
+      } catch {
+        return true;
+      }
+    },
+  );
   // Per-coin cost for the picker, on every status: the surface that renders a
   // choice needs the fee for each row, not only for the row we would have
   // picked. Same two-pass resolution the chosen coin goes through.
@@ -373,6 +389,7 @@ export async function previewMint(
   params: MintCoreParams,
   ports: { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort },
 ): Promise<{ simulation: MintSimulationResult; refusal: InscribeInputError | null }> {
+  ports = { ...ports, catUtxoContent: readOncePerOutpoint(ports.catUtxoContent) };
   const plan = await planMint(params, ports);
   let consented: { requests: AssetConsentRequest[]; landingInfo: string[] };
   let refusal: InscribeInputError | null = null;
@@ -420,6 +437,9 @@ export async function executeMint(
   ports: { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort; sign: SignPort; broadcast: BroadcastPort },
   options: ExecuteFundingOptions,
 ): Promise<BroadcastOutcome & { feeSats: number }> {
+  // One read per coin for this call: the pick and the check before signing
+  // see the same answer.
+  ports = { ...ports, catUtxoContent: readOncePerOutpoint(ports.catUtxoContent) };
   const plan = await planMint(params, ports);
   assertPinnedFundingHeld(params.selectedFundingUtxo, plan);
   // 'asset-notice' executes: a coin will be spent and it carries assets, which

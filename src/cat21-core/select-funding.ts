@@ -9,6 +9,7 @@ import {
   WalletAddressTopology,
 } from '../cat21-fee/funding-safety.js';
 import { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
+import type { CatUtxoContentPort } from './cat-utxo-content.js';
 import { classificationAssets, classificationVerdict, ContentScanPort, namesAssets, UtxoAssetDetail } from './ports.js';
 
 const outpoint = (u: { txid: string; vout: number }): string => `${u.txid}:${u.vout}`;
@@ -294,4 +295,55 @@ export function resolveFundingPick<T extends AnnotatedFundingUtxo>(
   explicitSelection?: FundingPin | null,
 ): T | null {
   return describeFundingPick(recommendation, target, explicitSelection).pick;
+}
+
+/**
+ * The recommendation without a coin the person would have to confirm or that
+ * would be refused outright. `needsConfirmation` answers for one coin
+ * whether spending it on this action needs a checkbox (unchecked content,
+ * an asset leaving for someone else's address) or is refused (an asset
+ * without a position, a cat under a new cat). Only the coin the
+ * recommendation would pick is asked, and only when it is not clean; such a
+ * coin is set aside and the pick made again from the remaining candidates,
+ * already scanned and priced, until one needs nothing or none covers. A coin
+ * that needs a confirmation is then spent only by a deliberate pick: with no
+ * coin left that needs nothing, the original recommendation stands, and the
+ * page shows its request. The candidate list stays whole for the picker.
+ */
+export async function recommendAvoidingConfirmation<T extends AnnotatedFundingUtxo>(
+  recommendation: FundingRecommendation<T>,
+  targetSats: number,
+  preferredSats: number | undefined,
+  topology: WalletAddressTopology | undefined,
+  needsConfirmation: (coin: T) => Promise<boolean>,
+): Promise<FundingRecommendation<T>> {
+  const setAside = new Set<string>();
+  let current = recommendation;
+  while (current.recommended && current.recommended.bucket !== 'clean') {
+    const coin = current.recommended;
+    if (!(await needsConfirmation(coin))) break;
+    setAside.add(`${coin.txid}:${coin.vout}`);
+    current = recommendFunding(recommendation.candidates.filter((c) => !setAside.has(`${c.txid}:${c.vout}`)), targetSats, preferredSats, topology);
+  }
+  if (!current.recommended) return recommendation;
+  return current === recommendation ? recommendation : { ...current, candidates: recommendation.candidates };
+}
+
+/**
+ * A `CatUtxoContentPort` that reads each outpoint once per call of the
+ * action, so setting coins aside never reads one twice. A failed read stays
+ * failed (and is answered as unchecked by the reader), never retried as clean.
+ */
+export function readOncePerOutpoint(port: CatUtxoContentPort): CatUtxoContentPort {
+  const reads = new Map<string, ReturnType<CatUtxoContentPort['inspectCatUtxo']>>();
+  return {
+    inspectCatUtxo: (outpoint) => {
+      let read = reads.get(outpoint);
+      if (!read) {
+        read = port.inspectCatUtxo(outpoint);
+        reads.set(outpoint, read);
+      }
+      return read;
+    },
+  };
 }

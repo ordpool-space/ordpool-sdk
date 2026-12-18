@@ -16,8 +16,9 @@ import { prepareInscribeFundingInput } from '../inscribe/inscription-input-adapt
 import { changeDustFloor } from '../cat21-script/address-format.js';
 import { ContentScanPort, CoreFundingUtxo, UtxosPort } from './ports.js';
 import type { InscribeBroadcastTransport } from '../inscribe/inscribe-package-broadcast.js';
-import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, selectFunding, unpickedFundingStatus, withoutActionInputs } from './select-funding.js';
-import { assertInscribeConsented, inscribeConsentContext, inscribeFlowOf, inscribeLandingInfo, readActionInputs, readFundingLanding, type InscribeLeaving } from '../inscribe/inscribe-asset-consent.js';
+import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, readOncePerOutpoint, recommendAvoidingConfirmation, selectFunding, unpickedFundingStatus, withoutActionInputs } from './select-funding.js';
+import { InscribeInputError } from '../inscribe/inscribe-errors.js';
+import { assertInscribeConsented, consentRequestsOf, inscribeConsentContext, inscribeFlowOf, inscribeLandingInfo, readActionInputs, readFundingLanding, type InscribeLeaving } from '../inscribe/inscribe-asset-consent.js';
 import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
 import type { CatUtxoContentPort } from './cat-utxo-content.js';
 
@@ -154,6 +155,8 @@ interface InscribePlan {
   assetConsentRequests: AssetConsentRequest[];
   /** The information lines for the pick's build (`inscribeLandingInfo`). */
   landingInfo: string[];
+  /** The pick's landing sat refused outright (an asset without a position): thrown at the consent check, after the coins are priced. */
+  fundingRefusal?: InscribeInputError;
   status: InscribeStatus;
   droppedSelection: DroppedSelection | null;
   recommendation: FundingRecommendation<CoreFundingUtxo & AnnotatedFundingUtxo>;
@@ -317,10 +320,34 @@ type InscribePlanPorts = { utxos: UtxosPort; scan: ContentScanPort; catUtxoConte
  */
 async function planInscribe(params: InscribeCoreParams, ports: InscribePlanPorts): Promise<InscribePlan> {
   const funded = await planInscribeFunding(params, ports);
-  const fundingLeaving = funded.pick && !params.satSource
-    ? await readFundingLanding(funded.pick, params.satOffset ?? 0, 'inscribe', ports.catUtxoContent)
-    : null;
-  return fundingLeaving ? { ...funded, leavings: [...funded.leavings, fundingLeaving] } : funded;
+  if (!funded.pick || params.satSource) return funded;
+  // A refusal no confirmation lifts is kept on the plan rather than thrown,
+  // so a preview still carries the priced coins for another pick.
+  try {
+    const fundingLeaving = await readFundingLanding(funded.pick, params.satOffset ?? 0, 'inscribe', ports.catUtxoContent);
+    return fundingLeaving ? { ...funded, leavings: [...funded.leavings, fundingLeaving] } : funded;
+  } catch (err) {
+    if (!(err instanceof InscribeInputError)) throw err;
+    return { ...funded, fundingRefusal: err };
+  }
+}
+
+/** The consent context of an inscribe with these params: home, the tip, the spent coins. */
+function inscribeContextOf(params: InscribeCoreParams) {
+  return inscribeConsentContext({
+    action: 'inscribe',
+    network: params.network,
+    paymentAddress: params.paymentAddress,
+    ownAddresses: params.ownAddresses ?? [],
+    spentCoinScripts: params.satSource ? [params.satSource.scriptPubKey] : [],
+    tipAddress: params.tip && params.tip.value > 0 ? params.tip.address : null,
+  });
+}
+
+/** The engine's build args for these params on `coin`. */
+function inscribeArgsOn(params: InscribeCoreParams, coin: CoreFundingUtxo) {
+  const { selectedFundingUtxo: _ignored, assetConsents: _consents, ownAddresses: _own, ...inscribeArgs } = params;
+  return { ...inscribeArgs, paymentOutput: fundingOutputOf(coin) };
 }
 
 /**
@@ -329,20 +356,12 @@ async function planInscribe(params: InscribeCoreParams, ports: InscribePlanPorts
  * coin to build with stays refused: there is no destination to confirm yet.
  */
 function consentedInscribe(params: InscribeCoreParams, plan: InscribePlan): InscribePlan {
+  if (plan.fundingRefusal) throw plan.fundingRefusal;
   if (plan.leavings.length === 0) return plan;
   if (!plan.pick) throw plan.leavings[0].refusal;
-  const { selectedFundingUtxo: _ignored, assetConsents, ownAddresses, ...inscribeArgs } = params;
-  const built = createInscribeTransactionsOf({ ...inscribeArgs, paymentOutput: fundingOutputOf(plan.pick) });
-  const flow = inscribeFlowOf(built, params.network);
-  const ctx = inscribeConsentContext({
-    action: 'inscribe',
-    network: params.network,
-    paymentAddress: params.paymentAddress,
-    ownAddresses: ownAddresses ?? [],
-    spentCoinScripts: params.satSource ? [params.satSource.scriptPubKey] : [],
-    tipAddress: params.tip && params.tip.value > 0 ? params.tip.address : null,
-  });
-  const assetConsentRequests = assertInscribeConsented(plan.leavings, flow, ctx, assetConsents);
+  const flow = inscribeFlowOf(createInscribeTransactionsOf(inscribeArgsOn(params, plan.pick)), params.network);
+  const ctx = inscribeContextOf(params);
+  const assetConsentRequests = assertInscribeConsented(plan.leavings, flow, ctx, params.assetConsents);
   return { ...plan, assetConsentRequests, landingInfo: inscribeLandingInfo(plan.leavings, flow, ctx) };
 }
 
@@ -377,7 +396,23 @@ async function planInscribeFunding(params: InscribeCoreParams, ports: InscribePl
   // of a sub-dust leftover being absorbed into the fee. selectFunding falls back
   // to a tight coin when none has headroom — never a false insufficient.
   const preferredTarget = target + changeDustFloor(params.paymentAddress);
-  const recommendation = await selectFunding(utxos, target, ports.scan, preferredTarget, params.fundingTopology);
+  const scanned = await selectFunding(utxos, target, ports.scan, preferredTarget, params.fundingTopology);
+  // Without an explicit pick or a sat source, a coin whose landing sat would
+  // need a checkbox or be refused is never taken automatically while another
+  // covers. Asked on the real build, without confirmations.
+  const recommendation = params.selectedFundingUtxo || params.satSource ? scanned : await recommendAvoidingConfirmation(
+    scanned, target, preferredTarget, params.fundingTopology,
+    async (coin) => {
+      try {
+        const leaving = await readFundingLanding(coin, params.satOffset ?? 0, 'inscribe', ports.catUtxoContent);
+        if (!leaving) return false;
+        assertInscribeConsented([leaving], inscribeFlowOf(createInscribeTransactionsOf(inscribeArgsOn(params, coin)), params.network), inscribeContextOf(params), []);
+        return false;
+      } catch {
+        return true;
+      }
+    },
+  );
   const candidateFees = inscribeCandidateFees(params, recommendation.candidates, target);
   const { pick, droppedSelection } = describeFundingPick(recommendation, target, params.selectedFundingUtxo);
   if (!pick) {
@@ -419,7 +454,36 @@ export async function simulateInscribe(
   params: InscribeCoreParams,
   ports: InscribePlanPorts,
 ): Promise<InscribeSimulation> {
-  const plan = consentedInscribe(params, await planInscribe(params, ports));
+  const { simulation, refusal } = await previewInscribe(params, ports);
+  if (refusal) throw refusal;
+  return simulation;
+}
+
+/**
+ * `simulateInscribe` for a page: a refusal of what an inscribe moves (a
+ * request to confirm, or a funding coin refused outright) comes back beside
+ * the priced coins instead of being thrown, so the page keeps the
+ * recommendation and the rows and can offer another coin. The simulation
+ * then carries the refusal's requests and resolves no coin.
+ */
+export async function previewInscribe(
+  params: InscribeCoreParams,
+  ports: InscribePlanPorts,
+): Promise<{ simulation: InscribeSimulation; refusal: InscribeInputError | null }> {
+  ports = { ...ports, catUtxoContent: readOncePerOutpoint(ports.catUtxoContent) };
+  const planned = await planInscribe(params, ports);
+  try {
+    return { simulation: simulationOf(consentedInscribe(params, planned)), refusal: null };
+  } catch (err) {
+    if (!(err instanceof InscribeInputError)) throw err;
+    return {
+      simulation: { ...simulationOf(planned), assetConsentRequests: consentRequestsOf(err), landingInfo: [], fundingUtxo: null, fundingCause: null },
+      refusal: err,
+    };
+  }
+}
+
+function simulationOf(plan: InscribePlan): InscribeSimulation {
   return {
     assetConsentRequests: plan.assetConsentRequests,
     landingInfo: plan.landingInfo,
@@ -457,6 +521,8 @@ export async function executeInscribe(
   },
   options: ExecuteFundingOptions,
 ): Promise<InscribeAndBroadcastResult> {
+  // One read per coin for this call: the pick and the checks see the same answer.
+  ports = { ...ports, catUtxoContent: readOncePerOutpoint(ports.catUtxoContent) };
   const plan = await planInscribe(params, ports);
   assertPinnedFundingHeld(params.selectedFundingUtxo, plan);
   // 'asset-notice' executes: a coin will be spent and it carries assets, which
@@ -474,6 +540,9 @@ export async function executeInscribe(
     );
   }
   assertAssetSpendPermitted(options, plan.pick, plan.recommendation);
+  // A refusal no confirmation lifts is not a leaving the engine checks:
+  // it stops here, before anything is built for the wallet.
+  if (plan.fundingRefusal) throw plan.fundingRefusal;
   // Which coin may be spent is settled above; what leaves with it is checked
   // against the confirmations by the engine, before anything is signed.
   const { selectedFundingUtxo: _ignored, assetConsents, ownAddresses, ...inscribeArgs } = params;
