@@ -60,7 +60,7 @@ export interface UtxoContentClassification {
   catSat: number | null;
   /** The rarest sat in `rareSats`, the first of equals; null when it is empty. */
   rareSat: { sat: string; block: number; rarity: RareSatKind } | null;
-  /** Every rare sat on the output, palindromes included, in coin order. Empty when not checked. */
+  /** Every rare sat (block start) on the output, in coin order. Empty when not checked. */
   rareSats: RareSatOnCoin[];
 }
 

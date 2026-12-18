@@ -2,6 +2,7 @@ import { describe, expect, it } from '@jest/globals';
 
 import { ContentScanPort, UtxoClassification } from './ports.js';
 import { describeFundingPick, pinContentHeld, resolveFundingPick, selectFunding } from './select-funding.js';
+import type { UtxoAssetDetail } from './ports.js';
 import { expertRequiredCause, expertRequiredMessage } from '../cat21-fee/funding-safety.js';
 import { parseCatId } from './cat-id.js';
 
@@ -23,7 +24,7 @@ const op = (x: { txid: string; vout: number }) => `${x.txid}:${x.vout}`;
  */
 const named: UtxoClassification = {
   verdict: 'has-assets',
-  assets: { inscriptionIds: ['abc123i0'], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: []},
+  assets: { inscriptionIds: ['abc123i0'], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false},
 };
 
 /** Fake ContentScanPort: map outpoint -> verdict, or 'reject' to fail the scan. */
@@ -216,7 +217,7 @@ describe('the recommendation names what it found, so an API caller can decide li
     catIds: [CAT_DE],
     cats: [{ catId: CAT_DE, number: null }],
     catSat: null,
-    rareSat: { sat: '1857900000000000', block: 371, rarity: 'uncommon' }, rareSats: [],
+    rareSat: { sat: '1857900000000000', block: 371, rarity: 'uncommon' }, rareSats: [], incomplete: false,
   };
 
   const detailPort = (dirty: { txid: string; vout: number }) => ({
@@ -279,7 +280,7 @@ describe('the recommendation names what it found, so an API caller can decide li
   });
 
   it('an EMPTY detail (arrays empty, no rare sat) counts as unnamed and blocks', async () => {
-    const empty = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: []};
+    const empty = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false};
     const dirty = u('b', 9_000);
     const { port } = fakeScan({ [op(dirty)]: { verdict: 'has-assets', assets: empty } });
     const rec = await selectFunding(
@@ -342,8 +343,8 @@ describe('the recommendation names what it found, so an API caller can decide li
 });
 
 describe('pinContentHeld: a pin holds only while its coin carries nothing beyond what was shown', () => {
-  const detail = (inscriptionIds: string[]) => ({ inscriptionIds, runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: []});
-  const coinNow = (bucket: 'clean' | 'assets' | 'failed', assets?: ReturnType<typeof detail>) =>
+  const detail = (inscriptionIds: string[]): UtxoAssetDetail => ({ inscriptionIds, runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false});
+  const coinNow = (bucket: 'clean' | 'assets' | 'failed', assets?: UtxoAssetDetail) =>
     ({ txid: 'a'.repeat(64), vout: 0, value: 10_000, bucket, ...(assets ? { assets } : {}) });
 
   it.each([
@@ -358,5 +359,14 @@ describe('pinContentHeld: a pin holds only while its coin carries nothing beyond
     ['shown nothing, now unchecked', {}, coinNow('failed'), false],
   ])('%s => %s', (_label, pin, current, held) => {
     expect(pinContentHeld(pin, current)).toBe(held);
+  });
+
+  it('a pin shown with the rarest sat only does not hold once the scan names a second rare sat', () => {
+    const first = { sat: '5000000000', offset: 0, block: 1, kind: 'uncommon' as const };
+    const second = { sat: '10000000000', offset: 5_000_000_000, block: 2, kind: 'uncommon' as const };
+    const shown = { ...detail([]), rareSat: { sat: first.sat, block: 1, rarity: 'uncommon' }, rareSats: [first] };
+    const now = { ...shown, rareSats: [first, second] };
+    expect(pinContentHeld({ bucket: 'assets', assets: shown }, coinNow('assets', now))).toBe(false);
+    expect(pinContentHeld({ bucket: 'assets', assets: now }, coinNow('assets', now))).toBe(true);
   });
 });

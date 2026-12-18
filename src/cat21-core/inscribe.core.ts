@@ -15,7 +15,7 @@ import { prepareInscribeFundingInput } from '../inscribe/inscription-input-adapt
 import { changeDustFloor } from '../cat21-script/address-format.js';
 import { ContentScanPort, CoreFundingUtxo, UtxosPort } from './ports.js';
 import type { InscribeBroadcastTransport } from '../inscribe/inscribe-package-broadcast.js';
-import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, selectFunding, withoutActionInputs } from './select-funding.js';
+import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, selectFunding, unpickedFundingStatus, withoutActionInputs } from './select-funding.js';
 
 /**
  * Everything the inscribe core needs, framework-agnostic. Reuses the existing
@@ -289,7 +289,7 @@ async function planInscribe(
   const { pick, droppedSelection } = describeFundingPick(recommendation, target, params.selectedFundingUtxo);
   if (!pick) {
     return {
-      status: recommendation.status === 'insufficient' ? 'insufficient' : 'expert-required',
+      status: unpickedFundingStatus(recommendation.status),
       droppedSelection,
       recommendation,
       pick: null, pickCause: null,

@@ -4,6 +4,7 @@ import {
   ExpertRequiredCause,
   expertRequiredCause,
   FundingRecommendation,
+  FundingRecommendationStatus,
   recommendFunding,
   WalletAddressTopology,
 } from '../cat21-fee/funding-safety.js';
@@ -176,6 +177,7 @@ const namedAssetKeys = (d: UtxoAssetDetail | undefined): string[] => d
       ...d.runeNames.map((name) => `rune:${name}`),
       ...d.catIds.map((id) => `cat:${id}`),
       ...(d.rareSat ? [`rare-sat:${d.rareSat.sat}`] : []),
+      ...d.rareSats.map((r) => `rare-sat:${r.sat}`),
     ]
   : [];
 
@@ -194,6 +196,13 @@ export function pinContentHeld(pin: FundingPinContent, current: AnnotatedFunding
   const shown = pin.bucket ?? 'clean';
   if (current.bucket !== 'assets') return shown === current.bucket;
   if (shown !== 'assets') return false;
+  // A partly checked coin holds only against a pin that was shown as partly
+  // checked and has gained nothing since.
+  if (current.assets?.incomplete) {
+    if (!pin.assets?.incomplete) return false;
+    const shownKeys = new Set(namedAssetKeys(pin.assets));
+    return namedAssetKeys(current.assets).every((k) => shownKeys.has(k));
+  }
   if (!namesAssets(current.assets)) return !namesAssets(pin.assets);
   const seen = new Set(namedAssetKeys(pin.assets));
   return namedAssetKeys(current.assets).every((k) => seen.has(k));
@@ -238,6 +247,18 @@ export function describeFundingPick<T extends AnnotatedFundingUtxo>(
 }
 
 const isPendingBucket = (bucket: UtxoScanBucket): boolean => bucket === 'unscanned' || bucket === 'scanning';
+
+/**
+ * The status when no coin resolves: `insufficient` and `scanning` say so,
+ * every other answer (a coin that needs an explicit pick) is
+ * `expert-required`. Shared so a CTA disabled while a scan runs says that,
+ * not that the person has to choose.
+ */
+export function unpickedFundingStatus(
+  status: FundingRecommendationStatus,
+): 'insufficient' | 'scanning' | 'expert-required' {
+  return status === 'insufficient' || status === 'scanning' ? status : 'expert-required';
+}
 
 /**
  * The status of a resolved pick, and why it is not plain bitcoin.

@@ -69,6 +69,15 @@ export interface UtxoAssetDetail {
    */
   rareSats: RareSatOnCoin[];
   /**
+   * True when the scan found what it names here but could not check the rest
+   * of the coin: an index had not caught up with it, or the rare-sat check
+   * did not run. What is listed is on the coin; more may be. Such a coin is
+   * never treated as named (`namesAssets` is false): its notice says that
+   * other content could not be checked, and its cause is `unknown-content`.
+   * Required, so a mapping cannot leave a partial answer looking complete.
+   */
+  incomplete: boolean;
+  /**
    * How much of each rune in `runeNames` sits on this outpoint, read from
    * ord's `/output` `runes` map (`readRuneBalances`), so a line says what
    * would be lost. Null when the scan reported no runes map. A rune in
@@ -111,7 +120,7 @@ export interface CatOnOutpoint {
  * what is on the coin informs nobody.
  */
 export function namesAssets(detail: UtxoAssetDetail | undefined): boolean {
-  if (!detail) {
+  if (!detail || detail.incomplete) {
     return false;
   }
   return (

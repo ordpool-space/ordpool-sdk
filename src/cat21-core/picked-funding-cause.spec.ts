@@ -23,7 +23,7 @@ import { simulateTransfer } from './transfer.core.js';
 import { simulateCreateBid } from './create-bid.core.js';
 import { simulateInscribe } from './inscribe.core.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
-import { describeFundingPick, pickedFundingStatus } from './select-funding.js';
+import { describeFundingPick, pickedFundingStatus, unpickedFundingStatus } from './select-funding.js';
 import { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
 import { AnnotatedFundingUtxo, ExpertRequiredCause, FundingRecommendation } from '../cat21-fee/funding-safety.js';
 import { UtxoAssetDetail } from './ports.js';
@@ -34,7 +34,7 @@ const PAYMENT_ADDR = btc.p2wpkh(PAYMENT_PUB, btc.NETWORK).address!;
 const ORDINALS_ADDR = btc.p2tr(ORDINALS_PUB, undefined, btc.NETWORK).address!;
 const SELLER_KEY = hex.decode('030000000000000000000000000000000000000000000000000000000000000002');
 
-const NAMED_DETAIL: UtxoAssetDetail = { inscriptionIds: ['abc123i0'], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: []};
+const NAMED_DETAIL: UtxoAssetDetail = { inscriptionIds: ['abc123i0'], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false};
 
 /** The one funding coin every case offers, picked explicitly. */
 const COIN: CoreFundingUtxo = { txid: 'd'.repeat(64), vout: 0, value: 200_000 };
@@ -142,5 +142,17 @@ describe('describeFundingPick: a pinned coin is spent only on a finished scan', 
 
   it('pickedFundingStatus refuses a coin without a scan answer', () => {
     expect(() => pickedFundingStatus({ bucket: 'scanning' })).toThrow('a coin whose scan has no answer (scanning) is never a pick');
+  });
+});
+
+describe('unpickedFundingStatus: why no coin resolves', () => {
+  it.each([
+    ['insufficient', 'insufficient'],
+    ['scanning', 'scanning'],
+    ['expert-required', 'expert-required'],
+    ['asset-notice', 'expert-required'],
+    ['auto', 'expert-required'],
+  ] as const)('%s => %s', (status, expected) => {
+    expect(unpickedFundingStatus(status)).toBe(expected);
   });
 });

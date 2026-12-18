@@ -167,7 +167,7 @@ describe('classifyOutpoint cat numbers', () => {
 describe('assetDetailOfClassification', () => {
   const base = {
     outpoint: 'aa:0', clean: false, indexed: true, rarityChecked: true,
-    inscriptionIds: ['abc123i0'], catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [],
+    inscriptionIds: ['abc123i0'], catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false,
   };
 
   it('carries every rune with the amount ord reports, so a line says what would be lost', () => {
@@ -178,7 +178,7 @@ describe('assetDetailOfClassification', () => {
       inscriptionIds: ['abc123i0'],
       runeNames: ['TEST•RUNE', 'BAD•RUNE'],
       runeBalances: { 'TEST•RUNE': { amount: '100000', divisibility: 2, symbol: '@' } },
-      catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [],
+      catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false,
     });
   });
 

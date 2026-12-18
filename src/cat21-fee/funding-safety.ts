@@ -296,6 +296,9 @@ export function expertRequiredCause(rec: {
   if (r.bucket !== 'assets') {
     return null;
   }
+  if (r.assets?.incomplete) {
+    return 'unknown-content';
+  }
   return namesAssets(r.assets) ? 'named-assets' : 'unnamed-assets';
 }
 

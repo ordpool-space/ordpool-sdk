@@ -2,7 +2,7 @@ import { firstValueFrom, from } from 'rxjs';
 import { hex } from '@scure/base';
 
 import { classificationVerdict, ContentScanPort } from '../cat21-core/ports.js';
-import { DroppedSelection, describeFundingPick, FundingPinContent, pickedFundingStatus, resolveFundingPick, selectFunding, withoutActionInputs } from '../cat21-core/select-funding.js';
+import { DroppedSelection, describeFundingPick, FundingPinContent, pickedFundingStatus, resolveFundingPick, selectFunding, unpickedFundingStatus, withoutActionInputs } from '../cat21-core/select-funding.js';
 import { changeDustFloor } from '../cat21-script/address-format.js';
 import {
   AnnotatedFundingUtxo,
@@ -1146,8 +1146,7 @@ export class InscribeMintOrchestrator {
     const picked = resolvedFundingUtxo ? pickedFundingStatus(resolvedFundingUtxo) : null;
     const resolvedFundingStatus: InscribeFundingStatus = picked
       ? picked.status
-      : fundingRecommendation.status === 'insufficient' ? 'insufficient'
-      : fundingRecommendation.status === 'scanning' ? 'scanning' : 'expert-required';
+      : unpickedFundingStatus(fundingRecommendation.status);
     const resolvedFundingCause = picked ? picked.pickCause : null;
     this.fundingTarget = target;
     this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo, resolvedFundingStatus, resolvedFundingCause, droppedSelection, revealWeight, ...this.settle(seq) });
@@ -1250,8 +1249,7 @@ export class InscribeMintOrchestrator {
     const picked = resolvedFundingUtxo ? pickedFundingStatus(resolvedFundingUtxo) : null;
     const resolvedFundingStatus: InscribeFundingStatus = picked
       ? picked.status
-      : fundingRecommendation.status === 'insufficient' ? 'insufficient'
-      : fundingRecommendation.status === 'scanning' ? 'scanning' : 'expert-required';
+      : unpickedFundingStatus(fundingRecommendation.status);
     const resolvedFundingCause = picked ? picked.pickCause : null;
     this.fundingTarget = target;
     this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo, resolvedFundingStatus, resolvedFundingCause, droppedSelection, revealWeight, ...this.settle(seq) });

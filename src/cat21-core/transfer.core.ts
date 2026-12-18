@@ -25,7 +25,7 @@ import {
   UtxosPort,
 } from './ports.js';
 import { assertCatUtxoMovable, type CatUtxoContent, type CatUtxoContentPort } from './cat-utxo-content.js';
-import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, selectFunding, withoutActionInputs } from './select-funding.js';
+import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, selectFunding, unpickedFundingStatus, withoutActionInputs } from './select-funding.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 import { broadcastSigned, spendOfSignedTx } from './broadcast-spend.js';
 
@@ -289,7 +289,7 @@ async function planTransferFunding(
   const { pick, droppedSelection } = describeFundingPick(recommendation, target, params.selectedFundingUtxo);
   if (!pick) {
     return {
-      status: recommendation.status === 'insufficient' ? 'insufficient' : 'expert-required',
+      status: unpickedFundingStatus(recommendation.status),
       droppedSelection,
       recommendation,
       pick: null, pickCause: null, absorbedSubDustSats: null,

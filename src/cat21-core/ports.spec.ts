@@ -15,16 +15,16 @@ import { UtxoContent } from '../cat21-mint/utxo-content.types.js';
 describe('the cat fields are required', () => {
   it('a UtxoAssetDetail without cats or catSat does not compile', () => {
     // @ts-expect-error cats is required
-    const withoutCats: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], catIds: [], catSat: null, rareSat: null, rareSats: []};
+    const withoutCats: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], catIds: [], catSat: null, rareSat: null, rareSats: [], incomplete: false};
     // @ts-expect-error catSat is required
-    const withoutCatSat: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], catIds: [], cats: [], rareSat: null, rareSats: []};
+    const withoutCatSat: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], catIds: [], cats: [], rareSat: null, rareSats: [], incomplete: false};
 
     expect([withoutCats.catIds, withoutCatSat.cats]).toEqual([[], []]);
   });
 
   it('a UtxoContent without cats does not compile', () => {
     // @ts-expect-error cats is required
-    const content: UtxoContent = { outpoint: 'a:0', inscriptionIds: [], runes: null, catIds: [], catSat: null, rareSat: null, rareSats: []};
+    const content: UtxoContent = { outpoint: 'a:0', inscriptionIds: [], runes: null, catIds: [], catSat: null, rareSat: null, rareSats: [], incomplete: false};
 
     expect(content.catIds).toEqual([]);
   });
@@ -32,7 +32,7 @@ describe('the cat fields are required', () => {
 
 describe('rareSats', () => {
   const full: UtxoAssetDetail = {
-    inscriptionIds: [], runeNames: [], catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], runeBalances: null,
+    inscriptionIds: [], runeNames: [], catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false, runeBalances: null,
   };
 
   it('a UtxoAssetDetail without rareSats does not compile', () => {

@@ -10,6 +10,7 @@
  * caller's builder uses.
  */
 
+import { dedupeUtxosByOutpoint } from '../cat21-core/dedupe-utxos.js';
 import { UtxoAssetDetail, namesAssets } from '../cat21-core/ports.js';
 import { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
 import {
@@ -75,10 +76,20 @@ function firstCovering<T>(base: T[], extra: T[], covers: (selected: ReadonlyArra
  *   3. Named-asset coins on top of all clean coins, largest first. If that
  *      covers: `asset-notice` on a separate-payment-address wallet,
  *      `expert-required` (cause `named-assets`) on a one-address wallet.
- *   4. Unnamed-asset coins, then coins whose scan failed, on top of those.
- *      If that covers: `expert-required` on every topology, because a notice
- *      cannot say what is on such a coin.
+ *   4. Otherwise every non-clean coin (named, unnamed, failed) on top of all
+ *      clean coins, largest first, so the selection spends as few non-clean
+ *      coins as it can. If that covers: `expert-required` on every topology,
+ *      because at least one coin in it carries something a notice cannot
+ *      name.
  *   5. Otherwise `insufficient`.
+ *
+ * Steps 3 and 4 spend every clean coin before the first non-clean one, and
+ * the non-clean coins largest first, which takes the fewest of them when
+ * `covers` is a sum against a target.
+ *
+ * Duplicate outpoints (electrs can list one twice) count once. Two copies
+ * that disagree on what the scan found throw: the caller's annotation is
+ * inconsistent, and neither copy can be trusted.
  *
  * `covers` receives growing prefixes and must answer for the selection as a
  * whole, its fee included. Omitting `topology` gives the blocking answer.
@@ -91,18 +102,26 @@ export function recommendMultiInputFunding<T extends AnnotatedFundingUtxo>(
   const none = (status: FundingRecommendationStatus): MultiInputFundingRecommendation<T> => ({
     status, inputs: [], assetInputs: [], cause: null, candidates,
   });
+  const unique = dedupeUtxosByOutpoint(candidates);
+  const kept = new Map(unique.map((u) => [`${u.txid}:${u.vout}`, u]));
+  for (const c of candidates) {
+    const first = kept.get(`${c.txid}:${c.vout}`);
+    if (first && (first.bucket !== c.bucket || namesAssets(first.assets) !== namesAssets(c.assets))) {
+      throw new Error(`recommendMultiInputFunding: ${c.txid}:${c.vout} is listed twice with different scan answers`);
+    }
+  }
 
-  const clean = largestFirst(candidates.filter((c) => c.bucket === 'clean'));
+  const clean = largestFirst(unique.filter((c) => c.bucket === 'clean'));
   const cleanCover = firstCovering([], clean, covers);
   if (cleanCover) {
     return { status: 'auto', inputs: cleanCover, assetInputs: [], cause: null, candidates };
   }
 
-  if (candidates.some((c) => c.bucket === 'unscanned' || c.bucket === 'scanning')) {
+  if (unique.some((c) => c.bucket === 'unscanned' || c.bucket === 'scanning')) {
     return none('scanning');
   }
 
-  const named = largestFirst(candidates.filter(isNamedAssetCoin));
+  const named = largestFirst(unique.filter(isNamedAssetCoin));
   const namedCover = firstCovering(clean, named, covers);
   if (namedCover) {
     return {
@@ -114,16 +133,17 @@ export function recommendMultiInputFunding<T extends AnnotatedFundingUtxo>(
     };
   }
 
-  const unnamed = largestFirst(candidates.filter((c) => c.bucket === 'assets' && !isNamedAssetCoin(c)));
-  const failed = largestFirst(candidates.filter((c) => c.bucket === 'failed'));
-  const anyCover = firstCovering([...clean, ...named], [...unnamed, ...failed], covers);
+  const nonClean = largestFirst(unique.filter((c) => c.bucket === 'assets' || c.bucket === 'failed'));
+  const anyCover = firstCovering(clean, nonClean, covers);
   if (anyCover) {
     const assetInputs = anyCover.filter((c) => c.bucket !== 'clean');
     return {
       status: 'expert-required',
       inputs: anyCover,
       assetInputs,
-      cause: assetInputs.some((c) => c.bucket === 'failed') ? 'unknown-content' : 'unnamed-assets',
+      // A selection of named coins alone would have been found in step 3, so
+      // this one holds an unnamed, a partly checked or a failed coin.
+      cause: assetInputs.some((c) => c.bucket === 'failed' || c.assets?.incomplete) ? 'unknown-content' : 'unnamed-assets',
       candidates,
     };
   }

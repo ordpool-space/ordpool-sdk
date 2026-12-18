@@ -17,6 +17,7 @@ export function toFundingCoinJson(c: AnnotatedFundingUtxo): FundingBlockedCoin {
           catSat: c.assets.catSat,
           rareSat: c.assets.rareSat ? { ...c.assets.rareSat } : null,
           rareSats: c.assets.rareSats.map((r) => ({ ...r })),
+          incomplete: c.assets.incomplete,
           runeBalances: c.assets.runeBalances
             ? Object.fromEntries(Object.entries(c.assets.runeBalances).map(([n, b]) => [n, { ...b }]))
             : null,

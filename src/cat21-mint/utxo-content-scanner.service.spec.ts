@@ -195,7 +195,7 @@ describe('UtxoContentScanner.classify (ContentScanPort adapter)', () => {
           catIds: [CAT_DE],
           cats: [{ catId: CAT_DE, number: 1234 }],
           catSat: 1857900000000000,
-          rareSat: { sat: '1857900000000000', block: 371, rarity: 'uncommon' }, rareSats: [{ sat: '1857900000000000', offset: 0, block: 371, kind: 'uncommon' }],
+          rareSat: { sat: '1857900000000000', block: 371, rarity: 'uncommon' }, rareSats: [{ sat: '1857900000000000', offset: 0, block: 371, kind: 'uncommon' }], incomplete: false,
         },
       }),
     );
@@ -212,7 +212,7 @@ describe('UtxoContentScanner.classify (ContentScanPort adapter)', () => {
         cats: [{ catId: CAT_DE, number: 1234 }],
         // The sat the cats sit on, for a cat whose number is unknown.
         catSat: 1857900000000000,
-        rareSat: { sat: '1857900000000000', block: 371, rarity: 'uncommon' }, rareSats: [{ sat: '1857900000000000', offset: 0, block: 371, kind: 'uncommon' }],
+        rareSat: { sat: '1857900000000000', block: 371, rarity: 'uncommon' }, rareSats: [{ sat: '1857900000000000', offset: 0, block: 371, kind: 'uncommon' }], incomplete: false,
       },
     });
   });
@@ -339,7 +339,7 @@ describe('UtxoContentScanner cat numbers', () => {
         return answer(r.status, r.body);
       }
       if (url.startsWith(cat21OrdApiUrl)) return answer(200, cat21OrdOutputWithCatFixture);
-      return answer(200, { value: 546, inscriptions: [], runes: null, sat_ranges: cat21OrdOutputWithCatFixture.sat_ranges });
+      return answer(200, { value: 546, inscriptions: [], runes: {}, sat_ranges: cat21OrdOutputWithCatFixture.sat_ranges });
     });
     globalThis.fetch = fetchMock as unknown as typeof fetch;
     return { scanner: new UtxoContentScanner(cfg), calls };
@@ -360,7 +360,7 @@ describe('UtxoContentScanner cat numbers', () => {
         cats: [{ catId: REGTEST_CAT_ID, number: 2 }],
         // The opening sat of cat21-ord's first range, which is the cat's sat.
         catSat: cat21OrdOutputWithCatFixture.sat_ranges[0][0],
-        rareSat: null, rareSats: [],
+        rareSat: null, rareSats: [], incomplete: false,
         runeBalances: null,
       },
     });

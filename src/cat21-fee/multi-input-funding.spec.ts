@@ -15,7 +15,7 @@ import { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
 import { AnnotatedFundingUtxo } from './funding-safety.js';
 import { recommendMultiInputFunding } from './multi-input-funding.js';
 
-const NAMED: UtxoAssetDetail = { inscriptionIds: ['0'.repeat(64) + 'i0'], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: []};
+const NAMED: UtxoAssetDetail = { inscriptionIds: ['0'.repeat(64) + 'i0'], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false};
 
 let n = 0;
 const coin = (value: number, bucket: UtxoScanBucket, assets?: UtxoAssetDetail): AnnotatedFundingUtxo => ({
@@ -113,7 +113,7 @@ describe('recommendMultiInputFunding', () => {
     expect(values(r.assetInputs)).toEqual([4_000]);
   });
 
-  it('a failed-scan coin in the selection makes the cause unknown-content, added after unnamed and named coins', () => {
+  it('a failed-scan coin in the selection makes the cause unknown-content; the small asset coins stay out', () => {
     const r = recommendMultiInputFunding(
       [coin(9_000, 'failed'), coin(1_000, 'assets', NAMED), coin(1_000, 'assets'), coin(1_000, 'clean')],
       sumCovers(5_000),
@@ -121,8 +121,44 @@ describe('recommendMultiInputFunding', () => {
     );
     expect(r.status).toBe('expert-required');
     expect(r.cause).toBe('unknown-content');
-    expect(r.inputs.map((c) => c.bucket)).toEqual(['clean', 'assets', 'assets', 'failed']);
-    expect(r.assetInputs.map((c) => c.bucket)).toEqual(['assets', 'assets', 'failed']);
+    expect(r.inputs.map((c) => c.bucket)).toEqual(['clean', 'failed']);
+    expect(r.assetInputs.map((c) => c.bucket)).toEqual(['failed']);
+  });
+
+  it('when the non-clean coins needed are named and unnamed, the cause is unnamed-assets', () => {
+    const r = recommendMultiInputFunding(
+      [coin(1_000, 'clean'), coin(3_000, 'assets', NAMED), coin(2_000, 'assets'), coin(500, 'failed')],
+      sumCovers(6_000),
+      'separate-payment-address',
+    );
+    expect(r.inputs.map((c) => c.value)).toEqual([1_000, 3_000, 2_000]);
+    expect(r.cause).toBe('unnamed-assets');
+  });
+
+  it('takes the fewest non-clean coins: clean plus the one big unnamed coin, not every named coin first', () => {
+    // The reviewer's case: clean 1000, inscriptions A and B at 5000 each, an
+    // unnamed-asset coin U at 100000, target 50000. clean + U covers.
+    const clean = coin(1_000, 'clean');
+    const a = coin(5_000, 'assets', NAMED);
+    const b = coin(5_000, 'assets', NAMED);
+    const u = coin(100_000, 'assets');
+    const r = recommendMultiInputFunding([clean, a, b, u], sumCovers(50_000), 'separate-payment-address');
+    expect(r.status).toBe('expert-required');
+    expect(r.inputs).toEqual([clean, u]);
+    expect(r.assetInputs).toEqual([u]);
+    expect(r.cause).toBe('unnamed-assets');
+  });
+
+  it('an outpoint listed twice counts once', () => {
+    const c = coin(3_000, 'clean');
+    const r = recommendMultiInputFunding([c, { ...c }, coin(1_000, 'clean')], sumCovers(5_000));
+    expect(r.status).toBe('insufficient');
+  });
+
+  it('an outpoint listed twice with different scan answers throws', () => {
+    const c = coin(3_000, 'clean');
+    expect(() => recommendMultiInputFunding([c, { ...c, bucket: 'assets', assets: NAMED }], sumCovers(1_000)))
+      .toThrow(`recommendMultiInputFunding: ${c.txid}:0 is listed twice with different scan answers`);
   });
 
   it('insufficient when every coin together does not cover, and for an empty wallet', () => {

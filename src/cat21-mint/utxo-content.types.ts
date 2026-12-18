@@ -117,8 +117,10 @@ export interface UtxoContent {
    * account alone: it is `scan-failed`, unknown content.
    */
   rareSat: { sat: string; block: number; rarity: RareSatKind } | null;
-  /** Every rare sat in the UTXO's `sat_ranges`, palindromes included (`UtxoAssetDetail.rareSats`). */
+  /** Every rare sat (block start) in the UTXO's `sat_ranges` (`UtxoAssetDetail.rareSats`). */
   rareSats: RareSatOnCoin[];
+  /** The scan could not check the whole output (`UtxoAssetDetail.incomplete`). */
+  incomplete: boolean;
 }
 
 
@@ -138,7 +140,7 @@ export interface UtxoContent {
 export const RARE_SAT_MAX_RANGES = 500;
 
 /**
- * Most rare sats (block starts plus palindromes) the scan lists for one UTXO.
+ * Most rare sats (block starts) the scan lists for one UTXO.
  * A work bound, not a rarity statement: above it the UTXO's rare-sat check
  * counts as not done (`rarityChecked: false`), so the coin is never clean.
  */

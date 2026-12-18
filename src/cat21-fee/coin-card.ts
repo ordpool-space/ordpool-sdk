@@ -292,6 +292,9 @@ export function coinAssetLines(
   }));
 }
 
+/** Under the assets a partial scan did name: the rest of the coin is unknown. */
+export const INCOMPLETE_LINE: CoinCardContentLine = { text: 'Other content on this coin could not be checked', title: null, href: null };
+
 function contentLinesOf(candidate: CoinCardCandidate, options: CoinCardOptions): CoinCardContentLine[] {
   switch (candidate.bucket) {
     case 'clean':
@@ -300,6 +303,7 @@ function contentLinesOf(candidate: CoinCardCandidate, options: CoinCardOptions):
       // A coin whose scan cannot name its assets stays pickable: the person
       // may still override deliberately (`describeFundingPick` honours it),
       // and that is the only way out of an `expert-required` stop.
+      if (candidate.assets?.incomplete) return [...coinAssetLines(candidate.assets, options), INCOMPLETE_LINE];
       return candidate.assets && namesAssets(candidate.assets)
         ? coinAssetLines(candidate.assets, options)
         : [{ text: 'It carries assets that could not be named.', title: null, href: null }];

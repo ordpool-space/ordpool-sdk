@@ -80,6 +80,7 @@ export function assetDetailOfClassification(c: OutpointClassification): UtxoAsse
     catSat: c.catSat,
     rareSat: c.rareSat,
     rareSats: c.rareSats,
+    incomplete: !c.indexed || !c.rarityChecked,
     runeBalances: readRuneBalances(c.runes),
   };
 }

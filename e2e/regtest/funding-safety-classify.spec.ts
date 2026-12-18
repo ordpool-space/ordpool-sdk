@@ -130,7 +130,7 @@ describe('funding-safety classification vs real ord (regtest)', () => {
       inscriptionIds: [],
       runes: null,
       catIds: [],
-      rareSat: null, rareSats: [],
+      rareSat: null, rareSats: [], incomplete: false,
     });
   });
 

@@ -23,7 +23,7 @@ import {
   SignPort,
   UtxosPort,
 } from './ports.js';
-import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, selectFunding } from './select-funding.js';
+import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, selectFunding, unpickedFundingStatus } from './select-funding.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 import { broadcastSigned, spendOfSignedTx } from './broadcast-spend.js';
 
@@ -262,7 +262,7 @@ async function planMint(
   if (!pick) {
     return {
       droppedSelection,
-      status: recommendation.status === 'insufficient' ? 'insufficient' : 'expert-required',
+      status: unpickedFundingStatus(recommendation.status),
       recommendation,
       requirementSats: target,
       preferredSats: preferredTarget,

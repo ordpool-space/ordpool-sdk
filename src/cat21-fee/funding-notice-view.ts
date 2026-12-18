@@ -7,7 +7,7 @@
 
 import { namesAssets, UtxoAssetDetail } from '../cat21-core/ports.js';
 import { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
-import { CoinCardContentLine, CoinCardOptions, coinAssetLines } from './coin-card.js';
+import { CoinCardContentLine, CoinCardOptions, coinAssetLines, INCOMPLETE_LINE } from './coin-card.js';
 import { WalletAddressTopology } from './funding-safety.js';
 
 /** Every string of the notice box. */
@@ -52,7 +52,13 @@ export function fundingNoticeView(
   if (!pick || pick.bucket === 'clean') return null;
 
   let view: FundingNoticeView;
-  if (pick.bucket === 'assets' && pick.assets && namesAssets(pick.assets)) {
+  if (pick.bucket === 'assets' && pick.assets?.incomplete) {
+    view = {
+      heading: 'This payment uses a coin whose contents could not be checked',
+      assetLines: [...coinAssetLines(pick.assets, options), INCOMPLETE_LINE],
+      sentence: UNKNOWN_SENTENCE,
+    };
+  } else if (pick.bucket === 'assets' && pick.assets && namesAssets(pick.assets)) {
     view = {
       heading: 'This payment uses a coin that carries assets',
       assetLines: coinAssetLines(pick.assets, options),
