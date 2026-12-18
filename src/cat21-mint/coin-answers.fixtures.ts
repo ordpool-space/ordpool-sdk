@@ -1,0 +1,412 @@
+/**
+ * Captured `/output` and `/inscription` answers of stock ord and cat21-ord
+ * for whole coins, so a spec that stubs the network serves every request the
+ * SDK's coin read makes (`inspectCatUtxoViaOrd` reads `/output` on both, then
+ * `/inscription/<id>` for each ord inscription on stock ord and each cat on
+ * cat21-ord, for the satpoint, sat and number). One table per coin, URL to
+ * answer, from `routesForCoinAnswers`, so every consumer stubs the same routes.
+ *
+ * Source of every capture, verbatim, nothing edited:
+ *   - Stack: the SDK's regtest stack (`e2e/docker-compose.regtest.yml`) at the
+ *     `e2e/build-pins.env` shas of ordpool-sdk 6002322: cat21-ord
+ *     `d28bf2b8876d0826996a64bfac6239c45805ead7`, ordpool-electrs
+ *     `a3e638ed9d88525c5dbf8d4404a57e0a8932eac5`. Stock ord: that image with
+ *     `--regtest --index-sats --index-runes --index-addresses`; cat21-ord: with
+ *     `--regtest --index-cat21 --index-sats --index-addresses`.
+ *   - Command: `GET` with `Accept: application/json` from a one-off capture
+ *     spec in the E2E (regtest) workflow, run 50396667599, 2026-12-18 between
+ *     21:58:40 and 21:59:16 UTC, coins seeded by `seedInscribedCoin` and
+ *     `seedCatCoin` (`extras.inscriptionAt: 1000`, `extras.inscriptionOnCatSat`).
+ *   - `/status` at capture: stock ord `"inscriptions"` 1, 2, 3 at heights 103,
+ *     108, 112, one per coin in that order.
+ */
+
+/** The answers for one coin: both `/output`s and every asset's `/inscription`. */
+export interface CapturedCoinAnswers {
+  /** `<txid>:<vout>`. */
+  outpoint: string;
+  /** Stock ord `/output/<outpoint>`. */
+  ord: Record<string, unknown>;
+  /** cat21-ord `/output/<outpoint>`. */
+  cat21Ord: Record<string, unknown>;
+  /** Stock ord `/inscription/<id>` for every ord inscription on the coin, by id. */
+  ordInscriptions: Record<string, Record<string, unknown>>;
+  /** cat21-ord `/inscription/<key>` for every cat on the coin, by cat21-ord key. */
+  cat21OrdInscriptions: Record<string, Record<string, unknown>>;
+}
+
+/** `inscribed-at-0`, captured 2026-12-18T21:58:40.766Z. */
+const INSCRIBED_AT_0: CapturedCoinAnswers = {
+  outpoint: '192146ab3e589c5aeb788836a8566e1527b02a8adc726c8226368d71fc0c6da7:0',
+  ord: {
+  "address": "bcrt1pm72ne5pk02amws7xlyfcfga8hhv3wepv7sagncf5dy3khj0fwpdsgp0eqc",
+  "confirmations": 1,
+  "indexed": true,
+  "inscriptions": [
+    "192146ab3e589c5aeb788836a8566e1527b02a8adc726c8226368d71fc0c6da7i0"
+  ],
+  "outpoint": "192146ab3e589c5aeb788836a8566e1527b02a8adc726c8226368d71fc0c6da7:0",
+  "runes": {},
+  "sat_ranges": [
+    [
+      5000000000,
+      5000010000
+    ]
+  ],
+  "script_pubkey": "5120df953cd0367abbb743c6f91384a3a7bdd917642cf43a89e13469236bc9e9705b",
+  "spent": false,
+  "transaction": "192146ab3e589c5aeb788836a8566e1527b02a8adc726c8226368d71fc0c6da7",
+  "value": 10000
+},
+  cat21Ord: {
+  "address": "bcrt1pm72ne5pk02amws7xlyfcfga8hhv3wepv7sagncf5dy3khj0fwpdsgp0eqc",
+  "confirmations": 1,
+  "indexed": true,
+  "cats": [],
+  "outpoint": "192146ab3e589c5aeb788836a8566e1527b02a8adc726c8226368d71fc0c6da7:0",
+  "runes": null,
+  "sat_ranges": [
+    [
+      5000000000,
+      5000010000
+    ]
+  ],
+  "script_pubkey": "5120df953cd0367abbb743c6f91384a3a7bdd917642cf43a89e13469236bc9e9705b",
+  "spent": false,
+  "transaction": "192146ab3e589c5aeb788836a8566e1527b02a8adc726c8226368d71fc0c6da7",
+  "value": 10000
+},
+  ordInscriptions: {
+  "192146ab3e589c5aeb788836a8566e1527b02a8adc726c8226368d71fc0c6da7i0": {
+    "address": "bcrt1pm72ne5pk02amws7xlyfcfga8hhv3wepv7sagncf5dy3khj0fwpdsgp0eqc",
+    "charms": [
+      "coin",
+      "uncommon"
+    ],
+    "child_count": 0,
+    "children": [],
+    "content_length": 61,
+    "content_type": "text/plain;charset=utf-8",
+    "effective_content_type": "text/plain;charset=utf-8",
+    "fee": 306,
+    "height": 103,
+    "id": "192146ab3e589c5aeb788836a8566e1527b02a8adc726c8226368d71fc0c6da7i0",
+    "metaprotocol": null,
+    "next": null,
+    "number": 0,
+    "parents": [],
+    "previous": null,
+    "properties": {
+      "gallery": [],
+      "attributes": {
+        "title": null,
+        "traits": {}
+      }
+    },
+    "rune": null,
+    "sat": 5000000000,
+    "satpoint": "192146ab3e589c5aeb788836a8566e1527b02a8adc726c8226368d71fc0c6da7:0:0",
+    "timestamp": 1797631124,
+    "value": 10000,
+    "weight": 610,
+    "size": 328,
+    "minted_by": "bcrt1pm72ne5pk02amws7xlyfcfga8hhv3wepv7sagncf5dy3khj0fwpdsgp0eqc",
+    "block_hash": "170821b58fbb9808846dc3cf6336e8396b5a5a232f9b7a2aa135737a26d07e5f"
+  }
+},
+  cat21OrdInscriptions: {},
+};
+/** `cat-with-inscription-at-1000`, captured 2026-12-18T21:59:00.937Z. */
+const CAT_WITH_INSCRIPTION_AT_1000: CapturedCoinAnswers = {
+  outpoint: '53da2bf16a982ea6f0d31bfa383fdfe0e4cb0f8cd04625fda839a036af7f90dd:0',
+  ord: {
+  "address": "bcrt1peakgev2fl3w09qe65q39akdqmcfmn47ypgl6mgr9fq3ylwn907vq888erm",
+  "confirmations": 1,
+  "indexed": true,
+  "inscriptions": [
+    "7539e40d654f557031c3b70e0680b764c8a72c8d8c8c3b0d3f83fa855b9b1756i0"
+  ],
+  "outpoint": "53da2bf16a982ea6f0d31bfa383fdfe0e4cb0f8cd04625fda839a036af7f90dd:0",
+  "runes": {},
+  "sat_ranges": [
+    [
+      14999996180,
+      14999997180
+    ],
+    [
+      20000000000,
+      20000000546
+    ],
+    [
+      19998997180,
+      19998998634
+    ]
+  ],
+  "script_pubkey": "5120cf6c8cb149fc5cf2833aa0225ed9a0de13b9d7c40a3fada06548224fba657f98",
+  "spent": false,
+  "transaction": "53da2bf16a982ea6f0d31bfa383fdfe0e4cb0f8cd04625fda839a036af7f90dd",
+  "value": 3000
+},
+  cat21Ord: {
+  "address": "bcrt1peakgev2fl3w09qe65q39akdqmcfmn47ypgl6mgr9fq3ylwn907vq888erm",
+  "confirmations": 1,
+  "indexed": true,
+  "cats": [
+    "53da2bf16a982ea6f0d31bfa383fdfe0e4cb0f8cd04625fda839a036af7f90ddi0"
+  ],
+  "outpoint": "53da2bf16a982ea6f0d31bfa383fdfe0e4cb0f8cd04625fda839a036af7f90dd:0",
+  "runes": null,
+  "sat_ranges": [
+    [
+      14999996180,
+      14999997180
+    ],
+    [
+      20000000000,
+      20000000546
+    ],
+    [
+      19998997180,
+      19998998634
+    ]
+  ],
+  "script_pubkey": "5120cf6c8cb149fc5cf2833aa0225ed9a0de13b9d7c40a3fada06548224fba657f98",
+  "spent": false,
+  "transaction": "53da2bf16a982ea6f0d31bfa383fdfe0e4cb0f8cd04625fda839a036af7f90dd",
+  "value": 3000
+},
+  ordInscriptions: {
+  "7539e40d654f557031c3b70e0680b764c8a72c8d8c8c3b0d3f83fa855b9b1756i0": {
+    "address": "bcrt1peakgev2fl3w09qe65q39akdqmcfmn47ypgl6mgr9fq3ylwn907vq888erm",
+    "charms": [
+      "coin",
+      "uncommon"
+    ],
+    "child_count": 0,
+    "children": [],
+    "content_length": 61,
+    "content_type": "text/plain;charset=utf-8",
+    "effective_content_type": "text/plain;charset=utf-8",
+    "fee": 282,
+    "height": 106,
+    "id": "7539e40d654f557031c3b70e0680b764c8a72c8d8c8c3b0d3f83fa855b9b1756i0",
+    "metaprotocol": null,
+    "next": null,
+    "number": 1,
+    "parents": [],
+    "previous": "192146ab3e589c5aeb788836a8566e1527b02a8adc726c8226368d71fc0c6da7i0",
+    "properties": {
+      "gallery": [],
+      "attributes": {
+        "title": null,
+        "traits": {}
+      }
+    },
+    "rune": null,
+    "sat": 20000000000,
+    "satpoint": "53da2bf16a982ea6f0d31bfa383fdfe0e4cb0f8cd04625fda839a036af7f90dd:0:1000",
+    "timestamp": 1797631130,
+    "value": 3000,
+    "weight": 562,
+    "size": 316,
+    "minted_by": "bcrt1qr6edezqtphz0xtae53xe3m5ue2gw73m2lzu780",
+    "block_hash": "53299dd3707eec404e04be62f4ca4cfcaf8567076bedf942b3f61a90cc8701d6"
+  }
+},
+  cat21OrdInscriptions: {
+  "53da2bf16a982ea6f0d31bfa383fdfe0e4cb0f8cd04625fda839a036af7f90ddi0": {
+    "address": "bcrt1peakgev2fl3w09qe65q39akdqmcfmn47ypgl6mgr9fq3ylwn907vq888erm",
+    "charms": [],
+    "child_count": 0,
+    "children": [],
+    "content_length": null,
+    "content_type": null,
+    "effective_content_type": null,
+    "fee": 3000,
+    "height": 108,
+    "id": "53da2bf16a982ea6f0d31bfa383fdfe0e4cb0f8cd04625fda839a036af7f90ddi0",
+    "metaprotocol": null,
+    "next": null,
+    "number": 0,
+    "parents": [],
+    "previous": null,
+    "properties": {
+      "gallery": [],
+      "attributes": {
+        "title": null,
+        "traits": {}
+      }
+    },
+    "rune": null,
+    "sat": 14999996180,
+    "satpoint": "53da2bf16a982ea6f0d31bfa383fdfe0e4cb0f8cd04625fda839a036af7f90dd:0:0",
+    "timestamp": 1797631136,
+    "value": 3000,
+    "weight": 1153,
+    "size": 532,
+    "minted_by": "bcrt1peakgev2fl3w09qe65q39akdqmcfmn47ypgl6mgr9fq3ylwn907vq888erm",
+    "block_hash": "40708e7a0e500c551504598699d3c99fb1bd614f74e6b96ea5677ff40d89f537"
+  }
+},
+};
+/** `cat-with-inscription-on-cat-sat`, captured 2026-12-18T21:59:15.779Z. */
+const CAT_WITH_INSCRIPTION_ON_CAT_SAT: CapturedCoinAnswers = {
+  outpoint: '3d45ff6ac07d2b0baaeea38dc9698be842a836eab9e984760d116ef1820195fb:0',
+  ord: {
+  "address": "bcrt1pe0c80cfxj2lglvlnjtkjnyq9t0s08rt95zaafn7cvky3mdee4rmqvr7hup",
+  "confirmations": 1,
+  "indexed": true,
+  "inscriptions": [
+    "230ffa17317a6cc8fe21f565f36b6c0fd528164e8f5bee2d112c2b3f5a4cb6dai0"
+  ],
+  "outpoint": "3d45ff6ac07d2b0baaeea38dc9698be842a836eab9e984760d116ef1820195fb:0",
+  "runes": {},
+  "sat_ranges": [
+    [
+      25000000000,
+      25000000600
+    ]
+  ],
+  "script_pubkey": "5120cbf077e12692be8fb3f392ed2990055be0f38d65a0bbd4cfd865891db739a8f6",
+  "spent": false,
+  "transaction": "3d45ff6ac07d2b0baaeea38dc9698be842a836eab9e984760d116ef1820195fb",
+  "value": 600
+},
+  cat21Ord: {
+  "address": "bcrt1pe0c80cfxj2lglvlnjtkjnyq9t0s08rt95zaafn7cvky3mdee4rmqvr7hup",
+  "confirmations": 1,
+  "indexed": true,
+  "cats": [
+    "3d45ff6ac07d2b0baaeea38dc9698be842a836eab9e984760d116ef1820195fbi0"
+  ],
+  "outpoint": "3d45ff6ac07d2b0baaeea38dc9698be842a836eab9e984760d116ef1820195fb:0",
+  "runes": null,
+  "sat_ranges": [
+    [
+      25000000000,
+      25000000600
+    ]
+  ],
+  "script_pubkey": "5120cbf077e12692be8fb3f392ed2990055be0f38d65a0bbd4cfd865891db739a8f6",
+  "spent": false,
+  "transaction": "3d45ff6ac07d2b0baaeea38dc9698be842a836eab9e984760d116ef1820195fb",
+  "value": 600
+},
+  ordInscriptions: {
+  "230ffa17317a6cc8fe21f565f36b6c0fd528164e8f5bee2d112c2b3f5a4cb6dai0": {
+    "address": "bcrt1pe0c80cfxj2lglvlnjtkjnyq9t0s08rt95zaafn7cvky3mdee4rmqvr7hup",
+    "charms": [
+      "coin",
+      "uncommon"
+    ],
+    "child_count": 0,
+    "children": [],
+    "content_length": 61,
+    "content_type": "text/plain;charset=utf-8",
+    "effective_content_type": "text/plain;charset=utf-8",
+    "fee": 282,
+    "height": 110,
+    "id": "230ffa17317a6cc8fe21f565f36b6c0fd528164e8f5bee2d112c2b3f5a4cb6dai0",
+    "metaprotocol": null,
+    "next": null,
+    "number": 2,
+    "parents": [],
+    "previous": "7539e40d654f557031c3b70e0680b764c8a72c8d8c8c3b0d3f83fa855b9b1756i0",
+    "properties": {
+      "gallery": [],
+      "attributes": {
+        "title": null,
+        "traits": {}
+      }
+    },
+    "rune": null,
+    "sat": 25000000000,
+    "satpoint": "3d45ff6ac07d2b0baaeea38dc9698be842a836eab9e984760d116ef1820195fb:0:0",
+    "timestamp": 1797631146,
+    "value": 600,
+    "weight": 562,
+    "size": 316,
+    "minted_by": "bcrt1qe29uxqk8j6tma0zhy2fcm4572ccryd69jfwyrl",
+    "block_hash": "1bcb5a41bb2bd16cb5b2db07730c875205c9c39ae48a06e9bc892d41af6739ac"
+  }
+},
+  cat21OrdInscriptions: {
+  "3d45ff6ac07d2b0baaeea38dc9698be842a836eab9e984760d116ef1820195fbi0": {
+    "address": "bcrt1pe0c80cfxj2lglvlnjtkjnyq9t0s08rt95zaafn7cvky3mdee4rmqvr7hup",
+    "charms": [
+      "coin",
+      "uncommon"
+    ],
+    "child_count": 0,
+    "children": [],
+    "content_length": null,
+    "content_type": null,
+    "effective_content_type": null,
+    "fee": 3000,
+    "height": 112,
+    "id": "3d45ff6ac07d2b0baaeea38dc9698be842a836eab9e984760d116ef1820195fbi0",
+    "metaprotocol": null,
+    "next": null,
+    "number": 1,
+    "parents": [],
+    "previous": "53da2bf16a982ea6f0d31bfa383fdfe0e4cb0f8cd04625fda839a036af7f90ddi0",
+    "properties": {
+      "gallery": [],
+      "attributes": {
+        "title": null,
+        "traits": {}
+      }
+    },
+    "rune": null,
+    "sat": 25000000000,
+    "satpoint": "3d45ff6ac07d2b0baaeea38dc9698be842a836eab9e984760d116ef1820195fb:0:0",
+    "timestamp": 1797631151,
+    "value": 600,
+    "weight": 880,
+    "size": 382,
+    "minted_by": "bcrt1pe0c80cfxj2lglvlnjtkjnyq9t0s08rt95zaafn7cvky3mdee4rmqvr7hup",
+    "block_hash": "39c94a64843578bbbf7878009679d0f3442c52ee2a96c6c2dff49a515fe315ad"
+  }
+},
+};
+
+/** Copy of a captured answer, so a caller mutating it cannot change the next one. */
+function copyOf(answers: CapturedCoinAnswers): CapturedCoinAnswers {
+  return JSON.parse(JSON.stringify(answers)) as CapturedCoinAnswers;
+}
+
+/** A coin with one ord inscription on its first sat (10 000 sats). Captured. */
+export function inscribedAt0CoinAnswers(): CapturedCoinAnswers {
+  return copyOf(INSCRIBED_AT_0);
+}
+
+/** A cat coin (3 000 sats): the cat on the first sat, an ord inscription at offset 1000. Captured. */
+export function catWithInscriptionAt1000CoinAnswers(): CapturedCoinAnswers {
+  return copyOf(CAT_WITH_INSCRIPTION_AT_1000);
+}
+
+/** A cat coin (600 sats) whose first sat carries the cat and an ord inscription. Captured. */
+export function catWithInscriptionOnCatSatCoinAnswers(): CapturedCoinAnswers {
+  return copyOf(CAT_WITH_INSCRIPTION_ON_CAT_SAT);
+}
+
+/**
+ * The URL to answer table for one coin, for a spec's fetch stub: both
+ * `/output`s and every `/inscription`, under the base URLs the SDK is
+ * configured with (`ordApiUrl` stock ord, `cat21OrdApiUrl` cat21-ord).
+ * A URL not in the table is not one the SDK's read of this coin makes.
+ */
+export function routesForCoinAnswers(
+  answers: CapturedCoinAnswers,
+  urls: { ordApiUrl: string; cat21OrdApiUrl: string },
+): Record<string, unknown> {
+  const ord = urls.ordApiUrl.replace(/\/+$/, '');
+  const cat21Ord = urls.cat21OrdApiUrl.replace(/\/+$/, '');
+  const routes: Record<string, unknown> = {
+    [`${ord}/output/${answers.outpoint}`]: answers.ord,
+    [`${cat21Ord}/output/${answers.outpoint}`]: answers.cat21Ord,
+  };
+  for (const [id, body] of Object.entries(answers.ordInscriptions)) routes[`${ord}/inscription/${id}`] = body;
+  for (const [key, body] of Object.entries(answers.cat21OrdInscriptions)) routes[`${cat21Ord}/inscription/${key}`] = body;
+  return routes;
+}
