@@ -17,7 +17,7 @@ import { changeDustFloor } from '../cat21-script/address-format.js';
 import { ContentScanPort, CoreFundingUtxo, UtxosPort } from './ports.js';
 import type { InscribeBroadcastTransport } from '../inscribe/inscribe-package-broadcast.js';
 import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, selectFunding, unpickedFundingStatus, withoutActionInputs } from './select-funding.js';
-import { assertInscribeConsented, inscribeConsentContext, inscribeFlowOf, readActionInputs, readFundingReinscription, type InscribeLeaving } from '../inscribe/inscribe-asset-consent.js';
+import { assertInscribeConsented, inscribeConsentContext, inscribeFlowOf, inscribeLandingInfo, readActionInputs, readFundingLanding, type InscribeLeaving } from '../inscribe/inscribe-asset-consent.js';
 import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
 import type { CatUtxoContentPort } from './cat-utxo-content.js';
 
@@ -38,6 +38,12 @@ export interface InscribeCoreParams
    * a coin is refused, as without confirmations.
    */
   assetConsents?: ReadonlyArray<AssetConsent>;
+  /**
+   * The wallet's other addresses (its ordinals address): what goes there is
+   * stated as staying yours. Omitted means none, and that destination is
+   * named as the recipient.
+   */
+  ownAddresses?: ReadonlyArray<string>;
   /**
    * Expert-mode explicit funding pick; omitted ⇒ the safe auto coin.
    * Carries what was shown on the coin when it was chosen (`bucket`,
@@ -79,6 +85,12 @@ export interface InscribeSimulation {
    * nothing leaves.
    */
   assetConsentRequests: AssetConsentRequest[];
+  /**
+   * What the new inscription lands on where that stays the wallet's own (a
+   * reinscription, the sat of a cat), one line each, shown as information.
+   * Never a gate. Empty when the landing sat carries nothing.
+   */
+  landingInfo: string[];
   status: InscribeStatus;
   /**
    * Set when an explicit pick was replaced: the coin the user chose is gone,
@@ -133,6 +145,8 @@ interface InscribePlan {
   leavings: InscribeLeaving[];
   /** The confirmed requests for the pick's build; empty when nothing leaves. */
   assetConsentRequests: AssetConsentRequest[];
+  /** The information lines for the pick's build (`inscribeLandingInfo`). */
+  landingInfo: string[];
   status: InscribeStatus;
   droppedSelection: DroppedSelection | null;
   recommendation: FundingRecommendation<CoreFundingUtxo & AnnotatedFundingUtxo>;
@@ -297,7 +311,7 @@ type InscribePlanPorts = { utxos: UtxosPort; scan: ContentScanPort; catUtxoConte
 async function planInscribe(params: InscribeCoreParams, ports: InscribePlanPorts): Promise<InscribePlan> {
   const funded = await planInscribeFunding(params, ports);
   const fundingLeaving = funded.pick && !params.satSource
-    ? await readFundingReinscription(funded.pick, params.satOffset ?? 0, 'inscribe', ports.catUtxoContent)
+    ? await readFundingLanding(funded.pick, params.satOffset ?? 0, 'inscribe', ports.catUtxoContent)
     : null;
   return fundingLeaving ? { ...funded, leavings: [...funded.leavings, fundingLeaving] } : funded;
 }
@@ -310,21 +324,19 @@ async function planInscribe(params: InscribeCoreParams, ports: InscribePlanPorts
 function consentedInscribe(params: InscribeCoreParams, plan: InscribePlan): InscribePlan {
   if (plan.leavings.length === 0) return plan;
   if (!plan.pick) throw plan.leavings[0].refusal;
-  const { selectedFundingUtxo: _ignored, assetConsents, ...inscribeArgs } = params;
+  const { selectedFundingUtxo: _ignored, assetConsents, ownAddresses, ...inscribeArgs } = params;
   const built = createInscribeTransactionsOf({ ...inscribeArgs, paymentOutput: fundingOutputOf(plan.pick) });
-  const assetConsentRequests = assertInscribeConsented(
-    plan.leavings,
-    inscribeFlowOf(built, params.network),
-    inscribeConsentContext({
-      action: 'inscribe',
-      network: params.network,
-      paymentAddress: params.paymentAddress,
-      spentCoinScripts: params.satSource ? [params.satSource.scriptPubKey] : [],
-      tipAddress: params.tip && params.tip.value > 0 ? params.tip.address : null,
-    }),
-    assetConsents,
-  );
-  return { ...plan, assetConsentRequests };
+  const flow = inscribeFlowOf(built, params.network);
+  const ctx = inscribeConsentContext({
+    action: 'inscribe',
+    network: params.network,
+    paymentAddress: params.paymentAddress,
+    ownAddresses: ownAddresses ?? [],
+    spentCoinScripts: params.satSource ? [params.satSource.scriptPubKey] : [],
+    tipAddress: params.tip && params.tip.value > 0 ? params.tip.address : null,
+  });
+  const assetConsentRequests = assertInscribeConsented(plan.leavings, flow, ctx, assetConsents);
+  return { ...plan, assetConsentRequests, landingInfo: inscribeLandingInfo(plan.leavings, flow, ctx) };
 }
 
 function fundingOutputOf(pick: CoreFundingUtxo): InscribeAndBroadcastArgs['paymentOutput'] {
@@ -339,7 +351,7 @@ async function planInscribeFunding(params: InscribeCoreParams, ports: InscribePl
     ...(params.satSource ? [{ role: 'sat-source' as const, txid: params.satSource.txid, vout: params.satSource.vout, offset: params.satSource.offset }] : []),
     ...(params.paddingUtxo ? [{ role: 'padding' as const, txid: params.paddingUtxo.txid, vout: params.paddingUtxo.vout, offset: -1 }] : []),
   ]);
-  const base = { leavings, assetConsentRequests: [] };
+  const base = { leavings, assetConsentRequests: [], landingInfo: [] };
   const empty = recommendFunding<CoreFundingUtxo & AnnotatedFundingUtxo>([], 0);
   const { target, error: targetError } = inscribeFundingTarget(params);
   if (target == null) {
@@ -403,6 +415,7 @@ export async function simulateInscribe(
   const plan = consentedInscribe(params, await planInscribe(params, ports));
   return {
     assetConsentRequests: plan.assetConsentRequests,
+    landingInfo: plan.landingInfo,
     status: plan.status,
     droppedSelection: plan.droppedSelection,
     recommendation: plan.recommendation,
@@ -456,13 +469,13 @@ export async function executeInscribe(
   assertAssetSpendPermitted(options, plan.pick, plan.recommendation);
   // Which coin may be spent is settled above; what leaves with it is checked
   // against the confirmations by the engine, before anything is signed.
-  const { selectedFundingUtxo: _ignored, assetConsents, ...inscribeArgs } = params;
+  const { selectedFundingUtxo: _ignored, assetConsents, ownAddresses, ...inscribeArgs } = params;
   const prompt = ports.promptForSignedPsbt;
   return firstValueFrom(
     inscribeAndBroadcast({
       ...inscribeArgs,
       paymentOutput: fundingOutputOf(plan.pick),
-      actionInputs: { leavings: plan.leavings, assetConsents },
+      actionInputs: { leavings: plan.leavings, assetConsents, ownAddresses },
       transport: ports.transport,
       promptForSignedPsbt: prompt ? (unsigned) => from(prompt(unsigned)) : undefined,
     }),

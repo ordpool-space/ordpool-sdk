@@ -31,6 +31,9 @@ import {
   ORD_STOCK_URL,
   ORD_URL,
   getCat21OrdOutputCats,
+  getOrdInscription,
+  getStockOrdInscription,
+  getTx,
   getStockOrdOutputInscriptions,
   getUtxos,
   mineBlocks,
@@ -105,7 +108,7 @@ describe('the funding coin\'s first sat already carries something', () => {
     const err = await refusalOf(simulateInscribe(params(), ports));
     const [request] = consentRequestsOf(err);
     expect({ code: err.code, statements: request.statements }).toEqual({
-      code: 'funding-reinscription-unconfirmed',
+      code: 'funding-sat-unconfirmed',
       statements: [`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${seeded.inscriptionId}, and both go to the recipient.`],
     });
 
@@ -125,10 +128,10 @@ describe('the funding coin\'s first sat already carries something', () => {
     expect([...held].sort()).toEqual([seeded.inscriptionId, `${result.revealTxId}i0`].sort());
   }, 600_000);
 
-  it('mint: refused until "… already carries Cat #n" is confirmed, then output 0 holds both cats', async () => {
+  it('mint: an inscription on the first sat, minted to someone else, is refused until confirmed; then output 0 holds the inscription and the new cat', async () => {
     const p = payer();
-    // The cat is minted onto the seeded coin's first sat, and it is the only coin.
-    const seeded = await seedListedCat({ ordinalsAddress: p.address, valueSats: 50_000 });
+    // The inscription sits on the seeded coin's first sat, and it is the only coin.
+    const seeded = await seedInscribedCoin({ address: p.address, valueSats: 50_000 });
     await settle();
 
     const params = (over: Partial<MintCoreParams> = {}): MintCoreParams => ({
@@ -156,14 +159,72 @@ describe('the funding coin\'s first sat already carries something', () => {
     const err = await refusalOf(simulateMint(params(), ports));
     const [request] = consentRequestsOf(err);
     expect({ code: err.code, statements: request.statements }).toEqual({
-      code: 'funding-reinscription-unconfirmed',
-      statements: [`I know that the new cat goes onto a sat that already carries Cat #${seeded.catNumber}, and both go to the recipient.`],
+      code: 'funding-sat-unconfirmed',
+      statements: [`I know that Inscription ${seeded.inscriptionId} goes to the recipient, together with the new cat on its sat.`],
     });
 
     const out = await executeMint(params({ assetConsents: [{ token: request.token }] }), { ...ports, sign, broadcast }, { assetSpend: 'after-notice' });
     await settle();
 
-    const cats = await getCat21OrdOutputCats(`${out.txid}:0`);
-    expect([...cats].sort()).toEqual([seeded.inscriptionId, cat21OrdKeyOfCat(parseCatId(out.txid))].sort());
+    expect(await getStockOrdOutputInscriptions(`${out.txid}:0`)).toEqual([seeded.inscriptionId]);
+    expect(await getCat21OrdOutputCats(`${out.txid}:0`)).toEqual([cat21OrdKeyOfCat(parseCatId(out.txid))]);
+  }, 600_000);
+
+  it('inscribe onto the sat of a cat, to the ordinals address of the wallet: no confirmation, told as information; afterwards the cat and the inscription share the first sat of output 0', async () => {
+    const p = payer();
+    const ordinals = btc.p2tr(p.pub.subarray(1, 33), undefined, scure, true).address;
+    if (ordinals === undefined) throw new Error('no ordinals address');
+    // The cat sits on the seeded coin's first sat, and it is the only coin.
+    const seeded = await seedListedCat({ ordinalsAddress: p.address, valueSats: 30_000 });
+    await settle();
+    const POSTAGE = 2_000;
+
+    const params: InscribeCoreParams = {
+      walletType: KnownOrdinalWalletType.xpub,
+      paymentPublicKey: p.pub,
+      paymentAddress: p.address,
+      ownAddresses: [ordinals],
+      recipientAddress: ordinals,
+      body: new TextEncoder().encode('an inscription on the sat of a cat'),
+      contentType: 'text/plain;charset=utf-8',
+      postageSats: POSTAGE,
+      feeRatePerVbyte: 2,
+      network: net,
+      fundingTopology: 'separate-payment-address',
+    };
+    const ports = { utxos: p.utxos, scan: scanner, catUtxoContent: scanner };
+
+    const sim = await simulateInscribe(params, ports);
+    expect({ requests: sim.assetConsentRequests, info: sim.landingInfo }).toEqual({
+      requests: [],
+      info: [`The new inscription is inscribed on the sat of Cat #${seeded.catNumber}. Cat #${seeded.catNumber} is not lost: it stays yours and now also carries the new inscription.`],
+    });
+
+    const result = await executeInscribe(params, {
+      ...ports,
+      transport: esploraInscribeTransport([ELECTRS_URL]),
+      promptForSignedPsbt: async (unsigned) => {
+        const psbt = btc.Transaction.fromPSBT(base64.decode(unsigned.base64));
+        psbt.signIdx(p.priv, 0);
+        psbt.finalize();
+        return base64.encode(psbt.toPSBT(0));
+      },
+    }, { assetSpend: 'after-notice' });
+    await settle();
+
+    // Output 0 of the reveal is the chosen postage at the ordinals address,
+    // and both the cat and the new inscription sit on its first sat.
+    const reveal = await getTx(result.revealTxId);
+    expect({ value: reveal.vout[0].value, address: reveal.vout[0].scriptpubkey_address }).toEqual({ value: POSTAGE, address: ordinals });
+    const newInscription = await getStockOrdInscription(`${result.revealTxId}i0`) as Awaited<ReturnType<typeof getStockOrdInscription>> & { satpoint: string };
+    const cat = await getOrdInscription(seeded.inscriptionId);
+    expect({ inscription: newInscription.satpoint, cat: cat.satpoint }).toEqual({ inscription: `${result.revealTxId}:0:0`, cat: `${result.revealTxId}:0:0` });
+
+    // The rest of the coin comes back as change to the payment address, and
+    // the miners get exactly the fees the SDK priced, nothing of the coin.
+    const commit = await getTx(result.commitTxId);
+    const change = commit.vout.filter((o) => o.scriptpubkey_address === p.address);
+    expect({ changeOutputs: change.length, changePositive: (change[0]?.value ?? 0) > 0, commitFee: commit.fee, revealFee: reveal.fee })
+      .toEqual({ changeOutputs: 1, changePositive: true, commitFee: result.fees.commitFeeSats, revealFee: result.fees.revealFeeSats });
   }, 600_000);
 });

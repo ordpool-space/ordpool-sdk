@@ -28,7 +28,7 @@ import * as btc from '@scure/btc-signer';
 
 import {
   assetConsentRequest, consentGiven, needsConsent, runeDestinationVout, satEndsOfInput, traceSat,
-  type AssetConsent, type AssetConsentItem, type AssetConsentRequest, type AssetDestination, type FlowStep, type FlowTx, type SatEnd,
+  type AssetConsent, type AssetConsentItem, type AssetConsentRequest, type AssetConsentRequestInput, type AssetDestination, type FlowStep, type FlowTx, type SatEnd,
 } from '../cat21-core/asset-consent.js';
 import { flowTxOfPsbt, scriptHexOf } from '../cat21-core/asset-consent-psbt.js';
 import { catUtxoAssetLabel, runeLine, satpointOffset, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
@@ -50,8 +50,11 @@ export interface InscribeLeaving {
   outpoint: string;
   /** The refusal a matching confirmation lifts, with the words it carries. */
   refusal: InscribeInputError;
-  /** Named inscriptions and cats with their offset in the coin; `onChosenSat` for an inscription on the chosen sat. */
-  placed: Array<{ text: string; offset: bigint; onChosenSat: boolean }>;
+  /**
+   * Named inscriptions and cats with their offset in the coin; `onChosenSat`
+   * for one on the sat the new inscription or cat lands on (the landing sat).
+   */
+  placed: Array<{ kind: 'inscription' | 'cat'; text: string; offset: bigint; onChosenSat: boolean }>;
   /** Rare sats other than the chosen one, with their offset. */
   rareSats: Array<{ text: string; offset: bigint }>;
   /** One line per rune on the coin; empty when none. */
@@ -93,7 +96,7 @@ export async function readInscribeLeaving(
   const placed = content.assets.map((a) => {
     const offset = BigInt(satpointOffset(a.satpoint));
     const label = catUtxoAssetLabel(a);
-    return { text: label.charAt(0).toUpperCase() + label.slice(1), offset, onChosenSat: a.kind === 'inscription' && expected.role !== 'padding' && offset === chosen };
+    return { kind: a.kind, text: label.charAt(0).toUpperCase() + label.slice(1), offset, onChosenSat: expected.role !== 'padding' && offset === chosen };
   });
   const rareSats = verdictDetail.rareSats.map((r) => ({
     text: coinAssetLines({ ...verdictDetail, inscriptionIds: [], runeNames: [], catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [r], incomplete: false })[0]?.text ?? `Rare sat ${r.sat}`,
@@ -214,14 +217,17 @@ export function inscribeConsentRequest(leaving: InscribeLeaving, flow: InscribeF
   const endOf = (offset: bigint) => destinationOfEnd(flow, traceSat(flow.chain, at.step, at.inputIndex, offset), ctx);
   const items: AssetConsentItem[] = [];
   const onChosen = leaving.placed.filter((p) => p.onChosenSat);
-  let reinscription: { subject: 'inscription' | 'cat'; text: string; destination: AssetDestination | null } | null = null;
-  if (onChosen.length > 0) {
-    const destination = endOf(onChosen[0].offset);
-    reinscription = {
-      subject: ctx.action === 'mint' ? 'cat' : 'inscription',
-      text: onChosen.map((p) => p.text).join(' and '),
-      destination: destination === 'home' ? null : destination,
-    };
+  let reinscription: AssetConsentRequestInput['reinscription'] = null;
+  const landing = landingDestination(leaving, flow, ctx);
+  // What stays the wallet's own is no request: `inscribeLandingInfo` tells it.
+  if (landing !== null && landing !== 'home') {
+    if (ctx.action === 'inscribe' && onChosen.some((p) => p.kind === 'inscription')) {
+      reinscription = { text: onChosen.map((p) => p.text).join(' and '), count: onChosen.length, destination: landing };
+    } else {
+      // A cat under a new inscription, an inscription under a new cat: it
+      // leaves with the new one on its sat, and is not a reinscription.
+      for (const p of onChosen) items.push({ text: p.text, destination: landing, carrying: ctx.action === 'mint' ? 'cat' : 'inscription' });
+    }
   }
   for (const p of leaving.placed) {
     if (p.onChosenSat) continue;
@@ -256,6 +262,50 @@ export function inscribeConsentRequest(leaving: InscribeLeaving, flow: InscribeF
     reinscription,
   };
   return needsConsent(input) ? assetConsentRequest(input) : null;
+}
+
+/**
+ * Where the landing sat of a leaving goes (the sat the new inscription or
+ * cat lands on, with what already sits there): 'home', a destination, or
+ * null when nothing sits on it. The landing sat always leaves with the new
+ * inscription or cat; a trace into the fee is a defect of the build and
+ * throws.
+ */
+function landingDestination(leaving: InscribeLeaving, flow: InscribeFlow, ctx: InscribeConsentContext): AssetDestination | 'home' | null {
+  const onChosen = leaving.placed.filter((p) => p.onChosenSat);
+  if (onChosen.length === 0) return null;
+  const at = flow.inputAt(leaving.outpoint);
+  if (!at) throw new Error(`Internal error: ${leaving.outpoint} is not an input of the built inscribe`);
+  const destination = destinationOfEnd(flow, traceSat(flow.chain, at.step, at.inputIndex, onChosen[0].offset), ctx);
+  if (destination !== 'home' && destination.kind === 'fee') {
+    throw new Error(`Internal error: the sat the new ${ctx.action === 'mint' ? 'cat' : 'inscription'} lands on in ${leaving.outpoint} ends in the fee`);
+  }
+  return destination;
+}
+
+/**
+ * The information lines for what the new inscription or cat lands on where
+ * that sat stays the wallet's own: a reinscription, an inscription on the
+ * sat of a cat, a cat on the sat of an inscription. Nothing leaves, so
+ * nothing is confirmed; the lines are never a gate. One per leaving that
+ * has something on its landing sat.
+ */
+export function inscribeLandingInfo(leavings: ReadonlyArray<InscribeLeaving>, flow: InscribeFlow, ctx: InscribeConsentContext): string[] {
+  const lines: string[] = [];
+  for (const leaving of leavings) {
+    if (landingDestination(leaving, flow, ctx) !== 'home') continue;
+    const onChosen = leaving.placed.filter((p) => p.onChosenSat);
+    const names = onChosen.map((p) => p.text).join(' and ');
+    const many = onChosen.length > 1;
+    if (ctx.action === 'inscribe' && onChosen.some((p) => p.kind === 'inscription')) {
+      lines.push(`The new inscription is inscribed on a sat that already carries ${names}. ${many ? 'All' : 'Both'} stay yours.`);
+      continue;
+    }
+    const made = ctx.action === 'mint' ? 'The new cat is minted' : 'The new inscription is inscribed';
+    const what = ctx.action === 'mint' ? 'the new cat' : 'the new inscription';
+    lines.push(`${made} on the sat of ${names}. ${names} ${many ? 'are' : 'is'} not lost: ${many ? 'they stay yours and now also carry' : 'it stays yours and now also carries'} ${what}.`);
+  }
+  return lines;
 }
 
 /** Runes on an input of `step` go to its first non-OP_RETURN output, and on through the commit output into the reveal. */
@@ -349,27 +399,40 @@ export function inscribeConsentContext(args: {
   /** What the action puts on a sat: an inscribe a new inscription, a mint a new cat. */
   action: 'inscribe' | 'mint';
   paymentAddress: string;
+  /**
+   * The wallet's other addresses (its ordinals address): what goes there
+   * stays the wallet's own, like what goes to the payment address. Empty
+   * when unknown; a sat sent there is then named as going to the recipient.
+   */
+  ownAddresses: ReadonlyArray<string>;
   spentCoinScripts: ReadonlyArray<Uint8Array>;
   tipAddress: string | null;
 }): InscribeConsentContext {
   return {
     network: args.network,
     action: args.action,
-    ownScripts: new Set([scriptHexOf(args.paymentAddress, args.network), ...args.spentCoinScripts.map((s) => hex.encode(s))]),
+    ownScripts: new Set([
+      scriptHexOf(args.paymentAddress, args.network),
+      ...args.ownAddresses.map((a) => scriptHexOf(a, args.network)),
+      ...args.spentCoinScripts.map((s) => hex.encode(s)),
+    ]),
     otherScripts: new Set(args.tipAddress ? [scriptHexOf(args.tipAddress, args.network)] : []),
   };
 }
 
 /**
  * What the funding coin already carries on the sat a new inscription (or a
- * new cat) goes onto: without a chosen sat that is the funding coin's first
- * sat, with one chosen inside it the sat at that offset. A reinscription
- * that is not stated otherwise, so it needs a confirmation like one on a
- * chosen sat. Null when the coin is clean or nothing sits on that sat; a
- * coin whose content could not be read is unchecked, also confirmed, since
- * nothing says the sat is free.
+ * new cat) lands on: without a chosen sat that is the funding coin's first
+ * sat, with one chosen inside it the sat at that offset. Where that sat
+ * goes decides the answer (`inscribeConsentRequest`, `inscribeLandingInfo`):
+ * the wallet's own address is information, anywhere else a confirmation.
+ * Null when the coin is clean or nothing sits on that sat; a coin whose
+ * content could not be read is unchecked, confirmed, since nothing says the
+ * sat is free. Refused outright: an asset without a position, and a cat
+ * under a new cat (how cat21-ord counts a second cat on one sat is not
+ * settled).
  */
-export async function readFundingReinscription(
+export async function readFundingLanding(
   funding: { txid: string; vout: number; bucket?: string },
   satOffset: number,
   action: 'inscribe' | 'mint',
@@ -380,9 +443,9 @@ export async function readFundingReinscription(
   const subject = action === 'mint' ? 'cat' : 'inscription';
   const paying = action === 'mint' ? 'this mint' : 'this inscription';
   const refusal = (what: string) => new InscribeInputError(
-    'funding-reinscription-unconfirmed',
+    'funding-sat-unconfirmed',
     `funding ${outpoint}: ${what} on the sat the new ${subject} goes onto, unconfirmed`,
-    `The coin paying for ${paying} ${what} on the sat the new ${subject} goes onto. Confirm it to go on.`,
+    `The coin paying for ${paying} ${what} on the sat the new ${subject} goes onto. Confirm it below to use this coin.`,
     { role: 'funding', outpoint },
   );
   const unchecked = (): InscribeLeaving => ({
@@ -395,15 +458,37 @@ export async function readFundingReinscription(
     // Nothing says the sat is free: confirmed as unchecked, never assumed clean.
     return unchecked();
   }
-  if (!content.indexed || content.assets.some((a) => a.satpoint === null)) return unchecked();
+  if (!content.indexed) return unchecked();
+  const unplaced = content.assets.filter((a) => a.satpoint === null);
+  if (unplaced.length > 0) {
+    // An asset without a position may sit on the very sat the new one goes
+    // onto, and nothing could say where it goes: no confirmation lifts that.
+    const names = unplaced.map((a) => catUtxoAssetLabel(a)).join(' and ');
+    throw new InscribeInputError(
+      'funding-sat-unconfirmed',
+      `funding ${outpoint}: ${names} has no position on it, refused`,
+      `The coin paying for ${paying} carries ${names} without a position on it, so it is not used.`,
+      { role: 'funding', outpoint },
+    );
+  }
   const onSat = content.assets.filter((a) => BigInt(satpointOffset(a.satpoint)) === BigInt(satOffset));
   if (onSat.length === 0) return null;
-  const texts = onSat.map((a) => { const l = catUtxoAssetLabel(a); return l.charAt(0).toUpperCase() + l.slice(1); });
+  const placed = onSat.map((a) => { const l = catUtxoAssetLabel(a); return { kind: a.kind, text: l.charAt(0).toUpperCase() + l.slice(1), offset: BigInt(satOffset), onChosenSat: true }; });
+  const texts = placed.map((p) => p.text);
+  const cats = placed.filter((p) => p.kind === 'cat');
+  if (action === 'mint' && cats.length > 0) {
+    throw new InscribeInputError(
+      'funding-sat-unconfirmed',
+      `funding ${outpoint}: ${cats.map((c) => c.text).join(' and ')} on the sat the new cat goes onto, refused`,
+      `The coin paying for this mint carries ${cats.map((c) => c.text).join(' and ')} on the sat the new cat goes onto, so it is not used.`,
+      { role: 'funding', outpoint },
+    );
+  }
   return {
     role: 'funding',
     outpoint,
     refusal: refusal(`carries ${texts.join(' and ')}`),
-    placed: texts.map((text) => ({ text, offset: BigInt(satOffset), onChosenSat: true })),
+    placed,
     rareSats: [],
     runes: [],
     unchecked: false,

@@ -92,7 +92,7 @@ export interface MintOrchestratorDeps {
   /**
    * Where each cat and inscription sits on the funding coin, so a new cat
    * going onto a sat that already carries one is stated
-   * (`readFundingReinscription`). `UtxoContentScanner` implements it.
+   * (`readFundingLanding`). `UtxoContentScanner` implements it.
    */
   catUtxoContent: CatUtxoContentPort;
   /**
@@ -168,6 +168,12 @@ export interface MintSnapshot extends TxFailureSnapshotFields, PreviewSnapshotFi
   /** True when every request in `assetConsentRequests` is confirmed by `setAssetConsents`. The CTA needs it true. */
   assetConsentGiven: boolean;
   /**
+   * The new cat lands on the sat of an inscription that stays the wallet's
+   * own: shown as information, never in the warning style and never a gate.
+   * Empty otherwise.
+   */
+  landingInfo: string[];
+  /**
    * What `resolvedFundingUtxo`'s fee pays over the rate, from `simulateMint`:
    * the same figure as that coin's row in `candidateFees`. `null` while no coin
    * resolves.
@@ -232,6 +238,7 @@ export class Cat21MintOrchestrator {
     resolvedFundingStatus: 'scanning',
     assetConsentRequests: [],
     assetConsentGiven: true,
+    landingInfo: [],
     droppedSelection: null,
     errorMessage: null,
     userMessage: null,
@@ -335,7 +342,7 @@ export class Cat21MintOrchestrator {
       this.utxosRead = false;
       this.patch({
         state: 'idle', simulations: [], fundingRecommendation: EMPTY_RECOMMENDATION, candidateFees: [], fundingRequirementSats: 0, fundingPreferredSats: 0,
-        resolvedFundingUtxo: null, resolvedAbsorbedSubDustSats: null, resolvedFundingStatus: 'scanning', assetConsentRequests: [], assetConsentGiven: true,
+        resolvedFundingUtxo: null, resolvedAbsorbedSubDustSats: null, resolvedFundingStatus: 'scanning', assetConsentRequests: [], assetConsentGiven: true, landingInfo: [],
       });
       // Back to the pre-connect price.
       await this.recompute();
@@ -508,6 +515,7 @@ export class Cat21MintOrchestrator {
       resolvedFundingStatus: 'scanning',
       assetConsentRequests: [],
       assetConsentGiven: true,
+      landingInfo: [],
       droppedSelection: null,
       ...NO_TX_FAILURE,
       successTxId: null,
@@ -581,6 +589,7 @@ export class Cat21MintOrchestrator {
     let resolvedFundingStatus: MintStatus | null = null;
     let droppedSelection: DroppedSelection | null = null;
     let assetConsentRequests: AssetConsentRequest[] = [];
+    let landingInfo: string[] = [];
     let consentRefusal: InscribeInputError | null = null;
     try {
       const mintSim = await simulateMint(this.mintParams(wallet, paymentPublicKey, feeRate), {
@@ -589,6 +598,7 @@ export class Cat21MintOrchestrator {
         catUtxoContent: this.deps.catUtxoContent,
       });
       assetConsentRequests = mintSim.assetConsentRequests;
+      landingInfo = mintSim.landingInfo;
       fundingRecommendation = liftRecommendationByOutpoint(mintSim.recommendation, this.utxos);
       candidateFees = mintSim.candidateFees;
       fundingRequirementSats = mintSim.fundingRequirementSats;
@@ -598,7 +608,7 @@ export class Cat21MintOrchestrator {
       resolvedFundingStatus = mintSim.status;
       droppedSelection = mintSim.droppedSelection;
     } catch (err) {
-      if (err instanceof InscribeInputError && err.code === 'funding-reinscription-unconfirmed') {
+      if (err instanceof InscribeInputError && err.code === 'funding-sat-unconfirmed') {
         // The new cat would go onto a sat that already carries something:
         // the page shows the request and its checkbox, the CTA stays off.
         consentRefusal = err;
@@ -617,6 +627,7 @@ export class Cat21MintOrchestrator {
     this.patch({
       assetConsentRequests,
       assetConsentGiven: consentRefusal === null,
+      landingInfo,
       // A failed recompute yields NO rows rather than rows claiming every coin
       // cannot fund the mint. That claim would be false: the reason is in
       // `errorMessage`, not the fee rate, and a picker rendering "can't fund at
@@ -694,6 +705,7 @@ export class Cat21MintOrchestrator {
       selectedFundingUtxo: this.snap.selectedUtxo ? toCoreFundingPin(this.snap.selectedUtxo) : undefined,
       fundingTopology: resolveFundingTopology(this.deps.fundingTopology, wallet),
       assetConsents: this.assetConsents,
+      ownAddresses: [wallet.ordinalsAddress],
     };
   }
 

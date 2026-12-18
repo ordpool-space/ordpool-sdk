@@ -35,7 +35,7 @@ import { consentRequestsOf } from './inscribe-asset-consent.js';
 import { InscribeInputError } from './inscribe-errors.js';
 import { inscribeChildAndBroadcast } from './inscribe-child-orchestrator.js';
 import { inscribeBatchAndBroadcast } from './inscribe-orchestrator.js';
-import { readFundingReinscription } from './inscribe-asset-consent.js';
+import { readFundingLanding } from './inscribe-asset-consent.js';
 
 // Only the signer registry is faked: every surface runs its real build and
 // check, and the fake signer records whether a wallet was asked at all.
@@ -106,8 +106,8 @@ describe('InscribeMintOrchestrator: a funding coin whose sat already carries an 
     expect({
       role: refused.actionInputRefusal?.role, code: refused.actionInputRefusal?.code, status: refused.resolvedFundingStatus,
       given: refused.assetConsentGiven, statements: refused.assetConsentRequests.flatMap((r) => r.statements),
-    }).toEqual({ role: 'funding', code: 'funding-reinscription-unconfirmed', status: null, given: false, statements: [SENTENCE] });
-    await expect(o.mint()).rejects.toMatchObject({ code: 'funding-reinscription-unconfirmed' });
+    }).toEqual({ role: 'funding', code: 'funding-sat-unconfirmed', status: null, given: false, statements: [SENTENCE] });
+    await expect(o.mint()).rejects.toMatchObject({ code: 'funding-sat-unconfirmed' });
     expect(findSignerOrThrow).not.toHaveBeenCalled();
 
     const [request] = refused.assetConsentRequests;
@@ -115,6 +115,19 @@ describe('InscribeMintOrchestrator: a funding coin whose sat already carries an 
     const ready = await waitFor(o, (x) => x.assetConsentGiven && decided(x));
     expect({ refusal: ready.actionInputRefusal, given: ready.assetConsentGiven, requests: ready.assetConsentRequests, status: ready.resolvedFundingStatus })
       .toEqual({ refusal: null, given: true, requests: [request], status: 'asset-notice' });
+  });
+
+  it('single: a cat on the first sat, inscribed to the wallet\'s ordinals address: information, no request, the CTA stays on', async () => {
+    const cat0 = { kind: 'cat' as const, catId: parseCatId('d'.repeat(64)), number: 0, satpoint: `${FUNDING}:0`, sat: null };
+    const o = new InscribeMintOrchestrator(deps([cat0]));
+    await o.setWallet(wallet);
+    o.setContent({ source: file('onto the genesis cat'), recipient: ordTr.address! });
+    o.setFeeRate(10);
+    const s = await settled(o);
+    expect({ refusal: s.actionInputRefusal, requests: s.assetConsentRequests, given: s.assetConsentGiven, status: s.resolvedFundingStatus, info: s.landingInfo }).toEqual({
+      refusal: null, requests: [], given: true, status: 'asset-notice',
+      info: ['The new inscription is inscribed on the sat of Cat #0. Cat #0 is not lost: it stays yours and now also carries the new inscription.'],
+    });
   });
 
   it('single: the inscription elsewhere on the coin, nothing to confirm', async () => {
@@ -127,7 +140,23 @@ describe('InscribeMintOrchestrator: a funding coin whose sat already carries an 
       .toEqual({ refusal: null, requests: [], status: 'asset-notice' });
   });
 
-  it('batch: the first inscription goes onto the funding coin\'s first sat and takes what sits there to its own destination', async () => {
+  it('single with a sat inside the funding coin: the sat at that offset is the one read', async () => {
+    const at = async (assets: CatUtxoAsset[]) => {
+      const o = new InscribeMintOrchestrator(deps(assets));
+      await o.setWallet(wallet);
+      o.setContent({ source: file('onto a chosen sat of the funding coin'), recipient: FOREIGN, satTarget: { kind: 'in-funding', offset: 1_000 } });
+      o.setSelectedUtxo(funding);
+      o.setFeeRate(10);
+      return settled(o);
+    };
+    const onIt = await at([inscriptionAt(1_000)]);
+    expect({ role: onIt.actionInputRefusal?.role, statements: onIt.assetConsentRequests.flatMap((r) => r.statements) })
+      .toEqual({ role: 'funding', statements: [SENTENCE] });
+    const onFirst = await at([inscriptionAt(0)]);
+    expect({ refusal: onFirst.actionInputRefusal, requests: onFirst.assetConsentRequests }).toEqual({ refusal: null, requests: [] });
+  });
+
+  it('batch: the first inscription goes onto the first sat of the funding coin and takes what sits there to its own destination', async () => {
     const o = new InscribeMintOrchestrator(deps([inscriptionAt(0)]));
     await o.setWallet(wallet);
     o.setFeeRate(10);
@@ -139,7 +168,7 @@ describe('InscribeMintOrchestrator: a funding coin whose sat already carries an 
     const [request] = refused.assetConsentRequests;
     expect({ role: refused.actionInputRefusal?.role, destination: request?.reinscription?.destination?.address, statements: request?.statements })
       .toEqual({ role: 'funding', destination: FOREIGN, statements: [SENTENCE] });
-    await expect(o.mint()).rejects.toMatchObject({ code: 'funding-reinscription-unconfirmed' });
+    await expect(o.mint()).rejects.toMatchObject({ code: 'funding-sat-unconfirmed' });
     o.setAssetConsents([{ token: request.token }]);
     const ready = await waitFor(o, (x) => x.assetConsentGiven && decided(x));
     expect({ refusal: ready.actionInputRefusal, given: ready.assetConsentGiven }).toEqual({ refusal: null, given: true });
@@ -158,7 +187,6 @@ describe('InscribeMintOrchestrator: a funding coin whose sat already carries an 
 
 describe('Cat21MintOrchestrator: the new cat goes onto the funding coin\'s first sat', () => {
   const cat = { kind: 'cat' as const, catId: parseCatId('d'.repeat(64)), number: 42, satpoint: `${FUNDING}:0`, sat: null };
-  const CAT_SENTENCE = 'I know that the new cat goes onto a sat that already carries Cat #42, and both go to the recipient.';
   const waitMint = (o: Cat21MintOrchestrator, pred: (s: MintSnapshot) => boolean): Promise<MintSnapshot> => new Promise((resolve) => {
     let unsub: () => void = () => {};
     unsub = o.subscribe((s) => { if (pred(s)) { unsub(); resolve(s); } });
@@ -178,36 +206,41 @@ describe('Cat21MintOrchestrator: the new cat goes onto the funding coin\'s first
     return signSingleFundingInput;
   };
 
-  it('the snapshot states the cat and turns the CTA off; mint asks no wallet; the confirmation clears it and mint asks once', async () => {
+  it('an inscription on the first sat: told as information, the CTA stays on, and mint asks the wallet once', async () => {
     const sign = signer();
-    const o = orchestrator(reading([cat]));
+    const o = orchestrator(reading([inscriptionAt(0)]));
     await o.setWallet(wallet);
     o.setFeeRate(10);
-    const refused = await waitMint(o, mintDecided);
-    expect({ given: refused.assetConsentGiven, status: refused.resolvedFundingStatus, statements: refused.assetConsentRequests.flatMap((r) => r.statements) })
-      .toEqual({ given: false, status: null, statements: [CAT_SENTENCE] });
-    // While unconfirmed the preview resolves no coin, so mint stops there.
-    await expect(o.mint()).rejects.toThrow('No UTXO selected');
-    expect(sign).not.toHaveBeenCalled();
-
-    o.setAssetConsents([{ token: refused.assetConsentRequests[0].token }]);
-    const ready = await waitMint(o, (x) => x.assetConsentGiven && mintDecided(x));
-    expect({ status: ready.resolvedFundingStatus, requests: ready.assetConsentRequests }).toEqual({ status: 'asset-notice', requests: refused.assetConsentRequests });
+    const s = await waitMint(o, mintDecided);
+    expect({ given: s.assetConsentGiven, status: s.resolvedFundingStatus, requests: s.assetConsentRequests, info: s.landingInfo }).toEqual({
+      given: true, status: 'asset-notice', requests: [],
+      info: [`The new cat is minted on the sat of Inscription ${OTHER}. Inscription ${OTHER} is not lost: it stays yours and now also carries the new cat.`],
+    });
     await expect(o.mint()).rejects.toThrow('signed');
     expect(sign).toHaveBeenCalledTimes(1);
   });
 
-  it('mint reads the coin again: confirmed for the cat, an inscription now on that sat too is refused before the wallet', async () => {
+  it('a cat on the first sat: refused, the CTA off, mint asks no wallet', async () => {
     const sign = signer();
-    const now: { assets: CatUtxoAsset[] } = { assets: [cat] };
+    const o = orchestrator(reading([cat]));
+    await o.setWallet(wallet);
+    o.setFeeRate(10);
+    const s = await waitMint(o, (x) => x.resolvedFundingStatus !== 'scanning');
+    expect({ given: s.assetConsentGiven, status: s.resolvedFundingStatus, requests: s.assetConsentRequests })
+      .toEqual({ given: false, status: null, requests: [] });
+    await expect(o.mint()).rejects.toThrow('No UTXO selected');
+    expect(sign).not.toHaveBeenCalled();
+  });
+
+  it('mint reads the coin again: a cat now on that sat is refused before the wallet', async () => {
+    const sign = signer();
+    const now: { assets: CatUtxoAsset[] } = { assets: [inscriptionAt(0)] };
     const o = orchestrator({ inspectCatUtxo: async () => ({ indexed: true, assets: now.assets, runeNames: [], runeBalances: null }) });
     await o.setWallet(wallet);
     o.setFeeRate(10);
-    const refused = await waitMint(o, mintDecided);
-    o.setAssetConsents([{ token: refused.assetConsentRequests[0].token }]);
-    await waitMint(o, (x) => x.assetConsentGiven && mintDecided(x));
-    now.assets = [cat, inscriptionAt(0)];
-    await expect(o.mint()).rejects.toMatchObject({ code: 'funding-reinscription-unconfirmed' });
+    await waitMint(o, mintDecided);
+    now.assets = [inscriptionAt(0), cat];
+    await expect(o.mint()).rejects.toMatchObject({ code: 'funding-sat-unconfirmed' });
     expect(sign).not.toHaveBeenCalled();
   });
 });
@@ -227,24 +260,31 @@ describe('Cat21Service: the mint reads the funding coin\'s first sat before the 
     KnownOrdinalWalletType.cat21wallet, ordTr.address!, coin, payment, pub, 1_000n, undefined, consents,
   ));
 
-  it('a cat on it: refused with "… already carries Cat #42", the signer never asked; with the token the signer is asked', async () => {
+  it('an inscription on it, minted to an address the service does not know as yours: refused with the request, the signer never asked; with the token the signer is asked', async () => {
     const sign = signer();
-    const service = new Cat21Service(config, Network.Mainnet, { catUtxoContent: reading([cat]) });
+    const service = new Cat21Service(config, Network.Mainnet, { catUtxoContent: reading([inscriptionAt(0)]) });
     const err = await mint(service).then(() => null, (e: unknown) => e) as InscribeInputError;
     const [request] = consentRequestsOf(err);
     expect({ code: err.code, statements: request.statements }).toEqual({
-      code: 'funding-reinscription-unconfirmed',
-      statements: ['I know that the new cat goes onto a sat that already carries Cat #42, and both go to the recipient.'],
+      code: 'funding-sat-unconfirmed',
+      statements: [`I know that Inscription ${OTHER} goes to the recipient, together with the new cat on its sat.`],
     });
     expect(sign).not.toHaveBeenCalled();
     await expect(mint(service, [{ token: request.token }])).rejects.toThrow('signed');
     expect(sign).toHaveBeenCalledTimes(1);
   });
 
+  it('a cat on it: refused outright, the signer never asked', async () => {
+    const sign = signer();
+    const service = new Cat21Service(config, Network.Mainnet, { catUtxoContent: reading([cat]) });
+    await expect(mint(service)).rejects.toMatchObject({ code: 'funding-sat-unconfirmed' });
+    expect(sign).not.toHaveBeenCalled();
+  });
+
   it('a read that fails: refused as unchecked, the signer never asked', async () => {
     const sign = signer();
     const service = new Cat21Service(config, Network.Mainnet, { catUtxoContent: { inspectCatUtxo: async () => { throw new Error('ord down'); } } });
-    await expect(mint(service)).rejects.toMatchObject({ code: 'funding-reinscription-unconfirmed' });
+    await expect(mint(service)).rejects.toMatchObject({ code: 'funding-sat-unconfirmed' });
     expect(sign).not.toHaveBeenCalled();
   });
 });
@@ -258,7 +298,7 @@ describe('inscribeBatchAndBroadcast checks the funding coin\'s first sat before 
     return signSingleFundingInput;
   };
   const run = async (consents: { token: string }[]) => {
-    const fundingLeaving = await readFundingReinscription({ txid: funding.txid, vout: 0, bucket: 'assets' }, 0, 'inscribe', reading([inscriptionAt(0)]));
+    const fundingLeaving = await readFundingLanding({ txid: funding.txid, vout: 0, bucket: 'assets' }, 0, 'inscribe', reading([inscriptionAt(0)]));
     return firstValueFrom(inscribeBatchAndBroadcast({
       actionInputs: { leavings: fundingLeaving ? [fundingLeaving] : [], assetConsents: consents },
       mode: 'separate-outputs',
@@ -281,7 +321,7 @@ describe('inscribeBatchAndBroadcast checks the funding coin\'s first sat before 
     const sign = signer();
     const err = await run([]).then(() => null, (e: unknown) => e) as InscribeInputError;
     const [request] = consentRequestsOf(err);
-    expect({ code: err.code, destination: request.reinscription?.destination?.address }).toEqual({ code: 'funding-reinscription-unconfirmed', destination: FOREIGN });
+    expect({ code: err.code, destination: request.reinscription?.destination?.address }).toEqual({ code: 'funding-sat-unconfirmed', destination: FOREIGN });
     expect(sign).not.toHaveBeenCalled();
     await expect(run([{ token: request.token }])).rejects.toThrow('signed');
     expect(sign).toHaveBeenCalledTimes(1);

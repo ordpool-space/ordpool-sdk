@@ -153,7 +153,7 @@ export interface InscribeAndBroadcastArgs {
   /**
    * What leaves with the coins the action spends for its own sake
    * (`readActionInputs`), what already sits on the funding coin's sat the
-   * inscription goes onto (`readFundingReinscription`), and the person's
+   * inscription goes onto (`readFundingLanding`), and the person's
    * confirmations of it. The built commit and reveal are checked against it
    * before the wallet is asked to sign (`assertInscribeConsented`); an empty
    * `leavings` says every coin was read and nothing leaves.
@@ -341,6 +341,12 @@ function signAndBroadcast(
 export interface ActionInputsChecked {
   leavings: ReadonlyArray<InscribeLeaving>;
   assetConsents?: ReadonlyArray<AssetConsent>;
+  /**
+   * The wallet's other addresses (its ordinals address), the same list the
+   * requests were built with: what goes there stays the wallet's own.
+   * Omitted means none, and such a destination is named as the recipient.
+   */
+  ownAddresses?: ReadonlyArray<string>;
 }
 
 /**
@@ -359,7 +365,7 @@ export function assertBuiltInscribeConsented(
   assertInscribeConsented(
     args.actionInputs.leavings,
     inscribeFlowOf(built, args.network),
-    inscribeConsentContext({ action: 'inscribe', network: args.network, paymentAddress: args.paymentAddress, spentCoinScripts, tipAddress: args.tip && args.tip.value > 0 ? args.tip.address : null }),
+    inscribeConsentContext({ action: 'inscribe', network: args.network, paymentAddress: args.paymentAddress, ownAddresses: args.actionInputs.ownAddresses ?? [], spentCoinScripts, tipAddress: args.tip && args.tip.value > 0 ? args.tip.address : null }),
     args.actionInputs.assetConsents,
   );
 }

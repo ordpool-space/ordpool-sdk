@@ -47,7 +47,7 @@ export const unreadCatUtxoPort: CatUtxoContentPort = {
 export const inscriptionOffFirstSatPort: CatUtxoContentPort = {
   inspectCatUtxo: async (outpoint: string): Promise<CatUtxoContent> => ({
     indexed: true,
-    assets: [{ kind: 'inscription', inscriptionId: normalizeInscriptionId(`${'e'.repeat(64)}i0`), number: 7, satpoint: `${outpoint}:330`, sat: null }],
+    assets: [{ kind: 'inscription', inscriptionId: normalizeInscriptionId('eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeei0'), number: 7, satpoint: `${outpoint}:330`, sat: null }],
     runeNames: [], runeBalances: null,
   }),
 };

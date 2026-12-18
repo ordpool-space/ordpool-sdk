@@ -28,7 +28,7 @@ import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 import { broadcastSigned, spendOfSignedTx } from './broadcast-spend.js';
 import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
 import type { CatUtxoContentPort } from './cat-utxo-content.js';
-import { assertInscribeConsented, inscribeConsentContext, readFundingReinscription, singleTxFlowOf } from '../inscribe/inscribe-asset-consent.js';
+import { assertInscribeConsented, inscribeConsentContext, inscribeLandingInfo, readFundingLanding, singleTxFlowOf } from '../inscribe/inscribe-asset-consent.js';
 
 
 /**
@@ -77,6 +77,12 @@ export interface MintCoreParams {
    * Omitted means none: such a funding coin is refused.
    */
   assetConsents?: ReadonlyArray<AssetConsent>;
+  /**
+   * The wallet's other addresses (its ordinals address): a new cat and what
+   * its sat already carries that go there are stated as staying yours.
+   * Omitted means none, and that destination is named as the recipient.
+   */
+  ownAddresses?: ReadonlyArray<string>;
 }
 
 /**
@@ -91,9 +97,15 @@ export type MintStatus = 'ready' | 'asset-notice' | 'expert-required' | 'scannin
 export interface MintSimulationResult {
   /**
    * The confirmed request when the new cat goes onto a sat of the funding
-   * coin that already carries something; empty otherwise.
+   * coin that carries an inscription and that sat leaves the wallet; empty
+   * otherwise.
    */
   assetConsentRequests: AssetConsentRequest[];
+  /**
+   * The new cat lands on the sat of an inscription that stays the wallet's
+   * own: one line, shown as information. Never a gate. Empty otherwise.
+   */
+  landingInfo: string[];
   status: MintStatus;
   /**
    * Set when an explicit pick was silently replaced: the coin the user chose
@@ -337,9 +349,10 @@ export async function simulateMint(
   ports: { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort },
 ): Promise<MintSimulationResult> {
   const plan = await planMint(params, ports);
-  const assetConsentRequests = await consentedMint(params, plan.pick, plan.built?.psbt ?? null, ports.catUtxoContent);
+  const { requests: assetConsentRequests, landingInfo } = await consentedMint(params, plan.pick, plan.built?.psbt ?? null, ports.catUtxoContent);
   return {
     assetConsentRequests,
+    landingInfo,
     status: plan.status,
     droppedSelection: plan.droppedSelection,
     recommendation: plan.recommendation,
@@ -402,31 +415,30 @@ export async function executeMint(
 
 /**
  * The new cat goes onto the funding coin's first sat (output 0 takes the
- * funding coin's leading sats). What already sits there is stated and needs
- * a confirmation (`readFundingReinscription`), checked on `psbt`; without a
- * built transaction there is nothing to confirm yet, so such a coin stays
- * refused. Returns the confirmed requests.
+ * funding coin's leading sats). What already sits there (`readFundingLanding`)
+ * is told as information when that sat stays the wallet's own, and needs a
+ * confirmation when it leaves, checked on `psbt`; without a built
+ * transaction there is no destination yet, so such a coin stays refused.
+ * Returns the confirmed requests and the information lines.
  */
 export async function consentedMint(
-  params: Pick<MintCoreParams, 'network' | 'paymentAddress' | 'tip' | 'assetConsents'>,
+  params: Pick<MintCoreParams, 'network' | 'paymentAddress' | 'tip' | 'assetConsents' | 'ownAddresses'>,
   pick: { txid: string; vout: number; bucket?: string } | null,
   psbt: Uint8Array | null,
   port: CatUtxoContentPort,
-): Promise<AssetConsentRequest[]> {
-  if (!pick) return [];
-  const leaving = await readFundingReinscription(pick, 0, 'mint', port);
-  if (!leaving) return [];
+): Promise<{ requests: AssetConsentRequest[]; landingInfo: string[] }> {
+  if (!pick) return { requests: [], landingInfo: [] };
+  const leaving = await readFundingLanding(pick, 0, 'mint', port);
+  if (!leaving) return { requests: [], landingInfo: [] };
   if (!psbt) throw leaving.refusal;
-  return assertInscribeConsented(
-    [leaving],
-    singleTxFlowOf(psbt, params.network),
-    inscribeConsentContext({
-      action: 'mint',
-      network: params.network,
-      paymentAddress: params.paymentAddress,
-      spentCoinScripts: [],
-      tipAddress: params.tip && params.tip.valueSats > 0 ? params.tip.address : null,
-    }),
-    params.assetConsents,
-  );
+  const flow = singleTxFlowOf(psbt, params.network);
+  const ctx = inscribeConsentContext({
+    action: 'mint',
+    network: params.network,
+    paymentAddress: params.paymentAddress,
+    ownAddresses: params.ownAddresses ?? [],
+    spentCoinScripts: [],
+    tipAddress: params.tip && params.tip.valueSats > 0 ? params.tip.address : null,
+  });
+  return { requests: assertInscribeConsented([leaving], flow, ctx, params.assetConsents), landingInfo: inscribeLandingInfo([leaving], flow, ctx) };
 }

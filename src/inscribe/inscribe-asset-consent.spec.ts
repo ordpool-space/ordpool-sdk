@@ -22,7 +22,7 @@ import * as btc from '@scure/btc-signer';
 import { Network, toScureNetwork } from '../network.js';
 import { createInscribeTransactions, type CreateInscribeTransactionsArgs } from './inscription.service.helper.js';
 import {
-  assertInscribeConsented, consentRequestsOf, inscribeConsentContext, inscribeConsentRequest, inscribeFlowOf,
+  assertInscribeConsented, consentRequestsOf, inscribeConsentContext, inscribeConsentRequest, inscribeFlowOf, inscribeLandingInfo,
   type InscribeLeaving,
 } from './inscribe-asset-consent.js';
 import { InscribeInputError } from './inscribe-errors.js';
@@ -68,8 +68,8 @@ const refusal = () => new InscribeInputError('action-input-carries-assets', 'sat
 const leaving = (over: Partial<InscribeLeaving> = {}): InscribeLeaving => ({
   role: 'sat-source', outpoint: OUTPOINT, refusal: refusal(), placed: [], rareSats: [], runes: [], unchecked: false, ...over,
 });
-const ctx = (tipAddress: string | null = null) => inscribeConsentContext({ action: 'inscribe', network: NETWORK, paymentAddress, spentCoinScripts: [owner.script], tipAddress });
-const placedAt = (offset: number, text = 'Cat #7') => ({ text, offset: BigInt(offset), onChosenSat: false });
+const ctx = (tipAddress: string | null = null, ownAddresses: string[] = []) => inscribeConsentContext({ action: 'inscribe', network: NETWORK, paymentAddress, ownAddresses, spentCoinScripts: [owner.script], tipAddress });
+const placedAt = (offset: number, text = 'Cat #7') => ({ kind: 'cat' as const, text, offset: BigInt(offset), onChosenSat: false });
 
 describe('an asset on the sat-source coin, followed through commit and reveal', () => {
   const built = build();
@@ -114,23 +114,73 @@ describe('an asset on the sat-source coin, followed through commit and reveal', 
   });
 });
 
-describe('a reinscription is always stated', () => {
-  const onChosen = { text: `Inscription ${INSC}`, offset: BigInt(CHOSEN), onChosenSat: true };
+describe('what the new inscription lands on: information when it stays yours, a confirmation when it leaves', () => {
+  const inscription = { kind: 'inscription' as const, text: `Inscription ${INSC}`, offset: BigInt(CHOSEN), onChosenSat: true };
+  const cat0 = { kind: 'cat' as const, text: 'Cat #0', offset: BigInt(CHOSEN), onChosenSat: true };
+  const cat5 = { ...cat0, text: 'Cat #5' };
+  const toForeign = inscribeFlowOf(build(), NETWORK);
+  const toOwner = inscribeFlowOf(build({ recipientAddress: owner.address! }), NETWORK);
+  /** Someone else's address in general, here named as the wallet's own ordinals address. */
+  const toOrdinals = inscribeFlowOf(build({ recipientAddress: TIP }), NETWORK);
+  const outcome = (placed: InscribeLeaving['placed'], flow: ReturnType<typeof inscribeFlowOf>, c = ctx()) => {
+    const r = inscribeConsentRequest(leaving({ placed }), flow, c);
+    if (r === 'underivable') throw new Error('underivable');
+    return { request: r && { reason: r.reason, statements: r.statements }, info: inscribeLandingInfo([leaving({ placed })], flow, c) };
+  };
 
-  it('to someone else: both go to the recipient', () => {
-    const r = inscribeConsentRequest(leaving({ placed: [onChosen] }), inscribeFlowOf(build(), NETWORK), ctx());
-    expect(r !== 'underivable' && r && { reason: r.reason, statements: r.statements, items: r.items }).toEqual({
-      reason: 'reinscription',
-      statements: [`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${INSC}, and both go to the recipient.`],
-      items: [],
+  it('a reinscription to someone else: confirmed, both go to the recipient', () => {
+    expect(outcome([inscription], toForeign)).toEqual({
+      request: { reason: 'reinscription', statements: [`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${INSC}, and both go to the recipient.`] },
+      info: [],
     });
   });
 
-  it('back to the wallet: still stated, without where both go', () => {
-    const r = inscribeConsentRequest(leaving({ placed: [onChosen] }), inscribeFlowOf(build({ recipientAddress: owner.address! }), NETWORK), ctx());
-    expect(r !== 'underivable' && r?.statements).toEqual([
-      `I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${INSC}.`,
+  it('a reinscription back to the wallet: no request, told as information', () => {
+    expect(outcome([inscription], toOwner)).toEqual({
+      request: null,
+      info: [`The new inscription is inscribed on a sat that already carries Inscription ${INSC}. Both stay yours.`],
+    });
+  });
+
+  it('the wallet\'s ordinals address is its own: a reinscription sent there is information', () => {
+    expect(outcome([inscription], toOrdinals, ctx(null, [TIP]))).toEqual({
+      request: null,
+      info: [`The new inscription is inscribed on a sat that already carries Inscription ${INSC}. Both stay yours.`],
+    });
+  });
+
+  it('an inscription on the sat of a cat back to the wallet: no request, the cat is not lost', () => {
+    expect(outcome([cat0], toOwner)).toEqual({
+      request: null,
+      info: ['The new inscription is inscribed on the sat of Cat #0. Cat #0 is not lost: it stays yours and now also carries the new inscription.'],
+    });
+  });
+
+  it('an inscription on the sat of a cat to someone else: confirmed, and not as a reinscription', () => {
+    expect(outcome([cat0], toForeign)).toEqual({
+      request: { reason: 'action-input-carries-assets', statements: ['I know that Cat #0 goes to the recipient, together with the new inscription on its sat.'] },
+      info: [],
+    });
+  });
+
+  it('two cats on that sat back to the wallet: both named, in the plural', () => {
+    expect(outcome([cat0, cat5], toOwner).info).toEqual([
+      'The new inscription is inscribed on the sat of Cat #0 and Cat #5. Cat #0 and Cat #5 are not lost: they stay yours and now also carry the new inscription.',
     ]);
+  });
+
+  it('an inscription and a cat on that sat: a reinscription, all named', () => {
+    expect(outcome([inscription, cat0], toForeign).request?.statements).toEqual([
+      `I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${INSC} and Cat #0, and all go to the recipient.`,
+    ]);
+    expect(outcome([inscription, cat0], toOwner).info).toEqual([
+      `The new inscription is inscribed on a sat that already carries Inscription ${INSC} and Cat #0. All stay yours.`,
+    ]);
+  });
+
+  it('a landing sat traced into the fee is a defect of the build and throws', () => {
+    const inFee = { ...inscription, offset: BigInt(CHOSEN + POSTAGE) };
+    expect(() => inscribeConsentRequest(leaving({ placed: [inFee] }), toForeign, ctx())).toThrow(/ends in the fee/);
   });
 });
 

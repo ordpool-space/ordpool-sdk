@@ -64,6 +64,12 @@ export interface AssetConsentItem {
   /** The asset as a person reads it: "Cat #12", "Inscription <id>", "UNCOMMON•GOODS 1 000". */
   text: string;
   destination: AssetDestination;
+  /**
+   * Set when the new inscription or cat of the action goes onto this asset's
+   * sat and so leaves with it: a cat under a new inscription, an inscription
+   * under a new cat. Absent otherwise.
+   */
+  carrying?: 'inscription' | 'cat';
 }
 
 /** What a person or agent must confirm before the action is built. */
@@ -79,12 +85,13 @@ export interface AssetConsentRequest {
   /** Set when the coin's content could not be checked: every destination its sats go to. Null otherwise. */
   unchecked: { destinations: AssetDestination[] } | null;
   /**
-   * Set when a new inscription (`subject: 'inscription'`) or a new cat
-   * (`subject: 'cat'`) goes onto a sat that already carries something: what
-   * is already there and where both go (null: back to the wallet's own
-   * address). Null on every other action.
+   * Set when a new inscription goes onto a sat that already carries an ord
+   * inscription and that sat leaves the wallet: what is already there
+   * (`count` items) and where all of it goes. A reinscription that stays
+   * the wallet's own is no request; it is told as information
+   * (`landingInfo`). Null on every other action.
    */
-  reinscription: { subject: 'inscription' | 'cat'; text: string; destination: AssetDestination | null } | null;
+  reinscription: { text: string; count: number; destination: AssetDestination } | null;
   /** The sentences to confirm, one per item, then one for unchecked content. Shown word for word. */
   statements: string[];
   /** Binds a confirmation to this request; see the module doc. */
@@ -292,14 +299,13 @@ function destinationPhrase(d: AssetDestination): string {
 
 function itemStatement(item: AssetConsentItem): string {
   if (item.destination.kind === 'fee') return `I know that ${item.text} goes to the miner as fee and is lost.`;
-  return `I know that ${item.text} goes to ${destinationPhrase(item.destination)}.`;
+  const along = item.carrying ? `, together with the new ${item.carrying} on its sat` : '';
+  return `I know that ${item.text} goes to ${destinationPhrase(item.destination)}${along}.`;
 }
 
 function reinscriptionStatement(r: NonNullable<AssetConsentRequestInput['reinscription']>): string {
-  const first = r.subject === 'cat'
-    ? `I know that the new cat goes onto a sat that already carries ${r.text}`
-    : `I know that this is a reinscription: the new inscription goes onto a sat that already carries ${r.text}`;
-  return r.destination ? `${first}, and both go to ${destinationPhrase(r.destination)}.` : `${first}.`;
+  return `I know that this is a reinscription: the new inscription goes onto a sat that already carries ${r.text}, `
+    + `and ${r.count > 1 ? 'all' : 'both'} go to ${destinationPhrase(r.destination)}.`;
 }
 
 function uncheckedStatement(destinations: readonly AssetDestination[]): string {
@@ -336,9 +342,9 @@ export function assetConsentToken(input: AssetConsentRequestInput): string {
     input.role,
     input.outpoint,
     input.reason,
-    input.items.map((i) => [i.text, destinationKey(i.destination)]),
+    input.items.map((i) => (i.carrying ? [i.text, destinationKey(i.destination), i.carrying] : [i.text, destinationKey(i.destination)])),
     input.unchecked ? input.unchecked.destinations.map(destinationKey) : null,
-    input.reinscription ? [input.reinscription.subject, input.reinscription.text, input.reinscription.destination ? destinationKey(input.reinscription.destination) : 'home'] : null,
+    input.reinscription ? [input.reinscription.text, destinationKey(input.reinscription.destination)] : null,
   ]);
   return bytesToHex(sha256(utf8ToBytes(canonical)));
 }

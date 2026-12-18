@@ -1,6 +1,6 @@
 /**
  * @test-kind unit
- * Real:   readFundingReinscription, simulateInscribe and executeInscribe,
+ * Real:   readFundingLanding, simulateInscribe and executeInscribe,
  *         simulateMint and executeMint (consentedMint), recommendFunding,
  *         asset-consent.ts
  * Faked:  the content scan and the coin read (ContentScanPort,
@@ -8,9 +8,12 @@
  * Proves: without a sat source an inscribe puts its inscription onto the
  *         funding coin's first sat (or the one at satOffset), and a mint puts
  *         its cat onto the funding coin's first sat. What already sits there,
- *         a cat or an ord inscription, is read with its position, stated
- *         word for word, and refused until the token of exactly that request
- *         is passed; a coin that could not be read is unchecked, never clean.
+ *         a cat or an ord inscription, is read with its position. Where that
+ *         sat stays the wallet's own it is told as information and never
+ *         gates; where it leaves it is stated word for word and refused until
+ *         the token of exactly that request is passed (a reinscription only
+ *         for an inscription onto an ord inscription). A coin that could not
+ *         be read is unchecked, never clean; a mint onto a cat is refused.
  *         Among the coins with named assets, one with an inscription or a cat
  *         is recommended only when no other covers.
  */
@@ -27,7 +30,7 @@ import type { BroadcastPort, ContentScanPort, SignPort, UtxoAssetDetail } from '
 import { executeInscribe, simulateInscribe, type InscribeCoreParams } from '../cat21-core/inscribe.core.js';
 import { executeMint, simulateMint, type MintCoreParams } from '../cat21-core/mint.core.js';
 import { recommendFunding, type AnnotatedFundingUtxo } from '../cat21-fee/funding-safety.js';
-import { consentRequestsOf, readFundingReinscription } from './inscribe-asset-consent.js';
+import { consentRequestsOf, readFundingLanding } from './inscribe-asset-consent.js';
 import { InscribeInputError } from './inscribe-errors.js';
 
 const NETWORK = Network.Mainnet;
@@ -70,45 +73,60 @@ const refusalOf = async (p: Promise<unknown>): Promise<InscribeInputError> => {
   return err as InscribeInputError;
 };
 
-describe('readFundingReinscription reads what sits on the sat the new inscription or cat goes onto', () => {
+describe('readFundingLanding reads what sits on the sat the new inscription or cat goes onto', () => {
   const coin = { txid: FUNDING_TXID, vout: 0, bucket: 'assets' };
 
   it('a clean coin is not read and leaves nothing', async () => {
     const port = readSaying(new Error('must not be read'));
-    expect(await readFundingReinscription({ ...coin, bucket: 'clean' }, 0, 'inscribe', port)).toBeNull();
+    expect(await readFundingLanding({ ...coin, bucket: 'clean' }, 0, 'inscribe', port)).toBeNull();
     expect(port.reads).toEqual([]);
   });
 
   it('an inscription at the offset is placed on the chosen sat, named as ord names it', async () => {
-    const leaving = await readFundingReinscription(coin, 0, 'inscribe', readSaying({ assets: [inscriptionAt(0)] }));
+    const leaving = await readFundingLanding(coin, 0, 'inscribe', readSaying({ assets: [inscriptionAt(0)] }));
     expect(leaving && { role: leaving.role, outpoint: leaving.outpoint, placed: leaving.placed, unchecked: leaving.unchecked, code: leaving.refusal.code })
-      .toEqual({ role: 'funding', outpoint: FUNDING, placed: [{ text: `Inscription ${OTHER}`, offset: 0n, onChosenSat: true }], unchecked: false, code: 'funding-reinscription-unconfirmed' });
+      .toEqual({ role: 'funding', outpoint: FUNDING, placed: [{ kind: 'inscription', text: `Inscription ${OTHER}`, offset: 0n, onChosenSat: true }], unchecked: false, code: 'funding-sat-unconfirmed' });
   });
 
   it('the offset is the one asked for: an inscription at 1000 counts for satOffset 1000, not for 0', async () => {
     const port = readSaying({ assets: [inscriptionAt(1_000)] });
-    expect((await readFundingReinscription(coin, 1_000, 'inscribe', port))?.placed).toEqual([{ text: `Inscription ${OTHER}`, offset: 1_000n, onChosenSat: true }]);
-    expect(await readFundingReinscription(coin, 0, 'inscribe', port)).toBeNull();
+    expect((await readFundingLanding(coin, 1_000, 'inscribe', port))?.placed).toEqual([{ kind: 'inscription', text: `Inscription ${OTHER}`, offset: 1_000n, onChosenSat: true }]);
+    expect(await readFundingLanding(coin, 0, 'inscribe', port)).toBeNull();
   });
 
-  it('a mint names a cat and an ord inscription on its first sat alike', async () => {
-    const leaving = await readFundingReinscription(coin, 0, 'mint', readSaying({ assets: [catAt(0), inscriptionAt(0)] }));
-    expect(leaving?.placed.map((p) => p.text)).toEqual(['Cat #42', `Inscription ${OTHER}`]);
+  it('a mint names an ord inscription on its first sat', async () => {
+    const leaving = await readFundingLanding(coin, 0, 'mint', readSaying({ assets: [inscriptionAt(0)] }));
+    expect(leaving?.placed).toEqual([{ kind: 'inscription', text: `Inscription ${OTHER}`, offset: 0n, onChosenSat: true }]);
   });
 
-  it('a failed read, a coin an index has not caught up with and an asset without a position are unchecked, never clean', async () => {
+  it('a mint onto a sat that already carries a cat is refused outright', async () => {
+    const err = await refusalOf(readFundingLanding(coin, 0, 'mint', readSaying({ assets: [catAt(0), inscriptionAt(0)] })));
+    expect({ code: err.code, requests: consentRequestsOf(err), userMessage: err.userMessage }).toEqual({
+      code: 'funding-sat-unconfirmed', requests: [],
+      userMessage: 'The coin paying for this mint carries Cat #42\u00a0on the sat the new cat goes onto, so it is not used.',
+    });
+  });
+
+  it('a failed read and a coin an index has not caught up with are unchecked, never clean', async () => {
     const answers: Array<Partial<CatUtxoContent> | Error> = [
       new Error('ord down'),
       { indexed: false },
-      { assets: [{ ...inscriptionAt(0), satpoint: null }] },
     ];
     for (const answer of answers) {
-      const leaving = await readFundingReinscription(coin, 0, 'inscribe', readSaying(answer));
+      const leaving = await readFundingLanding(coin, 0, 'inscribe', readSaying(answer));
       expect(leaving && { unchecked: leaving.unchecked, placed: leaving.placed, code: leaving.refusal.code })
-        .toEqual({ unchecked: true, placed: [], code: 'funding-reinscription-unconfirmed' });
+        .toEqual({ unchecked: true, placed: [], code: 'funding-sat-unconfirmed' });
     }
   });
+  it('an asset without a position is refused outright: no request, nothing to confirm', async () => {
+    const err = await refusalOf(readFundingLanding(coin, 0, 'mint', readSaying({ assets: [catAt(5), { ...inscriptionAt(0), satpoint: null }] })));
+    expect({ code: err.code, requests: consentRequestsOf(err), userMessage: err.userMessage }).toEqual({
+      code: 'funding-sat-unconfirmed', requests: [],
+      userMessage: `The coin paying for this mint carries inscription ${OTHER}\u00a0without a position on it, so it is not used.`,
+    });
+  });
 });
+
 
 describe('inscribe without a sat source: the funding coin\'s sat', () => {
   const params = (over: Partial<InscribeCoreParams> = {}): InscribeCoreParams => ({
@@ -134,18 +152,49 @@ describe('inscribe without a sat source: the funding coin\'s sat', () => {
   it('simulate refuses with the reinscription stated; with its token it is ready and carries the request', async () => {
     const err = await refusalOf(simulateInscribe(params(), ports([inscriptionAt(0)])));
     const [request] = consentRequestsOf(err);
-    expect({ code: err.code, role: request.role, reason: request.reason, statements: request.statements }).toEqual({
-      code: 'funding-reinscription-unconfirmed', role: 'funding', reason: 'reinscription', statements: [SENTENCE],
+    expect({ code: err.code, role: request.role, reason: request.reason, statements: request.statements, userMessage: err.userMessage }).toEqual({
+      code: 'funding-sat-unconfirmed', role: 'funding', reason: 'reinscription', statements: [SENTENCE],
+      // userMessage keeps a number and the next word on one line (keepNumbersOnOneLine): a non-breaking space.
+      userMessage: `The coin paying for this inscription carries Inscription ${OTHER}\u00a0on the sat the new inscription goes onto. Confirm it below to use this coin.`,
     });
     const sim = await simulateInscribe(params({ assetConsents: [{ token: request.token }] }), ports([inscriptionAt(0)]));
     expect({ status: sim.status, requests: sim.assetConsentRequests }).toEqual({ status: 'asset-notice', requests: [request] });
   });
 
-  it('back to the wallet\'s own payment address: still stated, without where both go', async () => {
-    const err = await refusalOf(simulateInscribe(params({ recipientAddress: paymentAddress }), ports([inscriptionAt(0)])));
-    expect(consentRequestsOf(err)[0].statements).toEqual([
-      `I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${OTHER}.`,
-    ]);
+  it('back to the wallet\'s own payment address: no request, told as information, and the inscribe goes on', async () => {
+    const sim = await simulateInscribe(params({ recipientAddress: paymentAddress }), ports([inscriptionAt(0)]));
+    expect({ status: sim.status, requests: sim.assetConsentRequests, info: sim.landingInfo }).toEqual({
+      status: 'asset-notice', requests: [],
+      info: [`The new inscription is inscribed on a sat that already carries Inscription ${OTHER}. Both stay yours.`],
+    });
+  });
+
+  it('a cat on the first sat, inscribed to the wallet\'s ordinals address: no request, the cat is not lost', async () => {
+    const sim = await simulateInscribe(params({ recipientAddress: FOREIGN_2, ownAddresses: [FOREIGN_2] }), ports([catAt(0)]));
+    expect({ status: sim.status, requests: sim.assetConsentRequests, info: sim.landingInfo }).toEqual({
+      status: 'asset-notice', requests: [],
+      info: ['The new inscription is inscribed on the sat of Cat #42. Cat #42 is not lost: it stays yours and now also carries the new inscription.'],
+    });
+  });
+
+  it('a cat on the first sat, inscribed to someone else: confirmed, and not as a reinscription', async () => {
+    const err = await refusalOf(simulateInscribe(params(), ports([catAt(0)])));
+    const [request] = consentRequestsOf(err);
+    expect({ reason: request.reason, statements: request.statements }).toEqual({
+      reason: 'funding-sat-unconfirmed',
+      statements: ['I know that Cat #42 goes to the recipient, together with the new inscription on its sat.'],
+    });
+  });
+
+  it('the information is never a gate: the wallet signs with no confirmation given', async () => {
+    const prompt = jest.fn(async (u: { base64: string }) => {
+      const psbt = btc.Transaction.fromPSBT(base64.decode(u.base64));
+      psbt.signIdx(PAYMENT_PRIV, 0);
+      psbt.finalize();
+      return base64.encode(psbt.toPSBT(0));
+    });
+    await executeInscribe(params({ recipientAddress: paymentAddress }), { ...ports([inscriptionAt(0)]), transport: recordingInscribeTransport(), promptForSignedPsbt: prompt }, { assetSpend: 'after-notice' });
+    expect(prompt).toHaveBeenCalledTimes(1);
   });
 
   it('satOffset moves the sat: an inscription at 1000 is a reinscription for satOffset 1000 and none for the first sat', async () => {
@@ -166,8 +215,8 @@ describe('inscribe without a sat source: the funding coin\'s sat', () => {
     const run = (over: Partial<InscribeCoreParams>) =>
       executeInscribe(params(over), { ...ports([inscriptionAt(0)]), transport: recordingInscribeTransport(), promptForSignedPsbt: prompt }, { assetSpend: 'after-notice' });
 
-    expect((await refusalOf(run({}))).code).toBe('funding-reinscription-unconfirmed');
-    expect((await refusalOf(run({ recipientAddress: FOREIGN_2, assetConsents: [{ token: request.token }] }))).code).toBe('funding-reinscription-unconfirmed');
+    expect((await refusalOf(run({}))).code).toBe('funding-sat-unconfirmed');
+    expect((await refusalOf(run({ recipientAddress: FOREIGN_2, assetConsents: [{ token: request.token }] }))).code).toBe('funding-sat-unconfirmed');
     expect(prompt).not.toHaveBeenCalled();
     await run({ assetConsents: [{ token: request.token }] });
     expect(prompt).toHaveBeenCalledTimes(1);
@@ -175,7 +224,7 @@ describe('inscribe without a sat source: the funding coin\'s sat', () => {
 
   it('a coin that could not be read is refused as unchecked', async () => {
     const err = await refusalOf(simulateInscribe(params(), { ...ports([]), catUtxoContent: readSaying(new Error('ord down')) }));
-    expect({ code: err.code, unchecked: consentRequestsOf(err)[0].unchecked !== null }).toEqual({ code: 'funding-reinscription-unconfirmed', unchecked: true });
+    expect({ code: err.code, unchecked: consentRequestsOf(err)[0].unchecked !== null }).toEqual({ code: 'funding-sat-unconfirmed', unchecked: true });
   });
 });
 
@@ -203,20 +252,29 @@ describe('mint: the new cat goes onto the funding coin\'s first sat', () => {
   };
   const broadcast: BroadcastPort = { broadcast: async () => ({ txid: 'mint-txid', channel: 'mempool' as const }) };
 
-  it('a cat on the first sat: "… already carries Cat #42", refused until confirmed', async () => {
+  it('a cat on the first sat: refused outright, no request', async () => {
     const err = await refusalOf(simulateMint(params(), ports([catAt(0)])));
+    expect({ code: err.code, requests: consentRequestsOf(err) }).toEqual({ code: 'funding-sat-unconfirmed', requests: [] });
+  });
+
+  it('an ord inscription on the first sat, minted to someone else: the inscription is stated by its id, refused until confirmed', async () => {
+    const err = await refusalOf(simulateMint(params(), ports([inscriptionAt(0)])));
     const [request] = consentRequestsOf(err);
-    expect({ code: err.code, role: request.role, action: request.action, statements: request.statements }).toEqual({
-      code: 'funding-reinscription-unconfirmed', role: 'funding', action: 'mint',
-      statements: ['I know that the new cat goes onto a sat that already carries Cat #42, and both go to the recipient.'],
+    expect({ code: err.code, role: request.role, action: request.action, reason: request.reason, statements: request.statements, userMessage: err.userMessage }).toEqual({
+      code: 'funding-sat-unconfirmed', role: 'funding', action: 'mint', reason: 'funding-sat-unconfirmed',
+      statements: [`I know that Inscription ${OTHER} goes to the recipient, together with the new cat on its sat.`],
+      userMessage: `The coin paying for this mint carries Inscription ${OTHER}\u00a0on the sat the new cat goes onto. Confirm it below to use this coin.`,
     });
-    const sim = await simulateMint(params({ assetConsents: [{ token: request.token }] }), ports([catAt(0)]));
+    const sim = await simulateMint(params({ assetConsents: [{ token: request.token }] }), ports([inscriptionAt(0)]));
     expect(sim.assetConsentRequests).toEqual([request]);
   });
 
-  it('an ord inscription on the first sat: "… already carries Inscription <id>"', async () => {
-    const [request] = consentRequestsOf(await refusalOf(simulateMint(params(), ports([inscriptionAt(0)]))));
-    expect(request.statements).toEqual([`I know that the new cat goes onto a sat that already carries Inscription ${OTHER}, and both go to the recipient.`]);
+  it('an ord inscription on the first sat, minted to the wallet\'s ordinals address: no request, the inscription is not lost', async () => {
+    const sim = await simulateMint(params({ recipientAddress: FOREIGN_2, ownAddresses: [FOREIGN_2] }), ports([inscriptionAt(0)]));
+    expect({ requests: sim.assetConsentRequests, info: sim.landingInfo }).toEqual({
+      requests: [],
+      info: [`The new cat is minted on the sat of Inscription ${OTHER}. Inscription ${OTHER} is not lost: it stays yours and now also carries the new cat.`],
+    });
   });
 
   it('assets elsewhere on the coin: nothing to confirm', async () => {
@@ -224,11 +282,11 @@ describe('mint: the new cat goes onto the funding coin\'s first sat', () => {
   });
 
   it('execute signs nothing without the token and signs once with it', async () => {
-    const [request] = consentRequestsOf(await refusalOf(simulateMint(params(), ports([catAt(0)]))));
+    const [request] = consentRequestsOf(await refusalOf(simulateMint(params(), ports([inscriptionAt(0)]))));
     const sign = signer();
     const run = (over: Partial<MintCoreParams>) =>
-      executeMint(params(over), { ...ports([catAt(0)]), sign: sign.port, broadcast }, { assetSpend: 'after-notice' });
-    expect((await refusalOf(run({}))).code).toBe('funding-reinscription-unconfirmed');
+      executeMint(params(over), { ...ports([inscriptionAt(0)]), sign: sign.port, broadcast }, { assetSpend: 'after-notice' });
+    expect((await refusalOf(run({}))).code).toBe('funding-sat-unconfirmed');
     expect(sign.calls).toEqual([]);
     await run({ assetConsents: [{ token: request.token }] });
     expect(sign.calls).toHaveLength(1);
