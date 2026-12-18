@@ -11,6 +11,10 @@
  * Anything else is ordinals content a watch-only user could burn if it were
  * spent for fees.
  *
+ * It checks exactly four asset classes: cats, inscriptions, runes and rare
+ * sats. Every other UTXO-bound protocol (Alkanes, Atomicals and ARC-20 among
+ * them) and ord's charms are not checked, by the maintainer's decision.
+ *
  * The indexed half matters as much as the content half: ord answers 200 with
  * empty fields both for an output it has not indexed and for one that is
  * genuinely empty, so a classifier that only looks at content reports an

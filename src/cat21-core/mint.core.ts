@@ -1,11 +1,6 @@
 import { computePsbtVsize } from '../cat21-fee/compute-psbt-vsize.helper.js';
 import { resolveCatTxFee } from '../cat21-fee/resolve-cat-tx-fee.helper.js';
-import {
-  AnnotatedFundingUtxo,
-  FundingRecommendation,
-  recommendFunding,
-  WalletAddressTopology,
-} from '../cat21-fee/funding-safety.js';
+import { AnnotatedFundingUtxo, ExpertRequiredCause, FundingRecommendation, recommendFunding, WalletAddressTopology } from '../cat21-fee/funding-safety.js';
 import { FundingBlockedError } from '../cat21-fee/funding-blocked-error.js';
 import { assertPinnedFundingHeld } from '../cat21-fee/funding-selection-changed-error.js';
 import { assertAssetSpendPermitted, ExecuteFundingOptions } from '../cat21-fee/asset-spend-not-permitted-error.js';
@@ -28,7 +23,7 @@ import {
   SignPort,
   UtxosPort,
 } from './ports.js';
-import { DroppedSelection, describeFundingPick, FundingPinContent, selectFunding } from './select-funding.js';
+import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, selectFunding } from './select-funding.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 import { broadcastSigned, spendOfSignedTx } from './broadcast-spend.js';
 
@@ -99,6 +94,13 @@ export interface MintSimulationResult {
    * would choose, which differs whenever the user picked another one.
    */
   fundingUtxo: (CoreFundingUtxo & AnnotatedFundingUtxo) | null;
+  /**
+   * Why the funding coin is not plain bitcoin: `named-assets`, `unnamed-assets`
+   * (assets the scan could not name) or `unknown-content` (its scan failed).
+   * Null when it is clean or nothing resolves. An `asset-notice` notice reads
+   * this for what it can truthfully say.
+   */
+  fundingCause: ExpertRequiredCause | null;
   vsize: number | null;
   /** Realised miner fee (incl. absorbed sub-dust change). */
   feeSats: number | null;
@@ -137,6 +139,8 @@ interface MintPlan {
   preferredSats: number;
   recommendation: FundingRecommendation<CoreFundingUtxo & AnnotatedFundingUtxo>;
   pick: (CoreFundingUtxo & AnnotatedFundingUtxo) | null;
+  /** Why the pick is not plain bitcoin (`pickedFundingStatus`); null when clean or there is no pick. */
+  pickCause: ExpertRequiredCause | null;
   built: BuildCat21MintResult | null;
   vsize: number | null;
   buildFeeSats: number | null;
@@ -196,7 +200,7 @@ async function planMint(
       // there is either no fee rate or no coin to build against. 0 says
       // "unknown" honestly rather than implying a floor nobody computed.
       requirementSats: 0, preferredSats: 0,
-      pick: null, absorbedSubDustSats: null, built: null, vsize: null, buildFeeSats: null, candidateFees: [],
+      pick: null, pickCause: null, absorbedSubDustSats: null, built: null, vsize: null, buildFeeSats: null, candidateFees: [],
     };
   }
   const utxos = await ports.utxos.spendableUtxos(params.paymentAddress);
@@ -218,7 +222,7 @@ async function planMint(
       // there is either no fee rate or no coin to build against. 0 says
       // "unknown" honestly rather than implying a floor nobody computed.
       requirementSats: 0, preferredSats: 0,
-      pick: null, absorbedSubDustSats: null, built: null, vsize: null, buildFeeSats: null, candidateFees: [],
+      pick: null, pickCause: null, absorbedSubDustSats: null, built: null, vsize: null, buildFeeSats: null, candidateFees: [],
     };
   }
   const noChangeVsize = measureVsize(buildMint(params, largest, largest.value - fixedOutputs, true));
@@ -262,7 +266,7 @@ async function planMint(
       recommendation,
       requirementSats: target,
       preferredSats: preferredTarget,
-      pick: null, absorbedSubDustSats: null,
+      pick: null, pickCause: null, absorbedSubDustSats: null,
       built: null,
       vsize: null,
       buildFeeSats: null,
@@ -287,15 +291,14 @@ async function planMint(
       droppedSelection,
       status: 'insufficient', recommendation,
       requirementSats: target, preferredSats: preferredTarget,
-      pick: null, absorbedSubDustSats: null, built: null, vsize: null, buildFeeSats: null, candidateFees,
+      pick: null, pickCause: null, absorbedSubDustSats: null, built: null, vsize: null, buildFeeSats: null, candidateFees,
     };
   }
-  // Reads the PICK's content bucket, not the recommendation's topology-shaped
-  // status, so the same action answers the same way on every wallet.
+  // Status and cause come from the pick's own content (`pickedFundingStatus`).
   // 'asset-notice' is enabled-with-warning; the blocking answers return above
   // with pick === null.
   return {
-    status: pick.bucket === 'clean' ? 'ready' : 'asset-notice',
+    ...pickedFundingStatus(pick),
     droppedSelection,
     recommendation,
     requirementSats: target,
@@ -324,6 +327,7 @@ export async function simulateMint(
     droppedSelection: plan.droppedSelection,
     recommendation: plan.recommendation,
     fundingUtxo: plan.pick,
+    fundingCause: plan.pickCause,
     vsize: plan.vsize,
     feeSats: plan.built ? plan.built.finalFeeSats : null,
     absorbedSubDustSats: plan.absorbedSubDustSats,

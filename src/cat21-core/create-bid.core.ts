@@ -1,11 +1,6 @@
 import { computePsbtVsize } from '../cat21-fee/compute-psbt-vsize.helper.js';
 import { resolveCatTxFee } from '../cat21-fee/resolve-cat-tx-fee.helper.js';
-import {
-  AnnotatedFundingUtxo,
-  FundingRecommendation,
-  recommendFunding,
-  WalletAddressTopology,
-} from '../cat21-fee/funding-safety.js';
+import { AnnotatedFundingUtxo, ExpertRequiredCause, FundingRecommendation, recommendFunding, WalletAddressTopology } from '../cat21-fee/funding-safety.js';
 import { FundingBlockedError } from '../cat21-fee/funding-blocked-error.js';
 import { assertPinnedFundingHeld } from '../cat21-fee/funding-selection-changed-error.js';
 import { assertAssetSpendPermitted, ExecuteFundingOptions } from '../cat21-fee/asset-spend-not-permitted-error.js';
@@ -32,7 +27,7 @@ import {
   type CatUtxoContentPort,
 } from './cat-utxo-content.js';
 import type { InscriptionId } from './inscription-id.js';
-import { DroppedSelection, describeFundingPick, FundingPinContent, selectFunding, withoutActionInputs } from './select-funding.js';
+import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, selectFunding, withoutActionInputs } from './select-funding.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 
 
@@ -123,6 +118,13 @@ export interface CreateBidSimulationResult {
    * would choose, which differs whenever the user picked another one.
    */
   buyerFundingUtxo: (CoreFundingUtxo & AnnotatedFundingUtxo) | null;
+  /**
+   * Why the funding coin is not plain bitcoin: `named-assets`, `unnamed-assets`
+   * (assets the scan could not name) or `unknown-content` (its scan failed).
+   * Null when it is clean or nothing resolves. An `asset-notice` notice reads
+   * this for what it can truthfully say.
+   */
+  fundingCause: ExpertRequiredCause | null;
   vsize: number | null;
   feeSats: number | null;
   /** Of `feeSats`, what the buyer's bid funding pays over the rate (`CandidateFeeRow.absorbedSubDustSats`, same figure as its row); null with no coin picked. */
@@ -167,6 +169,8 @@ interface BidPlan {
   droppedSelection: DroppedSelection | null;
   recommendation: FundingRecommendation<CoreFundingUtxo & AnnotatedFundingUtxo>;
   pick: (CoreFundingUtxo & AnnotatedFundingUtxo) | null;
+  /** Why the pick is not plain bitcoin (`pickedFundingStatus`); null when clean or there is no pick. */
+  pickCause: ExpertRequiredCause | null;
   vsize: number | null;
   /** Two-pass miner fee (fed to the real build). */
   feeSats: number | null;
@@ -251,7 +255,7 @@ async function planBidFunding(
   const empty = recommendFunding<CoreFundingUtxo & AnnotatedFundingUtxo>([], 0);
   if (!params.feeRatePerVbyte || params.feeRatePerVbyte <= 0 || !params.priceSats || params.priceSats <= 0) {
     return {
-      status: 'insufficient', droppedSelection: null, recommendation: empty, pick: null, absorbedSubDustSats: null, vsize: null, feeSats: null, changeSats: null,
+      status: 'insufficient', droppedSelection: null, recommendation: empty, pick: null, pickCause: null, absorbedSubDustSats: null, vsize: null, feeSats: null, changeSats: null,
       // Not measurable on this path: the targets come from a real build, and
       // there is either no fee rate or no coin to build against. 0 says
       // "unknown" honestly rather than implying a floor nobody computed.
@@ -275,7 +279,7 @@ async function planBidFunding(
   const largest = utxos.reduce<CoreFundingUtxo | null>((a, b) => (a && a.value >= b.value ? a : b), null);
   if (!largest || feeBudget(largest.value) < 0) {
     return {
-      status: 'insufficient', droppedSelection: null, recommendation: empty, pick: null, absorbedSubDustSats: null, vsize: null, feeSats: null, changeSats: null,
+      status: 'insufficient', droppedSelection: null, recommendation: empty, pick: null, pickCause: null, absorbedSubDustSats: null, vsize: null, feeSats: null, changeSats: null,
       // Not measurable on this path: the targets come from a real build, and
       // there is either no fee rate or no coin to build against. 0 says
       // "unknown" honestly rather than implying a floor nobody computed.
@@ -317,7 +321,7 @@ async function planBidFunding(
       status: recommendation.status === 'insufficient' ? 'insufficient' : 'expert-required',
       droppedSelection,
       recommendation,
-      pick: null, absorbedSubDustSats: null,
+      pick: null, pickCause: null, absorbedSubDustSats: null,
       vsize: null,
       feeSats: null,
       changeSats: null,
@@ -338,16 +342,15 @@ async function planBidFunding(
   });
   if (!resolved) {
     return {
-      status: 'insufficient', droppedSelection, recommendation, pick: null, absorbedSubDustSats: null, vsize: null, feeSats: null, changeSats: null,
+      status: 'insufficient', droppedSelection, recommendation, pick: null, pickCause: null, absorbedSubDustSats: null, vsize: null, feeSats: null, changeSats: null,
       requirementSats: target, preferredSats: preferredTarget, candidateFees,
     };
   }
-  // Reads the PICK's content bucket, not the recommendation's topology-shaped
-  // status, so the same action answers the same way on every wallet.
+  // Status and cause come from the pick's own content (`pickedFundingStatus`).
   // 'asset-notice' is enabled-with-warning; the blocking answers return above
   // with pick === null.
   return {
-    status: pick.bucket === 'clean' ? 'ready' : 'asset-notice',
+    ...pickedFundingStatus(pick),
     droppedSelection,
     recommendation,
     pick,
@@ -377,6 +380,7 @@ export async function simulateCreateBid(
     droppedSelection: plan.droppedSelection,
     recommendation: plan.recommendation,
     buyerFundingUtxo: plan.pick,
+    fundingCause: plan.pickCause,
     vsize: plan.vsize,
     feeSats: plan.feeSats,
     absorbedSubDustSats: plan.absorbedSubDustSats,

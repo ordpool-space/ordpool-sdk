@@ -640,3 +640,41 @@ describe('InscribeMintOrchestrator: the content survives a wallet connect', () =
     expect(o.getSnapshot().content).toEqual(content);
   });
 });
+
+describe('InscribeMintOrchestrator: a deliberately picked coin says why it is not plain bitcoin', () => {
+  // The notice for a pick reads resolvedFundingCause. A failed scan or an
+  // unnamed answer has nothing to name, so the cause is what the title says.
+  const dirty = coin('d', 100_000);
+  const entry = (text: string) => ({ source: { kind: 'file' as const, body: new TextEncoder().encode(text), contentType: 'text/plain' } });
+  const scans = {
+    'unknown-content': { classify: async (): Promise<never> => { throw new Error('scan failed'); } },
+    'unnamed-assets': { classify: async () => 'has-assets' as const },
+  };
+
+  for (const [cause, scan] of Object.entries(scans)) {
+    for (const path of ['single', 'batch'] as const) {
+      it(`${path}: ${cause}`, async () => {
+        const o = new InscribeMintOrchestrator(deps({ getUtxos: async () => [dirty], scan }));
+        await o.setWallet(wallet);
+        if (path === 'single') o.setContent(content);
+        else o.setBatch({ mode: 'separate-outputs', inscriptions: [entry('a'), entry('b')] });
+        o.setFeeRate(10);
+        await waitFor(o, (s) => s.fundingRecommendation.status === 'expert-required');
+        o.setSelectedUtxo(dirty);
+        const picked = await waitFor(o, (s) => s.resolvedFundingUtxo != null);
+        expect(picked.resolvedFundingStatus).toBe('asset-notice');
+        expect(picked.resolvedFundingCause).toBe(cause);
+      });
+    }
+  }
+
+  it('a clean pick has no cause', async () => {
+    const o = new InscribeMintOrchestrator(deps());
+    await o.setWallet(wallet);
+    o.setContent(content);
+    o.setFeeRate(10);
+    const s = await waitFor(o, (x) => x.resolvedFundingUtxo != null);
+    expect(s.resolvedFundingStatus).toBe('ready');
+    expect(s.resolvedFundingCause).toBeNull();
+  });
+});

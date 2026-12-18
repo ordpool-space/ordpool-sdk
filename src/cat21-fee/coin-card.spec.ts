@@ -500,6 +500,7 @@ describe('droppedPickLine', () => {
     ['gone', 'The coin you picked is no longer in the wallet, so it was replaced.'],
     ['below-requirement', 'The coin you picked no longer covers this action at this fee rate, so it was replaced.'],
     ['contents-changed', 'The coin you picked now carries something it did not when you picked it, so it was replaced.'],
+    ['not-scanned', 'What the coin you picked holds has not been checked yet, so it was replaced.'],
   ] as const)('%s', (reason, line) => {
     expect(droppedPickLine({ reason })).toBe(line);
   });

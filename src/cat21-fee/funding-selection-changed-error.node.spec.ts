@@ -245,3 +245,15 @@ describe('FundingSelectionChangedError as data', () => {
     ]);
   });
 });
+
+describe('FundingSelectionChangedError names why the pin was dropped', () => {
+  it.each([
+    ['gone', 'is no longer available'],
+    ['below-requirement', 'no longer covers this action at the current fee rate'],
+    ['contents-changed', 'now carries assets that were not shown when it was selected'],
+    ['not-scanned', 'has not been checked for assets yet'],
+  ] as const)('%s', (reason, text) => {
+    const err = new FundingSelectionChangedError({ txid: '0'.repeat(64), vout: 0, reason }, { status: 'scanning', recommended: null, candidates: [] });
+    expect(err.message).toBe(`The selected funding UTXO 000000...0000:0 ${text}. Confirm a funding UTXO again.`);
+  });
+});

@@ -397,6 +397,8 @@ export function droppedPickLine(dropped: Pick<DroppedSelection, 'reason'> | null
       return 'The coin you picked no longer covers this action at this fee rate, so it was replaced.';
     case 'contents-changed':
       return 'The coin you picked now carries something it did not when you picked it, so it was replaced.';
+    case 'not-scanned':
+      return 'What the coin you picked holds has not been checked yet, so it was replaced.';
     default:
       return null;
   }

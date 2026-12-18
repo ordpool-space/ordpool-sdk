@@ -30,6 +30,7 @@ const DROP_REASON_TEXT: Record<DroppedSelection['reason'], string> = {
   'gone': 'is no longer available',
   'below-requirement': 'no longer covers this action at the current fee rate',
   'contents-changed': 'now carries assets that were not shown when it was selected',
+  'not-scanned': 'has not been checked for assets yet',
 };
 
 /** Stable code for a dropped funding pick. */

@@ -2,11 +2,12 @@ import { firstValueFrom, from } from 'rxjs';
 import { hex } from '@scure/base';
 
 import { classificationVerdict, ContentScanPort } from '../cat21-core/ports.js';
-import { DroppedSelection, describeFundingPick, FundingPinContent, resolveFundingPick, selectFunding, withoutActionInputs } from '../cat21-core/select-funding.js';
+import { DroppedSelection, describeFundingPick, FundingPinContent, pickedFundingStatus, resolveFundingPick, selectFunding, withoutActionInputs } from '../cat21-core/select-funding.js';
 import { changeDustFloor } from '../cat21-script/address-format.js';
 import {
   AnnotatedFundingUtxo,
   emptyRecommendation,
+  ExpertRequiredCause,
   FundingRecommendation,
   insufficientRecommendation,
   FundingTopologySetting,
@@ -367,6 +368,12 @@ export interface InscribeSnapshot extends PreviewSnapshotFields {
   resolvedFundingUtxo: (TxnOutput & AnnotatedFundingUtxo) | null;
   resolvedFundingStatus: InscribeFundingStatus | null;
   /**
+   * Why `resolvedFundingUtxo` is not plain bitcoin, from `pickedFundingStatus`:
+   * `named-assets`, `unnamed-assets` or `unknown-content`. Null when it is
+   * clean or no coin resolves. The notice's title reads this.
+   */
+  resolvedFundingCause: ExpertRequiredCause | null;
+  /**
    * What `resolvedFundingUtxo`'s commit pays over the rate: its preview's
    * `absorbedSubDustSats`, the same figure as its row in `candidateFees`.
    * `null` while no coin resolves or it has no preview.
@@ -597,7 +604,7 @@ export class InscribeMintOrchestrator {
     resolvedFundingUtxo: null,
     resolvedAbsorbedSubDustSats: null,
     previewUpToDate: false,
-    resolvedFundingStatus: 'scanning',
+    resolvedFundingStatus: 'scanning', resolvedFundingCause: null,
     droppedSelection: null,
     errorMessage: null,
     userMessage: null,
@@ -684,7 +691,7 @@ export class InscribeMintOrchestrator {
       this.utxosRead = false;
       this.patch({
         state: 'idle', simulations: [], fundingRecommendation: EMPTY_RECOMMENDATION,
-        resolvedFundingUtxo: null, resolvedFundingStatus: 'scanning', revealWeight: null,
+        resolvedFundingUtxo: null, resolvedFundingStatus: 'scanning', resolvedFundingCause: null, revealWeight: null,
       });
       // Back to the pre-connect price for the content still held.
       await this.recompute();
@@ -933,7 +940,7 @@ export class InscribeMintOrchestrator {
       simulations: [],
       fundingRecommendation: EMPTY_RECOMMENDATION,
       resolvedFundingUtxo: null,
-      resolvedFundingStatus: 'scanning',
+      resolvedFundingStatus: 'scanning', resolvedFundingCause: null,
       droppedSelection: null,
       errorMessage: null,
       userMessage: null,
@@ -1021,7 +1028,7 @@ export class InscribeMintOrchestrator {
         simulations: [],
         fundingRecommendation: measuredEmpty ? INSUFFICIENT_RECOMMENDATION : EMPTY_RECOMMENDATION,
         resolvedFundingUtxo: null,
-        resolvedFundingStatus: measuredEmpty ? 'insufficient' : 'scanning',
+        resolvedFundingStatus: measuredEmpty ? 'insufficient' : 'scanning', resolvedFundingCause: null,
         droppedSelection: null,
         revealWeight: null,
         ...this.settle(seq),
@@ -1133,16 +1140,17 @@ export class InscribeMintOrchestrator {
     const { pick: resolvedFundingUtxo, droppedSelection } = target === null
       ? { pick: null, droppedSelection: null }
       : describeFundingPick(fundingRecommendation, target, this.snap.selectedUtxo);
-    // The verdict reads the PICK's own content bucket. Hardcoding 'ready' for
-    // any pick threw the asset warning away: an explicit "use anyway" choice
-    // of an inscription-bearing coin reported clean. 'asset-notice' is an
-    // ENABLED state with a warning, never a block.
-    const resolvedFundingStatus: InscribeFundingStatus = resolvedFundingUtxo
-      ? (resolvedFundingUtxo.bucket === 'clean' ? 'ready' : 'asset-notice')
+    // Status and cause come from the pick's own content
+    // (`pickedFundingStatus`). 'asset-notice' is an ENABLED state with a
+    // warning, never a block.
+    const picked = resolvedFundingUtxo ? pickedFundingStatus(resolvedFundingUtxo) : null;
+    const resolvedFundingStatus: InscribeFundingStatus = picked
+      ? picked.status
       : fundingRecommendation.status === 'insufficient' ? 'insufficient'
       : fundingRecommendation.status === 'scanning' ? 'scanning' : 'expert-required';
+    const resolvedFundingCause = picked ? picked.pickCause : null;
     this.fundingTarget = target;
-    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo, resolvedFundingStatus, droppedSelection, revealWeight, ...this.settle(seq) });
+    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo, resolvedFundingStatus, resolvedFundingCause, droppedSelection, revealWeight, ...this.settle(seq) });
   }
 
   /** The same grid and funding pick as a single inscription, for a batch. */
@@ -1236,16 +1244,17 @@ export class InscribeMintOrchestrator {
     const { pick: resolvedFundingUtxo, droppedSelection } = target === null
       ? { pick: null, droppedSelection: null }
       : describeFundingPick(fundingRecommendation, target, this.snap.selectedUtxo);
-    // The verdict reads the PICK's own content bucket. Hardcoding 'ready' for
-    // any pick threw the asset warning away: an explicit "use anyway" choice
-    // of an inscription-bearing coin reported clean. 'asset-notice' is an
-    // ENABLED state with a warning, never a block.
-    const resolvedFundingStatus: InscribeFundingStatus = resolvedFundingUtxo
-      ? (resolvedFundingUtxo.bucket === 'clean' ? 'ready' : 'asset-notice')
+    // Status and cause come from the pick's own content
+    // (`pickedFundingStatus`). 'asset-notice' is an ENABLED state with a
+    // warning, never a block.
+    const picked = resolvedFundingUtxo ? pickedFundingStatus(resolvedFundingUtxo) : null;
+    const resolvedFundingStatus: InscribeFundingStatus = picked
+      ? picked.status
       : fundingRecommendation.status === 'insufficient' ? 'insufficient'
       : fundingRecommendation.status === 'scanning' ? 'scanning' : 'expert-required';
+    const resolvedFundingCause = picked ? picked.pickCause : null;
     this.fundingTarget = target;
-    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo, resolvedFundingStatus, droppedSelection, revealWeight, ...this.settle(seq) });
+    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo, resolvedFundingStatus, resolvedFundingCause, droppedSelection, revealWeight, ...this.settle(seq) });
   }
 
   /**
@@ -1316,7 +1325,7 @@ export class InscribeMintOrchestrator {
   ): Promise<void> {
     const idle = {
       simulations: [], fundingRecommendation: EMPTY_RECOMMENDATION, resolvedFundingUtxo: null,
-      resolvedFundingStatus: 'scanning' as const, droppedSelection: null,
+      resolvedFundingStatus: 'scanning' as const, resolvedFundingCause: null, droppedSelection: null,
     };
     const pre = preConnectWallet(this.deps.network);
     const wallet: InscribeWalletContext = {

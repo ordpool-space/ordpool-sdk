@@ -1,11 +1,6 @@
 import { firstValueFrom, from } from 'rxjs';
 
-import {
-  AnnotatedFundingUtxo,
-  FundingRecommendation,
-  recommendFunding,
-  WalletAddressTopology,
-} from '../cat21-fee/funding-safety.js';
+import { AnnotatedFundingUtxo, ExpertRequiredCause, FundingRecommendation, recommendFunding, WalletAddressTopology } from '../cat21-fee/funding-safety.js';
 import { FundingBlockedError } from '../cat21-fee/funding-blocked-error.js';
 import { assertPinnedFundingHeld } from '../cat21-fee/funding-selection-changed-error.js';
 import { assertAssetSpendPermitted, ExecuteFundingOptions } from '../cat21-fee/asset-spend-not-permitted-error.js';
@@ -20,7 +15,7 @@ import { prepareInscribeFundingInput } from '../inscribe/inscription-input-adapt
 import { changeDustFloor } from '../cat21-script/address-format.js';
 import { ContentScanPort, CoreFundingUtxo, UtxosPort } from './ports.js';
 import type { InscribeBroadcastTransport } from '../inscribe/inscribe-package-broadcast.js';
-import { DroppedSelection, describeFundingPick, FundingPinContent, selectFunding, withoutActionInputs } from './select-funding.js';
+import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, selectFunding, withoutActionInputs } from './select-funding.js';
 
 /**
  * Everything the inscribe core needs, framework-agnostic. Reuses the existing
@@ -81,6 +76,13 @@ export interface InscribeSimulation {
    * would choose, which differs whenever the user picked another one.
    */
   fundingUtxo: (CoreFundingUtxo & AnnotatedFundingUtxo) | null;
+  /**
+   * Why the funding coin is not plain bitcoin: `named-assets`, `unnamed-assets`
+   * (assets the scan could not name) or `unknown-content` (its scan failed).
+   * Null when it is clean or nothing resolves. An `asset-notice` notice reads
+   * this for what it can truthfully say.
+   */
+  fundingCause: ExpertRequiredCause | null;
   /** commit output + commit fee the funding coin must cover. Null if the content is unbuildable. */
   fundingRequirementSats: number | null;
   /**
@@ -113,6 +115,8 @@ interface InscribePlan {
   droppedSelection: DroppedSelection | null;
   recommendation: FundingRecommendation<CoreFundingUtxo & AnnotatedFundingUtxo>;
   pick: (CoreFundingUtxo & AnnotatedFundingUtxo) | null;
+  /** Why the pick is not plain bitcoin (`pickedFundingStatus`); null when clean or there is no pick. */
+  pickCause: ExpertRequiredCause | null;
   fundingRequirementSats: number | null;
   /**
    * The CHANGE-HEADROOM target: the requirement plus this payment address's
@@ -267,7 +271,7 @@ async function planInscribe(
   const { target, error: targetError } = inscribeFundingTarget(params);
   if (target == null) {
     return {
-      status: 'insufficient', droppedSelection: null, recommendation: empty, pick: null,
+      status: 'insufficient', droppedSelection: null, recommendation: empty, pick: null, pickCause: null,
       fundingRequirementSats: null, fundingPreferredSats: null, fundingTargetError: targetError,
       candidateFees: [],
     };
@@ -288,19 +292,18 @@ async function planInscribe(
       status: recommendation.status === 'insufficient' ? 'insufficient' : 'expert-required',
       droppedSelection,
       recommendation,
-      pick: null,
+      pick: null, pickCause: null,
       fundingRequirementSats: target,
       fundingPreferredSats: preferredTarget,
       fundingTargetError: null,
       candidateFees,
     };
   }
-  // Reads the PICK's content bucket, not the recommendation's topology-shaped
-  // status, so the same action answers the same way on every wallet.
+  // Status and cause come from the pick's own content (`pickedFundingStatus`).
   // 'asset-notice' is enabled-with-warning; the blocking answers return above
   // with pick === null.
   return {
-    status: pick.bucket === 'clean' ? 'ready' : 'asset-notice',
+    ...pickedFundingStatus(pick),
     droppedSelection,
     recommendation,
     pick,
@@ -327,6 +330,7 @@ export async function simulateInscribe(
     droppedSelection: plan.droppedSelection,
     recommendation: plan.recommendation,
     fundingUtxo: plan.pick,
+    fundingCause: plan.pickCause,
     fundingRequirementSats: plan.fundingRequirementSats,
     fundingPreferredSats: plan.fundingPreferredSats,
     fundingTargetError: plan.fundingTargetError,

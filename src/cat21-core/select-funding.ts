@@ -1,6 +1,8 @@
 import { FundingUtxo } from '../cat21-fee/coin-selection.helper.js';
 import {
   AnnotatedFundingUtxo,
+  ExpertRequiredCause,
+  expertRequiredCause,
   FundingRecommendation,
   recommendFunding,
   WalletAddressTopology,
@@ -147,13 +149,15 @@ export async function selectFunding<T extends FundingUtxo>(
  * `gone`: the outpoint left the candidate set. `below-requirement`: still
  * there, no longer covers at this rate. `contents-changed`: still there and
  * covering, but the scan now finds something on it that was not shown when it
- * was pinned (`pinContentHeld`). Different remedies, so a reason rather than a
+ * was pinned (`pinContentHeld`). `not-scanned`: still there, but its scan has
+ * no answer yet, so nothing is known about what it would spend. Different
+ * remedies, so a reason rather than a
  * boolean.
  */
 export interface DroppedSelection {
   txid: string;
   vout: number;
-  reason: 'gone' | 'below-requirement' | 'contents-changed';
+  reason: 'gone' | 'below-requirement' | 'contents-changed' | 'not-scanned';
 }
 
 /**
@@ -181,10 +185,12 @@ const namedAssetKeys = (d: UtxoAssetDetail | undefined): string[] => d
  * only when it was shown with assets and every asset the scan names now was
  * named then; an unnamed answer passes only against an unnamed one. A failed
  * or missing scan passes only against the same bucket. A pin with no content
- * was shown as clean.
+ * was shown as clean. A coin whose scan has no answer yet never passes,
+ * whatever was shown: a pick is spent only on a finished scan.
  */
 export function pinContentHeld(pin: FundingPinContent, current: AnnotatedFundingUtxo): boolean {
   if (current.bucket === 'clean') return true;
+  if (isPendingBucket(current.bucket)) return false;
   const shown = pin.bucket ?? 'clean';
   if (current.bucket !== 'assets') return shown === current.bucket;
   if (shown !== 'assets') return false;
@@ -222,10 +228,42 @@ export function describeFundingPick<T extends AnnotatedFundingUtxo>(
     ? {
         txid: explicitSelection.txid,
         vout: explicitSelection.vout,
-        reason: !stillPresent ? 'gone' : covers ? 'contents-changed' : 'below-requirement',
+        reason: !stillPresent ? 'gone'
+          : !covers ? 'below-requirement'
+          : isPendingBucket(stillPresent.bucket) ? 'not-scanned'
+          : 'contents-changed',
       }
     : null;
   return { pick, droppedSelection };
+}
+
+const isPendingBucket = (bucket: UtxoScanBucket): boolean => bucket === 'unscanned' || bucket === 'scanning';
+
+/**
+ * The status of a resolved pick, and why it is not plain bitcoin.
+ *
+ * Read off the coin that will be spent, never off the recommendation's
+ * topology-shaped status, so the same action answers the same way on every
+ * wallet. A clean coin is `ready`. Any other coin reaches here either as the
+ * recommendation's `asset-notice` pick (named assets) or as a deliberate pick,
+ * and is `asset-notice`: enabled, with a notice. `pickCause` says what the
+ * notice can truthfully say: `named-assets` (it names them),
+ * `unnamed-assets` (assets the scan could not name) or `unknown-content` (the
+ * scan failed). A surface and an agent read the same field.
+ *
+ * Throws on a coin whose scan has no answer yet: `describeFundingPick` never
+ * resolves one, so reaching it means a caller built a pick another way.
+ */
+export function pickedFundingStatus(pick: { bucket: UtxoScanBucket; assets?: UtxoAssetDetail }): {
+  status: 'ready' | 'asset-notice';
+  pickCause: ExpertRequiredCause | null;
+} {
+  if (pick.bucket === 'clean') return { status: 'ready', pickCause: null };
+  const pickCause = expertRequiredCause({ recommended: pick });
+  if (pickCause === null) {
+    throw new Error(`pickedFundingStatus: a coin whose scan has no answer (${pick.bucket}) is never a pick`);
+  }
+  return { status: 'asset-notice', pickCause };
 }
 
 /** The pick alone, for a caller that does not render the drop. */
