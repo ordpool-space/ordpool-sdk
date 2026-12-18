@@ -13,7 +13,7 @@ import { describe, expect, it } from '@jest/globals';
 import * as core from '../core.js';
 import * as main from '../index.js';
 import { UtxoAssetDetail } from '../cat21-core/ports.js';
-import { fundingNoticeView } from './funding-notice-view.js';
+import { fundingNoticeView, keptOutCoinView } from './funding-notice-view.js';
 
 const INSCRIPTION = '6fb976ab49dcec017f1e201e84395983204ae1a7c2abf7ced0a85d692e442799i0';
 const detail = (over: Partial<UtxoAssetDetail> = {}): UtxoAssetDetail => ({
@@ -91,5 +91,21 @@ describe('fundingNoticeView', () => {
 
   it('is exported at the main entry and /core', () => {
     expect([core.fundingNoticeView, main.fundingNoticeView]).toEqual([fundingNoticeView, fundingNoticeView]);
+  });
+});
+
+describe('keptOutCoinView: a coin a payment will not spend', () => {
+  const inscription = `${'cd'.repeat(32)}i0`;
+  it.each([
+    ['a clean coin is never kept out for its content', { bucket: 'clean' as const }, null, []],
+    ['named assets', { bucket: 'assets' as const, assets: detail({ inscriptionIds: [inscription] }) }, 'Kept out of this payment: it carries assets', ['Inscription cdcdcdcd…cdcdcdi0']],
+    ['assets the scan could not name', { bucket: 'assets' as const }, 'Kept out of this payment: it carries assets that could not be named', []],
+    ['a partial scan', { bucket: 'assets' as const, assets: detail({ inscriptionIds: [inscription], incomplete: true }) }, 'Kept out of this payment: its contents could not be fully checked', ['Inscription cdcdcdcd…cdcdcdi0', 'Other content on this coin could not be checked']],
+    ['a failed scan', { bucket: 'failed' as const }, 'Kept out of this payment: its contents could not be checked', []],
+    ['a coin still being checked', { bucket: 'scanning' as const }, 'Kept out of this payment: its contents could not be checked', []],
+  ])('%s', (_name, coin, heading, lines) => {
+    const view = keptOutCoinView(coin);
+    expect(view?.heading ?? null).toBe(heading);
+    expect(view?.assetLines.map((l) => l.text) ?? []).toEqual(lines);
   });
 });

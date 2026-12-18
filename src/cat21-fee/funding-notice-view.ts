@@ -85,3 +85,36 @@ export function fundingNoticeView(
   }
   return view;
 }
+
+/** The words for one coin a payment keeps out (a plain send names the coins it will not spend). */
+export interface KeptOutCoinView {
+  heading:
+    | 'Kept out of this payment: it carries assets'
+    | 'Kept out of this payment: it carries assets that could not be named'
+    | 'Kept out of this payment: its contents could not be fully checked'
+    | 'Kept out of this payment: its contents could not be checked';
+  /** One line per named asset, as on the coin card; plus the unchecked-rest line for a partial scan. */
+  assetLines: CoinCardContentLine[];
+}
+
+/**
+ * Why a coin is kept out of a payment, or null for a clean coin, which is
+ * never kept out for its content. The same facts the notice and the coin
+ * card name, worded for a coin that will not be spent.
+ */
+export function keptOutCoinView(
+  coin: FundingNoticePick,
+  options: Pick<CoinCardOptions, 'runeEtchingTxid' | 'linkFor'> = {},
+): KeptOutCoinView | null {
+  if (coin.bucket === 'clean') return null;
+  if (coin.bucket === 'assets' && coin.assets?.incomplete) {
+    return { heading: 'Kept out of this payment: its contents could not be fully checked', assetLines: [...coinAssetLines(coin.assets, options), INCOMPLETE_LINE] };
+  }
+  if (coin.bucket === 'assets' && coin.assets && namesAssets(coin.assets)) {
+    return { heading: 'Kept out of this payment: it carries assets', assetLines: coinAssetLines(coin.assets, options) };
+  }
+  if (coin.bucket === 'assets') {
+    return { heading: 'Kept out of this payment: it carries assets that could not be named', assetLines: [] };
+  }
+  return { heading: 'Kept out of this payment: its contents could not be checked', assetLines: [] };
+}
