@@ -978,3 +978,21 @@ describe('validateCat21Operation: expectedCatIds and expectedInscriptionIds (ord
     }
   });
 });
+
+/* ──────────────────────────  Asset confirmations  ────────────────────────── */
+
+describe('validateCat21Operation — an agent never confirms that assets leave', () => {
+  const token = { token: 'a'.repeat(64) };
+  it.each([
+    ['transfer', () => ({ kind: 'transfer' as const, intent: { ...transferIntent(), assetConsents: [token] } })],
+    ['accept_bid', () => ({ kind: 'accept_bid' as const, intent: { ...acceptBidIntent(), assetConsents: [token] } })],
+    ['place_bid', () => ({ kind: 'place_bid' as const, intent: { ...buyIntent(), assetConsents: [token] } })],
+    ['create_ask', () => ({ kind: 'create_ask' as const, intent: { ...createAskIntent(), assetConsents: [token] } })],
+    ['mint', () => ({ kind: 'mint' as const, intent: { ...mintIntent(), assetConsents: [] } })],
+  ])('%s with assetConsents is refused, the same intent without them passes', (_kind, operation) => {
+    const op = operation();
+    expect(validateCat21Operation({ config: mainnetConfig, operation: op })).toEqual({ ok: false, reason: 'asset-consent-not-allowed', detail: op.kind });
+    const { assetConsents: _dropped, ...intent } = op.intent;
+    expect(validateCat21Operation({ config: mainnetConfig, operation: { ...op, intent } as typeof op })).toMatchObject({ ok: true });
+  });
+});

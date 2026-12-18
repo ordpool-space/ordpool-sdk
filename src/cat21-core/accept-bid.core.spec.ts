@@ -111,12 +111,13 @@ describe('accept-bid.core — acceptBid', () => {
       catUtxoContent: {
         inspectCatUtxo: async (outpoint) => {
           asked.push(outpoint);
-          return { indexed: true, assets: [{ kind: 'cat', catId: ONE_CAT_ID, number: 1, satpoint: satpointOf(1), sat: 1 }], runeNames: ['UNCOMMON•GOODS'], runeBalances: null };
+          // The cat on the coin's first sat: only the runes stand in the way.
+          return { indexed: true, assets: [{ kind: 'cat', catId: ONE_CAT_ID, number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 }], runeNames: ['UNCOMMON•GOODS'], runeBalances: null };
         },
       },
       broadcast: broadcastPort(),
       promptForSignedPsbt: prompt,
-    })).rejects.toMatchObject({ name: 'CatUtxoRefusedError', reason: 'runes' });
+    })).rejects.toMatchObject({ name: 'CatUtxoRefusedError', reason: 'runes', consentRequest: { action: 'accept-bid', reason: 'runes' } });
     expect(asked).toEqual([`${CAT.txid}:${CAT.vout}`]);
     expect(prompt).not.toHaveBeenCalled();
   });
@@ -278,8 +279,8 @@ describe('readBidCatUtxo: what the seller hands over', () => {
     expect(content.assets).toEqual(otherSat);
   });
 
-  it('with an explicit null: still refuses a UTXO with runes, as ord\'s accept does before it looks at the names', async () => {
+  it('with an explicit null: lists a UTXO with runes, runes included, for the seller to name (the accept asks to confirm them)', async () => {
     await expect(readBidCatUtxo({ ...params(), expectedCatIds: null, expectedInscriptionIds: null }, port(assets, ['UNCOMMON•GOODS'])))
-      .rejects.toMatchObject({ reason: 'runes' });
+      .resolves.toMatchObject({ runeNames: ['UNCOMMON•GOODS'] });
   });
 });

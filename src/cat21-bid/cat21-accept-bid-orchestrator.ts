@@ -1,7 +1,10 @@
-import { acceptBid as acceptBidCore, AcceptBidCoreParams, readBidCatUtxo } from '../cat21-core/accept-bid.core.js';
+import { acceptBid as acceptBidCore, AcceptBidCoreParams, acceptConsentContext, readBidCatUtxo } from '../cat21-core/accept-bid.core.js';
+import { consentGiven, type AssetConsent, type AssetConsentRequest } from '../cat21-core/asset-consent.js';
+import { catUtxoConsentRequest } from '../cat21-core/cat-utxo-consent.js';
 import {
+  acceptCheck,
   catUtxoAwareFailure,
-  bidAcceptRefusal,
+  isCatUtxoRefusal,
   namedCoinContentOf,
   type BidNamesOrPreview,
   type CatUtxoContent,
@@ -111,6 +114,16 @@ export interface AcceptBidSnapshot extends TxFailureSnapshotFields {
    * names match. `acceptBid()` applies the same rule again on a fresh read.
    */
   acceptRefusal: CatUtxoRefusal | null;
+  /**
+   * What the seller would hand over beyond the names (runes, items not
+   * named, content that could not be checked), to be confirmed before the
+   * click: one checkbox, unticked at first, labelled with `statements` word
+   * for word. While it is not confirmed, `acceptRefusal` carries the
+   * refusal it lifts. Null when nothing beyond the names leaves.
+   */
+  assetConsentRequest: AssetConsentRequest | null;
+  /** True when `assetConsentRequest` is null or confirmed by `setAssetConsents`. The CTA needs it true. */
+  assetConsentGiven: boolean;
   successTxId: string | null;
   channel: BroadcastOutcome['channel'] | null;
 }
@@ -143,7 +156,7 @@ export class Cat21AcceptBidOrchestrator {
     unverifiedPreview: null,
     validationResult: null,
     catUtxoContent: null,
-    acceptRefusal: null,
+    acceptRefusal: null, assetConsentRequest: null, assetConsentGiven: true,
     errorMessage: null,
     userMessage: null,
     failureCode: null,
@@ -254,7 +267,47 @@ export class Cat21AcceptBidOrchestrator {
     };
     const { expectedCatIds, expectedInscriptionIds } = this.snap;
     if (sameInput(next, { expectedCatIds, expectedInscriptionIds })) return;
-    this.patch({ ...next, acceptRefusal: acceptRefusalOf(this.snap.catUtxoContent, namedCoinContentOf(next)) });
+    this.patch({ ...next, ...this.acceptStateOf(this.snap.catUtxoContent, namedCoinContentOf(next)) });
+  }
+
+  /**
+   * The seller's confirmations of `assetConsentRequest`: each one a ticked
+   * checkbox. Empty withdraws them. A confirmation binds to the request it
+   * was given for; a different bid or different contents need a new one.
+   */
+  setAssetConsents(consents: ReadonlyArray<AssetConsent>): void {
+    this.assetConsents = [...consents];
+    this.patch(this.acceptStateOf(this.snap.catUtxoContent, namedCoinContentOf(this.snap)));
+  }
+  private assetConsents: AssetConsent[] = [];
+
+  /**
+   * ord's accept rule on the content and the names, with what a confirmation
+   * lifts: a refusal no confirmation lifts stays `acceptRefusal`; what leaves
+   * beyond the names becomes `assetConsentRequest`, and its refusal stays
+   * until it is confirmed.
+   */
+  private acceptStateOf(content: CatUtxoContent | null, names: NamedCoinContent | null): Pick<AcceptBidSnapshot, 'acceptRefusal' | 'assetConsentRequest' | 'assetConsentGiven'> {
+    const none = { acceptRefusal: null, assetConsentRequest: null, assetConsentGiven: true };
+    const preview = this.snap.preview;
+    const cat = this.snap.expectedCatUtxo;
+    if (!content || !names || !preview || !cat || !this.wallet) return none;
+    let checked: ReturnType<typeof acceptCheck>;
+    try {
+      checked = acceptCheck(content, names);
+    } catch {
+      // A name that is not a cat id or an inscription id: `acceptBid()` throws on it.
+      return none;
+    }
+    if (isCatUtxoRefusal(checked)) return { ...none, acceptRefusal: checked };
+    if (!checked.leaving) return none;
+    const request = catUtxoConsentRequest(checked.leaving, checked.content, acceptConsentContext({
+      network: this.deps.network, ordinalsAddress: this.wallet.ordinalsAddress, bidPsbt: preview.psbtBytes, expectedSellerUtxo: cat,
+    }));
+    if (request === 'underivable') return { ...none, acceptRefusal: checked.leaving.refusal };
+    if (request === null) return none;
+    const given = consentGiven(request, this.assetConsents);
+    return { acceptRefusal: given ? null : checked.leaving.refusal, assetConsentRequest: request, assetConsentGiven: given };
   }
 
   /**
@@ -301,6 +354,7 @@ export class Cat21AcceptBidOrchestrator {
         expectedInscriptionIds: names.inscriptionIds,
         floorPriceSats: floor,
         expectedSellerPaymentAddress: expectedAddr,
+        assetConsents: this.assetConsents,
       };
       const outcome = await acceptBidCore(params, {
         broadcast: { broadcast: (txHex) => this.deps.broadcast(txHex) },
@@ -371,12 +425,12 @@ export class Cat21AcceptBidOrchestrator {
         unverifiedPreview: null,
         preview: { psbtBytes, catUtxo: expectedCat, pricePaidSats: validation.pricePaidSats, postageSats: validation.postageSats, sellerInputValueSats: validation.sellerInputValueSats },
         catUtxoContent: null,
-        acceptRefusal: null,
+        acceptRefusal: null, assetConsentRequest: null, assetConsentGiven: true,
         state: 'parsed',
       });
       void this.readCatUtxo(expectedCat);
     } else {
-      this.patch({ validationResult: validation, ...NO_TX_FAILURE, preview: null, unverifiedPreview: null, catUtxoContent: null, acceptRefusal: null, state: 'invalid' });
+      this.patch({ validationResult: validation, ...NO_TX_FAILURE, preview: null, unverifiedPreview: null, catUtxoContent: null, acceptRefusal: null, assetConsentRequest: null, assetConsentGiven: true, state: 'invalid' });
     }
   }
 
@@ -391,10 +445,10 @@ export class Cat21AcceptBidOrchestrator {
         this.deps.catUtxoContent,
       );
       if (seq !== this.readSeq || this.snap.state !== 'parsed') return;
-      this.patch({ catUtxoContent: content, acceptRefusal: acceptRefusalOf(content, namedCoinContentOf(this.snap)) });
+      this.patch({ catUtxoContent: content, ...this.acceptStateOf(content, namedCoinContentOf(this.snap)) });
     } catch (err) {
       if (seq !== this.readSeq || this.snap.state !== 'parsed') return;
-      this.patch({ catUtxoContent: null, acceptRefusal: null, state: 'error', ...catUtxoAwareFailure(err, sendFailure, errorMessage(err)) });
+      this.patch({ catUtxoContent: null, acceptRefusal: null, assetConsentRequest: null, assetConsentGiven: true, state: 'error', ...catUtxoAwareFailure(err, sendFailure, errorMessage(err)) });
     }
   }
 
@@ -404,7 +458,7 @@ export class Cat21AcceptBidOrchestrator {
       preview: null, unverifiedPreview: null,
       validationResult: null,
       catUtxoContent: null,
-      acceptRefusal: null,
+      acceptRefusal: null, assetConsentRequest: null, assetConsentGiven: true,
       // Reset floor to null so the "explicit floor required" gate fires again
       // on the next paste. Human-UI opt-out keeps 0 across resets.
       floorPriceSats: this.humanUiOptOut ? 0 : null,
@@ -430,19 +484,5 @@ export class Cat21AcceptBidOrchestrator {
   private patch(next: Omit<Partial<AcceptBidSnapshot>, keyof TxFailureSnapshotFields> & TxFailurePatch): void {
     this.snap = { ...this.snap, ...next };
     for (const l of this.listeners) l(this.snap);
-  }
-}
-
-/**
- * ord's accept rule for the snapshot: null until both the content and the
- * names are there. A name that is not an inscription id reads as no refusal
- * here; `acceptBid()` throws on it.
- */
-function acceptRefusalOf(content: CatUtxoContent | null, names: NamedCoinContent | null): CatUtxoRefusal | null {
-  if (!content || !names) return null;
-  try {
-    return bidAcceptRefusal(content, names);
-  } catch {
-    return null;
   }
 }

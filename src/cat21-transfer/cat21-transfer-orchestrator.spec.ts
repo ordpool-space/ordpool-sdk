@@ -32,6 +32,8 @@ const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd
 const ORDINALS_XONLY = '5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37';
 const PAYMENT_ADDR = btc.p2wpkh(hex.decode(PAYMENT_PUB), btc.NETWORK).address!;
 const ORDINALS_ADDR = btc.p2tr(hex.decode(ORDINALS_XONLY), undefined, btc.NETWORK).address!;
+/** Someone else's address (the generator point's x-only key): what goes there leaves the wallet. */
+const FOREIGN_ADDR = btc.p2tr(hex.decode('79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798'), undefined, btc.NETWORK).address!;
 
 const wallet: TransferWalletContext = {
   type: KnownOrdinalWalletType.cat21wallet,
@@ -252,7 +254,7 @@ describe('Cat21TransferOrchestrator (framework-agnostic)', () => {
     }));
     await o.setWallet(wallet);
     o.setCatUtxo(cat);
-    o.setRecipientAddress(ORDINALS_ADDR);
+    o.setRecipientAddress(FOREIGN_ADDR);
     o.setFeeRate(10);
     for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 5));
     const s = o.getSnapshot();

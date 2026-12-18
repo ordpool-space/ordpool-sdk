@@ -1,9 +1,11 @@
 import { firstValueFrom, from } from 'rxjs';
-import { catUtxoAwareFailure, type CatUtxoContent, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
+import { catUtxoAwareFailure, CatUtxoRefusedError, readCatUtxoForTransfer, type CatUtxoContent, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
+import { consentGiven, type AssetConsent, type AssetConsentRequest } from '../cat21-core/asset-consent.js';
 import { hex } from '@scure/base';
 
 import {
   buildTransfer,
+  consentedTransfer,
   simulateTransfer,
   TransferCoreParams,
   TransferSimulationResult,
@@ -127,6 +129,16 @@ export interface TransferSnapshot extends TxFailureSnapshotFields, PreviewSnapsh
    */
   catUtxoContent: CatUtxoContent | null;
   /**
+   * What the transfer would move beyond the cat's sat, to be confirmed
+   * before the click: one checkbox per request, unticked at first, labelled
+   * with `statements` word for word. Set from the last preview, or from its
+   * refusal (`CatUtxoRefusedError.consentRequest`) while no matching
+   * confirmation is given. Null when nothing beyond the cat's sat leaves.
+   */
+  assetConsentRequest: AssetConsentRequest | null;
+  /** True when `assetConsentRequest` is null or confirmed by `setAssetConsents`. The CTA needs it true. */
+  assetConsentGiven: boolean;
+  /**
    * What each candidate coin would cost as the funding input, on the same
    * outpoint key the recommendation uses (`outpointKey`). A picker binds to it
    * so every surface shows one figure, and `absorbedSubDustSats` tells a coin
@@ -201,6 +213,7 @@ export class Cat21TransferOrchestrator {
     targetPostageSats: null,
     fundingRecommendation: EMPTY_RECOMMENDATION,
     simulation: null, catUtxoContent: null,
+    assetConsentRequest: null, assetConsentGiven: true,
     candidateFees: [],
     fundingRequirementSats: 0,
     fundingPreferredSats: 0,
@@ -283,7 +296,7 @@ export class Cat21TransferOrchestrator {
       this.utxos = [];
       this.utxosRead = false;
       this.patch({
-        state: 'idle', simulation: null, catUtxoContent: null, fundingRecommendation: EMPTY_RECOMMENDATION, candidateFees: [], fundingRequirementSats: 0, fundingPreferredSats: 0,
+        state: 'idle', simulation: null, catUtxoContent: null, assetConsentRequest: null, assetConsentGiven: true, fundingRecommendation: EMPTY_RECOMMENDATION, candidateFees: [], fundingRequirementSats: 0, fundingPreferredSats: 0,
         resolvedFundingUtxo: null, resolvedFundingStatus: 'scanning',
       });
       return;
@@ -355,6 +368,19 @@ export class Cat21TransferOrchestrator {
   }
 
   /**
+   * The person's confirmations of `assetConsentRequest`: each one a ticked
+   * checkbox. Empty withdraws them. A confirmation binds to the request it
+   * was given for; a later change to what leaves needs a new one.
+   */
+  setAssetConsents(consents: ReadonlyArray<AssetConsent>): void {
+    this.assetConsents = [...consents];
+    void this.recompute();
+  }
+  private assetConsents: AssetConsent[] = [];
+  /** The last preview ended in `error`; a successful one returns to `ready`. */
+  private previewFailed = false;
+
+  /**
    * Execute the transfer: build the real PSBT with the previewed funding + fee
    * and sign+broadcast via the wallet's internal `signTransfer` (input 0 = cat
    * at the ordinals address; funding inputs 1..N at the payment address).
@@ -390,12 +416,11 @@ export class Cat21TransferOrchestrator {
 
     this.patch({ state: 'transferring', ...NO_TX_FAILURE, successTxId: null });
     try {
-      const built = buildTransfer(
-        this.paramsFor(wallet, cat, recipient, feeRate),
-        sim.fundingUtxo,
-        sim.feeSats,
-        false,
-      );
+      const params = this.paramsFor(wallet, cat, recipient, feeRate);
+      const built = buildTransfer(params, sim.fundingUtxo, sim.feeSats, false);
+      // Read again and check the built transaction: what leaves must be
+      // confirmed as it is now, not as the preview saw it.
+      consentedTransfer(params, await readCatUtxoForTransfer(this.deps.catUtxoContent, `${cat.txid}:${cat.vout}`), built.psbt);
       const signer = findSignerOrThrow(wallet.type);
       const { txId } = await firstValueFrom(
         signer.signTransfer({
@@ -419,9 +444,10 @@ export class Cat21TransferOrchestrator {
   }
 
   reset(): void {
+    this.assetConsents = [];
     this.patch({
       catUtxo: null, recipientAddress: null, feeRate: null, selectedFundingUtxo: null,
-      targetPostageSats: null, simulation: null, catUtxoContent: null, ...NO_TX_FAILURE, successTxId: null,
+      targetPostageSats: null, simulation: null, catUtxoContent: null, assetConsentRequest: null, assetConsentGiven: true, ...NO_TX_FAILURE, successTxId: null,
       resolvedFundingUtxo: null, resolvedFundingStatus: 'scanning', droppedSelection: null,
       state: this.wallet ? 'ready' : 'idle',
     });
@@ -464,7 +490,7 @@ export class Cat21TransferOrchestrator {
       // Read-and-empty is a verdict; a missing input is no verdict.
       const measuredEmpty = this.utxosRead && this.utxos.length === 0;
       this.patch({
-        simulation: null, catUtxoContent: null, fundingRecommendation: measuredEmpty ? INSUFFICIENT_RECOMMENDATION : EMPTY_RECOMMENDATION, candidateFees: [], fundingRequirementSats: 0, fundingPreferredSats: 0,
+        simulation: null, catUtxoContent: null, assetConsentRequest: null, assetConsentGiven: true, fundingRecommendation: measuredEmpty ? INSUFFICIENT_RECOMMENDATION : EMPTY_RECOMMENDATION, candidateFees: [], fundingRequirementSats: 0, fundingPreferredSats: 0,
         resolvedFundingUtxo: null, resolvedFundingStatus: measuredEmpty ? 'insufficient' : 'scanning', droppedSelection: null,
         ...this.settle(seq),
       });
@@ -488,7 +514,10 @@ export class Cat21TransferOrchestrator {
       // funds" for what is a code or network fault, so the user tops up an
       // address that was never the problem. Consumers gate their banner on
       // `state === 'error'`, so the message has to travel with the state.
+      const consentRequest = err instanceof CatUtxoRefusedError ? err.consentRequest : null;
+      this.previewFailed = true;
       this.patch({ simulation: null, catUtxoContent: null,
+        assetConsentRequest: consentRequest, assetConsentGiven: consentRequest === null,
         fundingRecommendation: EMPTY_RECOMMENDATION, candidateFees: [],
         fundingRequirementSats: 0, fundingPreferredSats: 0,
         resolvedFundingUtxo: null, resolvedFundingStatus: null, droppedSelection: null,
@@ -499,9 +528,16 @@ export class Cat21TransferOrchestrator {
       return;
     }
     if (seq !== this.recomputeSeq) return; // a newer input superseded this run
+    // A preview that failed (a refused cat coin, say) leaves `error`; the
+    // next one that succeeds, after a confirmation for instance, clears it.
+    const recovered = this.previewFailed ? { state: 'ready' as const, ...NO_TX_FAILURE } : {};
+    this.previewFailed = false;
     this.patch({
+      ...recovered,
       fundingRecommendation: liftRecommendationByOutpoint(sim.recommendation, this.utxos),
       catUtxoContent: sim.catUtxoContent,
+      assetConsentRequest: sim.assetConsentRequest,
+      assetConsentGiven: sim.assetConsentRequest === null || consentGiven(sim.assetConsentRequest, this.assetConsents),
       candidateFees: sim.candidateFees,
       fundingRequirementSats: sim.fundingRequirementSats,
       fundingPreferredSats: sim.fundingPreferredSats,
@@ -541,6 +577,7 @@ export class Cat21TransferOrchestrator {
       selectedFundingUtxo: this.snap.selectedFundingUtxo ? toCoreFundingPin(this.snap.selectedFundingUtxo) : undefined,
       fundingTopology: resolveFundingTopology(this.deps.fundingTopology, wallet),
       targetPostageSats: this.snap.targetPostageSats ?? undefined,
+      assetConsents: this.assetConsents,
     };
   }
 

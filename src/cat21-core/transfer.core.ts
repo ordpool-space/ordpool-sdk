@@ -24,7 +24,10 @@ import {
   SignPort,
   UtxosPort,
 } from './ports.js';
-import { assertCatUtxoMovable, type CatUtxoContent, type CatUtxoContentPort } from './cat-utxo-content.js';
+import { CatUtxoRefusedError, readCatUtxoForTransfer, type CatUtxoContent, type CatUtxoContentPort, type CatUtxoRead } from './cat-utxo-content.js';
+import { assertCatUtxoConsented, type CatUtxoConsentContext } from './cat-utxo-consent.js';
+import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
+import { flowTxOfPsbt, scriptHexOf } from './asset-consent-psbt.js';
 import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, selectFunding, unpickedFundingStatus, withoutActionInputs } from './select-funding.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 import { broadcastSigned, spendOfSignedTx } from './broadcast-spend.js';
@@ -72,6 +75,13 @@ export interface TransferCoreParams {
   fundingTopology?: WalletAddressTopology;
   /** Optional resize (GROW/SHRINK); omitted ⇒ PRESERVE the cat UTXO size. */
   targetPostageSats?: number;
+  /**
+   * Confirmations of what leaves with the cat coin beyond the cat's sat
+   * (`AssetConsentRequest`, from a refusal's `consentRequest` or a result's
+   * `assetConsentRequest`). Omitted means none: a coin carrying more than
+   * the cat's sat is refused, as without confirmations.
+   */
+  assetConsents?: ReadonlyArray<AssetConsent>;
 }
 
 /**
@@ -90,6 +100,12 @@ export interface TransferSimulationResult {
    * shows it before the click; an agent receives the same list.
    */
   catUtxoContent: CatUtxoContent;
+  /**
+   * What the transfer moves beyond the cat's sat, as confirmed by
+   * `assetConsents`: shown with its statements while the confirmation
+   * stands. Null when nothing beyond the cat's sat leaves.
+   */
+  assetConsentRequest: AssetConsentRequest | null;
   status: TransferStatus;
   /**
    * Set when an explicit pick was replaced: the coin the user chose is gone,
@@ -219,9 +235,34 @@ export function buildTransfer(
 async function planTransfer(
   params: TransferCoreParams,
   ports: { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort },
-): Promise<TransferPlan & { catUtxoContent: CatUtxoContent }> {
-  const catUtxoContent = await assertCatUtxoMovable(ports.catUtxoContent, `${params.catUtxo.txid}:${params.catUtxo.vout}`);
-  return { ...await planTransferFunding(params, ports), catUtxoContent };
+): Promise<TransferPlan & { catUtxoRead: CatUtxoRead }> {
+  const catUtxoRead = await readCatUtxoForTransfer(ports.catUtxoContent, `${params.catUtxo.txid}:${params.catUtxo.vout}`);
+  return { ...await planTransferFunding(params, ports), catUtxoRead };
+}
+
+/** The cat coin is input 0; output 0 goes to the recipient. */
+function transferConsentContext(params: TransferCoreParams, psbt: Uint8Array): CatUtxoConsentContext {
+  return {
+    network: params.network,
+    action: 'transfer',
+    role: 'cat-utxo',
+    outpoint: `${params.catUtxo.txid}:${params.catUtxo.vout}`,
+    tx: flowTxOfPsbt(psbt, params.network),
+    inputIndex: 0,
+    counterparty: 'recipient',
+    ownScripts: new Set([scriptHexOf(params.paymentAddress, params.network), scriptHexOf(params.ordinalsAddress, params.network)]),
+  };
+}
+
+/**
+ * The confirmation check on a built transfer. Without a built transaction
+ * there is no destination to confirm, so a coin with something leaving
+ * stays refused.
+ */
+export function consentedTransfer(params: TransferCoreParams, read: CatUtxoRead, psbt: Uint8Array | null): AssetConsentRequest | null {
+  if (!read.leaving) return null;
+  if (!psbt) throw new CatUtxoRefusedError(`${params.catUtxo.txid}:${params.catUtxo.vout}`, read.leaving.refusal);
+  return assertCatUtxoConsented(read, transferConsentContext(params, psbt), params.assetConsents);
 }
 
 async function planTransferFunding(
@@ -345,7 +386,9 @@ export async function simulateTransfer(
   ports: { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort },
 ): Promise<TransferSimulationResult> {
   const plan = await planTransfer(params, ports);
+  const assetConsentRequest = consentedTransfer(params, plan.catUtxoRead, plan.built?.psbt ?? null);
   return {
+    assetConsentRequest,
     status: plan.status,
     droppedSelection: plan.droppedSelection,
     recommendation: plan.recommendation,
@@ -359,7 +402,7 @@ export async function simulateTransfer(
     fundingRequirementSats: plan.requirementSats,
     fundingPreferredSats: plan.preferredSats,
     candidateFees: plan.candidateFees,
-    catUtxoContent: plan.catUtxoContent,
+    catUtxoContent: plan.catUtxoRead.content,
   };
 }
 
@@ -399,9 +442,10 @@ export async function executeTransfer(
   }
   assertAssetSpendPermitted(options, plan.pick, plan.recommendation);
   const built = buildTransfer(params, plan.pick, plan.buildFeeSats, false);
+  consentedTransfer(params, plan.catUtxoRead, built.psbt);
   const signed = await ports.sign.sign(built.psbt, 'all');
   const outcome = await broadcastSigned(ports.broadcast, signed.hex, () =>
     spendOfSignedTx(built.psbt, signed.hex, params.paymentAddress, params.network));
   // Realised miner fee (incl. absorbed sub-dust change) for spend recording.
-  return { ...outcome, feeSats: built.finalFeeSats, catUtxoContent: plan.catUtxoContent };
+  return { ...outcome, feeSats: built.finalFeeSats, catUtxoContent: plan.catUtxoRead.content };
 }

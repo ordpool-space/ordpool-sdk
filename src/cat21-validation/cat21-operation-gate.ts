@@ -69,6 +69,14 @@ export function validateCat21Operation(args: {
     return reject('operation-kind-not-allowed', operation.kind);
   }
 
+  // An agent never confirms that assets leave with an action
+  // (`AssetConsent`): that is a person ticking a box on a page. An intent
+  // carrying confirmations is refused whole, whatever else it says, so the
+  // coins stay refused for agents as they are without a confirmation.
+  if ('assetConsents' in operation.intent) {
+    return reject('asset-consent-not-allowed', operation.kind);
+  }
+
   switch (operation.kind) {
     case 'mint':
       return validateMint(operation.intent, config);

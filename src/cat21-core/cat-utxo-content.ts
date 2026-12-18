@@ -58,6 +58,7 @@ import { OrdHttpStatusError } from '../cat21-ord/ord-http-status-error.js';
 import { canonicalCatIds, parseCatId, type CatId } from './cat-id.js';
 import { canonicalInscriptionIds, normalizeInscriptionId, type InscriptionId } from './inscription-id.js';
 import { errorMessage } from '../wallet/wallet-error.js';
+import type { AssetConsentRequest } from './asset-consent.js';
 
 export { canonicalCatIds, isCatId, parseCatId, type CatId } from './cat-id.js';
 export { canonicalInscriptionIds, compareInscriptionIds, normalizeInscriptionId, type InscriptionId } from './inscription-id.js';
@@ -272,16 +273,29 @@ function bidAcceptContentRefusal(content: CatUtxoContent): CatUtxoRefusal | null
 
 function namedContentRefusal(content: CatUtxoContent, expected: NamedCoinContent): CatUtxoRefusal | null {
   const onInput = idsOf(content.assets);
-  const named = { catIds: canonicalCatIds(expected.catIds), inscriptionIds: canonicalInscriptionIds(expected.inscriptionIds) };
+  const named = namedIds(expected);
   const notNamed = difference(onInput, named);
   if (notNamed) return refusal('not-named', content, notNamed.catIds, notNamed.inscriptionIds);
-  const notOnInput = difference(named, onInput);
-  if (notOnInput) return refusal('not-on-input', content, notOnInput.catIds, notOnInput.inscriptionIds);
+  return notOnInputRefusal(content, named) ?? offsetRefusal(content);
+}
+
+/** The names, each list canonical. */
+function namedIds(expected: NamedCoinContent): { catIds: CatId[]; inscriptionIds: InscriptionId[] } {
+  return { catIds: canonicalCatIds(expected.catIds), inscriptionIds: canonicalInscriptionIds(expected.inscriptionIds) };
+}
+
+/** A named cat or inscription that is not on the coin. */
+function notOnInputRefusal(content: CatUtxoContent, named: { catIds: CatId[]; inscriptionIds: InscriptionId[] }): CatUtxoRefusal | null {
+  const notOnInput = difference(named, idsOf(content.assets));
+  return notOnInput ? refusal('not-on-input', content, notOnInput.catIds, notOnInput.inscriptionIds) : null;
+}
+
+/** A cat or inscription that does not sit at offset 0 of the coin (OFA-14). */
+function offsetRefusal(content: CatUtxoContent): CatUtxoRefusal | null {
   const awayFromStart = idsOf(content.assets.filter((a) => satpointOffset(a.satpoint) !== 0));
-  if (awayFromStart.catIds.length + awayFromStart.inscriptionIds.length > 0) {
-    return refusal('offset-not-zero', content, awayFromStart.catIds, awayFromStart.inscriptionIds);
-  }
-  return null;
+  return awayFromStart.catIds.length + awayFromStart.inscriptionIds.length > 0
+    ? refusal('offset-not-zero', content, awayFromStart.catIds, awayFromStart.inscriptionIds)
+    : null;
 }
 
 /** The cats and the inscriptions among `assets`, each list canonical. */
@@ -303,7 +317,7 @@ function difference(
 }
 
 /** The offset of a satpoint (`<txid>:<vout>:<offset>`); NaN when it has none. */
-function satpointOffset(satpoint: string | null): number {
+export function satpointOffset(satpoint: string | null): number {
   return satpoint === null ? NaN : Number(satpoint.slice(satpoint.lastIndexOf(':') + 1));
 }
 
@@ -338,14 +352,22 @@ export class CatUtxoRefusedError extends Error {
   /** The ord inscriptions the reason is about (`CatUtxoRefusal.inscriptionIds`); empty unless the reason names inscriptions. */
   readonly inscriptionIds: InscriptionId[];
   /**
+   * What a confirmation would have to say for the action to go on
+   * (`AssetConsentRequest`). Set when the refusal can be lifted by
+   * confirming the named contents and no matching `AssetConsent` was given;
+   * null on a refusal no confirmation lifts.
+   */
+  readonly consentRequest: AssetConsentRequest | null;
+  /**
    * The sentence a person reads in a confirmation dialog. Equal to `message`,
    * except on the accept refusals, whose `message` keeps ord's wording and
    * whose sentence names the cats by number.
    */
   readonly userMessage: string;
 
-  constructor(outpoint: string, refusal: CatUtxoRefusal) {
+  constructor(outpoint: string, refusal: CatUtxoRefusal, consentRequest: AssetConsentRequest | null = null) {
     super(catUtxoRefusalMessage(refusal, outpoint));
+    this.consentRequest = consentRequest;
     this.name = 'CatUtxoRefusedError';
     this.reason = refusal.reason;
     this.content = refusal.content;
@@ -358,7 +380,7 @@ export class CatUtxoRefusedError extends Error {
 }
 
 /** "UNCOMMON•GOODS 1 000", or the name with "amount unknown" when ord gave no readable amount. */
-function runeLine(name: string, balances: Record<string, RuneBalance> | null): string {
+export function runeLine(name: string, balances: Record<string, RuneBalance> | null): string {
   const balance = balances?.[name];
   return balance ? `${name} ${formatRunePile(balance)}` : `${name}, amount unknown`;
 }
@@ -472,20 +494,24 @@ export async function assertCatUtxoMovable(port: CatUtxoContentPort, outpoint: s
 }
 
 /**
- * Reads the seller's outgoing input for an accept and throws
- * `CatUtxoRefusedError` on what ord's accept refuses without the names: an
- * unreadable input, runes, an input with nothing on it. Returns every cat and
+ * Reads the seller's outgoing input for naming and throws
+ * `CatUtxoRefusedError` on what no names fix: an unreadable input, an input
+ * with nothing on it. Runes do not stop the read: they are named with the
+ * rest, and an accept confirms handing them over (`readCatUtxoForAccept`).
+ * Returns every cat and
  * ord inscription on it, wherever it sits, so a page lists what the seller
  * would hand over and an agent receives the same list. The names are checked
  * by `assertBidAcceptable`.
  */
 export async function readBidAcceptContent(port: CatUtxoContentPort, outpoint: string): Promise<CatUtxoContent> {
-  return checkedRead(port, outpoint, bidAcceptContentRefusal);
+  return checkedRead(port, outpoint, (content) => contentUnknownRefusal(content)
+    ?? (content.assets.length === 0 ? refusal('nothing-on-input', content) : null));
 }
 
 /**
  * Reads the seller's outgoing input and applies ord's whole accept rule
- * (`bidAcceptRefusal`) with the seller's names. Throws
+ * with the names, without confirmations (`acceptCheck`: a refusal no
+ * confirmation lifts is reported first). Throws
  * `CatUtxoRefusedError` with the reason and the cats and inscriptions it is
  * about; returns what was read.
  */
@@ -496,7 +522,10 @@ export async function assertBidAcceptable(
 ): Promise<CatUtxoContent> {
   const duplicate = duplicateNameRefusal(expected, null);
   if (duplicate) throw new CatUtxoRefusedError(outpoint, duplicate);
-  return checkedRead(port, outpoint, (content) => bidAcceptRefusal(content, expected));
+  return checkedRead(port, outpoint, (content) => {
+    const checked = acceptCheck(content, expected);
+    return isCatUtxoRefusal(checked) ? checked : checked.leaving?.refusal ?? null;
+  });
 }
 
 async function checkedRead(
@@ -504,15 +533,8 @@ async function checkedRead(
   outpoint: string,
   rule: (content: CatUtxoContent) => CatUtxoRefusal | null,
 ): Promise<CatUtxoContent> {
-  let content: CatUtxoContent;
-  try {
-    content = await port.inspectCatUtxo(outpoint);
-  } catch (err) {
-    const unknownCause: CatUtxoUnknownCause = err instanceof OrdHttpStatusError
-      ? { kind: 'http-status', status: err.status, detail: err.message }
-      : { kind: 'read-failed', detail: errorMessage(err) };
-    throw new CatUtxoRefusedError(outpoint, { ...refusal('content-unknown', null), unknownCause });
-  }
+  const content = await readOrUnknown(port, outpoint);
+  if (isRefusal(content)) throw new CatUtxoRefusedError(outpoint, content);
   const refused = rule(content);
   if (refused) throw new CatUtxoRefusedError(outpoint, refused);
   return content;
@@ -526,4 +548,137 @@ async function checkedRead(
 export function catUtxoAwareFailure(err: unknown, otherwise: (raw: string) => TxFailureFieldsSet, raw: string): TxFailureFieldsSet {
   if (err instanceof CatUtxoRefusedError) return catUtxoRefusedFailure(err.message, err.userMessage);
   return otherwise(raw);
+}
+
+/**
+ * What leaves with a coin beyond what the action moves on purpose, when
+ * that is the only reason the coin is refused. A confirmation of the
+ * request built from it (`catUtxoConsentRequest`) lifts `refusal`.
+ */
+export interface CatUtxoLeaving {
+  /** The refusal a matching confirmation lifts. */
+  refusal: CatUtxoRefusal;
+  /** The named, placed cats and inscriptions that leave. */
+  assets: CatUtxoAsset[];
+  /** True when the coin carries runes, which leave too. */
+  runes: boolean;
+  /** True when the coin's content could not be checked. */
+  unchecked: boolean;
+}
+
+/** A cat coin read for an action: its content and what leaves with it. */
+export interface CatUtxoRead {
+  /**
+   * The content read. `indexed: false` with nothing listed when the read
+   * failed (`leaving.unchecked`).
+   */
+  content: CatUtxoContent;
+  /** Null when nothing beyond the action's own asset is on the coin. */
+  leaving: CatUtxoLeaving | null;
+}
+
+const UNREAD: CatUtxoContent = { indexed: false, assets: [], runeNames: [], runeBalances: null };
+
+/** Reads the coin; a rejected read is unknown content with its cause. */
+async function readOrUnknown(port: CatUtxoContentPort, outpoint: string): Promise<CatUtxoContent | CatUtxoRefusal> {
+  try {
+    return await port.inspectCatUtxo(outpoint);
+  } catch (err) {
+    const unknownCause: CatUtxoUnknownCause = err instanceof OrdHttpStatusError
+      ? { kind: 'http-status', status: err.status, detail: err.message }
+      : { kind: 'read-failed', detail: errorMessage(err) };
+    return { ...refusal('content-unknown', null), unknownCause };
+  }
+}
+
+function isRefusal(x: CatUtxoContent | CatUtxoRefusal): x is CatUtxoRefusal {
+  return 'reason' in x;
+}
+
+/** Unknown content that a confirmation may lift: anything but an asset the index cannot place. */
+function uncheckedLeaving(r: CatUtxoRefusal): CatUtxoLeaving | null {
+  return r.unknownCause?.kind === 'unplaced' ? null : { refusal: r, assets: [], runes: false, unchecked: true };
+}
+
+/**
+ * Reads the cat coin of a transfer. Throws `CatUtxoRefusedError` on what no
+ * confirmation lifts: no cat on the coin, an asset the index cannot place.
+ * What sits on another sat than the cat, runes, and content that could not
+ * be checked come back as `leaving`, for `catUtxoConsentRequest`.
+ */
+export async function readCatUtxoForTransfer(port: CatUtxoContentPort, outpoint: string): Promise<CatUtxoRead> {
+  const read = await readOrUnknown(port, outpoint);
+  const content = isRefusal(read) ? null : read;
+  const refused = isRefusal(read) ? read : catUtxoRefusal(read);
+  if (!refused) return { content: content ?? UNREAD, leaving: null };
+  if (refused.reason === 'content-unknown') {
+    const leaving = uncheckedLeaving(refused);
+    if (!leaving) throw new CatUtxoRefusedError(outpoint, refused);
+    return { content: content ?? UNREAD, leaving };
+  }
+  if (refused.reason === 'no-cat' || !content) throw new CatUtxoRefusedError(outpoint, refused);
+  const satpoint = catUtxoSatpoint(content);
+  return {
+    content,
+    leaving: {
+      refusal: refused,
+      assets: content.assets.filter((a) => a.satpoint !== satpoint),
+      runes: content.runeNames.length > 0,
+      unchecked: false,
+    },
+  };
+}
+
+/**
+ * Reads the seller's coin of an accept and applies ord's accept rule with
+ * the seller's names. Throws `CatUtxoRefusedError` on what no confirmation
+ * lifts: a name given twice, an asset the index cannot place, nothing on
+ * the coin, a named item not on it, an item away from offset 0. Runes,
+ * items not named, and content that could not be checked come back as
+ * `leaving`.
+ */
+export async function readCatUtxoForAccept(port: CatUtxoContentPort, outpoint: string, expected: NamedCoinContent): Promise<CatUtxoRead> {
+  const duplicate = duplicateNameRefusal(expected, null);
+  if (duplicate) throw new CatUtxoRefusedError(outpoint, duplicate);
+  const read = await readOrUnknown(port, outpoint);
+  const checked = isRefusal(read) ? uncheckedRead(read) : acceptCheck(read, expected);
+  if (isCatUtxoRefusal(checked)) throw new CatUtxoRefusedError(outpoint, checked);
+  return checked;
+}
+
+function uncheckedRead(r: CatUtxoRefusal): CatUtxoRead | CatUtxoRefusal {
+  const leaving = uncheckedLeaving(r);
+  return leaving ? { content: r.content ?? UNREAD, leaving } : r;
+}
+
+/**
+ * ord's accept rule on read content, split the way a confirmation needs it.
+ * A refusal no confirmation lifts comes first and is the one reported, so a
+ * page never shows a reason it then offers no checkbox for: a name given
+ * twice, an asset the index cannot place, nothing on the coin, a named item
+ * not on it, an item away from offset 0. Only when none of them applies does
+ * what leaves beyond the names (content that could not be checked, runes,
+ * items not named, in ord's order) come back as `leaving`.
+ */
+export function acceptCheck(content: CatUtxoContent, expected: NamedCoinContent): CatUtxoRead | CatUtxoRefusal {
+  const duplicate = duplicateNameRefusal(expected, content);
+  if (duplicate) return duplicate;
+  const unknown = contentUnknownRefusal(content);
+  if (unknown) return uncheckedRead(unknown);
+  if (content.assets.length === 0) return refusal('nothing-on-input', content);
+  const named = namedIds(expected);
+  const hard = notOnInputRefusal(content, named) ?? offsetRefusal(content);
+  if (hard) return hard;
+  const first = bidAcceptRefusal(content, expected);
+  if (!first) return { content, leaving: null };
+  const notNamed = difference(idsOf(content.assets), named);
+  const unnamed = notNamed
+    ? content.assets.filter((a) => (a.kind === 'cat' ? notNamed.catIds.includes(a.catId) : notNamed.inscriptionIds.includes(a.inscriptionId)))
+    : [];
+  return { content, leaving: { refusal: first, assets: unnamed, runes: content.runeNames.length > 0, unchecked: false } };
+}
+
+/** True for a `CatUtxoRefusal`, false for a `CatUtxoRead`. */
+export function isCatUtxoRefusal(x: CatUtxoRead | CatUtxoRefusal): x is CatUtxoRefusal {
+  return 'reason' in x;
 }

@@ -225,9 +225,10 @@ export const ORD_WALLET_PARITY_MAPPING: readonly MappingRow[] = [
   {
     id: 'SEND-02',
     source: 'select_outgoing refuses an outgoing output with additional inscriptions (UtxoContainsAdditionalInscriptions, TB:214-225)',
-    code: 'planTransfer reads the cat UTXO before any coin is chosen (cat21-core/transfer.core.ts, assertCatUtxoMovable); catUtxoRefusal refuses a cat or ord inscription on another sat than the cat, runes, no cat and unknown content; everything on the cat\'s sat moves with it and is named in TransferSimulationResult.catUtxoContent; same sat means the same satpoint (txid:vout:offset), as ord decides it, so a missing sat number never refuses (cat21-core/cat-utxo-content.ts, cat21-ord/inspect-cat-utxo.ts)',
+    code: 'planTransfer reads the cat UTXO before any coin is chosen (cat21-core/transfer.core.ts, assertCatUtxoMovable); catUtxoRefusal refuses a cat or ord inscription on another sat than the cat, runes, no cat and unknown content; everything on the cat\'s sat moves with it and is named in TransferSimulationResult.catUtxoContent; same sat means the same satpoint (txid:vout:offset), as ord decides it, so a missing sat number never refuses (cat21-core/cat-utxo-content.ts, cat21-ord/inspect-cat-utxo.ts). Without a confirmation the refusal stands; readCatUtxoForTransfer and assertCatUtxoConsented (cat21-core/cat-utxo-consent.ts) lift it for the confirmed request, checked again on the transaction executeTransfer and the orchestrator sign',
     variants: 'transfer; cats on two sats, an ord inscription on another sat, an ord inscription on the cat\'s sat, no cat, unindexed output',
-    status: 'match',
+    status: 'deliberate',
+    note: "Deviation, maintainer's yes 2026-12-18: refused only until the person confirms each named asset and the output it goes to (AssetConsentRequest, cat21-core/asset-consent.ts, a token over network, action, coin, reason, items and destination outputs); what goes to the wallet's own address needs no confirmation, and an agent never confirms (validateCat21Operation refuses assetConsents); a coin without a cat and an asset the index cannot place stay refused",
     tests: [
       { file: 'src/mapping/ord-wallet-parity.contract.spec.ts', title: 'simulateTransfer throws CatUtxoRefusedError' },
       { file: 'src/cat21-core/cat-utxo-content.spec.ts', title: 'cats on two different sats' },
@@ -236,6 +237,10 @@ export const ORD_WALLET_PARITY_MAPPING: readonly MappingRow[] = [
       { file: 'src/cat21-core/cat-utxo-content.spec.ts', title: 'refuses an ord inscription on another sat, before any coin is chosen' },
       { file: 'src/cat21-core/cat-utxo-content.spec.ts', title: 'still places the inscription by satpoint, and it moves with the cat' },
       { file: 'e2e/chain/sat-unit.chain.spec.ts', title: 'the transfer goes through, names every asset with the one sat' },
+      { file: 'src/cat21-core/transfer-asset-consent.spec.ts', title: "an inscription on another sat: refused with a request naming it and the recipient output" },
+      { file: 'src/cat21-core/transfer-asset-consent.spec.ts', title: "confirmed with its token, the transfer builds and the result carries the request" },
+      { file: 'src/cat21-core/transfer-asset-consent.spec.ts', title: "a token for other content, another coin or another recipient is refused" },
+      { file: 'src/cat21-core/transfer-asset-consent.spec.ts', title: "without the confirmation it never reaches the signer" },
     ],
   },
   {
@@ -355,11 +360,13 @@ export const ORD_WALLET_PARITY_MAPPING: readonly MappingRow[] = [
   {
     id: 'SEND-13',
     source: 'a send refuses an outpoint carrying runes ("runic outpoints may not be sent by satpoint", wallet.rs:1032-1037)',
-    code: 'catUtxoRefusal refuses runes on the cat UTXO (cat21-core/cat-utxo-content.ts:88), read in planTransfer (transfer.core.ts:220)',
+    code: 'catUtxoRefusal refuses runes on the cat UTXO (cat21-core/cat-utxo-content.ts:88), read in planTransfer (transfer.core.ts:220). Without a confirmation the refusal stands; a confirmed request (AssetConsentRequest) lifts it',
     variants: 'transfer',
-    status: 'match',
+    status: 'deliberate',
+    note: "Deviation, maintainer's yes 2026-12-18: refused only until the person confirms each named asset and the output it goes to (AssetConsentRequest, cat21-core/asset-consent.ts, a token over network, action, coin, reason, items and destination outputs); what goes to the wallet's own address needs no confirmation, and an agent never confirms (validateCat21Operation refuses assetConsents); runes go to the first output that is not OP_RETURN, and a transaction with a runestone stays refused",
     tests: [
       { file: 'src/cat21-core/cat-utxo-content.spec.ts', title: 'refuses a cat UTXO that also carries runes, and asks about exactly that outpoint' },
+      { file: 'src/cat21-core/transfer-asset-consent.spec.ts', title: "runes: the request names them with the recipient" },
     ],
   },
   {
@@ -497,12 +504,14 @@ export const ORD_WALLET_PARITY_MAPPING: readonly MappingRow[] = [
   {
     id: 'OFA-03',
     source: "accept refuses an outgoing input that carries runes (ord 5a0d2d77 offer/accept.rs:68-73)",
-    code: "acceptBid reads the cat UTXO before the seller is prompted; bidAcceptRefusal refuses runes (cat21-core/cat-utxo-content.ts), after a repeated name as in ord",
+    code: "acceptBid reads the cat UTXO before the seller is prompted; bidAcceptRefusal refuses runes (cat21-core/cat-utxo-content.ts), after a repeated name as in ord. Without a confirmation the refusal stands; acceptCheck and assertCatUtxoConsented lift it for the seller's confirmed request",
     variants: 'bid-accept',
-    status: 'match',
+    status: 'deliberate',
+    note: "Deviation, maintainer's yes 2026-12-18: refused only until the person confirms each named asset and the output it goes to (AssetConsentRequest, cat21-core/asset-consent.ts, a token over network, action, coin, reason, items and destination outputs); what goes to the wallet's own address needs no confirmation, and an agent never confirms (validateCat21Operation refuses assetConsents); the reason reported stays ord's first, and a confirmation is offered only when nothing else refuses the coin",
     tests: [
       { file: 'src/cat21-core/accept-bid.core.spec.ts', title: 'a valid bid on a cat UTXO that also carries runes is refused before the seller is prompted' },
       { file: "src/mapping/ord-wallet-parity.contract.spec.ts", title: "runes on the UTXO" },
+      { file: 'src/cat21-bid/cat21-accept-bid-orchestrator.signer.spec.ts', title: "a parsed bid on a cat UTXO with runes asks the seller to confirm handing them to the buyer" },
     ],
   },
   {
@@ -511,7 +520,7 @@ export const ORD_WALLET_PARITY_MAPPING: readonly MappingRow[] = [
     code: "bidAcceptRefusal (cat21-core/cat-utxo-content.ts) takes the caller's names as two lists, cats by cat id and ord inscriptions by inscription id (expectedCatIds and expectedInscriptionIds on AcceptBidCoreParams and CreateBidCoreParams, setExpectedNames on both orchestrators), compares cats with cats and inscriptions with inscriptions, and refuses with CatUtxoRefusedError reason duplicate-name, nothing-on-input, not-named or not-on-input, catIds ascending and inscriptionIds in ord's order (compareInscriptionIds), ord's wording with a cat named as a cat as the message; together the two lists name every cat AND every ord inscription the content port reads, a lockTime-21 reveal in both; acceptBid applies it before the seller is prompted, simulateCreateBid and createBid to the buyer's names; readBidCatUtxo requires the names and applies the whole rule, ask everything on the UTXO only for an explicit null, as the snapshots do (catUtxoContent); validateCat21Operation requires expectedCatIds (a non-empty list of cat ids, none twice, the intent's cat among them, an inscription-style id refused with its own reason) and expectedInscriptionIds (a list of inscription ids, none twice) on create_ask, accept_bid and place_bid and the accept snapshot carries the refusal before the click (acceptRefusal)",
     variants: 'bid-accept, bid-create; one cat, a cat and its bonus cat on one sat, a cat and an ord inscription on one sat, on different sats, cats on two sats, an ord inscription without a cat, a repeated name, one id in two spellings, a name not on the UTXO, an id in the wrong list, a lockTime-21 reveal named in one list only',
     status: 'deliberate',
-    note: "ord's rule with ord inscriptions counted beside the cats: cat21-ord under --index-cat21 sees only cats, so on cat21-ord an ord inscription on the seller's coin would move unnamed; stock ord, which sees ord inscriptions, refuses it the same way. The buyer's bid applies the same rule to the buyer's names, where ord's bid create takes one inscription and checks nothing else on the coin, so a bid never names less than the seller's accept will require. Ordered by the maintainer on 2026-12-15 with the switch to ordinals/ord#4590. A cat is named by its cat id, the mint txid, never by an inscription id (HQ FAMILY_UX, maintainer's rule of 2026-12-17); the two lists together are ord's --inscription list",
+    note: "ord's rule with ord inscriptions counted beside the cats: cat21-ord under --index-cat21 sees only cats, so on cat21-ord an ord inscription on the seller's coin would move unnamed; stock ord, which sees ord inscriptions, refuses it the same way. The buyer's bid applies the same rule to the buyer's names, where ord's bid create takes one inscription and checks nothing else on the coin, so a bid never names less than the seller's accept will require. Ordered by the maintainer on 2026-12-15 with the switch to ordinals/ord#4590. A cat is named by its cat id, the mint txid, never by an inscription id (HQ FAMILY_UX, maintainer's rule of 2026-12-17); the two lists together are ord's --inscription list On accept, items the seller did not name are a deviation, maintainer's yes 2026-12-18: refused only until the seller confirms each by name with the output it goes to (AssetConsentRequest); the buyer's bid keeps the strict rule, and nothing on the coin away from offset 0 or missing from it is ever confirmed. The reason reported puts a refusal no confirmation lifts (a named item missing from the coin, an item away from offset 0) before an item not named, so a page never shows a reason it then offers no checkbox for (security's rule, 2026-12-18)",
     tests: [
       { file: "src/mapping/ord-wallet-parity.contract.spec.ts", title: "a cat and its bonus cat on the same sat, both named" },
       { file: "src/mapping/ord-wallet-parity.contract.spec.ts", title: "a cat and an ord inscription on one sat, both named" },
@@ -520,7 +529,7 @@ export const ORD_WALLET_PARITY_MAPPING: readonly MappingRow[] = [
       { file: "src/mapping/ord-wallet-parity.contract.spec.ts", title: "a named cat not on the UTXO" },
       { file: "src/mapping/ord-wallet-parity.contract.spec.ts", title: "a name passed twice" },
       { file: "src/mapping/ord-wallet-parity.contract.spec.ts", title: "two not named, listed in ord" },
-      { file: "src/mapping/ord-wallet-parity.contract.spec.ts", title: "one not named and one missing: unexpected comes first, as in ord" },
+      { file: "src/mapping/ord-wallet-parity.contract.spec.ts", title: "one not named and one missing: the missing one is reported first" },
       { file: "src/mapping/ord-wallet-parity.contract.spec.ts", title: "the bonus cat not named: refused, naming it" },
       { file: "src/mapping/ord-wallet-parity.contract.spec.ts", title: "the cat named only as an inscription" },
       { file: "src/mapping/ord-wallet-parity.contract.spec.ts", title: "an ord inscription named only as a cat (its txid)" },
@@ -532,6 +541,7 @@ export const ORD_WALLET_PARITY_MAPPING: readonly MappingRow[] = [
       { file: "src/cat21-bid/cat21-create-bid-orchestrator.spec.ts", title: "the ord inscription on the cat" },
       { file: "e2e/chain/sat-unit.chain.spec.ts", title: "the seller accepts, and the buyer holds the inscription and every cat on the sat" },
       { file: "e2e/chain/sat-unit.chain.spec.ts", title: "an accept refuses the inscription away from offset 0" },
+      { file: 'src/cat21-validation/cat21-operation-gate.spec.ts', title: "with assetConsents is refused, the same intent without them passes" },
     ],
   },
   {
@@ -646,10 +656,10 @@ export const ORD_WALLET_PARITY_MAPPING: readonly MappingRow[] = [
       { file: "src/mapping/ord-wallet-parity.contract.spec.ts", title: "a cat and an ord inscription on different sats of one UTXO, both named (OFA-14)" },
       { file: "src/mapping/ord-wallet-parity.contract.spec.ts", title: "cats on two sats of one UTXO, both named (OFA-14)" },
       { file: "src/mapping/ord-wallet-parity.contract.spec.ts", title: "the only item away from offset 0, named (OFA-14)" },
-      { file: "src/mapping/ord-wallet-parity.contract.spec.ts", title: "the ord check comes before OFA-14" },
+      { file: "src/mapping/ord-wallet-parity.contract.spec.ts", title: "OFA-14 is reported first, no confirmation lifts it" },
       { file: "src/mapping/ord-wallet-parity.contract.spec.ts", title: "OFA-14: the dialog sentence names the cat away from offset 0 by its number" },
       { file: "src/cat21-core/cat-utxo-content.spec.ts", title: "the second is away from offset 0 (OFA-14)" },
-      { file: "src/cat21-bid/cat21-accept-bid-orchestrator.signer.spec.ts", title: "named, it is refused for its offset" },
+      { file: "src/cat21-bid/cat21-accept-bid-orchestrator.signer.spec.ts", title: "refused for its offset whether named or not" },
       { file: "e2e/chain/sat-unit.chain.spec.ts", title: "an accept refuses the inscription away from offset 0" },
     ],
   },

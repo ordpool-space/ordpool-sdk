@@ -265,6 +265,8 @@ export type Cat21GateRejectReason =
   | 'intent-not-an-object'
   | 'unsupported-operation-kind'
   | 'operation-kind-not-allowed'
+  /** The intent carries `assetConsents`: confirming that assets leave is for a person, never an agent. */
+  | 'asset-consent-not-allowed'
 
   // Address validation (recipient, tip, payment, counterparty)
   | 'recipient-not-a-bitcoin-address'

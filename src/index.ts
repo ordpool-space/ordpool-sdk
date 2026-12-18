@@ -108,6 +108,9 @@ export * from './cat21-fee/replacement-fee.js';
 // --- Framework-agnostic orchestration core (ports + async flows) ---
 export * from './cat21-core/ports.js';
 export * from './cat21-core/cat-utxo-content.js';
+export * from './cat21-core/asset-consent.js';
+export { rarePalindromesOn, type ContentScanSetting } from './cat21-mint/content-scan-setting.js';
+export * from './cat21-core/cat-utxo-consent.js';
 export * from './cat21-core/bid-cat-bundle.js';
 export * from './cat21-ord/cat21-ord-cat-key.js';
 export { lookupCatNumber } from './cat21-ord/cat-number.js';

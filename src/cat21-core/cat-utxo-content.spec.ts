@@ -285,6 +285,8 @@ const ORDINALS_PUB = hex.decode('5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b61
 const PAYMENT_ADDR = btc.p2wpkh(PAYMENT_PUB, btc.NETWORK).address!;
 const ORDINALS = btc.p2tr(ORDINALS_PUB, undefined, btc.NETWORK);
 const CAT_UTXO = { txid: 'a'.repeat(64), vout: 0, value: 546 };
+/** Someone else's address (the generator point's x-only key): what goes there leaves the wallet. */
+const FOREIGN = btc.p2tr(hex.decode('79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798'), undefined, btc.NETWORK);
 const ports = (catUtxoContent: CatUtxoContentPort) => ({
   utxos: { spendableUtxos: async () => [{ txid: 'd'.repeat(64), vout: 0, value: 100_000 }] },
   scan: { classify: async () => 'clean' as const },
@@ -301,7 +303,7 @@ describe('simulateTransfer reads the cat UTXO first', () => {
     paymentPublicKey: PAYMENT_PUB,
     paymentAddress: PAYMENT_ADDR,
     catUtxo: CAT_UTXO,
-    recipientAddress: ORDINALS.address!,
+    recipientAddress: FOREIGN.address!,
     feeRatePerVbyte: 10,
   }, ports(port));
 
@@ -353,9 +355,9 @@ describe('simulateCreateBid reads the seller cat UTXO first', () => {
     expect(sim.catUtxoContent.assets).toEqual(content.assets);
   });
 
-  it('refuses cats on two sats when the buyer names one', async () => {
+  it('refuses cats on two sats when the buyer names one: the second cat\'s offset is reported first', async () => {
     await expect(bid(portAnswering(withAssets(cat(CAT_B, SAT + 1, 2))), { catIds: [CAT_A], inscriptionIds: [] }))
-      .rejects.toMatchObject({ reason: 'not-named', catIds: [CAT_B], inscriptionIds: [] });
+      .rejects.toMatchObject({ reason: 'offset-not-zero', catIds: [CAT_B], inscriptionIds: [], consentRequest: null });
   });
 
   it('builds with a bonus cat and an ord inscription on the cat\'s sat when all three are named, and names them to the buyer', async () => {
@@ -369,8 +371,9 @@ describe('simulateCreateBid reads the seller cat UTXO first', () => {
     await expect(bid(portAnswering(oneCat()), { catIds: [CAT_A], inscriptionIds: [] })).resolves.toMatchObject({ status: 'ready' });
   });
 
-  it('without names it still refuses runes on the seller UTXO', async () => {
-    await expect(bid(portAnswering(oneCat({ runeNames: ['UNCOMMON•GOODS'], runeBalances: null })), null)).rejects.toMatchObject({ reason: 'runes' });
+  it('without names it lists runes on the seller UTXO with the rest', async () => {
+    await expect(bid(portAnswering(oneCat({ runeNames: ['UNCOMMON•GOODS'], runeBalances: null })), null))
+      .resolves.toMatchObject({ catUtxoContent: { runeNames: ['UNCOMMON•GOODS'] } });
   });
 });
 
@@ -386,10 +389,14 @@ describe('readBidAcceptContent: the part of ord\'s accept rule that needs no nam
 
   it.each<[string, CatUtxoContent, string]>([
     ['nothing on it', oneCat({ assets: [] }), 'nothing-on-input'],
-    ['runes on it', oneCat({ runeNames: ['UNCOMMON•GOODS'], runeBalances: null }), 'runes'],
     ['an index behind', oneCat({ indexed: false }), 'content-unknown'],
   ])('refuses %s', async (_name, content, reason) => {
     await expect(readBidAcceptContent(portAnswering(content), OUTPOINT)).rejects.toMatchObject({ reason });
+  });
+
+  it('lists runes on it with the rest: they are named, and an accept confirms them', async () => {
+    const content = oneCat({ runeNames: ['UNCOMMON•GOODS'], runeBalances: null });
+    await expect(readBidAcceptContent(portAnswering(content), OUTPOINT)).resolves.toEqual(content);
   });
 });
 

@@ -119,7 +119,7 @@ describe('Cat21AcceptBidOrchestrator — seller sign + broadcast (signer mocked)
     parsed(o);
     expect(o.getSnapshot().state).toBe('parsed');
     const outcome = await o.acceptBid();
-    expect(outcome).toEqual({ txid: 'settle-txid', channel: 'mempool', catUtxoContent: await oneCatUtxoPort.inspectCatUtxo(`${CAT.txid}:${CAT.vout}`) });
+    expect(outcome).toEqual({ txid: 'settle-txid', channel: 'mempool', catUtxoContent: await oneCatUtxoPort.inspectCatUtxo(`${CAT.txid}:${CAT.vout}`), assetConsentRequest: null });
     expect(o.getSnapshot().state).toBe('success');
     expect(o.getSnapshot().successTxId).toBe('settle-txid');
     expect(o.getSnapshot().channel).toBe('mempool');
@@ -127,10 +127,14 @@ describe('Cat21AcceptBidOrchestrator — seller sign + broadcast (signer mocked)
 
   it('acceptBid() with a second cat on the UTXO not named: refused before the signer, the sentence names Cat #2, the error keeps ord\'s wording', async () => {
     const o = new Cat21AcceptBidOrchestrator(deps({
-      catUtxoContent: { inspectCatUtxo: async () => ({ indexed: true, assets: [{ kind: 'cat', catId: ONE_CAT_ID, number: 1, satpoint: satpointOf(1), sat: 1 }, { kind: 'cat', catId: CAT_B, number: 2, satpoint: satpointOf(2), sat: 2 }], runeNames: [], runeBalances: null }) },
+      // Both cats on the first sat (a bonus cat): only the missing name stops the accept.
+      catUtxoContent: { inspectCatUtxo: async () => ({ indexed: true, assets: [{ kind: 'cat', catId: ONE_CAT_ID, number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 }, { kind: 'cat', catId: CAT_B, number: 2, satpoint: satpointOf(1_000_000), sat: 1_000_000 }], runeNames: [], runeBalances: null }) },
     }));
     parsed(o);
-    await expect(o.acceptBid()).rejects.toMatchObject({ reason: 'not-named', catIds: [CAT_B], inscriptionIds: [] });
+    await expect(o.acceptBid()).rejects.toMatchObject({
+      reason: 'not-named', catIds: [CAT_B], inscriptionIds: [],
+      consentRequest: { statements: ['I know that Cat #2 goes to the buyer.'] },
+    });
     expect(mockSignBidAccept).not.toHaveBeenCalled();
     const s = o.getSnapshot();
     expect({ state: s.state, failureCode: s.failureCode, userMessage: s.userMessage, errorMessage: s.errorMessage }).toEqual({
@@ -142,11 +146,10 @@ describe('Cat21AcceptBidOrchestrator — seller sign + broadcast (signer mocked)
   });
 
   it('acceptBid() after the read landed signs only with the seller\'s names, never the ids it read: an unnamed inscription is refused', async () => {
-    const otherSat = { ...SAME_SAT_SET, assets: [SAME_SAT_SET.assets[0], { ...SAME_SAT_SET.assets[1], satpoint: satpointOf(1_000_400), sat: 1_000_400 }] };
-    const o = new Cat21AcceptBidOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => otherSat } }));
+    const o = new Cat21AcceptBidOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => SAME_SAT_SET } }));
     parsed(o);
     for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
-    expect(o.getSnapshot().catUtxoContent?.assets).toEqual(otherSat.assets);
+    expect(o.getSnapshot().catUtxoContent?.assets).toEqual(SAME_SAT_SET.assets);
     await expect(o.acceptBid()).rejects.toMatchObject({ reason: 'not-named', catIds: [], inscriptionIds: [INSC_C] });
     expect(mockSignBidAccept).not.toHaveBeenCalled();
   });
@@ -168,30 +171,45 @@ describe('Cat21AcceptBidOrchestrator — seller sign + broadcast (signer mocked)
     expect(mockSignBidAccept).not.toHaveBeenCalled();
   });
 
-  it('an ord inscription on another sat, not named: the snapshot names it in acceptRefusal before any click; named, it is refused for its offset', async () => {
+  it('an ord inscription on another sat: the snapshot names it in acceptRefusal before any click, refused for its offset whether named or not, nothing to confirm', async () => {
     const otherSat = { ...SAME_SAT_SET, assets: [SAME_SAT_SET.assets[0], { ...SAME_SAT_SET.assets[1], satpoint: satpointOf(1_000_400), sat: 1_000_400 }] };
     const o = new Cat21AcceptBidOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => otherSat } }));
     parsed(o);
     for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
     const before = o.getSnapshot();
-    expect({ state: before.state, assets: before.catUtxoContent?.assets, reason: before.acceptRefusal?.reason, ids: before.acceptRefusal?.inscriptionIds }).toEqual({
-      state: 'parsed', assets: otherSat.assets, reason: 'not-named', ids: [INSC_C],
+    expect({ state: before.state, assets: before.catUtxoContent?.assets, reason: before.acceptRefusal?.reason, ids: before.acceptRefusal?.inscriptionIds, request: before.assetConsentRequest }).toEqual({
+      state: 'parsed', assets: otherSat.assets, reason: 'offset-not-zero', ids: [INSC_C], request: null,
     });
     o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [INSC_C] });
     expect(o.getSnapshot().acceptRefusal).toMatchObject({ reason: 'offset-not-zero', catIds: [], inscriptionIds: [INSC_C] });
-    o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
-    expect(o.getSnapshot().acceptRefusal).toMatchObject({ reason: 'not-named' });
     expect(mockSignBidAccept).not.toHaveBeenCalled();
   });
 
-  it('a parsed bid on a cat UTXO with runes ends in cat-utxo-refused before any click', async () => {
-    const o = new Cat21AcceptBidOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => ({ ...SAME_SAT_SET, runeNames: ['UNCOMMON•GOODS'], runeBalances: null }) } }));
+  it('a parsed bid on a cat UTXO with runes asks the seller to confirm handing them to the buyer; unconfirmed it is refused before the signer, confirmed it signs', async () => {
+    const withRunes = { ...SAME_SAT_SET, runeNames: ['UNCOMMON•GOODS'], runeBalances: null };
+    const o = new Cat21AcceptBidOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => withRunes } }));
     parsed(o);
+    o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [INSC_C] });
     for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
-    const s = o.getSnapshot();
-    expect({ state: s.state, failureCode: s.failureCode, catUtxoContent: s.catUtxoContent }).toEqual({
-      state: 'error', failureCode: 'cat-utxo-refused', catUtxoContent: null,
+    const before = o.getSnapshot();
+    expect({ state: before.state, reason: before.acceptRefusal?.reason, statements: before.assetConsentRequest?.statements, given: before.assetConsentGiven }).toEqual({
+      state: 'parsed', reason: 'runes', statements: ['I know that UNCOMMON•GOODS, amount unknown goes to the buyer.'], given: false,
     });
+    await expect(o.acceptBid()).rejects.toMatchObject({ reason: 'runes' });
+    expect(mockSignBidAccept).not.toHaveBeenCalled();
+
+    mockSignBidAccept.mockImplementation((input: { psbtBytes: Uint8Array; broadcast: (h: string) => any }) =>
+      input.broadcast(settleHex(input.psbtBytes)).pipe(map((txid: string) => ({ txId: txid }))),
+    );
+    const fresh = new Cat21AcceptBidOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => withRunes } }));
+    parsed(fresh);
+    fresh.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [INSC_C] });
+    for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+    const token = fresh.getSnapshot().assetConsentRequest?.token ?? '';
+    fresh.setAssetConsents([{ token }]);
+    expect({ refusal: fresh.getSnapshot().acceptRefusal, given: fresh.getSnapshot().assetConsentGiven }).toEqual({ refusal: null, given: true });
+    await expect(fresh.acceptBid()).resolves.toMatchObject({ assetConsentRequest: { reason: 'runes', token } });
+    expect(mockSignBidAccept).toHaveBeenCalledTimes(1);
   });
 
   it('acceptBid() failure: the seller signer rejects -> state error', async () => {

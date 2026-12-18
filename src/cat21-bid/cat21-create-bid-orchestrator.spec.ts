@@ -150,6 +150,15 @@ describe('Cat21CreateBidOrchestrator (framework-agnostic)', () => {
     });
   });
 
+  it('a seller coin the indexes have not read: the buyer\'s bid is refused, nothing to confirm', async () => {
+    const o = new Cat21CreateBidOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => ({ ...SAME_SAT_SET, indexed: false }) } }));
+    await o.setWallet(wallet);
+    fillInputs(o);
+    o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [INSC_C] });
+    const s = await waitFor(o, (x) => x.state === 'error');
+    expect({ failureCode: s.failureCode, simulation: s.simulation }).toEqual({ failureCode: 'cat-utxo-refused', simulation: null });
+  });
+
   it('recommendation candidates are lifted to TxnOutput — carry status + the scan bucket (picker-ready)', async () => {
     const o = new Cat21CreateBidOrchestrator(deps());
     await o.setWallet(wallet);

@@ -292,7 +292,7 @@ describe('sat unit on regtest: an inscription and its cats move together through
     expect(new Set(held.cats.map((c) => c.sat))).toEqual(new Set([unitSat]));
   });
 
-  it('4. a cat and an ord inscription on DIFFERENT sats of one output: a transfer is refused naming both, an accept refuses the inscription away from offset 0', async () => {
+  it('4. a cat and an ord inscription on DIFFERENT sats of one output: a transfer is refused naming both, an accept refuses the inscription away from offset 0, and the confirmed transfer moves both to the recipient', async () => {
     // A plain cat (mint) and a stock-ord inscription without a cat, both at the
     // seller's ordinals address, merged into one output by a lockTime-0 tx: the
     // cat lands at offset 0, the inscription at offset 546.
@@ -340,13 +340,14 @@ describe('sat unit on regtest: an inscription and its cats move together through
       ['inscription', otherInscription, both.inscriptions[0].sat],
     ].sort());
 
-    // The accept side lists both. Named only the cat, ord's rule refuses the
-    // inscription as unexpected; named both, the inscription at offset 546 is
-    // refused for its position (OFA-14), and the cat at offset 0 is not.
+    // The accept side lists both. The inscription at offset 546 is refused for
+    // its position (OFA-14), named or not: no confirmation lifts that, so it
+    // is reported before the missing name. ord's own rule (`bidAcceptRefusal`)
+    // still answers unexpected first.
     const seller0 = { txid: mergeTxid, vout: 0 };
     const shown = await readBidCatUtxo({ expectedSellerUtxo: seller0, expectedCatIds: null, expectedInscriptionIds: null }, scanner);
     await expect(readBidCatUtxo({ expectedSellerUtxo: seller0, expectedCatIds: [both.cats[0].catId], expectedInscriptionIds: [] }, scanner))
-      .rejects.toMatchObject({ reason: 'not-named', catIds: [], inscriptionIds: [otherInscription] });
+      .rejects.toMatchObject({ reason: 'offset-not-zero', catIds: [], inscriptionIds: [otherInscription] });
     expect(shown.assets.map(idOf).sort()).toEqual([both.cats[0].catId, otherInscription].sort());
     expect(bidAcceptRefusal(shown, { catIds: [both.cats[0].catId], inscriptionIds: [] })).toMatchObject({
       reason: 'not-named', catIds: [], inscriptionIds: [otherInscription],
@@ -354,5 +355,32 @@ describe('sat unit on regtest: an inscription and its cats move together through
     expect(bidAcceptRefusal(shown, { catIds: [both.cats[0].catId], inscriptionIds: [otherInscription] })).toMatchObject({
       reason: 'offset-not-zero', catIds: [], inscriptionIds: [otherInscription],
     });
+
+    // The transfer's refusal carries what a person confirms: the inscription
+    // on the other sat goes to the recipient's output. Confirmed with that
+    // request's token, the transfer is built, signed and lands: the recipient
+    // holds the cat and the inscription.
+    const request = (err as CatUtxoRefusedError).consentRequest;
+    expect(request && { reason: request.reason, statements: request.statements, vout: request.items.map((i) => i.destination.vout) }).toEqual({
+      reason: 'additional-inscriptions',
+      statements: [`I know that Inscription ${otherInscription} goes to the recipient.`],
+      vout: [0],
+    });
+    const moved = await executeTransfer(
+      {
+        walletType: KnownOrdinalWalletType.cat21wallet, network: net,
+        ordinalsPublicKey: seller.xonly, ordinalsAddress: seller.ordinals,
+        paymentPublicKey: seller.pub, paymentAddress: seller.payment,
+        catUtxo: { txid: mergeTxid, vout: 0, value: 546 + inscribedCoin.value },
+        recipientAddress: buyer.ordinals, feeRatePerVbyte: FEE_RATE,
+        assetConsents: [{ token: request?.token ?? '' }],
+      },
+      { utxos, scan, catUtxoContent: scanner, sign: signWith(seller), broadcast },
+      { assetSpend: 'refuse' },
+    );
+    await confirm(moved.txid);
+    const received = await onOutput(`${moved.txid}:0`);
+    expect({ inscriptions: received.inscriptions.map((i) => i.id), cats: received.cats.length >= 1 })
+      .toEqual({ inscriptions: [otherInscription], cats: true });
   });
 });

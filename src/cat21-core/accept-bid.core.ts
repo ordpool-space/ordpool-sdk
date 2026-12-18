@@ -15,10 +15,14 @@ import {
   assertBidAcceptable,
   namedCoinContentOf,
   readBidAcceptContent,
+  readCatUtxoForAccept,
   type BidNamesOrPreview,
   type CatUtxoContent,
   type CatUtxoContentPort,
 } from './cat-utxo-content.js';
+import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
+import { assertCatUtxoConsented, type CatUtxoConsentContext } from './cat-utxo-consent.js';
+import { flowTxOfPsbt, scriptHexOf } from './asset-consent-psbt.js';
 import type { InscriptionId } from './inscription-id.js';
 
 /**
@@ -59,6 +63,31 @@ export interface AcceptBidCoreParams {
   expectedSellerPaymentAddress: PaymentAddress;
   /** Optional: verify the cat lands at the buyer's declared address (output 0). */
   expectedBuyerReceiveAddress?: OrdinalsAddress;
+  /**
+   * Confirmations of what the seller hands over beyond the names: runes,
+   * items not named, content that could not be checked
+   * (`AssetConsentRequest`, from a refusal's `consentRequest`). Omitted
+   * means none: such a coin is refused, as ord's accept refuses it.
+   */
+  assetConsents?: ReadonlyArray<AssetConsent>;
+}
+
+/**
+ * How what leaves the seller's coin is judged: the coin is input 0 of the
+ * bid, the buyer is the counterparty, and only the seller's ordinals
+ * address (the wallet the coin sits at) counts as home.
+ */
+export function acceptConsentContext(params: Pick<AcceptBidCoreParams, 'network' | 'ordinalsAddress' | 'bidPsbt' | 'expectedSellerUtxo'>): CatUtxoConsentContext {
+  return {
+    network: params.network,
+    action: 'accept-bid',
+    role: 'seller-utxo',
+    outpoint: `${params.expectedSellerUtxo.txid}:${params.expectedSellerUtxo.vout}`,
+    tx: flowTxOfPsbt(params.bidPsbt, params.network),
+    inputIndex: 0,
+    counterparty: 'buyer',
+    ownScripts: new Set([scriptHexOf(params.ordinalsAddress, params.network)]),
+  };
 }
 
 /**
@@ -168,17 +197,19 @@ export async function acceptBid(
     catUtxoContent: CatUtxoContentPort;
     promptForSignedPsbt?: (unsigned: { base64: string; hex: string }) => Promise<string>;
   },
-): Promise<BroadcastOutcome & { catUtxoContent: CatUtxoContent }> {
+): Promise<BroadcastOutcome & { catUtxoContent: CatUtxoContent; assetConsentRequest: AssetConsentRequest | null }> {
   const validation = validateBid(params);
   if (validation.ok !== true) {
     const detail = validation.detail ? ` — ${validation.detail}` : '';
     throw new Error(`Bid rejected: ${validation.reason}${detail}`);
   }
   const { txid, vout } = params.expectedSellerUtxo;
-  const catUtxoContent = await assertBidAcceptable(ports.catUtxoContent, `${txid}:${vout}`, {
+  const read = await readCatUtxoForAccept(ports.catUtxoContent, `${txid}:${vout}`, {
     catIds: params.expectedCatIds,
     inscriptionIds: params.expectedInscriptionIds,
   });
+  const assetConsentRequest = assertCatUtxoConsented(read, acceptConsentContext(params), params.assetConsents);
+  const catUtxoContent = read.content;
 
   const signer = findSignerOrThrow(params.walletType);
   const prompt = ports.promptForSignedPsbt;
@@ -200,5 +231,5 @@ export async function acceptBid(
       promptForSignedPsbt: prompt ? (unsigned) => from(prompt(unsigned)) : undefined,
     }),
   );
-  return { txid: txId, channel, catUtxoContent };
+  return { txid: txId, channel, catUtxoContent, assetConsentRequest };
 }

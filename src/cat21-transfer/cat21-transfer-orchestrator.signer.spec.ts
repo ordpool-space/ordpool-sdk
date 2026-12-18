@@ -21,6 +21,7 @@ import {
 } from './cat21-transfer-orchestrator.js';
 import { Cat21Holding } from './cat21-transfer.types.js';
 import { oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
+import { normalizeInscriptionId, parseCatId, type CatUtxoContent } from '../cat21-core/cat-utxo-content.js';
 
 const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
 const ORDINALS_XONLY = '5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37';
@@ -115,5 +116,65 @@ describe('Cat21TransferOrchestrator — sign + broadcast (signer mocked)', () =>
       failureCode: 'fee-below-relay-minimum',
       userMessage: 'The fee rate is below what Bitcoin nodes accept right now. Nothing was sent. Raise the fee rate and try again.',
     });
+  });
+});
+
+describe('Cat21TransferOrchestrator — what leaves beyond the cat\'s sat is confirmed before the signer is reached', () => {
+  beforeEach(() => mockSignTransfer.mockReset());
+  /** Someone else's address (the generator point's x-only key). */
+  const FOREIGN_ADDR = btc.p2tr(hex.decode('79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798'), undefined, btc.NETWORK).address!;
+  const INSC = normalizeInscriptionId('c'.repeat(64) + 'i0');
+  const withInscription: CatUtxoContent = {
+    indexed: true,
+    assets: [
+      { kind: 'cat', catId: parseCatId('a'.repeat(64)), number: 1, satpoint: `${cat.txid}:0:0`, sat: 1_000_000 },
+      { kind: 'inscription', inscriptionId: INSC, number: 7, satpoint: `${cat.txid}:0:400`, sat: 1_000_400 },
+    ],
+    runeNames: [], runeBalances: null,
+  };
+  const start = async (o: Cat21TransferOrchestrator) => {
+    await o.setWallet(wallet);
+    o.setCatUtxo(cat);
+    o.setRecipientAddress(FOREIGN_ADDR);
+    o.setFeeRate(10);
+  };
+
+  it('the preview shows the request with its statement, unconfirmed; the CTA stays without a simulation', async () => {
+    const o = new Cat21TransferOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => withInscription } }));
+    await start(o);
+    const s = await waitFor(o, (x) => x.assetConsentRequest !== null);
+    expect({ state: s.state, given: s.assetConsentGiven, statements: s.assetConsentRequest?.statements, simulation: s.simulation }).toEqual({
+      state: 'error', given: false, statements: [`I know that Inscription ${INSC} goes to the recipient.`], simulation: null,
+    });
+    await expect(o.transfer()).rejects.toThrow();
+    expect(mockSignTransfer).not.toHaveBeenCalled();
+  });
+
+  it('confirmed with the token, the preview recovers to ready with the request kept, and transfer() signs', async () => {
+    mockSignTransfer.mockImplementation((input: { broadcast: (h: string) => any }) =>
+      input.broadcast('deadbeef').pipe(map((txid: string) => ({ txId: txid }))),
+    );
+    const o = new Cat21TransferOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => withInscription } }));
+    await start(o);
+    const refused = await waitFor(o, (x) => x.assetConsentRequest !== null);
+    o.setAssetConsents([{ token: refused.assetConsentRequest?.token ?? '' }]);
+    const s = await waitFor(o, (x) => x.simulation !== null);
+    expect({ state: s.state, failureCode: s.failureCode, given: s.assetConsentGiven, request: s.assetConsentRequest }).toEqual({
+      state: 'ready', failureCode: null, given: true, request: refused.assetConsentRequest,
+    });
+    await expect(o.transfer()).resolves.toEqual({ txId: 'broadcast-txid' });
+    expect(mockSignTransfer).toHaveBeenCalledTimes(1);
+  });
+
+  it('content that changed between preview and click: transfer() reads again and refuses before the signer', async () => {
+    let answer: CatUtxoContent = withInscription;
+    const o = new Cat21TransferOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => answer } }));
+    await start(o);
+    const refused = await waitFor(o, (x) => x.assetConsentRequest !== null);
+    o.setAssetConsents([{ token: refused.assetConsentRequest?.token ?? '' }]);
+    await waitFor(o, (x) => x.simulation !== null);
+    answer = { ...withInscription, assets: [withInscription.assets[0], { kind: 'inscription', inscriptionId: normalizeInscriptionId('d'.repeat(64) + 'i0'), number: 8, satpoint: `${cat.txid}:0:400`, sat: 1_000_400 }] };
+    await expect(o.transfer()).rejects.toMatchObject({ reason: 'additional-inscriptions' });
+    expect(mockSignTransfer).not.toHaveBeenCalled();
   });
 });
