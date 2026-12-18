@@ -226,6 +226,17 @@ describe('inscribe without a sat source: the funding coin\'s sat', () => {
     const err = await refusalOf(simulateInscribe(params(), { ...ports([]), catUtxoContent: readSaying(new Error('ord down')) }));
     expect({ code: err.code, unchecked: consentRequestsOf(err)[0].unchecked !== null }).toEqual({ code: 'funding-sat-unconfirmed', unchecked: true });
   });
+
+  it('an unchecked coin names the miner once, though its sats pay the commit fee and the reveal fee', async () => {
+    const unread = { ...ports([]), catUtxoContent: readSaying(new Error('ord down')) };
+    const toOwn = consentRequestsOf(await refusalOf(simulateInscribe(params({ recipientAddress: paymentAddress }), unread)))[0];
+    const toForeign = consentRequestsOf(await refusalOf(simulateInscribe(params(), unread)))[0];
+    expect({ own: toOwn.statements, ownFees: toOwn.unchecked?.destinations.filter((d) => d.kind === 'fee').length, foreign: toForeign.statements }).toEqual({
+      own: ['I know that the contents of this coin could not be checked, and whatever is on it goes to the miner as fee, where it is lost.'],
+      ownFees: 1,
+      foreign: ['I know that the contents of this coin could not be checked, and whatever is on it goes to the recipient and the miner as fee, where it is lost.'],
+    });
+  });
 });
 
 describe('mint: the new cat goes onto the funding coin\'s first sat', () => {
@@ -275,6 +286,13 @@ describe('mint: the new cat goes onto the funding coin\'s first sat', () => {
       requests: [],
       info: [`The new cat is minted on the sat of Inscription ${OTHER}. Inscription ${OTHER} is not lost: it stays yours and now also carries the new cat.`],
     });
+  });
+
+  it('an unchecked coin: the one transaction names the recipient and the miner once each', async () => {
+    const err = await refusalOf(simulateMint(params(), { ...ports([]), catUtxoContent: readSaying(new Error('ord down')) }));
+    expect(consentRequestsOf(err)[0].statements).toEqual([
+      'I know that the contents of this coin could not be checked, and whatever is on it goes to the recipient and the miner as fee, where it is lost.',
+    ]);
   });
 
   it('assets elsewhere on the coin: nothing to confirm', async () => {

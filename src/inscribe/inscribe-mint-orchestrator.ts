@@ -594,6 +594,22 @@ function batchActionInputs(ready: InscribeBatchContent): ActionInputExpectation[
   ];
 }
 
+/**
+ * What a refusal after pricing leaves in the snapshot. The recommendation
+ * and its candidates always stay, so a page can offer another coin. The fee
+ * rows stay only when the refused coin is the funding coin: every other
+ * coin is still a way to pay. A refused action input (the chosen sat's coin,
+ * a satpoint coin) blocks the inscription itself, so no row prices it.
+ */
+function keptOnRefusal(
+  err: unknown,
+  simulations: InscribeSnapshot['simulations'],
+  fundingRecommendation: InscribeSnapshot['fundingRecommendation'],
+): Pick<InscribeSnapshot, 'simulations' | 'fundingRecommendation'> {
+  const fundingRefused = err instanceof InscribeInputError && (err.details as { role?: unknown }).role === 'funding';
+  return { simulations: fundingRefused ? simulations : [], fundingRecommendation };
+}
+
 /** The confirmed requests of a build and its information lines. */
 interface ConsentedBuild { requests: AssetConsentRequest[]; landingInfo: string[] }
 const NOTHING_LANDS: ConsentedBuild = { requests: [], landingInfo: [] };
@@ -1378,7 +1394,7 @@ export class InscribeMintOrchestrator {
     try {
       ({ requests: assetConsentRequests, landingInfo } = this.consentedSingle(await this.withFundingSingle(leavings, ready, resolvedFundingUtxo), ready, wallet, feeRate, resolvedFundingUtxo));
     } catch (err) {
-      this.reportRecomputeFailure(seq, err);
+      this.reportRecomputeFailure(seq, err, revealWeight, keptOnRefusal(err, simulations, fundingRecommendation));
       return;
     }
     this.fundingTarget = target;
@@ -1491,7 +1507,7 @@ export class InscribeMintOrchestrator {
     try {
       ({ requests: assetConsentRequests, landingInfo } = this.consentedBatch(await this.withFundingBatch(leavings, ready, resolvedFundingUtxo), ready, wallet, feeRate, resolvedFundingUtxo));
     } catch (err) {
-      this.reportRecomputeFailure(seq, err);
+      this.reportRecomputeFailure(seq, err, revealWeight, keptOnRefusal(err, simulations, fundingRecommendation));
       return;
     }
     this.fundingTarget = target;
@@ -1853,11 +1869,22 @@ export class InscribeMintOrchestrator {
     }
   }
 
-  private reportRecomputeFailure(seq: number, err: unknown, revealWeight: RevealWeightVerdict | null = null): void {
+  /**
+   * `priced` is set when the refusal comes after the coins were priced (the
+   * coin a pick or the recommendation would spend is refused): the rows and
+   * the recommendation stay, so a page can offer another coin; only the
+   * resolved coin goes.
+   */
+  private reportRecomputeFailure(
+    seq: number,
+    err: unknown,
+    revealWeight: RevealWeightVerdict | null = null,
+    priced: Pick<InscribeSnapshot, 'simulations' | 'fundingRecommendation'> | null = null,
+  ): void {
     const fromInput = err instanceof InscribeInputError;
     this.patchIfCurrent(seq, {
-      simulations: [],
-      fundingRecommendation: EMPTY_RECOMMENDATION,
+      simulations: priced?.simulations ?? [],
+      fundingRecommendation: priced?.fundingRecommendation ?? EMPTY_RECOMMENDATION,
       resolvedFundingUtxo: null,
       resolvedFundingStatus: null,
       resolvedFundingCause: null,

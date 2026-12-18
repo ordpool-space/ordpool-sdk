@@ -110,6 +110,9 @@ describe('InscribeMintOrchestrator: a funding coin whose sat already carries an 
     await expect(o.mint()).rejects.toMatchObject({ code: 'funding-sat-unconfirmed' });
     expect(findSignerOrThrow).not.toHaveBeenCalled();
 
+    // The coins and their rows stay, so the page can offer another coin.
+    expect({ candidates: refused.fundingRecommendation.candidates.map((c) => c.txid), rows: refused.simulations.length > 0 }).toEqual({ candidates: [funding.txid], rows: true });
+
     const [request] = refused.assetConsentRequests;
     o.setAssetConsents([{ token: request.token }]);
     const ready = await waitFor(o, (x) => x.assetConsentGiven && decided(x));
@@ -228,8 +231,30 @@ describe('Cat21MintOrchestrator: the new cat goes onto the funding coin\'s first
     const s = await waitMint(o, (x) => x.resolvedFundingStatus !== 'scanning');
     expect({ given: s.assetConsentGiven, status: s.resolvedFundingStatus, requests: s.assetConsentRequests })
       .toEqual({ given: false, status: null, requests: [] });
-    await expect(o.mint()).rejects.toThrow('No UTXO selected');
+    // Its own sentence, never the pricing failure; the coins stay to pick another.
+    expect({
+      refusal: s.actionInputRefusal && { role: s.actionInputRefusal.role, code: s.actionInputRefusal.code, userMessage: s.actionInputRefusal.userMessage },
+      state: s.state, failureCode: s.failureCode, candidates: s.fundingRecommendation.candidates.map((c) => c.txid),
+    }).toEqual({
+      refusal: { role: 'funding', code: 'funding-sat-unconfirmed', userMessage: 'The coin paying for this mint carries Cat #42\u00a0on the sat the new cat goes onto, so it is not used.' },
+      state: 'ready', failureCode: null, candidates: [funding.txid],
+    });
+    await expect(o.mint()).rejects.toMatchObject({ code: 'funding-sat-unconfirmed' });
     expect(sign).not.toHaveBeenCalled();
+  });
+
+  it('a coin that could not be read: the refusal with its sentence above the checkbox, the coins kept, no pricing failure', async () => {
+    const o = orchestrator({ inspectCatUtxo: async () => { throw new Error('ord down'); } });
+    await o.setWallet(wallet);
+    o.setFeeRate(10);
+    const s = await waitMint(o, mintDecided);
+    expect({
+      userMessage: s.actionInputRefusal?.userMessage, given: s.assetConsentGiven, requests: s.assetConsentRequests.length,
+      state: s.state, failureCode: s.failureCode, candidates: s.fundingRecommendation.candidates.length, rows: s.simulations.length,
+    }).toEqual({
+      userMessage: 'The coin paying for this mint could not be checked for what sits on the sat the new cat goes onto. Confirm it below to use this coin.',
+      given: false, requests: 1, state: 'ready', failureCode: null, candidates: 1, rows: 1,
+    });
   });
 
   it('mint reads the coin again: a cat now on that sat is refused before the wallet', async () => {

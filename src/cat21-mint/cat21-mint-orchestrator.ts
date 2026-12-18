@@ -3,7 +3,8 @@ import { hex } from '@scure/base';
 
 import { ContentScanPort, CoreFundingUtxo } from '../cat21-core/ports.js';
 import { assertPinnedContentFresh, makeUtxosPort, sameSelection, SnapshotStore, toCoreFundingPin, toCoreFundingUtxo, withShownContent } from '../cat21-core/orchestrator-support.js';
-import { consentedMint, MintCoreParams, simulateMint, MintStatus } from '../cat21-core/mint.core.js';
+import { consentedMint, MintCoreParams, previewMint, MintStatus } from '../cat21-core/mint.core.js';
+import { actionInputRefusalOf, type ActionInputRefusal } from '../inscribe/action-input-check.js';
 import type { AssetConsent, AssetConsentRequest } from '../cat21-core/asset-consent.js';
 import type { CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import { consentRequestsOf } from '../inscribe/inscribe-asset-consent.js';
@@ -168,6 +169,14 @@ export interface MintSnapshot extends TxFailureSnapshotFields, PreviewSnapshotFi
   /** True when every request in `assetConsentRequests` is confirmed by `setAssetConsents`. The CTA needs it true. */
   assetConsentGiven: boolean;
   /**
+   * The funding coin refused for what sits on the sat the new cat goes onto
+   * (`funding-sat-unconfirmed`), with its sentence for the page; null
+   * otherwise. With requests the checkboxes lift it, without (an asset with
+   * no position, a cat on that sat) another coin has to be chosen; the
+   * recommendation and the rows stay for that.
+   */
+  actionInputRefusal: ActionInputRefusal | null;
+  /**
    * The new cat lands on the sat of an inscription that stays the wallet's
    * own: shown as information, never in the warning style and never a gate.
    * Empty otherwise.
@@ -238,7 +247,7 @@ export class Cat21MintOrchestrator {
     resolvedFundingStatus: 'scanning',
     assetConsentRequests: [],
     assetConsentGiven: true,
-    landingInfo: [],
+    landingInfo: [], actionInputRefusal: null,
     droppedSelection: null,
     errorMessage: null,
     userMessage: null,
@@ -342,7 +351,7 @@ export class Cat21MintOrchestrator {
       this.utxosRead = false;
       this.patch({
         state: 'idle', simulations: [], fundingRecommendation: EMPTY_RECOMMENDATION, candidateFees: [], fundingRequirementSats: 0, fundingPreferredSats: 0,
-        resolvedFundingUtxo: null, resolvedAbsorbedSubDustSats: null, resolvedFundingStatus: 'scanning', assetConsentRequests: [], assetConsentGiven: true, landingInfo: [],
+        resolvedFundingUtxo: null, resolvedAbsorbedSubDustSats: null, resolvedFundingStatus: 'scanning', assetConsentRequests: [], assetConsentGiven: true, landingInfo: [], actionInputRefusal: null,
       });
       // Back to the pre-connect price.
       await this.recompute();
@@ -515,7 +524,7 @@ export class Cat21MintOrchestrator {
       resolvedFundingStatus: 'scanning',
       assetConsentRequests: [],
       assetConsentGiven: true,
-      landingInfo: [],
+      landingInfo: [], actionInputRefusal: null,
       droppedSelection: null,
       ...NO_TX_FAILURE,
       successTxId: null,
@@ -592,11 +601,15 @@ export class Cat21MintOrchestrator {
     let landingInfo: string[] = [];
     let consentRefusal: InscribeInputError | null = null;
     try {
-      const mintSim = await simulateMint(this.mintParams(wallet, paymentPublicKey, feeRate), {
+      // A refusal of the funding coin's first sat comes back beside the
+      // priced coins: the rows and the recommendation stay, so the page can
+      // offer another coin while it shows the refusal and its checkboxes.
+      const { simulation: mintSim, refusal } = await previewMint(this.mintParams(wallet, paymentPublicKey, feeRate), {
         utxos: this.utxosPort(),
         scan: this.deps.scan,
         catUtxoContent: this.deps.catUtxoContent,
       });
+      consentRefusal = refusal;
       assetConsentRequests = mintSim.assetConsentRequests;
       landingInfo = mintSim.landingInfo;
       fundingRecommendation = liftRecommendationByOutpoint(mintSim.recommendation, this.utxos);
@@ -608,18 +621,12 @@ export class Cat21MintOrchestrator {
       resolvedFundingStatus = mintSim.status;
       droppedSelection = mintSim.droppedSelection;
     } catch (err) {
-      if (err instanceof InscribeInputError && err.code === 'funding-sat-unconfirmed') {
-        // The new cat would go onto a sat that already carries something:
-        // the page shows the request and its checkbox, the CTA stays off.
-        consentRefusal = err;
-        assetConsentRequests = consentRequestsOf(err);
-      }
       fundingRecommendation = EMPTY_RECOMMENDATION;
       // Keep the REASON. An empty recommendation renders as a disabled control,
       // so discarding the error here produces a screen that refuses and cannot
       // say why, which is indistinguishable from an empty wallet and takes a CI
       // bisect to tell apart.
-      recomputeError = consentRefusal ? consentRefusal.userMessage : `Could not price the funding coins: ${errorMessage(err)}`;
+      recomputeError = `Could not price the funding coins: ${errorMessage(err)}`;
     }
     if (seq !== this.recomputeSeq) return; // a newer input superseded this run
     const wasConsentRefused = this.consentRefused;
@@ -628,6 +635,10 @@ export class Cat21MintOrchestrator {
       assetConsentRequests,
       assetConsentGiven: consentRefusal === null,
       landingInfo,
+      // The refusal with its own sentence ("… Confirm it below to use this
+      // coin."), shown neutrally above the checkboxes; never the pricing
+      // failure's reload sentence.
+      actionInputRefusal: consentRefusal ? actionInputRefusalOf(consentRefusal) : null,
       // A failed recompute yields NO rows rather than rows claiming every coin
       // cannot fund the mint. That claim would be false: the reason is in
       // `errorMessage`, not the fee rate, and a picker rendering "can't fund at

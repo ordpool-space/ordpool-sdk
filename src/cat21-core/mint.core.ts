@@ -28,7 +28,8 @@ import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 import { broadcastSigned, spendOfSignedTx } from './broadcast-spend.js';
 import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
 import type { CatUtxoContentPort } from './cat-utxo-content.js';
-import { assertInscribeConsented, inscribeConsentContext, inscribeLandingInfo, readFundingLanding, singleTxFlowOf } from '../inscribe/inscribe-asset-consent.js';
+import { assertInscribeConsented, consentRequestsOf, inscribeConsentContext, inscribeLandingInfo, readFundingLanding, singleTxFlowOf } from '../inscribe/inscribe-asset-consent.js';
+import { InscribeInputError } from '../inscribe/inscribe-errors.js';
 
 
 /**
@@ -355,11 +356,36 @@ export async function simulateMint(
   params: MintCoreParams,
   ports: { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort },
 ): Promise<MintSimulationResult> {
+  const { simulation, refusal } = await previewMint(params, ports);
+  if (refusal) throw refusal;
+  return simulation;
+}
+
+/**
+ * `simulateMint` for a page: a refusal of the funding coin's first sat
+ * (`funding-sat-unconfirmed`, with or without a request to confirm) comes
+ * back beside the priced coins instead of being thrown, so the page keeps
+ * the recommendation and the rows and can offer another coin. The
+ * simulation then carries the refusal's requests and resolves no coin
+ * (`fundingUtxo` null).
+ */
+export async function previewMint(
+  params: MintCoreParams,
+  ports: { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort },
+): Promise<{ simulation: MintSimulationResult; refusal: InscribeInputError | null }> {
   const plan = await planMint(params, ports);
-  const { requests: assetConsentRequests, landingInfo } = await consentedMint(params, plan.pick, plan.built?.psbt ?? null, ports.catUtxoContent);
-  return {
-    assetConsentRequests,
-    landingInfo,
+  let consented: { requests: AssetConsentRequest[]; landingInfo: string[] };
+  let refusal: InscribeInputError | null = null;
+  try {
+    consented = await consentedMint(params, plan.pick, plan.built?.psbt ?? null, ports.catUtxoContent);
+  } catch (err) {
+    if (!(err instanceof InscribeInputError) || err.code !== 'funding-sat-unconfirmed') throw err;
+    refusal = err;
+    consented = { requests: consentRequestsOf(err), landingInfo: [] };
+  }
+  const simulation: MintSimulationResult = {
+    assetConsentRequests: consented.requests,
+    landingInfo: consented.landingInfo,
     status: plan.status,
     droppedSelection: plan.droppedSelection,
     recommendation: plan.recommendation,
@@ -373,6 +399,7 @@ export async function simulateMint(
     fundingPreferredSats: plan.preferredSats,
     candidateFees: plan.candidateFees,
   };
+  return { simulation: refusal ? { ...simulation, fundingUtxo: null, fundingCause: null } : simulation, refusal };
 }
 
 /**

@@ -245,11 +245,7 @@ export function inscribeConsentRequest(leaving: InscribeLeaving, flow: InscribeF
     if (destination !== 'home') for (const line of leaving.runes) items.push({ text: line, destination });
   }
   const unchecked = leaving.unchecked
-    ? {
-      destinations: satEndsOfInput(flow.chain, at.step, at.inputIndex)
-        .map((end) => destinationOfEnd(flow, end, ctx))
-        .filter((d): d is AssetDestination => d !== 'home'),
-    }
+    ? { destinations: distinctDestinations(satEndsOfInput(flow.chain, at.step, at.inputIndex).map((end) => destinationOfEnd(flow, end, ctx))) }
     : null;
   const input = {
     network: ctx.network,
@@ -262,6 +258,24 @@ export function inscribeConsentRequest(leaving: InscribeLeaving, flow: InscribeF
     reinscription,
   };
   return needsConsent(input) ? assetConsentRequest(input) : null;
+}
+
+/**
+ * Each destination once, in the order first reached, without home: the fee
+ * of every transaction of the flow is one destination (the miner), any
+ * other output one destination per output.
+ */
+function distinctDestinations(ends: ReadonlyArray<AssetDestination | 'home'>): AssetDestination[] {
+  const seen = new Set<string>();
+  const out: AssetDestination[] = [];
+  for (const d of ends) {
+    if (d === 'home') continue;
+    const key = d.kind === 'fee' ? 'fee' : `${d.kind}:${d.vout}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(d);
+  }
+  return out;
 }
 
 /**

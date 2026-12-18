@@ -505,6 +505,8 @@ describe('InscribeMintOrchestrator: a coin the inscription spends for its own sa
     const s = await failed(o);
     expect(s.simulations).toEqual([]);
     expect(s.userMessage).toBe('The coin holding the chosen sat also carries Cat #7. Spending it would move or lose them, so it is not used.');
+    // The funding coins stay listed, so the page can still show the choice.
+    expect(s.fundingRecommendation.candidates.map((c) => c.txid)).toEqual([funding.txid]);
   });
 
   it('batch: a satpoint coin with a rune on it, inscribed to someone else, is refused until confirmed, the rune named', async () => {
