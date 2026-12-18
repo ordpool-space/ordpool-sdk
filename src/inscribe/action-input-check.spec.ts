@@ -73,6 +73,20 @@ describe('judgeActionInput: parent', () => {
   });
 });
 
+describe('judgeActionInput: padding', () => {
+  const padding: ActionInputExpectation = { role: 'padding', txid: 'c'.repeat(64), vout: 0, offset: -1 };
+  it.each<[string, UtxoClassification | 'failed', string]>([
+    ['a clean coin', 'clean', 'ok'],
+    ['an inscription', has({ inscriptionIds: [OTHER] }), 'carries-assets'],
+    ['a rare sat anywhere', has({ rareSats: [rare(0)] }), 'carries-assets'],
+    ['a partial scan', has({ inscriptionIds: [OTHER], incomplete: true }), 'unknown-content'],
+    ['a scan that failed', 'failed', 'unknown-content'],
+  ])('%s => %s', (_name, answer, expected) => {
+    const v = judgeActionInput(padding, answer);
+    expect(v.ok ? 'ok' : v.reason).toBe(expected);
+  });
+});
+
 describe('checkActionInputs', () => {
   const scanAnswering = (answers: Record<string, UtxoClassification | Error>) => ({
     classify: async (outpoint: string) => {

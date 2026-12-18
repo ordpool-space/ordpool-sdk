@@ -306,8 +306,14 @@ describe('findRareSatsInOutputs: what else is on the coin', () => {
       code: 'action-input-carries-assets',
       userMessage: 'The coin holding the chosen sat also carries Inscription cdcdcdcd…cdcdcdi0. Spending it would move or lose them, so it is not used.',
     });
-    expect(() => inscribeSatSourceFromRow({ ...row, utxo: { ...row.utxo, value: 546 } }, { ordinalsPublicKey: '00'.repeat(32), network: Network.Mainnet }))
-      .toThrow(InscribeInputError);
+    let thrown: unknown;
+    try {
+      inscribeSatSourceFromRow({ ...row, utxo: { ...row.utxo, value: 546 } }, { ordinalsPublicKey: '00'.repeat(32), network: Network.Mainnet });
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeInstanceOf(InscribeInputError);
+    expect(thrown).toMatchObject({ code: 'action-input-carries-assets' });
   });
 
   it('a scan that fails says so and refuses the coin as unchecked', async () => {

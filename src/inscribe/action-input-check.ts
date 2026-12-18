@@ -2,7 +2,8 @@
  * The check every wallet coin an inscription spends for its own sake must
  * pass before it goes into a commit or a reveal: the coin holding the chosen
  * sat (`sat-source`), a batch entry's satpoint coin (`satpoint`) and a
- * parent's coin (`parent`). The funding coin has its own rule
+ * parent's coin (`parent`) and the padding coin in front of a chosen sat
+ * (`padding`). The funding coin has its own rule
  * (`recommendFunding`, `pickedFundingStatus`).
  *
  * Such a coin is spent whole. Whatever else sits on it moves with the
@@ -15,6 +16,9 @@
  *     other than the chosen one at `offset`.
  *   - `parent`: the parent inscription and nothing else; a rare sat is allowed
  *     only where the parent inscription sits (`offset`).
+ *   - `padding`: nothing at all. Its sats go to the padding output (or the
+ *     payment address), so a padding coin must be clean; its `offset` is -1,
+ *     a position no sat has, so every asset on it counts.
  *
  * A scan that failed, a partial answer (`incomplete`) and assets the scan
  * could not name are refused on every role: nothing can be said about what
@@ -32,14 +36,14 @@ import {
 import { coinAssetLines } from '../cat21-fee/coin-card.js';
 import { failInscribe, InscribeInputError } from './inscribe-errors.js';
 
-export type ActionInputRole = 'sat-source' | 'satpoint' | 'parent';
+export type ActionInputRole = 'sat-source' | 'satpoint' | 'parent' | 'padding';
 
 /** What the action expects of one coin it spends. */
 export interface ActionInputExpectation {
   role: ActionInputRole;
   txid: string;
   vout: number;
-  /** Offset in the coin of the chosen sat (`sat-source`, `satpoint`) or of the parent inscription (`parent`). */
+  /** Offset in the coin of the chosen sat (`sat-source`, `satpoint`) or of the parent inscription (`parent`). Unused for `padding`. */
   offset: number;
   /** The parent inscription the coin must carry. Required for `parent`. */
   parentInscriptionId?: string;
@@ -95,6 +99,7 @@ const ROLE_NOUN: Record<ActionInputRole, string> = {
   'sat-source': 'The coin holding the chosen sat',
   'satpoint': 'The coin holding a chosen satpoint',
   'parent': 'The coin holding the parent inscription',
+  'padding': 'The padding coin',
 };
 
 /** Throws an `InscribeInputError` naming the problem unless the verdict is ok. */

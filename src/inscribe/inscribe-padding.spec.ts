@@ -564,7 +564,7 @@ describe('InscribeMintOrchestrator: a coin the inscription spends for its own sa
     expect(fine.actionInputRefusal).toBeNull();
   });
 
-  it('mint checks again: a coin that gained an asset after a clean preview is refused before signing', async () => {
+  it('mint checks again: a coin that gained an asset after a clean preview is refused before signing, and the snapshot says so', async () => {
     const answers: Record<string, UtxoClassification> = {};
     const o = new InscribeMintOrchestrator(depsAnswering(answers));
     await o.setWallet(wallet);
@@ -573,5 +573,48 @@ describe('InscribeMintOrchestrator: a coin the inscription spends for its own sa
     await waitFor(o, (x) => x.simulations.length > 0 && x.resolvedFundingUtxo !== null);
     answers[`${satSource.txid}:0`] = detail({ inscriptionIds: [`${'cd'.repeat(32)}i0`] });
     await expect(o.mint()).rejects.toMatchObject({ code: 'action-input-carries-assets' });
+    const s = o.getSnapshot();
+    expect({ state: s.state, status: s.resolvedFundingStatus, role: s.actionInputRefusal?.role, user: s.userMessage })
+      .toEqual({ state: 'ready', status: null, role: 'sat-source', user: s.actionInputRefusal?.userMessage });
+    await expect(o.mint()).rejects.toMatchObject({ code: 'action-input-carries-assets' });
+  });
+
+  it('an explicit padding coin with a cat on it is refused, the cat named', async () => {
+    const pad = coin('e', 250);
+    const cat = parseCatId('c'.repeat(64));
+    const o = new InscribeMintOrchestrator(depsAnswering({ [`${pad.txid}:0`]: detail({ catIds: [cat], cats: [{ catId: cat, number: 9 }] }) }));
+    await o.setWallet(wallet);
+    o.setContent(content({ paddingUtxo: pad }));
+    o.setFeeRate(10);
+    const s = await failed(o);
+    expect(s.actionInputRefusal?.role).toBe('padding');
+    expect(s.userMessage).toBe('The padding coin also carries Cat\u00a0#9. Spending it would move or lose them, so it is not used.');
+  });
+
+  it('batch: mint refuses a satpoint coin that gained a rune after a clean preview, and a fixed coin clears the refusal', async () => {
+    const satpointCoin = coin('d', 200_000);
+    const answers: Record<string, UtxoClassification> = {};
+    const o = new InscribeMintOrchestrator(depsAnswering(answers));
+    await o.setWallet(wallet);
+    o.setFeeRate(10);
+    o.setBatch({
+      mode: 'satpoints',
+      inscriptions: [{
+        source: { kind: 'file' as const, body: new TextEncoder().encode('on a sat'), contentType: 'text/plain' },
+        satpoint: { txid: satpointCoin.txid, vout: 0, value: satpointCoin.value, scriptPubKey: satTr.script, tapInternalKey: satXonly },
+        destination: satTr.address!,
+      }],
+    });
+    await waitFor(o, (x) => x.resolvedFundingStatus === 'ready');
+    answers[`${satpointCoin.txid}:0`] = detail({ runeNames: ['UNCOMMON•GOODS'] });
+    await expect(o.mint()).rejects.toMatchObject({ code: 'action-input-carries-assets' });
+    const refused = o.getSnapshot();
+    expect({ state: refused.state, status: refused.resolvedFundingStatus, role: refused.actionInputRefusal?.role })
+      .toEqual({ state: 'ready', status: null, role: 'satpoint' });
+
+    delete answers[`${satpointCoin.txid}:0`];
+    o.setFeeRate(11);
+    const fine = await waitFor(o, (x) => x.resolvedFundingStatus === 'ready');
+    expect(fine.actionInputRefusal).toBeNull();
   });
 });

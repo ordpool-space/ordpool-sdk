@@ -268,12 +268,13 @@ async function planInscribe(
   params: InscribeCoreParams,
   ports: { utxos: UtxosPort; scan: ContentScanPort },
 ): Promise<InscribePlan> {
-  // The coin holding the chosen sat is spent whole: refuse it, naming what
-  // else is on it, before anything is priced or signed.
-  if (params.satSource) {
-    const { txid, vout, offset } = params.satSource;
-    await checkActionInputs(ports.scan, [{ role: 'sat-source', txid, vout, offset }]);
-  }
+  // The coin holding the chosen sat and the padding coin are spent whole:
+  // refuse either, naming what else is on it, before anything is priced or
+  // signed.
+  await checkActionInputs(ports.scan, [
+    ...(params.satSource ? [{ role: 'sat-source' as const, txid: params.satSource.txid, vout: params.satSource.vout, offset: params.satSource.offset }] : []),
+    ...(params.paddingUtxo ? [{ role: 'padding' as const, txid: params.paddingUtxo.txid, vout: params.paddingUtxo.vout, offset: -1 }] : []),
+  ]);
   const empty = recommendFunding<CoreFundingUtxo & AnnotatedFundingUtxo>([], 0);
   const { target, error: targetError } = inscribeFundingTarget(params);
   if (target == null) {

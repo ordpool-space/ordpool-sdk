@@ -535,13 +535,17 @@ function contentInputs(content: InscribeContent): {
 
 /**
  * The wallet coins a single inscription spends for its own sake: the coin
- * holding the chosen sat. Each must pass `checkActionInputs`.
+ * holding the chosen sat and the padding coin, given or chosen. Each must
+ * pass `checkActionInputs`.
  */
 function singleActionInputs(ready: InscribeContent): ActionInputExpectation[] {
   const target = ready.satTarget;
-  return target?.kind === 'in-utxo'
-    ? [{ role: 'sat-source', txid: target.utxo.txid, vout: target.utxo.vout, offset: target.offset }]
-    : [];
+  return [
+    ...(target?.kind === 'in-utxo'
+      ? [{ role: 'sat-source' as const, txid: target.utxo.txid, vout: target.utxo.vout, offset: target.offset }]
+      : []),
+    ...(ready.paddingUtxo ? [{ role: 'padding' as const, txid: ready.paddingUtxo.txid, vout: ready.paddingUtxo.vout, offset: -1 }] : []),
+  ];
 }
 
 /**
@@ -829,6 +833,13 @@ export class InscribeMintOrchestrator {
       this.refuseSatWithoutSelection();
     }
     refuseStalePreview(this.settledSeq, this.recomputeSeq, this.snap.selectedUtxo, (failure) => this.patch({ ...failure }), this.changedThisTick);
+    // A refused coin stops the mint with its own reason, before any funding
+    // logic runs against the empty recommendation the refusal left.
+    const refusal = this.snap.actionInputRefusal;
+    if (refusal !== null) {
+      failInscribe(refusal.code, `${refusal.role} ${refusal.outpoint} is refused: ${refusal.userMessage}`, refusal.userMessage,
+        { role: refusal.role, outpoint: refusal.outpoint, ...(refusal.assets ? { assets: refusal.assets } : {}) });
+    }
     const wallet = this.wallet;
     const feeRate = this.snap.feeRate;
     const content = this.snap.content;
@@ -869,7 +880,12 @@ export class InscribeMintOrchestrator {
     // priced rather than a second run of the encoder.
     let ready = await this.resolveCompression(content, this.recomputeSeq);
     ready = await this.resolvePadding(ready, wallet, this.recomputeSeq);
-    await checkActionInputs(this.deps.scan, singleActionInputs(ready));
+    try {
+      await checkActionInputs(this.deps.scan, singleActionInputs(ready));
+    } catch (err) {
+      this.reportMintRefusal(err);
+      throw err;
+    }
 
     this.patch({
       state: 'minting',
@@ -921,6 +937,30 @@ export class InscribeMintOrchestrator {
   }
 
   /**
+   * A coin refused at mint gets the snapshot a refused recompute gets: the
+   * CTA off (`resolvedFundingStatus: null`), the refusal and its text, and the
+   * flow left `ready` for the person to change the coin. Any other error is
+   * left to the caller.
+   */
+  private reportMintRefusal(err: unknown): boolean {
+    const refusal = err instanceof InscribeInputError ? actionInputRefusalOf(err) : null;
+    if (refusal === null) return false;
+    this.patch({
+      state: 'ready',
+      signing: null,
+      simulations: [],
+      fundingRecommendation: EMPTY_RECOMMENDATION,
+      resolvedFundingUtxo: null,
+      resolvedFundingStatus: null,
+      resolvedFundingCause: null,
+      actionInputRefusal: refusal,
+      errorMessage: errorMessage(err),
+      userMessage: refusal.userMessage,
+    });
+    return true;
+  }
+
+  /**
    * Build, sign and broadcast a batch. With parents, or in `satpoints` mode,
    * the wallet signs twice: the commit, then the reveal's wallet inputs; the
    * snapshot's `signing` announces each before it happens.
@@ -968,7 +1008,9 @@ export class InscribeMintOrchestrator {
       this.patch({ state: 'success', successResult: result, signing: null });
       return result;
     } catch (err) {
-      this.patch({ state: 'error', errorMessage: errorMessage(err), userMessage: inscribeUserMessage(err), signing: null });
+      if (!this.reportMintRefusal(err)) {
+        this.patch({ state: 'error', errorMessage: errorMessage(err), userMessage: inscribeUserMessage(err), signing: null });
+      }
       throw err;
     }
   }

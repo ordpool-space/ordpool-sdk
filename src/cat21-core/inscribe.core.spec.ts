@@ -246,3 +246,33 @@ describe('inscribe.core: the coin holding the chosen sat carries nothing else', 
       .rejects.toMatchObject({ code: 'action-input-carries-assets', details: { role: 'sat-source', outpoint: op(satCoin) } });
   });
 });
+
+describe('inscribe.core: the padding coin carries nothing, and execute refuses before signing', () => {
+  const inscribed = (outpoints: string[]): ContentScanPort => ({ classify: async (outpoint) => (outpoints.includes(outpoint)
+    ? { verdict: 'has-assets', assets: { inscriptionIds: [`${'cd'.repeat(32)}i0`], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false } }
+    : 'clean') });
+
+  it('simulate refuses a padding coin that carries an inscription, naming it', async () => {
+    const padding = coin('9', 300_000);
+    await expect(simulateInscribe(
+      params({ paddingUtxo: { txid: padding.txid, vout: padding.vout, value: padding.value, status: { confirmed: true } } }),
+      { utxos: utxosPort([coin('c', 200_000)]), scan: inscribed([op(padding)]) },
+    )).rejects.toMatchObject({ code: 'action-input-carries-assets', details: { role: 'padding', outpoint: op(padding) } });
+  });
+
+  it('execute refuses a sat source with an inscription before the wallet is asked to sign', async () => {
+    const satCoin = coin('5', 400_000);
+    const satSource = {
+      txid: satCoin.txid, vout: satCoin.vout, value: satCoin.value,
+      scriptPubKey: btc.p2tr(ORDINALS_PUB, undefined, btc.NETWORK).script, tapInternalKey: ORDINALS_PUB,
+      address: RECIPIENT_ADDR, offset: 0,
+    };
+    const prompt = jest.fn((u: { base64: string; hex: string }) => Promise.resolve(u.base64));
+    await expect(executeInscribe(
+      params({ satSource, walletType: KnownOrdinalWalletType.xpub, paymentPublicKey: ORDINALS_PUB, paymentAddress: RECIPIENT_ADDR }),
+      { utxos: utxosPort([coin('c', 200_000)]), scan: inscribed([op(satCoin)]), transport: recordingInscribeTransport(), promptForSignedPsbt: prompt },
+      { assetSpend: 'after-notice' },
+    )).rejects.toMatchObject({ code: 'action-input-carries-assets' });
+    expect(prompt).not.toHaveBeenCalled();
+  });
+});
