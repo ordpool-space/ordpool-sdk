@@ -19,7 +19,9 @@ import { findRareSatsInOutputs, inscribeSatSourceFromRow } from '../../src/inscr
 import { satPaddingRequirement } from '../../src/inscribe/sat-offset';
 import { Network, toScureNetwork } from '../../src/network';
 import {
+  ELECTRS_URL,
   ORD_STOCK_URL,
+  ORD_URL,
   getStockOrdOutput,
   getStockOrdSat,
   mineBlocks,
@@ -27,7 +29,18 @@ import {
   waitForElectrsSync,
   waitForOrdStockReady,
   waitForOrdStockSync,
+  waitForOrdSync,
 } from './regtest-helpers';
+import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.service';
+import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
+
+/**
+ * The full content scan over both regtest ords, as a consumer wires it: a row
+ * names what else is on its coin and whether it may be inscribed onto.
+ */
+const scan = new UtxoContentScanner({
+  mempoolApiUrl: ELECTRS_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES,
+});
 
 /** A coinbase-funded tx: vout 0 takes the block-first sat, vout 1 the rest. */
 let boundaryCoin: { txid: string; vout: number };
@@ -94,12 +107,14 @@ beforeAll(async () => {
   const tip2 = mineBlocks(1);
   await waitForElectrsSync(tip2);
   await waitForOrdStockSync(tip2);
+  // The scan reads cat21-ord too; a lagging one would leave every row unchecked.
+  await waitForOrdSync(tip2);
   ourTaprootCoin = { txid: txid2, vout: 0, value: 50_000_000 };
 });
 
 describe('findRareSatsInOutputs → live ord with a sat index', () => {
   it('finds the block-first sat and agrees with ord on its rarity and its place', async () => {
-    const rows = await findRareSatsInOutputs([boundaryCoin], { ordBaseUrl: ORD_STOCK_URL });
+    const rows = await findRareSatsInOutputs([boundaryCoin], { ordBaseUrl: ORD_STOCK_URL, scan });
     expect(rows).toHaveLength(1);
     expect(rows[0].status).toBe('scanned');
 
@@ -118,7 +133,7 @@ describe('findRareSatsInOutputs → live ord with a sat index', () => {
   });
 
   it('a coin of mid-block sats is scanned and reports none, and ord agrees', async () => {
-    const rows = await findRareSatsInOutputs([commonCoin], { ordBaseUrl: ORD_STOCK_URL });
+    const rows = await findRareSatsInOutputs([commonCoin], { ordBaseUrl: ORD_STOCK_URL, scan });
     expect(rows[0].status).toBe('scanned');
     expect(rows[0].rareSat).toBeNull();
 
@@ -129,7 +144,7 @@ describe('findRareSatsInOutputs → live ord with a sat index', () => {
   });
 
   it('reports the coin\'s address, which is the dust floor the padding rule uses', async () => {
-    const rows = await findRareSatsInOutputs([boundaryCoin], { ordBaseUrl: ORD_STOCK_URL });
+    const rows = await findRareSatsInOutputs([boundaryCoin], { ordBaseUrl: ORD_STOCK_URL, scan });
     const address = rows[0].address;
     expect(typeof address).toBe('string');
 
@@ -142,7 +157,7 @@ describe('findRareSatsInOutputs → live ord with a sat index', () => {
   });
 
   it('the sat source it builds carries the script the chain itself holds for that coin', async () => {
-    const rows = await findRareSatsInOutputs([ourTaprootCoin], { ordBaseUrl: ORD_STOCK_URL });
+    const rows = await findRareSatsInOutputs([ourTaprootCoin], { ordBaseUrl: ORD_STOCK_URL, scan });
     expect(rows[0].status).toBe('scanned');
     expect(rows[0].rareSat).not.toBeNull();
 
@@ -168,6 +183,7 @@ describe('findRareSatsInOutputs → live ord with a sat index', () => {
   it('an unreachable ord leaves every coin unknown, never "holds nothing"', async () => {
     const rows = await findRareSatsInOutputs([boundaryCoin, commonCoin], {
       ordBaseUrl: 'http://127.0.0.1:1',
+      scan,
       });
     expect(rows.map(r => r.status)).toEqual(['unknown', 'unknown']);
     expect(rows.map(r => r.rareSat)).toEqual([null, null]);

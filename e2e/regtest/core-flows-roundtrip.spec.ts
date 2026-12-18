@@ -31,6 +31,7 @@ import {
   waitForOrdSync,
   ORD_URL,
   ORD_STOCK_URL,
+  waitForOrdStockSync,
   ELECTRS_URL,
 } from './regtest-helpers';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
@@ -135,6 +136,9 @@ describe('cat21-core flows over REAL ports (high-level orchestrated flow, on-cha
 
     const tip = mineBlocks(1);
     await waitForElectrsSync(tip);
+    // The transfer below reads the cat's coin from both ords; the full ord
+    // must have indexed it too, or the coin is rightly refused as unknown.
+    await waitForOrdStockSync(tip);
 
     // cat21-ord indexes the mint tx as cat inscription <txid>i0 at the recipient.
     const insc = await waitForCatAtAddress(`${out.txid}i0`, ordinalsAddress);

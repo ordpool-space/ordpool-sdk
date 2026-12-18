@@ -24,7 +24,14 @@ import {
   type InscribeSigningStep,
   type InscribeSnapshot,
 } from '../../src/inscribe/inscribe-mint-orchestrator';
-import { ELECTRS_URL, ORD_STOCK_URL } from './regtest-helpers';
+import { ELECTRS_URL, ORD_STOCK_URL, ORD_URL, waitForOrdSync } from './regtest-helpers';
+import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.service';
+import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
+
+/** The full content scan over both regtest ords, as a consumer wires it. */
+const realScan = new UtxoContentScanner({
+  mempoolApiUrl: ELECTRS_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES,
+});
 import { esploraInscribeTransport } from '../../src/inscribe/inscribe-package-broadcast';
 import { Network, toScureNetwork } from '../../src/network';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
@@ -89,11 +96,18 @@ type WalletExtra = { ordBaseUrl?: string; ordinalsPublicKey?: string; ordinalsAd
 
 /** An orchestrator over one funding coin, with its wallet and fee rate set and the batch handed over. */
 async function orchestratorFor(batch: Parameters<InscribeMintOrchestrator['setBatch']>[0], f: FundingCoin, extra: WalletExtra = {}) {
+  // Every coin but the funding coin gets the real scan over both ords: a
+  // parent coin must carry its parent inscription (checkActionInputs). The
+  // funding coin is declared clean: fundUninscribed proves it carries no
+  // inscription but not that its sats are common, and the funding rule is not
+  // what this spec is about.
+  const tip = Number(rpc('getblockcount'));
+  await waitForOrdStockSync(tip);
+  await waitForOrdSync(tip);
+  const fundingOutpoint = `${f.utxo.txid}:${f.utxo.vout}`;
   const deps: InscribeOrchestratorDeps = {
     getUtxos: async () => [{ ...f.utxo, status: { confirmed: true } }],
-    // The funding-safety scan is the consumer's own IO; this spec is about the
-    // batch wiring, so the coin is declared clean.
-    scan: { classify: async () => 'clean' },
+    scan: { classify: (outpoint) => (outpoint === fundingOutpoint ? Promise.resolve('clean' as const) : realScan.classify(outpoint)) },
     transport: esploraInscribeTransport([ELECTRS_URL]),
     network: Network.Regtest,
     ordBaseUrl: extra.ordBaseUrl,
