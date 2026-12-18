@@ -10,6 +10,7 @@
 export * from './coin-selection.helper.js';
 export * from './compute-psbt-vsize.helper.js';
 export * from './funding-safety.js';
+export * from './multi-input-funding.js';
 export * from './funding-blocked-error.js';
 export * from './funding-selection-changed-error.js';
 export * from './asset-spend-not-permitted-error.js';

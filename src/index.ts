@@ -86,6 +86,7 @@ export * from './cat21-fee/dummy-keypair.js';
 export * from './cat21-fee/min-relay-fee.js';
 export * from './cat21-fee/ord-coin-select.js';
 export * from './cat21-fee/funding-safety.js';
+export * from './cat21-fee/multi-input-funding.js';
 export * from './cat21-fee/funding-blocked-error.js';
 export * from './cat21-fee/funding-selection-changed-error.js';
 export * from './cat21-fee/asset-spend-not-permitted-error.js';
