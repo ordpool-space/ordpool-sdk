@@ -42,3 +42,37 @@ export function rarePalindromesOn(setting: ContentScanSetting): boolean {
   }
   throw new Error(`content scan for an unknown network: ${String(network)}`);
 }
+
+/**
+ * Throws unless the scan's network is `network`, the one the caller derived
+ * its endpoints and addresses from. A second network setting can disagree
+ * with the first, for instance a regtest setting copied into a mainnet
+ * consumer, which would switch the mainnet check off without anyone deciding
+ * it.
+ */
+export function assertScanNetwork(setting: ContentScanSetting, network: Network, where: string): void {
+  if (setting.network !== network) {
+    throw new Error(`${where}: the content scan is set for ${String(setting.network)}, but this runs on ${network}`);
+  }
+}
+
+/**
+ * Throws unless `address` is an address on the scan's network, read from its
+ * prefix: `bc1`, `1` and `3` are mainnet; `bcrt1` is regtest; `tb1` is
+ * testnet3, testnet4 or signet (they share it); the base58 `m`, `n` and `2`
+ * are shared by every test network including regtest. The address comes from
+ * the chain (ord's `/output`) or from the wallet, so a scan set for the wrong
+ * network fails on its first answer. An address with none of these prefixes
+ * throws too: its network cannot be told.
+ */
+export function assertAddressOnScanNetwork(setting: ContentScanSetting, address: string, where: string): void {
+  const network = setting.network as Network;
+  const onIt = address.startsWith('bcrt1') ? network === Network.Regtest
+    : address.startsWith('bc1') || /^[13]/.test(address) ? network === Network.Mainnet
+    : address.startsWith('tb1') ? network === Network.Testnet3 || network === Network.Testnet4 || network === Network.Signet
+    : /^[mn2]/.test(address) ? network !== Network.Mainnet
+    : false;
+  if (!onIt) {
+    throw new Error(`${where}: the content scan is set for ${String(setting.network)}, but ${address} is not an address on it`);
+  }
+}

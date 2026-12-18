@@ -19,7 +19,6 @@ import { findSignerOrThrow } from '../wallet/signers/index.js';
 import { Cat21SdkConfig } from './cat21-sdk-config.js';
 import { Cat21Service } from './cat21.service.js';
 import { TxnOutput } from './cat21.service.types.js';
-import { SCAN_WITHOUT_PALINDROMES } from '../testing/content-scan.js';
 
 /**
  * Happy-path pin for `createCat21Transaction` on the injected
@@ -34,7 +33,7 @@ const config: Cat21SdkConfig = {
   mempoolApiUrl: 'https://mempool.test',
   cat21ApiUrl: 'https://api.cat21.test',
   ordApiUrl: '',
-  cat21OrdApiUrl: '', contentScan: SCAN_WITHOUT_PALINDROMES,
+  cat21OrdApiUrl: '', contentScan: { network: Network.Mainnet },
 };
 
 const PRIVKEY = hex.decode('22'.repeat(32));

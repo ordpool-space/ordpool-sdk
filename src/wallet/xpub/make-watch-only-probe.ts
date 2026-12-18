@@ -21,7 +21,7 @@
  *                 spendable.
  */
 
-import type { ContentScanSetting } from '../../cat21-mint/content-scan-setting.js';
+import { assertAddressOnScanNetwork, type ContentScanSetting } from '../../cat21-mint/content-scan-setting.js';
 import { dedupeUtxosByOutpoint } from '../../cat21-core/dedupe-utxos.js';
 import { catsAtAddress } from './cats-at-address.js';
 import { classifyOutpoint } from './classify-outpoint.js';
@@ -57,6 +57,7 @@ export function makeWatchOnlyProbe(
   config: WatchOnlyProbeConfig,
 ): (address: string) => Promise<AddressProbe> {
   return async (address: string): Promise<AddressProbe> => {
+    assertAddressOnScanNetwork(config.contentScan, address, 'makeWatchOnlyProbe');
     const [utxos, cats] = await Promise.all([
       fetchUtxos(config.esploraApiUrl, address, config.signal),
       catsAtAddress(address, { cat21OrdApiUrl: config.cat21OrdApiUrl, signal: config.signal }),

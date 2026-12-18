@@ -43,7 +43,7 @@ describe('makeWatchOnlyProbe', () => {
     });
 
     const probe = makeWatchOnlyProbe(CONFIG);
-    const result = await probe('bc1pclean');
+    const result = await probe('bcrt1pclean');
 
     expect(result).toEqual({ funded: true, fundedSats: 12_000, hasCat: false });
   });
@@ -58,7 +58,7 @@ describe('makeWatchOnlyProbe', () => {
     });
 
     const probe = makeWatchOnlyProbe(CONFIG);
-    const result = await probe('bc1pcat');
+    const result = await probe('bcrt1pcat');
 
     expect(result).toEqual({ funded: false, fundedSats: 0, hasCat: true });
   });
@@ -80,7 +80,7 @@ describe('makeWatchOnlyProbe', () => {
     });
 
     const probe = makeWatchOnlyProbe(CONFIG);
-    const result = await probe('bc1pmixed');
+    const result = await probe('bcrt1pmixed');
 
     expect(result).toEqual({ funded: true, fundedSats: 12_000, hasCat: false });
   });
@@ -94,7 +94,7 @@ describe('makeWatchOnlyProbe', () => {
     });
 
     const probe = makeWatchOnlyProbe(CONFIG);
-    const result = await probe('bc1punknown');
+    const result = await probe('bcrt1punknown');
 
     expect(result).toEqual({ funded: false, fundedSats: 0, hasCat: false });
   });
@@ -107,7 +107,7 @@ describe('makeWatchOnlyProbe', () => {
     });
 
     const probe = makeWatchOnlyProbe(CONFIG);
-    const result = await probe('bc1pempty');
+    const result = await probe('bcrt1pempty');
 
     expect(result).toEqual({ funded: false, fundedSats: 0, hasCat: false });
   });

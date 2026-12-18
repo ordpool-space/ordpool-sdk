@@ -42,6 +42,7 @@ import {
   gcFirstSeen,
   selectMatchingPendingMints,
 } from './pending-mints.helper.js';
+import { assertScanNetwork } from './content-scan-setting.js';
 
 /**
  * How often `pendingMints$` polls electrs for each subscribed address
@@ -83,6 +84,7 @@ export class Cat21Service {
   private txHexCache: { [transactionId: string]: string } = {}; // Cache object
 
   constructor(config: Cat21SdkConfig, network: Network) {
+    assertScanNetwork(config.contentScan, network, 'Cat21Service');
     this.network = network;
     this.mempoolApiUrl = config.mempoolApiUrl;
     // Assigned here (not as a field initializer) so `mempoolApiUrl` is set

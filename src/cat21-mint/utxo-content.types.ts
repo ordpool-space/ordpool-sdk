@@ -49,6 +49,8 @@ export interface OrdOutputResponse {
  * cat21-ord, so the field is always `null` there.
  */
 export interface Cat21OrdOutputResponse {
+  /** The address the output sits at (ord's `api::Output.address`, null for a non-standard script). */
+  address?: string | null;
   /** cat21-ord's keys of the cats on the output (`cat21-ord-cat-key.ts`). */
   cats?: string[];
   /**

@@ -8,12 +8,11 @@ import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { Cat21SdkConfig } from './cat21-sdk-config.js';
 import { Cat21Service } from './cat21.service.js';
 import { MempoolTx, RecommendedFees, TxnOutput } from './cat21.service.types.js';
-import { SCAN_WITHOUT_PALINDROMES } from '../testing/content-scan.js';
 
 
 const mempoolApiUrl = 'https://mempool.test';
 const cat21ApiUrl = 'https://api.cat21.test';
-const config: Cat21SdkConfig = { mempoolApiUrl, cat21ApiUrl, ordApiUrl: '', cat21OrdApiUrl: '', contentScan: SCAN_WITHOUT_PALINDROMES };
+const config: Cat21SdkConfig = { mempoolApiUrl, cat21ApiUrl, ordApiUrl: '', cat21OrdApiUrl: '', contentScan: { network: Network.Mainnet } };
 
 // Response factories for the mocked `fetch`. `http-fetch.helper` reads
 // `res.ok`, then `res.json()` (fetchJson) or `res.text()` (fetchText/postText);

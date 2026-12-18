@@ -24,7 +24,7 @@
 import type { CatId } from '../cat21-core/cat-id.js';
 import { catIdOfCat21OrdKey } from '../cat21-ord/cat21-ord-cat-key.js';
 import type { RareSatKind, RareSatOnCoin } from '../cat21-core/ports.js';
-import { ContentScanSetting, rarePalindromesOn } from './content-scan-setting.js';
+import { assertAddressOnScanNetwork, ContentScanSetting, rarePalindromesOn } from './content-scan-setting.js';
 import { findPalindromeSats } from './sat-palindrome.js';
 import { findRareSatInRanges, findRareSatsInRanges, locateSat, SatRarity } from './sat-rarity.helper.js';
 import {
@@ -80,7 +80,14 @@ export function classifyUtxoContent(
   const inscriptionIds = ord.inscriptions ?? [];
   const runes = ord.runes && Object.keys(ord.runes).length > 0 ? ord.runes : null;
   const catIds = (cat21Ord.cats ?? []).map(catIdOfCat21OrdKey);
-  const rareSats = detectRareSats(ord.sat_ranges, rarePalindromesOn(contentScan));
+  const palindromes = rarePalindromesOn(contentScan);
+  // The chain says which network it is: an output's address is on exactly
+  // one. A scan configured for another network fails here, before its
+  // setting decides anything.
+  for (const address of [ord.address, cat21Ord.address]) {
+    if (typeof address === 'string') assertAddressOnScanNetwork(contentScan, address, 'classifyUtxoContent');
+  }
+  const rareSats = detectRareSats(ord.sat_ranges, palindromes);
   const rareSat = rareSats === null ? null : headlineRareSat(rareSats);
 
   // Two SEPARATE indexes answer this question, and a coin is only safe to

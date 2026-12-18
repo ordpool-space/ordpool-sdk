@@ -17,7 +17,8 @@ import { Network } from '../network.js';
 import { selectFunding } from '../cat21-core/select-funding.js';
 import { fundingNoticeView } from '../cat21-fee/funding-notice-view.js';
 import { coinCardView } from '../cat21-fee/coin-card.js';
-import { ContentScanSetting, rarePalindromesOn } from './content-scan-setting.js';
+import { assertAddressOnScanNetwork, ContentScanSetting, rarePalindromesOn } from './content-scan-setting.js';
+import { Cat21Service } from './cat21.service.js';
 import { classifyUtxoContent } from './utxo-content.classify.js';
 import { cleanOutputFixture } from './utxo-content.fixtures.js';
 import { UtxoContentScanner } from './utxo-content-scanner.service.js';
@@ -109,5 +110,45 @@ describe('the wallet path reads the same setting', () => {
     const probe = makeWatchOnlyProbe({ esploraApiUrl: 'https://esplora.test', ...urls, contentScan: { network: Network.Regtest, rarePalindromes } });
     const answer = await probe('bcrt1qtutkcfr563dssq9zm7t2fpfwmkt9cf9vd7avc4');
     expect(answer.funded).toBe(funded);
+  });
+});
+
+describe('the scan network must agree with the network the caller runs on', () => {
+  const REGTEST_OFF: ContentScanSetting = { network: Network.Regtest, rarePalindromes: 'off' };
+
+  it('Cat21Service refuses a content scan set for another network', () => {
+    const config = { mempoolApiUrl: '', cat21ApiUrl: '', ordApiUrl: '', cat21OrdApiUrl: '' };
+    expect(() => new Cat21Service({ ...config, contentScan: REGTEST_OFF }, Network.Mainnet))
+      .toThrow('Cat21Service: the content scan is set for regtest, but this runs on mainnet');
+    expect(() => new Cat21Service({ ...config, contentScan: { network: Network.Mainnet } }, Network.Mainnet)).not.toThrow();
+  });
+
+  it('the classifier refuses an answer from another network: a regtest setting on a mainnet output', () => {
+    const mainnetOutput = { ...CLEAN.ord, address: 'bc1qtutkcfr563dssq9zm7t2fpfwmkt9cf9vfx8kpz' };
+    expect(() => classifyUtxoContent(mainnetOutput, CLEAN.cat21Ord, REGTEST_OFF))
+      .toThrow('classifyUtxoContent: the content scan is set for regtest, but bc1qtutkcfr563dssq9zm7t2fpfwmkt9cf9vfx8kpz is not an address on it');
+  });
+
+  it('and a mainnet setting on the captured regtest output', () => {
+    expect(() => classifyUtxoContent(CLEAN.ord, CLEAN.cat21Ord, { network: Network.Mainnet }))
+      .toThrow(`but ${CLEAN.ord.address} is not an address on it`);
+  });
+
+  it('the watch-only probe refuses an address from another network', async () => {
+    const probe = makeWatchOnlyProbe({ esploraApiUrl: 'https://esplora.test', ordApiUrl: 'https://ord.test', cat21OrdApiUrl: 'https://cat21ord.test', contentScan: REGTEST_OFF });
+    await expect(probe('bc1qtutkcfr563dssq9zm7t2fpfwmkt9cf9vfx8kpz')).rejects.toThrow('makeWatchOnlyProbe: the content scan is set for regtest');
+  });
+
+  it.each<[string, Network, boolean]>([
+    ['bc1q', Network.Mainnet, true], ['bc1q', Network.Regtest, false],
+    ['1A1z', Network.Mainnet, true], ['3J98', Network.Mainnet, true], ['3J98', Network.Signet, false],
+    ['bcrt1q', Network.Regtest, true], ['bcrt1q', Network.Signet, false], ['bcrt1q', Network.Mainnet, false],
+    ['tb1q', Network.Testnet3, true], ['tb1q', Network.Testnet4, true], ['tb1q', Network.Signet, true], ['tb1q', Network.Regtest, false],
+    ['mipc', Network.Regtest, true], ['n3Gb', Network.Testnet4, true], ['2N8h', Network.Signet, true], ['mipc', Network.Mainnet, false],
+    ['xyz', Network.Regtest, false],
+  ])('an address starting %s on %s: %s', (prefix, network, ok) => {
+    const setting = (network === Network.Mainnet ? { network } : { network, rarePalindromes: 'off' }) as ContentScanSetting;
+    const check = () => assertAddressOnScanNetwork(setting, `${prefix}example`, 'spec');
+    if (ok) expect(check).not.toThrow(); else expect(check).toThrow('is not an address on it');
   });
 });
