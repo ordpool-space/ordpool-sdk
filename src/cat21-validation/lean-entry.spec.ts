@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -31,10 +32,36 @@ function graphOf(entry: string): { files: number; bare: string[]; paths: string[
   return { files: seen.size, bare: [...bare].sort(), paths: [...seen] };
 }
 
-const DIST = path.resolve(__dirname, '../../dist');
-const built = fs.existsSync(path.join(DIST, 'cat21-validation/index.js'));
+const ROOT = path.resolve(__dirname, '../..');
+const DIST = path.join(ROOT, 'dist');
 
-(built ? describe : describe.skip)('the server-facing subpaths carry no wallet graph', () => {
+/**
+ * Throws unless `dir` was built from the sources as they are now. This spec
+ * reads the built files, and `npm test` does not build them: a stale build
+ * would let a new import into the wallet graph pass unseen. The stamp is
+ * written by `npm run build` (`scripts/build-stamp.mjs`).
+ */
+function assertBuiltFromCurrentSources(dir: string): void {
+  const stamp = path.join(dir, 'build-stamp.json');
+  const name = path.relative(ROOT, dir);
+  if (!fs.existsSync(stamp)) throw new Error(`${name} has no build stamp: run npm run build`);
+  const { sourceHash } = JSON.parse(fs.readFileSync(stamp, 'utf8')) as { sourceHash?: string };
+  const current = execFileSync(process.execPath, [path.join(ROOT, 'scripts/build-stamp.mjs'), 'hash']).toString();
+  if (sourceHash !== current) throw new Error(`${name} was built from other sources than src/ now holds: run npm run build`);
+}
+
+describe('the build this spec reads is the current one', () => {
+  it.each(['dist', 'dist-cjs'])('%s was built from the current sources', (dir) => {
+    expect(() => assertBuiltFromCurrentSources(path.join(ROOT, dir))).not.toThrow();
+  });
+});
+
+describe('the server-facing subpaths carry no wallet graph', () => {
+  beforeAll(() => {
+    assertBuiltFromCurrentSources(DIST);
+    assertBuiltFromCurrentSources(path.join(ROOT, 'dist-cjs'));
+  });
+
   it.each(['cat21-validation/index.js', 'cat21-session/index.js', 'testing.js'])(
     '%s resolves without sats-connect',
     (entry) => {
