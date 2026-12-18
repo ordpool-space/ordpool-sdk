@@ -89,6 +89,7 @@ import { batchParentFromInscriptionId } from './parent-resolve.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { PreviewSnapshotFields, refuseStalePreview, sameInput } from '../cat21-core/orchestrator-support.js';
+import { ActionInputExpectation, checkActionInputs } from './action-input-check.js';
 
 /**
  * What is being inscribed: a file, or a delegate that points at another
@@ -519,6 +520,33 @@ function contentInputs(content: InscribeContent): {
   return { ...source, ...sat };
 }
 
+/**
+ * The wallet coins a single inscription spends for its own sake: the coin
+ * holding the chosen sat. Each must pass `checkActionInputs`.
+ */
+function singleActionInputs(ready: InscribeContent): ActionInputExpectation[] {
+  const target = ready.satTarget;
+  return target?.kind === 'in-utxo'
+    ? [{ role: 'sat-source', txid: target.utxo.txid, vout: target.utxo.vout, offset: target.offset }]
+    : [];
+}
+
+/**
+ * The wallet coins a batch spends for its own sake: every parent and every
+ * satpoint coin. A parent without a known `offset` matches no position, so
+ * every rare sat on its coin counts against it.
+ */
+function batchActionInputs(ready: InscribeBatchContent): ActionInputExpectation[] {
+  return [
+    ...(ready.parents ?? []).map((parent): ActionInputExpectation => ({
+      role: 'parent', txid: parent.utxo.txid, vout: parent.utxo.vout, offset: parent.offset ?? -1, parentInscriptionId: parent.id,
+    })),
+    ...ready.inscriptions.flatMap((entry): ActionInputExpectation[] => (entry.satpoint
+      ? [{ role: 'satpoint', txid: entry.satpoint.txid, vout: entry.satpoint.vout, offset: 0 }]
+      : [])),
+  ];
+}
+
 /** The batch builder's args for a wallet + fee rate. */
 function batchArgs(
   batch: InscribeBatchContent,
@@ -828,6 +856,7 @@ export class InscribeMintOrchestrator {
     // priced rather than a second run of the encoder.
     let ready = await this.resolveCompression(content, this.recomputeSeq);
     ready = await this.resolvePadding(ready, wallet, this.recomputeSeq);
+    await checkActionInputs(this.deps.scan, singleActionInputs(ready));
 
     this.patch({
       state: 'minting',
@@ -901,6 +930,7 @@ export class InscribeMintOrchestrator {
       await this.ensureBatchBrotli(batch);
       let ready = await this.resolveBatchCompression(batch, this.recomputeSeq);
       ready = await this.resolveBatchParents(ready, wallet, this.recomputeSeq);
+      await checkActionInputs(this.deps.scan, batchActionInputs(ready));
       const args = batchArgs(ready, wallet, feeRate, this.deps.network, selected);
       // Once the commit is signed the wallet is asked for the reveal's own
       // inputs; nothing is sent until both are signed. Marking the step on the
@@ -1040,6 +1070,7 @@ export class InscribeMintOrchestrator {
     // shape, so it happens before anything is priced.
     try {
       ready = await this.resolvePadding(ready, wallet, seq);
+      await checkActionInputs(this.deps.scan, singleActionInputs(ready));
     } catch (err) {
       this.reportRecomputeFailure(seq, err);
       return;
@@ -1182,6 +1213,7 @@ export class InscribeMintOrchestrator {
       await this.ensureBatchBrotli(batch);
       ready = await this.resolveBatchCompression(batch, seq);
       ready = await this.resolveBatchParents(ready, wallet, seq);
+      await checkActionInputs(this.deps.scan, batchActionInputs(ready));
       // Measured with noLimit so the weight is known even when it is over the
       // limit: the page shows it against the limit either way.
       probe = simulateFor({ txid: '0'.repeat(64), vout: 0, value: 100_000_000, status: { confirmed: true } }, true);

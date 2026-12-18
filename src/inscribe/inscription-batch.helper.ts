@@ -117,6 +117,14 @@ export interface CreateBatchInscribeTransactionsResult extends CreateInscribeTra
 export interface BatchParent extends ChildRevealParent {
   /** The parent's inscription id, written into every envelope's `parent` tag. */
   id: string;
+  /**
+   * Where the parent inscription sits in its coin (the offset of ord's
+   * satpoint). A rare sat there is the parent's own sat and may stay on the
+   * coin; any other asset on it refuses the coin. Without it every rare sat
+   * on the coin refuses it (`checkActionInputs`). `batchParentFromInscriptionId`
+   * fills it.
+   */
+  offset?: number;
 }
 
 export interface CreateBatchChildInscribeTransactionsArgs extends CreateBatchInscribeTransactionsArgs {

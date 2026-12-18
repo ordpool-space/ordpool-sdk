@@ -1,0 +1,135 @@
+/**
+ * The check every wallet coin an inscription spends for its own sake must
+ * pass before it goes into a commit or a reveal: the coin holding the chosen
+ * sat (`sat-source`), a batch entry's satpoint coin (`satpoint`) and a
+ * parent's coin (`parent`). The funding coin has its own rule
+ * (`recommendFunding`, `pickedFundingStatus`).
+ *
+ * Such a coin is spent whole. Whatever else sits on it moves with the
+ * inscription, goes to the change, or pays the reveal fee, so nothing besides
+ * what the action is about may be on it:
+ *
+ *   - `sat-source` / `satpoint`: no inscription (ord refuses an already
+ *     inscribed coin, cat21-ord `src/wallet/batch/plan.rs`, and a sat that
+ *     carries one would be a reinscription), no rune, no cat, and no rare sat
+ *     other than the chosen one at `offset`.
+ *   - `parent`: the parent inscription and nothing else; a rare sat is allowed
+ *     only where the parent inscription sits (`offset`).
+ *
+ * A scan that failed, a partial answer (`incomplete`) and assets the scan
+ * could not name are refused on every role: nothing can be said about what
+ * would be lost. Every refusal names what is on the coin.
+ */
+
+import {
+  classificationAssets,
+  classificationVerdict,
+  ContentScanPort,
+  namesAssets,
+  UtxoAssetDetail,
+  UtxoClassification,
+} from '../cat21-core/ports.js';
+import { coinAssetLines } from '../cat21-fee/coin-card.js';
+import { failInscribe } from './inscribe-errors.js';
+
+export type ActionInputRole = 'sat-source' | 'satpoint' | 'parent';
+
+/** What the action expects of one coin it spends. */
+export interface ActionInputExpectation {
+  role: ActionInputRole;
+  txid: string;
+  vout: number;
+  /** Offset in the coin of the chosen sat (`sat-source`, `satpoint`) or of the parent inscription (`parent`). */
+  offset: number;
+  /** The parent inscription the coin must carry. Required for `parent`. */
+  parentInscriptionId?: string;
+}
+
+export type ActionInputVerdict =
+  | { ok: true }
+  | { ok: false; reason: 'unknown-content' | 'unnamed-assets' | 'parent-missing' }
+  | { ok: false; reason: 'carries-assets'; others: UtxoAssetDetail };
+
+const NAMES_NOTHING: UtxoAssetDetail = {
+  inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null,
+  rareSat: null, rareSats: [], incomplete: false,
+};
+
+/**
+ * Judge one coin against what the action expects of it. `'failed'` stands
+ * for a scan that threw.
+ */
+export function judgeActionInput(expected: ActionInputExpectation, answer: UtxoClassification | 'failed'): ActionInputVerdict {
+  if (answer === 'failed') return { ok: false, reason: 'unknown-content' };
+  const detail = classificationAssets(answer);
+  if (classificationVerdict(answer) === 'clean') {
+    return expected.role === 'parent' ? { ok: false, reason: 'parent-missing' } : { ok: true };
+  }
+  if (detail?.incomplete) return { ok: false, reason: 'unknown-content' };
+  if (!detail || !namesAssets(detail)) return { ok: false, reason: 'unnamed-assets' };
+
+  const isParent = expected.role === 'parent';
+  if (isParent && !detail.inscriptionIds.includes(expected.parentInscriptionId ?? '')) {
+    return { ok: false, reason: 'parent-missing' };
+  }
+  const rareSats = detail.rareSats.filter((r) => r.offset !== expected.offset);
+  const others: UtxoAssetDetail = {
+    ...NAMES_NOTHING,
+    inscriptionIds: isParent ? detail.inscriptionIds.filter((id) => id !== expected.parentInscriptionId) : detail.inscriptionIds,
+    runeNames: detail.runeNames,
+    runeBalances: detail.runeBalances,
+    catIds: detail.catIds,
+    cats: detail.cats,
+    catSat: detail.catSat,
+    rareSats,
+    // A port that names only the headline rare sat gives no position for it,
+    // so it cannot be told apart from the chosen sat and counts against it.
+    rareSat: detail.rareSats.length > 0
+      ? (rareSats[0] ? { sat: rareSats[0].sat, block: rareSats[0].block, rarity: rareSats[0].kind } : null)
+      : detail.rareSat,
+  };
+  return namesAssets(others) ? { ok: false, reason: 'carries-assets', others } : { ok: true };
+}
+
+const ROLE_NOUN: Record<ActionInputRole, string> = {
+  'sat-source': 'The coin holding the chosen sat',
+  'satpoint': 'The coin holding a chosen satpoint',
+  'parent': 'The coin holding the parent inscription',
+};
+
+/** Throws an `InscribeInputError` naming the problem unless the verdict is ok. */
+export function assertActionInput(expected: ActionInputExpectation, verdict: ActionInputVerdict): void {
+  if (verdict.ok) return;
+  const outpoint = `${expected.txid}:${expected.vout}`;
+  const noun = ROLE_NOUN[expected.role];
+  const details = { role: expected.role, outpoint };
+  switch (verdict.reason) {
+    case 'unknown-content':
+      failInscribe('action-input-unchecked', `${expected.role} ${outpoint}: what the coin holds could not be checked`,
+        `${noun} could not be checked for other assets, so it is not used. Try again in a moment.`, details);
+    case 'unnamed-assets':
+      failInscribe('action-input-unchecked', `${expected.role} ${outpoint}: the coin carries assets the scan could not name`,
+        `${noun} carries assets that could not be named, so it is not used.`, details);
+    case 'parent-missing':
+      failInscribe('parent-not-found', `${expected.role} ${outpoint}: the coin does not carry ${expected.parentInscriptionId ?? 'the parent inscription'}`,
+        'The parent inscription is no longer on the coin it was found on. Choose the parent again.', details);
+    case 'carries-assets': {
+      const named = coinAssetLines(verdict.others).map((line) => line.text).join('; ');
+      failInscribe('action-input-carries-assets', `${expected.role} ${outpoint}: the coin also carries ${named}`,
+        `${noun} also carries ${named}. Spending it would move or lose them, so it is not used.`,
+        { ...details, assets: verdict.others });
+    }
+  }
+}
+
+/** Scan every coin the action spends for its own sake and refuse the first that may not be spent. */
+export async function checkActionInputs(scan: ContentScanPort, expected: ReadonlyArray<ActionInputExpectation>): Promise<void> {
+  const answers = await Promise.all(expected.map(async (e) => {
+    try {
+      return await scan.classify(`${e.txid}:${e.vout}`);
+    } catch {
+      return 'failed' as const;
+    }
+  }));
+  expected.forEach((e, i) => assertActionInput(e, judgeActionInput(e, answers[i])));
+}

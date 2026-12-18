@@ -43,6 +43,8 @@ export type InscribeErrorCode =
   | 'parent-not-found'
   | 'parent-not-owned'
   | 'parent-must-be-taproot'
+  | 'action-input-carries-assets'
+  | 'action-input-unchecked'
   | 'reveal-too-heavy'
   | 'properties-too-large'
   | 'property-compression-ratio'

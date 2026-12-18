@@ -227,3 +227,22 @@ describe('inscribe.core: a coin the commit already spends never funds it', () =>
     expect(sim.fundingUtxo && op(sim.fundingUtxo)).toBe(op(other));
   });
 });
+
+describe('inscribe.core: the coin holding the chosen sat carries nothing else', () => {
+  const satCoin = coin('5', 400_000);
+  const satSource = {
+    txid: satCoin.txid, vout: satCoin.vout, value: satCoin.value,
+    scriptPubKey: btc.p2tr(ORDINALS_PUB, undefined, btc.NETWORK).script,
+    tapInternalKey: ORDINALS_PUB,
+    address: RECIPIENT_ADDR,
+    offset: 0,
+  };
+
+  it('simulate refuses a sat source that also carries an inscription, naming it', async () => {
+    const scan: ContentScanPort = { classify: async (outpoint) => (outpoint === op(satCoin)
+      ? { verdict: 'has-assets', assets: { inscriptionIds: [`${'cd'.repeat(32)}i0`], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false } }
+      : 'clean') };
+    await expect(simulateInscribe(params({ satSource }), { utxos: utxosPort([coin('c', 200_000)]), scan }))
+      .rejects.toMatchObject({ code: 'action-input-carries-assets', details: { role: 'sat-source', outpoint: op(satCoin) } });
+  });
+});

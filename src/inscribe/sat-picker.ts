@@ -1,4 +1,9 @@
 import { findRareSatInRanges, type SatRarity } from '../cat21-mint/sat-rarity.helper.js';
+import type { ContentScanPort, UtxoClassification } from '../cat21-core/ports.js';
+import { classificationAssets, classificationVerdict } from '../cat21-core/ports.js';
+import { coinAssetLines, INCOMPLETE_LINE, type CoinCardContentLine } from '../cat21-fee/coin-card.js';
+import { assertActionInput, judgeActionInput } from './action-input-check.js';
+import { failInscribe, InscribeInputError, type InscribeErrorCode } from './inscribe-errors.js';
 import type { OrdOutputResponse } from '../cat21-mint/utxo-content.types.js';
 import type { Network } from '../network.js';
 import type { InscribeSatSource } from './inscription-commit.helper.js';
@@ -33,11 +38,31 @@ export interface SatPickerRow<T> {
    * `'unknown'` means the lookup failed and the coin was NOT ruled out.
    */
   status: 'scanned' | 'unknown';
+  /**
+   * What the whole coin carries, as the content scan reports it, in the lines
+   * the page shows next to "Inscribe here" (`coinAssetLines`, plus "Other
+   * content on this coin could not be checked" for a partial answer, or the
+   * one line for a coin whose scan failed). Empty for a clean coin.
+   */
+  contentLines: CoinCardContentLine[];
+  /**
+   * Why inscribing onto this row's rare sat is refused, in words for the
+   * person, or null when it is allowed (`checkActionInputs`, role
+   * `sat-source`): the coin may carry nothing besides that sat. Null too when
+   * the row has no rare sat to inscribe onto.
+   */
+  refusal: { code: InscribeErrorCode; userMessage: string } | null;
 }
 
 export interface FindRareSatsOptions {
   /** Base URL of an ord server with a sat index, e.g. `https://ord.ordpool.space`. */
   ordBaseUrl: string;
+  /**
+   * The full content scan (cats, inscriptions, runes, rare sats), so a row
+   * says what else is on the coin before anyone inscribes onto it. Required:
+   * the sat ranges alone cannot see an inscription or a cat.
+   */
+  scan: ContentScanPort;
   /** Per-request timeout. Default 10 000 ms. */
   timeoutMs?: number;
   /** Requests in flight at once. Default 4. */
@@ -65,7 +90,7 @@ export async function findRareSatsInOutputs<T extends { txid: string; vout: numb
   const { fetchFn, timeoutMs, concurrency, base } = resolveOrdFetchParams(options);
 
   const rows: Array<SatPickerRow<T>> = outputs.map((utxo) => ({
-    utxo, address: null, rareSat: null, status: 'unknown',
+    utxo, address: null, rareSat: null, status: 'unknown', contentLines: [], refusal: null,
   }));
 
   const scan = async (index: number): Promise<void> => {
@@ -79,11 +104,20 @@ export async function findRareSatsInOutputs<T extends { txid: string; vout: numb
       });
       if (!res.ok) return;
       const out = (await res.json()) as OrdOutputResponse;
+      const rareSat = rareSatOf(out.sat_ranges);
+      let answer: UtxoClassification | 'failed';
+      try {
+        answer = await options.scan.classify(`${txid}:${vout}`);
+      } catch {
+        answer = 'failed';
+      }
       rows[index] = {
         utxo: outputs[index],
         address: out.address ?? null,
-        rareSat: rareSatOf(out.sat_ranges),
+        rareSat,
         status: 'scanned',
+        contentLines: contentLinesOf(answer),
+        refusal: rareSat === null ? null : refusalOf({ role: 'sat-source', txid, vout, offset: rareSat.offset }, answer),
       };
     } catch {
       // Leaves the row 'unknown': a failed lookup is not an answer.
@@ -98,6 +132,26 @@ export async function findRareSatsInOutputs<T extends { txid: string; vout: numb
   };
   await Promise.all(Array.from({ length: Math.min(concurrency, outputs.length) }, worker));
   return rows;
+}
+
+/** The lines for what the whole coin carries; empty for a clean coin. */
+function contentLinesOf(answer: UtxoClassification | 'failed'): CoinCardContentLine[] {
+  if (answer === 'failed') return [{ text: 'What it carries could not be checked.', title: null, href: null }];
+  if (classificationVerdict(answer) === 'clean') return [];
+  const detail = classificationAssets(answer);
+  if (!detail) return [{ text: 'It carries assets that could not be named.', title: null, href: null }];
+  return detail.incomplete ? [...coinAssetLines(detail), INCOMPLETE_LINE] : coinAssetLines(detail);
+}
+
+/** Why inscribing onto this coin is refused, or null. */
+function refusalOf(expected: Parameters<typeof judgeActionInput>[0], answer: UtxoClassification | 'failed'): SatPickerRow<unknown>['refusal'] {
+  try {
+    assertActionInput(expected, judgeActionInput(expected, answer));
+    return null;
+  } catch (err) {
+    if (err instanceof InscribeInputError) return { code: err.code, userMessage: err.userMessage };
+    throw err;
+  }
 }
 
 /** The rarest sat across an output's ranges, with its offset within the output. */
@@ -135,13 +189,18 @@ function rareSatOf(
  *
  * Returns `null` when there is nothing to target, which is a row holding no
  * rare sat and a row whose lookup failed (`status: 'unknown'`), so a picker
- * can map its rows without filtering first.
+ * can map its rows without filtering first. Throws for a row with a
+ * `refusal`: that coin carries something besides the sat and is not spent.
  */
 export function inscribeSatSourceFromRow<T extends { txid: string; vout: number; value: number }>(
   row: SatPickerRow<T>,
   args: { ordinalsPublicKey: string | Uint8Array; network: Network },
 ): InscribeSatSource | null {
   if (row.status !== 'scanned' || row.rareSat === null || row.address === null) return null;
+  if (row.refusal !== null) {
+    failInscribe(row.refusal.code, `sat source ${row.utxo.txid}:${row.utxo.vout} is refused: ${row.refusal.userMessage}`, row.refusal.userMessage,
+      { role: 'sat-source', outpoint: `${row.utxo.txid}:${row.utxo.vout}` });
+  }
   const address = row.address;
 
   const { scriptPubKey, tapInternalKey } = deriveOwnedTaprootInput(

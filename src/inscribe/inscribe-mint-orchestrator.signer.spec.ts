@@ -26,6 +26,7 @@ import {
   InscribeSnapshot,
   InscribeWalletContext,
 } from './inscribe-mint-orchestrator.js';
+import { scanWithParents } from '../testing/parent-scan.js';
 
 const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
 const ORDINALS_XONLY = '5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37';
@@ -156,7 +157,7 @@ describe('InscribeMintOrchestrator — a batch with parents announces both signa
       return result;
     }));
 
-    const o = new InscribeMintOrchestrator(deps());
+    const o = new InscribeMintOrchestrator(deps({ scan: scanWithParents([{ id: `${'ab'.repeat(32)}i0`, utxo: { txid: 'ab'.repeat(32), vout: 0 } }]) }));
     await o.setWallet(wallet);
     o.setBatch({
       mode: 'separate-outputs',

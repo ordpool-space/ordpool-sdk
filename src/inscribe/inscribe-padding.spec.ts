@@ -22,6 +22,9 @@ import {
   InscribeSnapshot,
   InscribeWalletContext,
 } from './inscribe-mint-orchestrator.js';
+import { scanWithParents } from '../testing/parent-scan.js';
+import type { UtxoAssetDetail, UtxoClassification } from '../cat21-core/ports.js';
+import { parseCatId } from '../cat21-core/cat-id.js';
 
 
 const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
@@ -265,7 +268,7 @@ describe('InscribeMintOrchestrator: resolving batch parents by id', () => {
   });
 
   it('an explicit parents list is used as given, without asking ord', async () => {
-    const o = new InscribeMintOrchestrator(baseDeps);
+    const o = new InscribeMintOrchestrator({ ...baseDeps, scan: scanWithParents([{ id: parentId, utxo: { txid: 'b'.repeat(64), vout: 0 } }]) });
     await o.setWallet(wallet);
     o.setFeeRate(10);
     o.setBatch({
@@ -431,7 +434,7 @@ describe('InscribeMintOrchestrator: a coin the inscription already spends never 
 
   it('a parent coin is no funding row and no candidate of the batch', async () => {
     const parentCoin = coin('b', 200_000);
-    const o = new InscribeMintOrchestrator(deps([parentCoin, funding]));
+    const o = new InscribeMintOrchestrator({ ...deps([parentCoin, funding]), scan: scanWithParents([{ id: `${'ab'.repeat(32)}i0`, utxo: { txid: parentCoin.txid, vout: 0 } }]) });
     await o.setWallet(wallet);
     o.setFeeRate(10);
     o.setBatch({
@@ -466,5 +469,80 @@ describe('InscribeMintOrchestrator: a coin the inscription already spends never 
     expect(s.errorMessage).toBeNull();
     expect(s.simulations.map((row) => row.utxo.txid)).toEqual([funding.txid]);
     expect(s.fundingRecommendation.candidates.map((c) => c.txid)).toEqual([funding.txid]);
+  });
+});
+
+describe('InscribeMintOrchestrator: a coin the inscription spends for its own sake carries nothing else', () => {
+  const funding = coin('a', 100_000);
+  const detail = (over: Partial<UtxoAssetDetail>): UtxoClassification => ({ verdict: 'has-assets', assets: {
+    inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false, ...over,
+  } });
+  const depsAnswering = (answers: Record<string, UtxoClassification>): InscribeOrchestratorDeps => ({
+    getUtxos: async () => [funding],
+    scan: { classify: async (outpoint) => answers[outpoint] ?? 'clean' },
+    transport: recordingInscribeTransport(),
+    network: Network.Mainnet,
+  });
+  const failed = (o: InscribeMintOrchestrator) => waitFor(o, (x) => x.userMessage !== null || x.simulations.length > 0);
+
+  it('single: a sat-source coin with a cat on it is refused, the cat named, and nothing is priced', async () => {
+    const cat = parseCatId('c'.repeat(64));
+    const o = new InscribeMintOrchestrator(depsAnswering({ [`${satSource.txid}:0`]: detail({ catIds: [cat], cats: [{ catId: cat, number: 7 }] }) }));
+    await o.setWallet(wallet);
+    o.setContent(content({ satTarget: { kind: 'in-utxo', utxo: { ...satSource, offset: 0 }, offset: 0 } }));
+    o.setFeeRate(10);
+    const s = await failed(o);
+    expect(s.simulations).toEqual([]);
+    expect(s.userMessage).toBe('The coin holding the chosen sat also carries Cat #7. Spending it would move or lose them, so it is not used.');
+  });
+
+  it('batch: a satpoint coin with a rune on it is refused, the rune named', async () => {
+    const satpointCoin = coin('d', 200_000);
+    const o = new InscribeMintOrchestrator(depsAnswering({ [`${satpointCoin.txid}:0`]: detail({ runeNames: ['UNCOMMON•GOODS'] }) }));
+    await o.setWallet(wallet);
+    o.setFeeRate(10);
+    o.setBatch({
+      mode: 'satpoints',
+      inscriptions: [{
+        source: { kind: 'file' as const, body: new TextEncoder().encode('on a sat'), contentType: 'text/plain' },
+        satpoint: { txid: satpointCoin.txid, vout: 0, value: satpointCoin.value, scriptPubKey: satTr.script, tapInternalKey: satXonly },
+        destination: satTr.address!,
+      }],
+    });
+    const s = await failed(o);
+    expect(s.simulations).toEqual([]);
+    expect(s.userMessage).toContain('The coin holding a chosen satpoint also carries Rune UNCOMMON•GOODS');
+  });
+
+  it('batch: a parent coin with a second inscription is refused, the second one named', async () => {
+    const parentCoin = coin('b', 10_000);
+    const parentId = `${'ab'.repeat(32)}i0`;
+    const other = `${'cd'.repeat(32)}i0`;
+    const o = new InscribeMintOrchestrator(depsAnswering({ [`${parentCoin.txid}:0`]: detail({ inscriptionIds: [parentId, other] }) }));
+    await o.setWallet(wallet);
+    o.setFeeRate(10);
+    o.setBatch({
+      mode: 'separate-outputs',
+      inscriptions: [{ source: { kind: 'file' as const, body: new TextEncoder().encode('child'), contentType: 'text/plain' } }],
+      parents: [{
+        id: parentId, offset: 0,
+        utxo: { txid: parentCoin.txid, vout: 0, value: parentCoin.value, scriptPubKey: satTr.script, tapInternalKey: satXonly },
+        returnAddress: satTr.address!,
+      }],
+    });
+    const s = await failed(o);
+    expect(s.simulations).toEqual([]);
+    expect(s.userMessage).toContain('The coin holding the parent inscription also carries Inscription cdcdcdcd…cdcdcdi0');
+  });
+
+  it('mint checks again: a coin that gained an asset after a clean preview is refused before signing', async () => {
+    const answers: Record<string, UtxoClassification> = {};
+    const o = new InscribeMintOrchestrator(depsAnswering(answers));
+    await o.setWallet(wallet);
+    o.setContent(content({ satTarget: { kind: 'in-utxo', utxo: { ...satSource, offset: 0 }, offset: 0 } }));
+    o.setFeeRate(10);
+    await waitFor(o, (x) => x.simulations.length > 0 && x.resolvedFundingUtxo !== null);
+    answers[`${satSource.txid}:0`] = detail({ inscriptionIds: [`${'cd'.repeat(32)}i0`] });
+    await expect(o.mint()).rejects.toMatchObject({ code: 'action-input-carries-assets' });
   });
 });

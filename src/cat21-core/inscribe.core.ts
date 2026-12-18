@@ -16,6 +16,7 @@ import { changeDustFloor } from '../cat21-script/address-format.js';
 import { ContentScanPort, CoreFundingUtxo, UtxosPort } from './ports.js';
 import type { InscribeBroadcastTransport } from '../inscribe/inscribe-package-broadcast.js';
 import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, selectFunding, unpickedFundingStatus, withoutActionInputs } from './select-funding.js';
+import { checkActionInputs } from '../inscribe/action-input-check.js';
 
 /**
  * Everything the inscribe core needs, framework-agnostic. Reuses the existing
@@ -267,6 +268,12 @@ async function planInscribe(
   params: InscribeCoreParams,
   ports: { utxos: UtxosPort; scan: ContentScanPort },
 ): Promise<InscribePlan> {
+  // The coin holding the chosen sat is spent whole: refuse it, naming what
+  // else is on it, before anything is priced or signed.
+  if (params.satSource) {
+    const { txid, vout, offset } = params.satSource;
+    await checkActionInputs(ports.scan, [{ role: 'sat-source', txid, vout, offset }]);
+  }
   const empty = recommendFunding<CoreFundingUtxo & AnnotatedFundingUtxo>([], 0);
   const { target, error: targetError } = inscribeFundingTarget(params);
   if (target == null) {

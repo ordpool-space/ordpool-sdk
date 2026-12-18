@@ -13,6 +13,7 @@ import {
   InscribeSnapshot,
   InscribeWalletContext,
 } from './inscribe-mint-orchestrator.js';
+import { scanWithParents } from '../testing/parent-scan.js';
 
 // Node unit test. Real keys/addresses so simulateInscribeFees +
 // prepareInscribeFundingInput actually run. Pins the framework-agnostic
@@ -419,7 +420,7 @@ describe('InscribeMintOrchestrator: batches', () => {
   it('a batch with parents needs two wallet prompts', async () => {
     const parentKey = new Uint8Array(32).fill(0xef);
     const p2tr = btc.p2tr(schnorr.getPublicKey(parentKey), undefined, btc.NETWORK, true);
-    const o = new InscribeMintOrchestrator(deps());
+    const o = new InscribeMintOrchestrator(deps({ scan: scanWithParents([{ id: `${'ab'.repeat(32)}i0`, utxo: { txid: 'ab'.repeat(32), vout: 0 } }]) }));
     await o.setWallet(wallet);
     o.setBatch({
       mode: 'separate-outputs',

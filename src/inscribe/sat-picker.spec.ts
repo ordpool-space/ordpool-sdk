@@ -21,6 +21,10 @@ import { Network } from '../network.js';
 import { InscribeInputError } from './inscribe-errors.js';
 import { findRareSatsInOutputs, inscribeSatSourceFromRow, type SatPickerRow } from './sat-picker.js';
 import { satPaddingRequirement } from './sat-offset.js';
+import type { ContentScanPort, UtxoAssetDetail } from '../cat21-core/ports.js';
+
+/** A scan that finds nothing on any coin; the cases below are about sat ranges. */
+const CLEAN_SCAN: ContentScanPort = { classify: async () => 'clean' };
 
 const GENESIS_TXID = '98316dcb21daaa221865208fe0323616ee6dd84e6020b78bc6908e914ac03892';
 const GENESIS_ADDR = 'bc1p85ra9kv6a48yvk4mq4hx08wxk6t32tdjw9ylahergexkymsc3uwsdrx6sh';
@@ -65,7 +69,7 @@ describe('findRareSatsInOutputs', () => {
   it('a coin of only common sats is scanned and reports no rare sat', async () => {
     const outpoint = `${GENESIS_TXID}:0`;
     const rows = await findRareSatsInOutputs([coin(GENESIS_TXID)], {
-      ordBaseUrl: 'https://ord.example',
+      ordBaseUrl: 'https://ord.example', scan: CLEAN_SCAN,
       fetchFn: ord({ [outpoint]: ordOutput(outpoint, COMMON_RANGE) }),
     });
     expect(rows).toHaveLength(1);
@@ -78,7 +82,7 @@ describe('findRareSatsInOutputs', () => {
     const at0 = `${'a'.repeat(64)}:0`;
     const at1000 = `${'b'.repeat(64)}:0`;
     const rows = await findRareSatsInOutputs([coin('a'.repeat(64)), coin('b'.repeat(64))], {
-      ordBaseUrl: 'https://ord.example',
+      ordBaseUrl: 'https://ord.example', scan: CLEAN_SCAN,
       fetchFn: ord({
         // The uncommon sat is the coin's own first sat.
         [at0]: ordOutput(at0, [[BLOCK_119392_FIRST_SAT, BLOCK_119392_FIRST_SAT + 546]]),
@@ -93,7 +97,7 @@ describe('findRareSatsInOutputs', () => {
   it('counts the offset across earlier ranges, not just within one', async () => {
     const outpoint = `${'c'.repeat(64)}:0`;
     const rows = await findRareSatsInOutputs([coin('c'.repeat(64))], {
-      ordBaseUrl: 'https://ord.example',
+      ordBaseUrl: 'https://ord.example', scan: CLEAN_SCAN,
       fetchFn: ord({
         [outpoint]: ordOutput(outpoint, [
           [596964966600565, 596964966600765],            // 200 common sats first
@@ -107,7 +111,7 @@ describe('findRareSatsInOutputs', () => {
   it('a failed lookup is unknown, so a coin is never wrongly ruled out', async () => {
     const down = `${'d'.repeat(64)}:0`;
     const rows = await findRareSatsInOutputs([coin('d'.repeat(64)), coin('e'.repeat(64))], {
-      ordBaseUrl: 'https://ord.example',
+      ordBaseUrl: 'https://ord.example', scan: CLEAN_SCAN,
       fetchFn: ord({ [down]: 'fail' }),
     });
     expect(rows.map(r => r.status)).toEqual(['unknown', 'unknown']);
@@ -117,7 +121,7 @@ describe('findRareSatsInOutputs', () => {
   it('returns one row per coin, in the order given, handing each coin back', async () => {
     const coins = ['a', 'b', 'c'].map(c => coin(c.repeat(64)));
     const rows = await findRareSatsInOutputs(coins, {
-      ordBaseUrl: 'https://ord.example/',
+      ordBaseUrl: 'https://ord.example/', scan: CLEAN_SCAN,
       fetchFn: ord({}),
     });
     expect(rows.map(r => r.utxo)).toEqual(coins);
@@ -130,7 +134,7 @@ describe('findRareSatsInOutputs', () => {
       accept = new Headers(init?.headers).get('Accept');
       return new Response('{}', { status: 200 });
     }) as typeof fetch;
-    await findRareSatsInOutputs([coin('a'.repeat(64))], { ordBaseUrl: 'https://ord.example', fetchFn });
+    await findRareSatsInOutputs([coin('a'.repeat(64))], { ordBaseUrl: 'https://ord.example', scan: CLEAN_SCAN, fetchFn });
     expect(accept).toBe('application/json');
   });
 
@@ -145,7 +149,7 @@ describe('findRareSatsInOutputs', () => {
       return new Response('{}', { status: 200 });
     }) as typeof fetch;
     const coins = Array.from({ length: 10 }, (_, i) => coin(String(i).repeat(64).slice(0, 64), i));
-    const rows = await findRareSatsInOutputs(coins, { ordBaseUrl: 'https://ord.example', fetchFn, concurrency: 3 });
+    const rows = await findRareSatsInOutputs(coins, { ordBaseUrl: 'https://ord.example', scan: CLEAN_SCAN, fetchFn, concurrency: 3 });
     expect(peak).toBe(3);
     expect(rows).toHaveLength(10);
   });
@@ -155,10 +159,10 @@ describe('findRareSatsInOutputs', () => {
     const { sat_ranges, ...withoutRanges } = ordOutput(outpoint, []);
     expect(sat_ranges).toEqual([]);
     const rows = await findRareSatsInOutputs([coin('f'.repeat(64))], {
-      ordBaseUrl: 'https://ord.example',
+      ordBaseUrl: 'https://ord.example', scan: CLEAN_SCAN,
       fetchFn: ord({ [outpoint]: withoutRanges as ReturnType<typeof ordOutput> }),
     });
-    expect(rows[0]).toEqual({ utxo: expect.anything(), address: GENESIS_ADDR, rareSat: null, status: 'scanned' });
+    expect(rows[0]).toEqual({ utxo: expect.anything(), address: GENESIS_ADDR, rareSat: null, status: 'scanned', contentLines: [], refusal: null });
   });
 });
 
@@ -212,6 +216,8 @@ describe('inscribeSatSourceFromRow', () => {
     address: ADDR,
     rareSat: { sat: BLOCK_119392_FIRST_SAT, offset: 1_234, rarity: 'uncommon' as const },
     status: 'scanned' as const,
+    contentLines: [],
+    refusal: null,
     ...over,
   });
 
@@ -272,5 +278,53 @@ describe('inscribeSatSourceFromRow', () => {
     expect(inscribeSatSourceFromRow(row({ rareSat: null }), args)).toBeNull();
     expect(inscribeSatSourceFromRow(row({ status: 'unknown', rareSat: null, address: null }), args)).toBeNull();
     expect(inscribeSatSourceFromRow(row({ address: null }), args)).toBeNull();
+  });
+});
+
+describe('findRareSatsInOutputs: what else is on the coin', () => {
+  const outpoint = `${'a'.repeat(64)}:0`;
+  const fetchFn = ord({ [outpoint]: ordOutput(outpoint, [[BLOCK_119392_FIRST_SAT, BLOCK_119392_FIRST_SAT + 546]]) });
+  const scanAnswering = (answer: 'clean' | 'has-assets' | Error | { verdict: 'has-assets'; assets: UtxoAssetDetail }): ContentScanPort => ({
+    classify: async () => { if (answer instanceof Error) throw answer; return answer; },
+  });
+  const detail = (over: Partial<UtxoAssetDetail>): UtxoAssetDetail => ({
+    inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false, ...over,
+  });
+  const theSat = { sat: String(BLOCK_119392_FIRST_SAT), offset: 0, block: 119_392, kind: 'uncommon' as const };
+  const rowFor = async (scan: ContentScanPort) => (await findRareSatsInOutputs([coin('a'.repeat(64))], { ordBaseUrl: 'https://ord.example', scan, fetchFn }))[0];
+
+  it('a coin whose only asset is the chosen sat may be inscribed onto; its line names that sat', async () => {
+    const row = await rowFor(scanAnswering({ verdict: 'has-assets', assets: detail({ rareSats: [theSat] }) }));
+    expect(row.refusal).toBeNull();
+    expect(row.contentLines.map((l) => l.text)).toEqual(['Uncommon sat from block 119392']);
+  });
+
+  it('a coin with an inscription on it names it and is refused, and no sat source can be built from it', async () => {
+    const row = await rowFor(scanAnswering({ verdict: 'has-assets', assets: detail({ rareSats: [theSat], inscriptionIds: [`${'cd'.repeat(32)}i0`] }) }));
+    expect(row.contentLines.map((l) => l.text)).toEqual(['Inscription cdcdcdcd…cdcdcdi0', 'Uncommon sat from block 119392']);
+    expect(row.refusal).toEqual({
+      code: 'action-input-carries-assets',
+      userMessage: 'The coin holding the chosen sat also carries Inscription cdcdcdcd…cdcdcdi0. Spending it would move or lose them, so it is not used.',
+    });
+    expect(() => inscribeSatSourceFromRow({ ...row, utxo: { ...row.utxo, value: 546 } }, { ordinalsPublicKey: '00'.repeat(32), network: Network.Mainnet }))
+      .toThrow(InscribeInputError);
+  });
+
+  it('a scan that fails says so and refuses the coin as unchecked', async () => {
+    const row = await rowFor(scanAnswering(new Error('ord down')));
+    expect(row.contentLines.map((l) => l.text)).toEqual(['What it carries could not be checked.']);
+    expect(row.refusal?.code).toBe('action-input-unchecked');
+  });
+
+  it('a partial answer names what it found plus the unchecked rest', async () => {
+    const row = await rowFor(scanAnswering({ verdict: 'has-assets', assets: detail({ rareSats: [theSat], incomplete: true }) }));
+    expect(row.contentLines.map((l) => l.text)).toEqual(['Uncommon sat from block 119392', 'Other content on this coin could not be checked']);
+    expect(row.refusal?.code).toBe('action-input-unchecked');
+  });
+
+  it('assets the scan could not name are said so and refused', async () => {
+    const row = await rowFor(scanAnswering('has-assets'));
+    expect(row.contentLines.map((l) => l.text)).toEqual(['It carries assets that could not be named.']);
+    expect(row.refusal?.code).toBe('action-input-unchecked');
   });
 });
