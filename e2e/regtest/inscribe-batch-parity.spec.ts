@@ -311,17 +311,17 @@ describe('batch inscribe → parity with `ord wallet batch`', () => {
     const ordCommit = decode(ord.commit);
 
     // The SDK builds the same batch against the same two parent UTXOs (read
-    // from ord's reveal inputs), returning each to where ord returned it.
+    // from ord's reveal inputs). ord sends each parent to a fresh address of
+    // its wallet; the SDK returns each to the address it was found at
+    // (assertParentsReturnHome). Both are taproot addresses of the ord wallet,
+    // so values, vsize and locations still compare one to one.
     // Built only, never signed, so any x-only key stands in for the owner's.
     const revealInputs = (JSON.parse(rpc('getrawtransaction', ord.reveal, 'true')) as {
       vin: { txid: string; vout: number }[];
     }).vin;
-    const revealOutputs = (JSON.parse(rpc('getrawtransaction', ord.reveal, 'true')) as {
-      vout: { value: number; scriptPubKey: { address: string } }[];
-    }).vout;
     const batchParents = [0, 1].map(i => {
       const prev = (JSON.parse(rpc('getrawtransaction', revealInputs[i].txid, 'true')) as {
-        vout: { value: number; scriptPubKey: { hex: string } }[];
+        vout: { value: number; scriptPubKey: { hex: string; address: string } }[];
       }).vout[revealInputs[i].vout];
       return {
         id: parents[i],
@@ -332,7 +332,7 @@ describe('batch inscribe → parity with `ord wallet batch`', () => {
           scriptPubKey: hex.decode(prev.scriptPubKey.hex),
           tapInternalKey: schnorr.getPublicKey(schnorr.utils.randomPrivateKey()),
         },
-        returnAddress: revealOutputs[i].scriptPubKey.address,
+        returnAddress: prev.scriptPubKey.address,
       };
     });
     const sdk = createBatchChildInscribeTransactions({
