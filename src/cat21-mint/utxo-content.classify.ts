@@ -91,7 +91,11 @@ export function classifyUtxoContent(
   // ranges mean "not caught up" or "running without --index-sats", never "no
   // assets"). Reading a lagging cat21-ord's empty `cats` as clean is how a
   // freshly-confirmed cat on a single-address wallet gets spent for fees.
-  const ordIndexed = ord.indexed !== false && (ord.sat_ranges?.length ?? 0) > 0;
+  // ord sends `inscriptions: null` without an inscription index and
+  // `runes: null` without a rune index (`api::Output`, both `Option`), so a
+  // missing list is "this ord cannot say", never "nothing here".
+  const ordIndexed = ord.indexed !== false && (ord.sat_ranges?.length ?? 0) > 0
+    && Array.isArray(ord.inscriptions) && ord.runes != null;
   // A cat21-ord answer without a `cats` list says nothing about cats: cat21-ord
   // always sends the key when its inscription index is on (`cats` is the
   // serde-renamed `inscriptions`), so a missing list is not "no cats".

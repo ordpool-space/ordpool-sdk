@@ -33,7 +33,7 @@ afterEach(() => { jest.restoreAllMocks(); });
 describe('classifyOutpoint', () => {
   it('is clean when neither ord reports any content (mid-block range, no assets)', async () => {
     routeFetch(
-      { ...CLEAN.ord, inscriptions: [], runes: null, sat_ranges: [[1_000_000_000, 1_000_000_010]] },
+      { ...CLEAN.ord, inscriptions: [], runes: {}, sat_ranges: [[1_000_000_000, 1_000_000_010]] },
       { ...CLEAN.cat21Ord, cats: [], sat_ranges: [[1_000_000_000, 1_000_000_010]] },
     );
 
@@ -60,7 +60,7 @@ describe('classifyOutpoint', () => {
 
   it('is NOT clean when cat21-ord reports a cat, and reads catSat from cat21-ord ranges', async () => {
     routeFetch(
-      { ...CLEAN.ord, inscriptions: [], runes: null, sat_ranges: [[1_000_000_000, 1_000_000_010]] },
+      { ...CLEAN.ord, inscriptions: [], runes: {}, sat_ranges: [[1_000_000_000, 1_000_000_010]] },
       { ...CLEAN.cat21Ord, cats: ['cc'.repeat(32) + 'i0'], sat_ranges: [[596_964_966_600_565, 596_964_966_600_566]] },
     );
 

@@ -145,7 +145,7 @@ describe('UtxoContentScanner catSat', () => {
     const ranges: Array<[number, number]> = [[5_000_000_000, 5_000_000_001]];
     for (let i = 0; i < 500; i++) ranges.push([5_000_000_001 + i * 2, 5_000_000_002 + i * 2]);
     const { scanner } = buildScanner(
-      { value: 546, inscriptions: [], runes: null, sat_ranges: ranges },
+      { value: 546, inscriptions: [], runes: {}, sat_ranges: ranges },
       { value: 546, cats: [], sat_ranges: [[5_000_000_000, 5_000_000_546]] },
     );
 

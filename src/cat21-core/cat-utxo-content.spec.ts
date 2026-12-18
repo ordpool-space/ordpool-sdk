@@ -200,7 +200,7 @@ describe('inspectCatUtxoViaOrd', () => {
     (globalThis as unknown as { fetch: typeof fetch }).fetch = spy as unknown as typeof fetch;
   }
   const ordOutput = (over: Record<string, unknown> = {}) =>
-    ({ indexed: true, inscriptions: [], runes: null, sat_ranges: cat21OrdOutputWithCatFixture.sat_ranges, ...over });
+    ({ indexed: true, inscriptions: [], runes: {}, sat_ranges: cat21OrdOutputWithCatFixture.sat_ranges, ...over });
 
   // The ord inscription is the captured stock-ord answer, placed on the cat's
   // output: its satpoint names that output, as ord reports an inscription that

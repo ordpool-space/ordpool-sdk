@@ -74,6 +74,30 @@ describe('classifyUtxoContent — the content-safety gate', () => {
     });
   });
 
+  // ord's `/output` carries `inscriptions` and `runes` as `Option`s
+  // (cat21-ord `src/api.rs` `Output`): null when that index is off. A coin
+  // read from an ord without a rune index would otherwise pass as rune-free.
+  describe('a full ord that cannot answer for inscriptions or runes is never clean', () => {
+    it.each([
+      ['inscriptions missing', { inscriptions: undefined }],
+      ['inscriptions null', { inscriptions: null as unknown as string[] }],
+      ['runes missing', { runes: undefined }],
+      ['runes null (ord without --index-runes)', { runes: null }],
+    ])('%s => NOT indexed, NOT clean', (_label, over) => {
+      const c = classifyUtxoContent(ord(over), cat21());
+
+      expect(c.indexed).toBe(false);
+      expect(c.clean).toBe(false);
+    });
+
+    it('an empty runes map from an ord WITH a rune index is an answer: clean', () => {
+      const c = classifyUtxoContent(ord({ inscriptions: [], runes: {} }), cat21());
+
+      expect(c.indexed).toBe(true);
+      expect(c.clean).toBe(true);
+    });
+  });
+
   // The two indexes lag INDEPENDENTLY. The full ord can be caught up while
   // cat21-ord is still behind after a restart or reindex, and vice versa. A
   // classifier that derived `indexed` from the full ord alone would call a coin

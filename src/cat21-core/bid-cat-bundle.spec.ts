@@ -56,7 +56,7 @@ function serveCoin(cats: CatAnswer[]): void {
     const inscription = /\/inscription\/(.+)$/.exec(url);
     if (url.startsWith(CAT21ORD) && inscription) return new Response(JSON.stringify(byId.get(inscription[1])), { status: 200 });
     if (url.startsWith(CAT21ORD)) return new Response(JSON.stringify({ ...cat21OrdOutputWithCatFixture, cats: cats.map((c) => c.id) }), { status: 200 });
-    return new Response(JSON.stringify({ indexed: true, inscriptions: [], runes: null, sat_ranges: cat21OrdOutputWithCatFixture.sat_ranges }), { status: 200 });
+    return new Response(JSON.stringify({ indexed: true, inscriptions: [], runes: {}, sat_ranges: cat21OrdOutputWithCatFixture.sat_ranges }), { status: 200 });
   }) as unknown as typeof fetch;
 }
 
