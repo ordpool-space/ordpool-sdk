@@ -109,7 +109,7 @@ describe('the funding coin\'s first sat already carries something', () => {
     const [request] = consentRequestsOf(err);
     expect({ code: err.code, statements: request.statements }).toEqual({
       code: 'funding-sat-unconfirmed',
-      statements: [`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${seeded.inscriptionId}, and both go to the recipient.`],
+      statements: [`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${seeded.inscriptionId}, and both go to the recipient (${p.recipient}).`],
     });
 
     const result = await executeInscribe(params({ assetConsents: [{ token: request.token }] }), {
@@ -160,7 +160,7 @@ describe('the funding coin\'s first sat already carries something', () => {
     const [request] = consentRequestsOf(err);
     expect({ code: err.code, statements: request.statements }).toEqual({
       code: 'funding-sat-unconfirmed',
-      statements: [`I know that Inscription ${seeded.inscriptionId} goes to the recipient, together with the new cat on its sat.`],
+      statements: [`I know that Inscription ${seeded.inscriptionId} goes to the recipient (${p.recipient}), together with the new cat on its sat.`],
     });
 
     const out = await executeMint(params({ assetConsents: [{ token: request.token }] }), { ...ports, sign, broadcast }, { assetSpend: 'after-notice' });

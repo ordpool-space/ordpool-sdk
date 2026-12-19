@@ -162,7 +162,7 @@ describe('the engine signs nothing for an unread or unconfirmed action input', (
     }
     expect(prompt).not.toHaveBeenCalled();
     const [request] = consentRequestsOf(thrown as InscribeInputError);
-    expect(request.statements).toEqual([`I know that Inscription ${OTHER} goes to the recipient.`]);
+    expect(request.statements).toEqual([`I know that Inscription ${OTHER} goes to the recipient (${FOREIGN}).`]);
 
     await firstValueFrom(inscribeAndBroadcast({ ...engineArgs(), actionInputs: { leavings, assetConsents: [{ token: request.token }] }, promptForSignedPsbt: prompt }));
     expect(prompt).toHaveBeenCalledTimes(1);
@@ -184,7 +184,7 @@ describe('the core previews the request and executes only with its token', () =>
     const err = await simulateInscribe(params(), ports).then(() => null, (e: unknown) => e);
     const [request] = consentRequestsOf(err as InscribeInputError);
     expect({ code: (err as InscribeInputError).code, statements: request.statements })
-      .toEqual({ code: 'action-input-carries-assets', statements: [`I know that Inscription ${OTHER} goes to the recipient.`] });
+      .toEqual({ code: 'action-input-carries-assets', statements: [`I know that Inscription ${OTHER} goes to the recipient (${FOREIGN}).`] });
     const sim = await simulateInscribe(params({ assetConsents: [{ token: request.token }] }), ports);
     expect({ status: sim.status, requests: sim.assetConsentRequests }).toEqual({ status: 'ready', requests: [request] });
   });
