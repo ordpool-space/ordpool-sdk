@@ -276,10 +276,10 @@ describe('the funding coin\'s first sat already carries something', () => {
     const err = await refusalOf(simulateMint(params(), ports));
     const [request] = consentRequestsOf(err);
     expect({ code: err.code, statements: request.statements }).toEqual({
-      code: 'funding-sat-unconfirmed',
+      code: 'funding-assets-leave',
       statements: [nb(`I know that Cat #${seeded.cat.catNumber} goes to the miner as fee and is lost.`)],
     });
-    await expect(executeMint(params(), { ...ports, sign, broadcast }, { assetSpend: 'after-notice' })).rejects.toMatchObject({ code: 'funding-sat-unconfirmed' });
+    await expect(executeMint(params(), { ...ports, sign, broadcast }, { assetSpend: 'after-notice' })).rejects.toMatchObject({ code: 'funding-assets-leave' });
 
     const out = await executeMint(params({ assetConsents: [{ token: request.token }] }), { ...ports, sign, broadcast }, { assetSpend: 'after-notice' });
     await settle();

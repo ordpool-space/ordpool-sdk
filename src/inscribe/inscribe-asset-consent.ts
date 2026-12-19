@@ -520,12 +520,18 @@ export function assertInscribeConsented(
         { ...r.details, consentRequests: requests, refusedCode: r.code },
       );
     }
-    const userMessage = firstUnconfirmed.role === 'funding' && !firstUnconfirmed.unchecked && unconfirmedRequest
-      ? fundingRefusalSentence(firstUnconfirmed, unconfirmedRequest, ctx)
-      : r.userMessage;
-    throw new InscribeInputError(r.code, r.message, userMessage, { ...r.details, consentRequests: requests });
+    const fundingRequest = firstUnconfirmed.role === 'funding' && !firstUnconfirmed.unchecked ? unconfirmedRequest : null;
+    const userMessage = fundingRequest ? fundingRefusalSentence(firstUnconfirmed, fundingRequest, ctx) : r.userMessage;
+    // Nothing on the landing sat is asked about: what leaves sits elsewhere on the coin.
+    const code = fundingRequest && !landingAsked(fundingRequest) ? 'funding-assets-leave' : r.code;
+    throw new InscribeInputError(code, r.message, userMessage, { ...r.details, consentRequests: requests });
   }
   return requests;
+}
+
+/** Whether a request asks about the landing sat: a reinscription, or something leaving with the new inscription or cat on its sat. */
+function landingAsked(request: AssetConsentRequest): boolean {
+  return request.reinscription !== null || request.items.some((i) => i.carrying !== undefined);
 }
 
 /**
@@ -541,7 +547,7 @@ function fundingRefusalSentence(leaving: InscribeLeaving, request: AssetConsentR
     const p = leaving.placed.find((x) => x.text === text);
     return p ? shortName(p) : text;
   };
-  const landingLeaves = request.reinscription !== null || request.items.some((i) => i.carrying !== undefined);
+  const landingLeaves = landingAsked(request);
   const landing = landingLeaves
     ? [...leaving.placed.filter((p) => p.onChosenSat).map(shortName), ...leaving.rareSats.filter((r) => r.onChosenSat).map((r) => r.text)]
     : [];

@@ -77,7 +77,7 @@ describe('every asset on a funding coin goes where the build takes it', () => {
       code: refused.refusal?.code, userMessage: refused.refusal?.userMessage, statements: request.statements,
       afterToken: { refusal: given.refusal, places: placesOf('Cat #7', given.simulation.landingInfo, notice, request.statements) },
     }).toEqual({
-      code: 'funding-sat-unconfirmed',
+      code: 'funding-assets-leave',
       userMessage: 'The coin paying for this mint carries Cat #7, which leaves your wallet with this transaction. Confirm it below to use this coin.',
       statements: [nb('I know that Cat #7 goes to the miner as fee and is lost.')],
       afterToken: { refusal: null, places: 1 },
@@ -98,14 +98,15 @@ describe('every asset on a funding coin goes where the build takes it', () => {
     expect(simulation.assetConsentRequests[0]?.statements).toEqual([nb(`I know that Inscription ${INSC} goes to the recipient (${FOREIGN}).`)]);
   });
 
-  it('on the landing sat and in the fee at once: one sentence above the boxes for both', async () => {
+  it('on the landing sat and in the fee at once: one sentence above the boxes for both, under the landing code', async () => {
     const ports = {
       utxos: coinsOf([X, 15_000]),
       scan: scanOf({ [`${X}:0`]: { inscriptionIds: [INSC], ...CAT_DETAIL } }),
       catUtxoContent: reading({ [`${X}:0`]: [inscriptionAt(X, 0), catAt(X, 14_454)] }),
     };
     const { refusal, simulation } = await previewMint(mintParams({ recipientAddress: FOREIGN, ownAddresses: [] }), ports);
-    expect({ userMessage: refusal?.userMessage.replace(/\u00a0/g, ' '), statements: simulation.assetConsentRequests[0]?.statements }).toEqual({
+    expect({ code: refusal?.code, userMessage: refusal?.userMessage.replace(/\u00a0/g, ' '), statements: simulation.assetConsentRequests[0]?.statements }).toEqual({
+      code: 'funding-sat-unconfirmed',
       userMessage: `The coin paying for this mint carries Inscription ${shortenIdentifier(INSC)} on the sat the new cat goes onto, and Cat #7, which leaves your wallet with this transaction. Confirm them below to use this coin.`,
       statements: [
         nb(`I know that Inscription ${INSC} goes to the recipient (${FOREIGN}), together with the new cat on its sat.`),
