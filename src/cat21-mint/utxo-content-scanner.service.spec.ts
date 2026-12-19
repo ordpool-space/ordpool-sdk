@@ -8,6 +8,7 @@ import { cat21OrdCatInscriptionFixture, cat21OrdOutputWithCatFixture } from '../
 import { selectFunding } from '../cat21-core/select-funding.js';
 import { expertRequiredCause } from '../cat21-fee/funding-safety.js';
 import { cleanOutputFixture } from './utxo-content.fixtures.js';
+import { cat21OrdCatAnswerFixture } from './coin-answers.fixtures.js';
 import { parseCatId } from '../cat21-core/cat-id.js';
 import { catIdOfCat21OrdKey } from '../cat21-ord/cat21-ord-cat-key.js';
 import { SCAN_WITHOUT_PALINDROMES } from '../testing/content-scan.js';
@@ -39,12 +40,18 @@ const GENESIS_SAT = 596964966600565;
 
 type HttpGetResult = Record<string, unknown>;
 
-function buildScanner(ordBody: HttpGetResult, cat21OrdBody: HttpGetResult) {
+function buildScanner(ordBody: HttpGetResult, cat21OrdBody: HttpGetResult, opts: { catLookup?: 'found' | 'not-found' } = {}) {
   // Mock native fetch (the scanner's HTTP primitive) — return each host's
   // `GET /output/<outpoint>` body based on the URL, mirroring what the two ord
-  // instances really answer.
+  // instances really answer; cat21-ord's `GET /inscription/<key>` answers the
+  // captured cat record for that key (number 0), or 404 with `not-found`.
   const fetchMock = jest.fn((input: string | URL | Request) => {
     const url = String(input);
+    if (url.startsWith(cat21OrdApiUrl) && url.includes('/inscription/')) {
+      if (opts.catLookup === 'not-found') return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({}) } as unknown as Response);
+      const key = url.split('/inscription/')[1];
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(cat21OrdCatAnswerFixture(key, 0, `${'aa'.repeat(32)}:0:0`)) } as unknown as Response);
+    }
     const body = url.startsWith(cat21OrdApiUrl) ? cat21OrdBody : ordBody;
     return Promise.resolve({
       ok: true,
@@ -91,6 +98,20 @@ describe('UtxoContentScanner catSat', () => {
     // CAT-21 pins a cat to offset 0, so the opening sat of the first range is
     // the cat's sat — the same number ord answers for GET /cat/0.
     expect(state.content.catSat).toBe(GENESIS_SAT);
+  });
+
+  it('leaves catSat null when the cat\'s record is not found: the same record gives its position', async () => {
+    const { scanner } = buildScanner(
+      { value: 546, inscriptions: [], runes: null, sat_ranges: [[GENESIS_SAT, 596964966601111]] },
+      { value: 546, cats: [CAT_KEY] },
+      { catLookup: 'not-found' },
+    );
+
+    const state = await firstValueFrom(scanner.scan(OUTPOINT));
+
+    if (state.kind !== 'scanned-with-assets') throw new Error('expected assets');
+    expect({ catIds: state.content.catIds, number: state.content.cats[0]?.number, catSat: state.content.catSat })
+      .toEqual({ catIds: [CAT_ID], number: null, catSat: null });
   });
 
   it('leaves catSat null when the outpoint holds no cat', async () => {

@@ -34,3 +34,13 @@ export async function lookupCatNumber(
     return null;
   }
 }
+
+/**
+ * The sat the cats sit on, only when every cat's record was found: the same
+ * cat21-ord record gives both its number and its position. A cat whose
+ * lookup failed has no known position, so no sat is claimed for it
+ * (`readFundingLanding` refuses such a coin for the same reason).
+ */
+export function knownCatSat(catSat: number | null, cats: ReadonlyArray<{ number: number | null }>): number | null {
+  return cats.some((c) => c.number === null) ? null : catSat;
+}

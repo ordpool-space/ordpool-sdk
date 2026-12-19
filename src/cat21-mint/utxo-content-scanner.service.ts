@@ -5,7 +5,7 @@ import { CatOnOutpoint, ContentScanPort, UtxoAssetDetail, UtxoClassification } f
 import { Cat21SdkConfig } from './cat21-sdk-config.js';
 import { fetchJson } from './http-fetch.helper.js';
 import type { CatId } from '../cat21-core/cat-id.js';
-import { lookupCatNumber } from '../cat21-ord/cat-number.js';
+import { knownCatSat, lookupCatNumber } from '../cat21-ord/cat-number.js';
 import type { CatUtxoContent, CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import { inspectCatUtxoViaOrd } from '../cat21-ord/inspect-cat-utxo.js';
 import { classifyUtxoContent, scanOutcome } from './utxo-content.classify.js';
@@ -160,13 +160,14 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
         if (outcome.kind === 'unknown') {
           return { kind: 'scan-failed', message: outcome.message };
         }
+        const cats = await this.catsWithNumbers(c.catIds);
         const content: UtxoContent = {
           outpoint,
           inscriptionIds: c.inscriptionIds,
           runes: c.runes,
           catIds: c.catIds,
-          cats: await this.catsWithNumbers(c.catIds),
-          catSat: c.catSat,
+          cats,
+          catSat: knownCatSat(c.catSat, cats),
           rareSat: c.rareSat,
           rareSats: c.rareSats,
           incomplete: outcome.incomplete,

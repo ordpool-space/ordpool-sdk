@@ -14,7 +14,7 @@ import { OrdHttpStatusError } from '../../cat21-ord/ord-http-status-error.js';
 import { CatOnOutpoint, UtxoAssetDetail, UtxoClassification } from '../../cat21-core/ports.js';
 import { readRuneBalances } from '../../cat21-mint/rune-amount.js';
 import type { ContentScanSetting } from '../../cat21-mint/content-scan-setting.js';
-import { lookupCatNumber } from '../../cat21-ord/cat-number.js';
+import { knownCatSat, lookupCatNumber } from '../../cat21-ord/cat-number.js';
 import { classifyUtxoContent, partialScan, scanOutcome, UtxoContentClassification } from '../../cat21-mint/utxo-content.classify.js';
 import {
   Cat21OrdOutputResponse,
@@ -62,7 +62,7 @@ export async function classifyOutpoint(
     catId,
     number: lookUp ? await lookupCatNumber(options.cat21OrdApiUrl, catId, { signal: options.signal }) : null,
   })));
-  return { outpoint, ...classification, cats };
+  return { outpoint, ...classification, cats, catSat: knownCatSat(classification.catSat, cats) };
 }
 
 /**

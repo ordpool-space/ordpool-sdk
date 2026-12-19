@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { assetDetailOfClassification, classifyOutpoint } from './classify-outpoint.js';
 import { cat21OrdCatInscriptionFixture, cat21OrdOutputWithCatFixture } from '../../cat21-ord/cats-at-output.fixtures.js';
 import { cleanOutputFixture } from '../../cat21-mint/utxo-content.fixtures.js';
+import { cat21OrdCatAnswerFixture } from '../../cat21-mint/coin-answers.fixtures.js';
 import { catIdOfCat21OrdKey } from '../../cat21-ord/cat21-ord-cat-key.js';
 import { SCAN_WITHOUT_PALINDROMES } from '../../testing/content-scan.js';
 
@@ -19,8 +20,13 @@ const CAT21ORD = 'https://ord.cat21.space';
 const OUTPOINT = 'aa'.repeat(32) + ':0';
 
 /** Route a mocked fetch by which ord host + path the URL hits. */
-function routeFetch(ordBody: unknown, cat21Body: unknown, opts: { ordStatus?: number; cat21Status?: number } = {}) {
+function routeFetch(ordBody: unknown, cat21Body: unknown, opts: { ordStatus?: number; cat21Status?: number; catLookup?: 'found' | 'not-found' } = {}) {
   const spy = jest.fn((url: string) => {
+    // cat21-ord's `GET /inscription/<key>`: the captured cat record for that key (number 0), or 404.
+    if (url.startsWith(CAT21ORD) && url.includes('/inscription/')) {
+      if (opts.catLookup === 'not-found') return new Response('not found', { status: 404 });
+      return new Response(JSON.stringify(cat21OrdCatAnswerFixture(url.split('/inscription/')[1], 0, `${'aa'.repeat(32)}:0:0`)), { status: 200 });
+    }
     if (url.startsWith(ORD)) return new Response(JSON.stringify(ordBody), { status: opts.ordStatus ?? 200 });
     if (url.startsWith(CAT21ORD)) return new Response(JSON.stringify(cat21Body), { status: opts.cat21Status ?? 200 });
     return new Response('nope', { status: 404 });
@@ -70,6 +76,18 @@ describe('classifyOutpoint', () => {
     expect(c.clean).toBe(false);
     expect(c.catIds).toEqual(['cc'.repeat(32)]);
     expect(c.catSat).toBe(596_964_966_600_565);
+  });
+
+  it('leaves catSat null when the cat\'s record is not found: the same record gives its position', async () => {
+    routeFetch(
+      { ...CLEAN.ord, inscriptions: [], runes: {}, sat_ranges: [[1_000_000_000, 1_000_000_010]] },
+      { ...CLEAN.cat21Ord, cats: ['cc'.repeat(32) + 'i0'], sat_ranges: [[596_964_966_600_565, 596_964_966_600_566]] },
+      { catLookup: 'not-found' },
+    );
+
+    const c = await classifyOutpoint(OUTPOINT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES });
+
+    expect({ clean: c.clean, number: c.cats[0]?.number, catSat: c.catSat }).toEqual({ clean: false, number: null, catSat: null });
   });
 
   it('is NOT clean when the range holds a rare sat (sat 0 = mythic)', async () => {
