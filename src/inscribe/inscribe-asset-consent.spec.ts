@@ -67,7 +67,7 @@ function build(over: Partial<CreateInscribeTransactionsArgs> = {}) {
 
 const refusal = () => new InscribeInputError('action-input-carries-assets', 'sat-source carries more', 'The coin holding the chosen sat also carries more.', { role: 'sat-source', outpoint: OUTPOINT });
 const leaving = (over: Partial<InscribeLeaving> = {}): InscribeLeaving => ({
-  role: 'sat-source', outpoint: OUTPOINT, refusal: refusal(), placed: [], rareSats: [], runes: [], unchecked: false, ...over,
+  role: 'sat-source', outpoint: OUTPOINT, refusal: refusal(), placed: [], rareSats: [], runes: [], unchecked: false, known: [], ...over,
 });
 const ctx = (tipAddress: string | null = null, ownAddresses: string[] = []) => inscribeConsentContext({ action: 'inscribe', network: NETWORK, paymentAddress, ownAddresses, spentCoinScripts: [owner.script], tipAddress });
 const placedAt = (offset: number, text = 'Cat #7') => ({ kind: 'cat' as const, id: `${'e'.repeat(64)}`, text, offset: BigInt(offset), onChosenSat: false });

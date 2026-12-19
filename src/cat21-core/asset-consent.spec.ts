@@ -92,7 +92,7 @@ describe('assetConsentRequest: statements', () => {
         { text: 'Cat #7', destination: { kind: 'fee', vout: null, script: null, address: null } },
         { text: 'UNCOMMON•GOODS 1', destination: { kind: 'buyer', vout: 0, script: RECIPIENT, address: null } },
       ],
-      unchecked: { destinations: [{ kind: 'recipient', vout: 0, script: RECIPIENT, address: null }, { kind: 'fee', vout: null, script: null, address: null }] },
+      unchecked: { destinations: [{ kind: 'recipient', vout: 0, script: RECIPIENT, address: null }, { kind: 'fee', vout: null, script: null, address: null }], known: [] },
     });
     expect(r.statements).toEqual([
       'I know that Inscription cc…i0 goes to the recipient (output 0).',
@@ -115,7 +115,7 @@ describe('assetConsentRequest: statements', () => {
 
   it('needs a confirmation only when something leaves', () => {
     expect(needsConsent({ items: [], unchecked: null, reinscription: null })).toBe(false);
-    expect(needsConsent({ items: [], unchecked: { destinations: [] }, reinscription: null })).toBe(false);
+    expect(needsConsent({ items: [], unchecked: { destinations: [], known: [] }, reinscription: null })).toBe(false);
     expect(needsConsent(BASE)).toBe(true);
   });
 });
@@ -139,7 +139,8 @@ describe('the token binds the confirmation to what was shown', () => {
     ['another output script', { ...BASE, items: [{ ...BASE.items[0], destination: { ...BASE.items[0].destination, script: OWN } }] }],
     ['the fee instead of the recipient', { ...BASE, items: [{ ...BASE.items[0], destination: { kind: 'fee', vout: null, script: null, address: null } }] }],
     ['an item more', { ...BASE, items: [...BASE.items, { text: 'Cat #7', destination: BASE.items[0].destination }] }],
-    ['unchecked content', { ...BASE, unchecked: { destinations: [BASE.items[0].destination] } }],
+    ['unchecked content', { ...BASE, unchecked: { destinations: [BASE.items[0].destination], known: [] } }],
+    ['unchecked content the scan named', { ...BASE, unchecked: { destinations: [BASE.items[0].destination], known: ['Cat #7'] } }],
   ])('%s gives another token', (_name, input) => {
     expect(assetConsentRequest(input).token).not.toBe(token);
   });
@@ -163,7 +164,7 @@ describe('assetConsentRequest: every destination that is not yours names its ful
       ...BASE,
       items: [{ text: 'Cat #7', destination: to(kind) }, { text: 'Cat #8', destination: to(kind), carrying: 'inscription' }],
       reinscription: { text: 'Inscription cc…i0', count: 1, destination: to(kind) },
-      unchecked: { destinations: [to(kind), { kind: 'fee', vout: null, script: null, address: null }] },
+      unchecked: { destinations: [to(kind), { kind: 'fee', vout: null, script: null, address: null }], known: [] },
     });
     expect({ count: r.statements.length, withAddress: r.statements.filter((st) => st.includes(`(${ADDR})`)).length }).toEqual({ count: 4, withAddress: 4 });
   });
