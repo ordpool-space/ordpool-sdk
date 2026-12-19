@@ -104,6 +104,18 @@ describe('seed helpers report where each asset sits, as the indexes do', () => {
       .toEqual({ cat: `${c.txid}:0:0`, inscription: `${c.txid}:0:1000`, value: 3_000 });
   }, 600_000);
 
+  it('seedInscribedCoin with inscriptionAt: the inscription at the offset asked for on a plain coin at the address, stock ord agreeing, nothing else on it', async () => {
+    const address = freshAddress();
+    const c = await seedInscribedCoin({ address, valueSats: 20_000, inscriptionAt: 5_000 });
+    expect({
+      place: await stockPlace(c.inscriptionId), reported: c.satpoint, value: c.value, address: c.address,
+      inscriptions: await getStockOrdOutputInscriptions(`${c.txid}:0`), cats: await getCat21OrdOutputCats(`${c.txid}:0`),
+    }).toEqual({
+      place: { satpoint: `${c.txid}:0:5000`, sat: c.sat }, reported: `${c.txid}:0:5000`, value: 20_000, address,
+      inscriptions: [c.inscriptionId], cats: [],
+    });
+  }, 600_000);
+
   it('seedCatCoin with catOffset: the cat at the offset asked for, cat21-ord agreeing, the only cat on the coin, nothing else on it', async () => {
     const c = await seedCatCoin({ ordinalsAddress: freshAddress(), valueSats: 3_000, extras: { catOffset: 700 } });
     const place = await catPlace(c.cat.id);

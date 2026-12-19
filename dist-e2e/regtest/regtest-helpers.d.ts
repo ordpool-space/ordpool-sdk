@@ -583,7 +583,7 @@ export interface SeededInscribedCoin {
     inscriptionId: string;
     /** Where the coin sits. */
     address: string;
-    /** Where the inscription sits, from stock ord: always `<txid>:<vout>:0`, the coin's first sat. */
+    /** Where the inscription sits, from stock ord: `<txid>:<vout>:0`, the coin's first sat, or `inscriptionAt`. */
     satpoint: string;
     /** The sat number of that first sat (stock ord runs with `--index-sats`). */
     sat: number;
@@ -636,6 +636,13 @@ export declare function seedInscribedCoin(options: {
     postageSats?: number;
     walletName?: string;
     feeRate?: number;
+    /**
+     * The inscription at this offset of the coin instead of on its first
+     * sat: it is inscribed on a 546-sat coin, then moved behind
+     * `inscriptionAt` plain sats into one `valueSats` coin at `address`.
+     * From 1 up to below `valueSats`.
+     */
+    inscriptionAt?: number;
 }): Promise<SeededInscribedCoin>;
 /** A regtest coin seeded so that it carries a notable sat. */
 export interface SeededRareSatCoin {

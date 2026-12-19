@@ -1313,7 +1313,7 @@ export interface SeededInscribedCoin {
   inscriptionId: string;
   /** Where the coin sits. */
   address: string;
-  /** Where the inscription sits, from stock ord: always `<txid>:<vout>:0`, the coin's first sat. */
+  /** Where the inscription sits, from stock ord: `<txid>:<vout>:0`, the coin's first sat, or `inscriptionAt`. */
   satpoint: string;
   /** The sat number of that first sat (stock ord runs with `--index-sats`). */
   sat: number;
@@ -1390,8 +1390,16 @@ export async function seedInscribedCoin(
     postageSats?: number;
     walletName?: string;
     feeRate?: number;
+    /**
+     * The inscription at this offset of the coin instead of on its first
+     * sat: it is inscribed on a 546-sat coin, then moved behind
+     * `inscriptionAt` plain sats into one `valueSats` coin at `address`.
+     * From 1 up to below `valueSats`.
+     */
+    inscriptionAt?: number;
   },
 ): Promise<SeededInscribedCoin> {
+  if (options.inscriptionAt !== undefined) return seedInscriptionAtOffset(options);
   // The 2 000 000 default is deliberately large for callers that just need an
   // inscribed coin to exist. It is the WRONG value for a funding-guard spec:
   // best-fit selection takes the SMALLEST covering coin, so a coin this size is
@@ -1444,6 +1452,28 @@ export async function seedInscribedCoin(
   // nothing on a coin whose inscription sits elsewhere.
   const { satpoint, sat } = await firstSatOf('seedInscribedCoin', outpoint, inscriptionId, await getStockOrdInscription(inscriptionId));
   return { txid: reveal, vout: 0, value: output.value, inscriptionId, address: output.address, satpoint, sat };
+}
+
+/** `seedInscribedCoin` with `inscriptionAt`, checked through stock ord at the exact satpoint. */
+async function seedInscriptionAtOffset(options: Parameters<typeof seedInscribedCoin>[0]): Promise<SeededInscribedCoin> {
+  const offset = options.inscriptionAt as number;
+  const valueSats = options.valueSats ?? options.postageSats ?? 2_000_000;
+  if (!Number.isInteger(offset) || offset < 1 || offset >= valueSats) {
+    throw new Error(`seedInscribedCoin: inscriptionAt must be a whole number from 1 up to below valueSats ${valueSats}; got ${offset}`);
+  }
+  const mover = moveKey('seedInscribedCoin');
+  const inscribed = await seedInscribedCoin({ address: mover.address, valueSats: 546, walletName: options.walletName, feeRate: options.feeRate });
+  const txid = await mover.moveBehind(inscribed, offset, options.address, valueSats);
+  const outpoint = `${txid}:0`;
+  const answer = await getStockOrdInscription(inscribed.inscriptionId) as { satpoint?: unknown; sat?: unknown };
+  const output = await getStockOrdOutput(outpoint);
+  if (answer.satpoint !== `${outpoint}:${offset}` || typeof answer.sat !== 'number') {
+    throw new Error(`seedInscribedCoin: ${inscribed.inscriptionId} sits at ${String(answer.satpoint)}, expected ${outpoint}:${offset}`);
+  }
+  if (JSON.stringify(output.inscriptions ?? []) !== JSON.stringify([inscribed.inscriptionId]) || output.value !== valueSats) {
+    throw new Error(`seedInscribedCoin: ${outpoint} reports ${JSON.stringify({ inscriptions: output.inscriptions, value: output.value })}, expected only ${inscribed.inscriptionId} on ${valueSats} sats`);
+  }
+  return { txid, vout: 0, value: valueSats, inscriptionId: inscribed.inscriptionId, address: output.address, satpoint: answer.satpoint, sat: answer.sat };
 }
 
 /**
@@ -2483,6 +2513,55 @@ export async function seedCatCoin(
 }
 
 /**
+ * A throwaway key for moving a seeded coin behind plain sats: seed the coin
+ * to `address`, then `moveBehind` spends, in this order, an `offset`-sat
+ * coin, the seeded coin and a fee coin into one `valueSats` output to
+ * `destination`. ord's first-in-first-out assignment puts the seeded coin's
+ * first sat at `offset`. nLockTime 0: 21 would mint a cat on the first sat.
+ */
+function moveKey(seed: string): {
+  address: string;
+  moveBehind(coin: { txid: string; vout: number; value: number }, offset: number, destination: string, valueSats: number): Promise<string>;
+} {
+  const key = HDKey.fromMasterSeed(randomBytes(32), WATCH_ONLY_TESTNET_VERSIONS);
+  if (key.privateKey === null || key.publicKey === null) throw new Error(`${seed}: no key material`);
+  const privateKey = key.privateKey;
+  const payment = btc.p2wpkh(key.publicKey, REGTEST_SCURE_NETWORK);
+  const owner = payment.address;
+  if (owner === undefined) throw new Error(`${seed}: no address for the move`);
+  const clean = async (sats: number) => {
+    sendFromWalletChangeFirst(owner, Number((sats / 1e8).toFixed(8)));
+    const tip = mineBlocks(1);
+    await waitForElectrsSync(tip);
+    const u = await waitForUtxoAt(owner, sats);
+    return { txid: u.txid, vout: u.vout, value: u.value };
+  };
+  return {
+    address: owner,
+    async moveBehind(coin, offset, destination, valueSats) {
+      const FEE_COIN = 1_000_000;
+      const inputs = [await clean(offset), coin, await clean(FEE_COIN)];
+      const tx = new btc.Transaction({ lockTime: 0 });
+      for (const input of inputs) {
+        tx.addInput({ txid: input.txid, index: input.vout, sequence: 0xfffffffe, witnessUtxo: { script: payment.script, amount: BigInt(input.value) } });
+      }
+      const total = inputs.reduce((n, i) => n + i.value, 0);
+      tx.addOutputAddress(destination, BigInt(valueSats), REGTEST_SCURE_NETWORK);
+      tx.addOutputAddress(owner, BigInt(total - valueSats - 3_000), REGTEST_SCURE_NETWORK);
+      for (let i = 0; i < inputs.length; i++) tx.signIdx(privateKey, i, [btc.SigHash.ALL]);
+      tx.finalize();
+      const txid = await postTx(tx.hex);
+      const tip = mineBlocks(1);
+      await waitForElectrsSync(tip);
+      await waitForTxConfirmed(txid);
+      await waitForOrdSync(tip);
+      await waitForOrdStockSync(tip);
+      return txid;
+    },
+  };
+}
+
+/**
  * `seedCatCoin` with `extras.catOffset`: mint the cat on a `valueSats -
  * catOffset` coin to a key this helper holds, then spend, in this order, a
  * `catOffset`-sat coin, the cat coin and a fee coin into one `valueSats`
@@ -2498,39 +2577,9 @@ async function seedCatAtOffset(ordinalsAddress: string, valueSats: number, extra
   if (!Number.isInteger(offset) || offset < 1 || valueSats - offset < 546) {
     throw new Error(`seedCatCoin: catOffset must be a whole number from 1 up to valueSats - 546 (${valueSats - 546}); got ${offset}`);
   }
-  const key = HDKey.fromMasterSeed(randomBytes(32), WATCH_ONLY_TESTNET_VERSIONS);
-  if (key.privateKey === null || key.publicKey === null) throw new Error('seedCatCoin: no key material');
-  const payment = btc.p2wpkh(key.publicKey, REGTEST_SCURE_NETWORK);
-  const owner = payment.address;
-  if (owner === undefined) throw new Error('seedCatCoin: no address for the move');
-
-  const minted = await seedCatCoin({ ordinalsAddress: owner, valueSats: valueSats - offset });
-  const clean = async (sats: number) => {
-    sendFromWalletChangeFirst(owner, Number((sats / 1e8).toFixed(8)));
-    const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
-    const u = await waitForUtxoAt(owner, sats);
-    return { txid: u.txid, vout: u.vout, value: u.value };
-  };
-  const lead = await clean(offset);
-  const FEE_COIN = 1_000_000;
-  const fee = await clean(FEE_COIN);
-  const inputs = [lead, { txid: minted.txid, vout: minted.vout, value: minted.value }, fee];
-
-  const tx = new btc.Transaction({ lockTime: 0 });
-  for (const input of inputs) {
-    tx.addInput({ txid: input.txid, index: input.vout, sequence: 0xfffffffe, witnessUtxo: { script: payment.script, amount: BigInt(input.value) } });
-  }
-  tx.addOutputAddress(ordinalsAddress, BigInt(valueSats), REGTEST_SCURE_NETWORK);
-  tx.addOutputAddress(owner, BigInt(FEE_COIN - 3_000), REGTEST_SCURE_NETWORK);
-  for (let i = 0; i < inputs.length; i++) tx.signIdx(key.privateKey, i, [btc.SigHash.ALL]);
-  tx.finalize();
-  const txid = await postTx(tx.hex);
-  const tip = mineBlocks(1);
-  await waitForElectrsSync(tip);
-  await waitForTxConfirmed(txid);
-  await waitForOrdSync(tip);
-  await waitForOrdStockSync(tip);
+  const mover = moveKey('seedCatCoin');
+  const minted = await seedCatCoin({ ordinalsAddress: mover.address, valueSats: valueSats - offset });
+  const txid = await mover.moveBehind({ txid: minted.txid, vout: minted.vout, value: minted.value }, offset, ordinalsAddress, valueSats);
 
   const outpoint = `${txid}:0`;
   const placed = await waitForCat21OrdSatpoint(minted.cat.id, `${outpoint}:${offset}`);
