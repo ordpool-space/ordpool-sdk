@@ -212,7 +212,7 @@ describe('the funding coin\'s first sat already carries something', () => {
     });
   }, 600_000);
 
-  it('mint: a cat away from the landing sat, in the last sats of the coin, would go to the miner: a box; only after it the mint goes through, and the cat leaves the coin as fee', async () => {
+  it('mint: a cat away from the landing sat, in the last sats of the coin, would go to the miner: a box; only after it the mint goes through, and the cat sits in the coinbase of the next block', async () => {
     const p = payer();
     // 15 000 sats, the cat at 14 454: at 10 sat/vB the fee takes the coin's last sats.
     const seeded = await seedCatCoin({ ordinalsAddress: p.address, valueSats: 15_000, extras: { catOffset: 14_454 } });
@@ -243,21 +243,11 @@ describe('the funding coin\'s first sat already carries something', () => {
 
     const out = await executeMint(params({ assetConsents: [{ token: request.token }] }), { ...ports, sign, broadcast }, { assetSpend: 'after-notice' });
     await settle();
-    // ord takes the block reward from the mainnet schedule (`Height::subsidy`,
-    // 50 BTC below height 210 000) on every network. Regtest halves every 150
-    // blocks, so its coinbase claims less than that, and ord places fee sats
-    // past the coinbase outputs on the null outpoint (`inscription_updater.rs`,
-    // the coinbase branch). On mainnet the coinbase claims the reward and the
-    // cat lands in it; here it is recorded as lost. The null outpoint is
-    // Bitcoin's: an all-zero txid with vout 0xffffffff.
-    const block = JSON.parse(rpc('getblock', rpc('getbestblockhash').trim(), '2')) as { tx: { vout: { value: number }[] }[] };
-    const coinbaseSats = Math.round(block.tx[0].vout.reduce((sum, o) => sum + o.value, 0) * 1e8);
+    // A sat spent as fee lands in the coinbase of the block that mines it,
+    // where the miner's reward goes.
+    const block = JSON.parse(rpc('getblock', rpc('getbestblockhash').trim())) as { tx: string[] };
     const cat = await getOrdInscription(seeded.cat.id);
-    expect({
-      mined: (JSON.parse(rpc('getrawtransaction', out.txid, '1')) as { confirmations?: number }).confirmations,
-      coinbaseBelowOrdReward: coinbaseSats < 5_000_000_000,
-      catOn: cat.satpoint?.split(':').slice(0, 2).join(':'),
-    }).toEqual({ mined: 1, coinbaseBelowOrdReward: true, catOn: `${'0'.repeat(64)}:4294967295` });
+    expect({ mined: (JSON.parse(rpc('getrawtransaction', out.txid, '1')) as { confirmations?: number }).confirmations, catIn: cat.satpoint?.split(':')[0] }).toEqual({ mined: 1, catIn: block.tx[0] });
   }, 900_000);
 
   it('inscribe onto the sat of a cat, to the ordinals address of the wallet: no confirmation, told as information; afterwards the cat and the inscription share the first sat of output 0', async () => {

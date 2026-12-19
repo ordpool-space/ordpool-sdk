@@ -7,7 +7,7 @@
 | ord, cat21 fork (the ord our regtest and ord.cat21.space build) | `0.27.0-27-gf11b6073` = `f11b60730ce32461ac40ece116a29b84b618a10f`, branch `index-cat21` | `cat21-ord` checkout |
 | ord release base | `0.27.0` = `11e4cf059b7029597e8fc77c5ca892a4d5d8b937` | same checkout |
 | ord upstream master | `75db9a12d05392577cb5a3c37234cb6d111a784f`; `git diff 11e4cf05 upstream/master -- src/inscriptions src/properties.rs` is empty | same checkout |
-| ord the SDK regtest builds | `CAT21_ORD_SHA=d28bf2b8876d0826996a64bfac6239c45805ead7` (`e2e/build-pins.env:43`); `git diff --stat f11b6073..d28bf2b8 -- src/inscriptions src/properties.rs src/lib.rs src/wallet/batch src/subcommand/wallet/inscribe.rs` is empty | |
+| ord the SDK regtest builds | `CAT21_ORD_SHA=0aafa19e69ed1f9f3fb34ccc2aa68a441c32e1e4` (`e2e/build-pins.env:43`); `git diff --stat f11b6073..0aafa19e -- src/inscriptions src/properties.rs src/lib.rs src/wallet/batch src/subcommand/wallet/inscribe.rs` touches only `src/lib.rs` (imports, module declarations, shutdown order) and the "referenced inscriptions do not exist" message in `inscribe.rs` (same text, joined by `List`); nothing that builds or parses the envelope | |
 | rust-bitcoin used by ord | `bitcoin 0.32.8` (cat21-ord `Cargo.lock:468-470`) | cargo registry |
 | minicbor / minicbor-derive (properties) | `2.2.1` / `0.19.3` | cargo registry |
 | ciborium (metadata) | `0.2.2` | cargo registry |
