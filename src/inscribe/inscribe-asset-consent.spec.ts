@@ -98,7 +98,7 @@ describe('an asset on the sat-source coin, followed through commit and reveal', 
   it('names what leaves, each with its destination, in the request\'s statements', () => {
     const r = inscribeConsentRequest(leaving({
       placed: [placedAt(1_000, 'Cat #1'), placedAt(CHOSEN + 10, 'Cat #2'), placedAt(CHOSEN + POSTAGE, 'Cat #3')],
-      rareSats: [{ text: 'Uncommon sat from block 1', offset: BigInt(CHOSEN + commitOutput + 5) }],
+      rareSats: [{ text: 'Uncommon sat from block 1', offset: BigInt(CHOSEN + commitOutput + 5), sat: '5000000000', onChosenSat: false }],
     }), flow, ctx());
     expect(r !== 'underivable' && r?.statements).toEqual([
       `I know that Cat #2 goes to the recipient (${FOREIGN}).`,

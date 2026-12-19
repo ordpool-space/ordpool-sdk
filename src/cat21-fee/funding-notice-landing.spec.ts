@@ -75,9 +75,9 @@ const lone = { spendableUtxos: async () => [{ txid: X, vout: 0, value: 60_000 }]
 describe('the funding notice leaves out what the landing information covers', () => {
   it('fundingNoticeView: a coin whose only named asset is covered gets no notice; another asset on it stays', () => {
     const assets = { ...NOTHING, inscriptionIds: [INSC], catIds: [CAT], cats: [{ catId: CAT, number: 9 }] };
-    const onlyCovered = fundingNoticeView({ bucket: 'assets', assets: { ...NOTHING, inscriptionIds: [INSC] }, landingCovered: { inscriptionIds: [INSC], catIds: [] } });
-    const withCat = fundingNoticeView({ bucket: 'assets', assets, landingCovered: { inscriptionIds: [INSC], catIds: [] } });
-    const catCovered = fundingNoticeView({ bucket: 'assets', assets, landingCovered: { inscriptionIds: [], catIds: [CAT] } });
+    const onlyCovered = fundingNoticeView({ bucket: 'assets', assets: { ...NOTHING, inscriptionIds: [INSC] }, landingCovered: { inscriptionIds: [INSC], catIds: [], rareSats: [] } });
+    const withCat = fundingNoticeView({ bucket: 'assets', assets, landingCovered: { inscriptionIds: [INSC], catIds: [], rareSats: [] } });
+    const catCovered = fundingNoticeView({ bucket: 'assets', assets, landingCovered: { inscriptionIds: [], catIds: [CAT], rareSats: [] } });
     expect({
       onlyCovered,
       withCat: noticeTextOf(withCat).includes(INSC),

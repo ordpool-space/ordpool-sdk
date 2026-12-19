@@ -21,6 +21,8 @@ import { parseCatId } from '../../src/cat21-core/cat-id';
 import { cat21OrdKeyOfCat } from '../../src/cat21-ord/cat21-ord-cat-key';
 import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.service';
 import { consentRequestsOf } from '../../src/inscribe/inscribe-asset-consent';
+import { fundingNoticeView } from '../../src/cat21-fee/funding-notice-view';
+import { rareSatInSentence } from '../../src/cat21-fee/coin-card';
 import { InscribeInputError } from '../../src/inscribe/inscribe-errors';
 import { esploraInscribeTransport } from '../../src/inscribe/inscribe-package-broadcast';
 import { Network, toScureNetwork } from '../../src/network';
@@ -40,6 +42,7 @@ import {
   postTx,
   seedInscribedCoin,
   seedListedCat,
+  seedRareSatCoin,
   waitForElectrsSync,
   waitForOrdReady,
   waitForOrdStockReady,
@@ -72,6 +75,17 @@ const refusalOf = async (p: Promise<unknown>): Promise<InscribeInputError> => {
   return err as InscribeInputError;
 };
 
+/**
+ * The rare sat on a coin's first sat as the scan names it (stock ord), as a
+ * sentence names it, or null when that sat is plain. A seeded coin often opens
+ * on a block's first sat; the expectations follow what the index reports.
+ */
+async function landingRareOf(outpoint: string): Promise<string | null> {
+  const answer = await scanner.classify(outpoint);
+  const rare = typeof answer === 'object' ? answer.assets?.rareSats.find((r) => r.offset === 0) : undefined;
+  return rare ? rareSatInSentence(rare) : null;
+}
+
 async function settle(): Promise<void> {
   const tip = mineBlocks(1);
   await waitForElectrsSync(tip);
@@ -90,6 +104,8 @@ describe('the funding coin\'s first sat already carries something', () => {
     // The inscription sits on the seeded coin's first sat, and it is the only coin.
     const seeded = await seedInscribedCoin({ address: p.address, valueSats: 30_000 });
     await settle();
+    // The rare sat the seeded coin opens on, if any, as the index reports it.
+    const rare = await landingRareOf(`${seeded.txid}:${seeded.vout}`);
 
     const params = (over: Partial<InscribeCoreParams> = {}): InscribeCoreParams => ({
       walletType: KnownOrdinalWalletType.xpub,
@@ -109,7 +125,10 @@ describe('the funding coin\'s first sat already carries something', () => {
     const [request] = consentRequestsOf(err);
     expect({ code: err.code, statements: request.statements }).toEqual({
       code: 'funding-sat-unconfirmed',
-      statements: [`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${seeded.inscriptionId}, and both go to the recipient (${p.recipient}).`],
+      statements: [
+        `I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${seeded.inscriptionId}, and both go to the recipient (${p.recipient}).`,
+        ...(rare ? [`I know that ${rare} goes to the recipient (${p.recipient}), together with the new inscription on its sat.`] : []),
+      ],
     });
 
     const result = await executeInscribe(params({ assetConsents: [{ token: request.token }] }), {
@@ -133,6 +152,8 @@ describe('the funding coin\'s first sat already carries something', () => {
     // The inscription sits on the seeded coin's first sat, and it is the only coin.
     const seeded = await seedInscribedCoin({ address: p.address, valueSats: 50_000 });
     await settle();
+    // The rare sat the seeded coin opens on, if any, as the index reports it.
+    const rare = await landingRareOf(`${seeded.txid}:${seeded.vout}`);
 
     const params = (over: Partial<MintCoreParams> = {}): MintCoreParams => ({
       walletType: KnownOrdinalWalletType.cat21wallet,
@@ -160,7 +181,10 @@ describe('the funding coin\'s first sat already carries something', () => {
     const [request] = consentRequestsOf(err);
     expect({ code: err.code, statements: request.statements }).toEqual({
       code: 'funding-sat-unconfirmed',
-      statements: [`I know that Inscription ${seeded.inscriptionId} goes to the recipient (${p.recipient}), together with the new cat on its sat.`],
+      statements: [
+        `I know that Inscription ${seeded.inscriptionId} goes to the recipient (${p.recipient}), together with the new cat on its sat.`,
+        ...(rare ? [`I know that ${rare} goes to the recipient (${p.recipient}), together with the new cat on its sat.`] : []),
+      ],
     });
 
     const out = await executeMint(params({ assetConsents: [{ token: request.token }] }), { ...ports, sign, broadcast }, { assetSpend: 'after-notice' });
@@ -170,6 +194,22 @@ describe('the funding coin\'s first sat already carries something', () => {
     expect(await getCat21OrdOutputCats(`${out.txid}:0`)).toEqual([cat21OrdKeyOfCat(parseCatId(out.txid))]);
   }, 600_000);
 
+  it('mint onto a coin that opens on a rare sat, to the ordinals address of the wallet: the information line names it, the funding notice does not', async () => {
+    const p = payer();
+    const seeded = await seedRareSatCoin({ address: p.address, valueSats: 50_000 });
+    await settle();
+    const rare = await landingRareOf(`${seeded.txid}:${seeded.vout}`);
+    const sim = await simulateMint({
+      walletType: KnownOrdinalWalletType.cat21wallet, network: net, paymentPublicKey: p.pub, paymentAddress: p.address,
+      recipientAddress: p.recipient, ownAddresses: [p.recipient], feeRatePerVbyte: 2, fundingTopology: 'separate-payment-address',
+    }, { utxos: p.utxos, scan: scanner, catUtxoContent: scanner });
+    expect({ rarity: seeded.rarity, requests: sim.assetConsentRequests, info: sim.landingInfo, notice: fundingNoticeView(sim.fundingUtxo) }).toEqual({
+      rarity: 'uncommon', requests: [],
+      info: [`The new cat is minted on ${rare}. The rare sat is not lost: it stays yours and now carries the new cat.`],
+      notice: null,
+    });
+  }, 600_000);
+
   it('inscribe onto the sat of a cat, to the ordinals address of the wallet: no confirmation, told as information; afterwards the cat and the inscription share the first sat of output 0', async () => {
     const p = payer();
     const ordinals = btc.p2tr(p.pub.subarray(1, 33), undefined, scure, true).address;
@@ -177,6 +217,8 @@ describe('the funding coin\'s first sat already carries something', () => {
     // The cat sits on the seeded coin's first sat, and it is the only coin.
     const seeded = await seedListedCat({ ordinalsAddress: p.address, valueSats: 30_000 });
     await settle();
+    // The rare sat the seeded coin opens on, if any, as the index reports it.
+    const rare = await landingRareOf(`${seeded.txid}:${seeded.vout}`);
     const POSTAGE = 2_000;
 
     const params: InscribeCoreParams = {
@@ -197,7 +239,9 @@ describe('the funding coin\'s first sat already carries something', () => {
     const sim = await simulateInscribe(params, ports);
     expect({ requests: sim.assetConsentRequests, info: sim.landingInfo }).toEqual({
       requests: [],
-      info: [`The new inscription is inscribed on the sat of Cat #${seeded.catNumber}. Cat #${seeded.catNumber} is not lost: it stays yours and now also carries the new inscription.`],
+      info: [rare
+        ? `The new inscription is inscribed on the sat of Cat #${seeded.catNumber}, which is also ${rare}. Cat #${seeded.catNumber} and the rare sat are not lost: they stay yours and the sat now also carries the new inscription.`
+        : `The new inscription is inscribed on the sat of Cat #${seeded.catNumber}. Cat #${seeded.catNumber} is not lost: it stays yours and now also carries the new inscription.`],
     });
 
     const result = await executeInscribe(params, {

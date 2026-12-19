@@ -70,6 +70,8 @@ export interface LandingRefusal {
 export interface LandingCovered {
   inscriptionIds: string[];
   catIds: string[];
+  /** Rare sats on the landing sat, by sat number. */
+  rareSats: string[];
 }
 
 /**

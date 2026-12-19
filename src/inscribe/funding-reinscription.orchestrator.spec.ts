@@ -246,7 +246,7 @@ describe('Cat21MintOrchestrator: the new cat goes onto the funding coin\'s first
     expect({
       covered: s.resolvedFundingUtxo?.landingCovered, notice: fundingNoticeView(s.resolvedFundingUtxo),
       usable: s.recommendedUsable, landing: s.fundingRecommendation.recommended?.landingRefusal,
-    }).toEqual({ covered: { inscriptionIds: [OTHER], catIds: [] }, notice: null, usable: true, landing: null });
+    }).toEqual({ covered: { inscriptionIds: [OTHER], catIds: [], rareSats: [] }, notice: null, usable: true, landing: null });
   });
 
   it('a cat on the first sat of the only coin: the coin says it is refused outright, the recommendation is not usable as the best fit', async () => {

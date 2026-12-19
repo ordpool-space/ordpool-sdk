@@ -616,7 +616,7 @@ function keptOnRefusal(
 
 /** The confirmed requests of a build and its information lines. */
 interface ConsentedBuild { requests: AssetConsentRequest[]; landingInfo: string[]; landingCovered: LandingCovered }
-const NOTHING_LANDS: ConsentedBuild = { requests: [], landingInfo: [], landingCovered: { inscriptionIds: [], catIds: [] } };
+const NOTHING_LANDS: ConsentedBuild = { requests: [], landingInfo: [], landingCovered: { inscriptionIds: [], catIds: [], rareSats: [] } };
 
 /** `assertInscribeConsented` on the built flow, with what stays the wallet's own told as information. */
 function consentedBuild(leavings: InscribeLeaving[], flow: InscribeFlow, ctx: InscribeConsentContext, consents: ReadonlyArray<AssetConsent>): ConsentedBuild {
@@ -1414,7 +1414,7 @@ export class InscribeMintOrchestrator {
     const resolvedFundingCause = picked ? picked.pickCause : null;
     let assetConsentRequests: AssetConsentRequest[] = [];
     let landingInfo: string[] = [];
-    let landingCovered: LandingCovered = { inscriptionIds: [], catIds: [] };
+    let landingCovered: LandingCovered = { inscriptionIds: [], catIds: [], rareSats: [] };
     try {
       ({ requests: assetConsentRequests, landingInfo, landingCovered } = this.consentedSingle(await this.withFundingSingle(leavings, ready, resolvedFundingUtxo, landingPort), ready, wallet, feeRate, resolvedFundingUtxo));
     } catch (err) {
@@ -1542,7 +1542,7 @@ export class InscribeMintOrchestrator {
     const resolvedFundingCause = picked ? picked.pickCause : null;
     let assetConsentRequests: AssetConsentRequest[] = [];
     let landingInfo: string[] = [];
-    let landingCovered: LandingCovered = { inscriptionIds: [], catIds: [] };
+    let landingCovered: LandingCovered = { inscriptionIds: [], catIds: [], rareSats: [] };
     try {
       ({ requests: assetConsentRequests, landingInfo, landingCovered } = this.consentedBatch(await this.withFundingBatch(leavings, ready, resolvedFundingUtxo, landingPort), ready, wallet, feeRate, resolvedFundingUtxo));
     } catch (err) {

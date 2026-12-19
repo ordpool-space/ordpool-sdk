@@ -484,7 +484,7 @@ export async function consentedMint(
   psbt: Uint8Array | null,
   port: CatUtxoContentPort,
 ): Promise<{ requests: AssetConsentRequest[]; landingInfo: string[]; landingCovered: LandingCovered }> {
-  const none = { requests: [], landingInfo: [], landingCovered: { inscriptionIds: [], catIds: [] } };
+  const none = { requests: [], landingInfo: [], landingCovered: { inscriptionIds: [], catIds: [], rareSats: [] } };
   if (!pick) return none;
   const leaving = await readFundingLanding(pick, 0, 'mint', port);
   if (!leaving) return none;

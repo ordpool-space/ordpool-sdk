@@ -261,6 +261,16 @@ export function coinAssetParts(
  * from block 73"; a rare palindrome reads "Rare sat: 3D palindrome
  * 1234554321", the form named as in `PALINDROME_KINDS`.
  */
+/**
+ * A rare sat as a sentence names it after "on": "the uncommon sat from block
+ * 9", "the rare sat 1234321 (3-digit palindrome)". The same sat as the notice's
+ * line, so one asset is never named two ways.
+ */
+export function rareSatInSentence(r: { sat: string; block: number; kind: string }): string {
+  const form = PALINDROME_KINDS.find((k) => k.kind === r.kind);
+  return form ? `the rare sat ${r.sat} (${form.label})` : `the ${r.kind} sat from block${NBSP}${r.block}`;
+}
+
 function rareSatPart(r: { sat: string; block: number; kind: string }, link: CoinLinkFor): CoinAssetPart {
   const form = PALINDROME_KINDS.find((k) => k.kind === r.kind);
   const kind = form ? form.label : r.kind.charAt(0).toUpperCase() + r.kind.slice(1);
