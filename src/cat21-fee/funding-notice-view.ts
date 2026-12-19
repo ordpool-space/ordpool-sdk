@@ -8,7 +8,7 @@
 import { namesAssets, UtxoAssetDetail } from '../cat21-core/ports.js';
 import { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
 import { CoinCardContentLine, CoinCardOptions, coinAssetLines, INCOMPLETE_LINE } from './coin-card.js';
-import { WalletAddressTopology } from './funding-safety.js';
+import { LandingCovered, WalletAddressTopology } from './funding-safety.js';
 
 /** Every string of the notice box. */
 export interface FundingNoticeView {
@@ -28,6 +28,21 @@ export interface FundingNoticeView {
 export interface FundingNoticePick {
   bucket: UtxoScanBucket;
   assets?: UtxoAssetDetail;
+  /** What its landing sat carries that stays the wallet's own; the notice leaves it out (the SDK sets it on the resolved coin). */
+  landingCovered?: LandingCovered;
+}
+
+/** `assets` without what `covered` names: those stay the wallet's own and are told as information. */
+function withoutCovered(assets: UtxoAssetDetail, covered: LandingCovered | undefined): UtxoAssetDetail {
+  if (!covered) return assets;
+  const inscriptions = new Set(covered.inscriptionIds);
+  const cats = new Set(covered.catIds);
+  return {
+    ...assets,
+    inscriptionIds: assets.inscriptionIds.filter((id) => !inscriptions.has(id)),
+    catIds: assets.catIds.filter((id) => !cats.has(id)),
+    cats: assets.cats.filter((c) => !cats.has(c.catId)),
+  };
 }
 
 export interface FundingNoticeOptions extends Pick<CoinCardOptions, 'runeEtchingTxid' | 'linkFor'> {
@@ -50,6 +65,13 @@ export function fundingNoticeView(
   options: FundingNoticeOptions = {},
 ): FundingNoticeView | null {
   if (!pick || pick.bucket === 'clean') return null;
+  // What the landing sat carries and keeps is information, not a notice; a
+  // coin with nothing else named needs no notice at all.
+  if (pick.assets && pick.landingCovered && namesAssets(pick.assets)) {
+    const rest = withoutCovered(pick.assets, pick.landingCovered);
+    if (!namesAssets(rest) && !rest.incomplete) return null;
+    pick = { ...pick, assets: rest };
+  }
 
   let view: FundingNoticeView;
   if (pick.bucket === 'assets' && pick.assets?.incomplete) {

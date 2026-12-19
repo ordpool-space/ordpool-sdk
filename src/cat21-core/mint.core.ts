@@ -1,6 +1,6 @@
 import { computePsbtVsize } from '../cat21-fee/compute-psbt-vsize.helper.js';
 import { resolveCatTxFee } from '../cat21-fee/resolve-cat-tx-fee.helper.js';
-import { AnnotatedFundingUtxo, ExpertRequiredCause, FundingRecommendation, recommendFunding, WalletAddressTopology } from '../cat21-fee/funding-safety.js';
+import { AnnotatedFundingUtxo, ExpertRequiredCause, FundingRecommendation, LandingCovered, recommendFunding, WalletAddressTopology } from '../cat21-fee/funding-safety.js';
 import { FundingBlockedError } from '../cat21-fee/funding-blocked-error.js';
 import { assertPinnedFundingHeld } from '../cat21-fee/funding-selection-changed-error.js';
 import { assertAssetSpendPermitted, ExecuteFundingOptions } from '../cat21-fee/asset-spend-not-permitted-error.js';
@@ -23,12 +23,12 @@ import {
   SignPort,
   UtxosPort,
 } from './ports.js';
-import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, readOncePerOutpoint, recommendAvoidingConfirmation, selectFunding, unpickedFundingStatus } from './select-funding.js';
+import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, readOncePerOutpoint, recommendAvoidingConfirmation, recommendedUsable, selectFunding, unpickedFundingStatus } from './select-funding.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 import { broadcastSigned, spendOfSignedTx } from './broadcast-spend.js';
 import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
 import type { CatUtxoContentPort } from './cat-utxo-content.js';
-import { assertInscribeConsented, consentRequestsOf, inscribeConsentContext, inscribeLandingInfo, readFundingLanding, singleTxFlowOf } from '../inscribe/inscribe-asset-consent.js';
+import { assertInscribeConsented, consentRequestsOf, inscribeConsentContext, inscribeLandingCovered, inscribeLandingInfo, landingRefusalOf, readFundingLanding, singleTxFlowOf } from '../inscribe/inscribe-asset-consent.js';
 import { InscribeInputError } from '../inscribe/inscribe-errors.js';
 
 
@@ -114,6 +114,8 @@ export interface MintSimulationResult {
    * own: one line, shown as information. Never a gate. Empty otherwise.
    */
   landingInfo: string[];
+  /** False when the recommended coin is refused outright by the landing check: never shown as the best fit (see `InscribeSimulation.recommendedUsable`). */
+  recommendedUsable: boolean;
   status: MintStatus;
   /**
    * Set when an explicit pick was silently replaced: the coin the user chose
@@ -289,12 +291,12 @@ async function planMint(
   const recommendation = params.selectedFundingUtxo ? scanned : await recommendAvoidingConfirmation(
     scanned, target, preferredTarget, params.fundingTopology,
     async (coin) => {
-      const built = buildMint(params, coin, coin.value - fixedOutputs, true);
       try {
+        const built = buildMint(params, coin, coin.value - fixedOutputs, true);
         await consentedMint({ ...params, assetConsents: [] }, coin, built.psbt, ports.catUtxoContent);
-        return false;
-      } catch {
-        return true;
+        return null;
+      } catch (err) {
+        return landingRefusalOf(err);
       }
     },
   );
@@ -391,7 +393,7 @@ export async function previewMint(
 ): Promise<{ simulation: MintSimulationResult; refusal: InscribeInputError | null }> {
   ports = { ...ports, catUtxoContent: readOncePerOutpoint(ports.catUtxoContent) };
   const plan = await planMint(params, ports);
-  let consented: { requests: AssetConsentRequest[]; landingInfo: string[] };
+  let consented: { requests: AssetConsentRequest[]; landingInfo: string[]; landingCovered?: LandingCovered };
   let refusal: InscribeInputError | null = null;
   try {
     consented = await consentedMint(params, plan.pick, plan.built?.psbt ?? null, ports.catUtxoContent);
@@ -403,10 +405,11 @@ export async function previewMint(
   const simulation: MintSimulationResult = {
     assetConsentRequests: consented.requests,
     landingInfo: consented.landingInfo,
+    recommendedUsable: recommendedUsable(plan.recommendation),
     status: plan.status,
     droppedSelection: plan.droppedSelection,
     recommendation: plan.recommendation,
-    fundingUtxo: plan.pick,
+    fundingUtxo: plan.pick && consented.landingCovered ? { ...plan.pick, landingCovered: consented.landingCovered } : plan.pick,
     fundingCause: plan.pickCause,
     vsize: plan.vsize,
     feeSats: plan.built ? plan.built.finalFeeSats : null,
@@ -480,10 +483,11 @@ export async function consentedMint(
   pick: { txid: string; vout: number; bucket?: string } | null,
   psbt: Uint8Array | null,
   port: CatUtxoContentPort,
-): Promise<{ requests: AssetConsentRequest[]; landingInfo: string[] }> {
-  if (!pick) return { requests: [], landingInfo: [] };
+): Promise<{ requests: AssetConsentRequest[]; landingInfo: string[]; landingCovered: LandingCovered }> {
+  const none = { requests: [], landingInfo: [], landingCovered: { inscriptionIds: [], catIds: [] } };
+  if (!pick) return none;
   const leaving = await readFundingLanding(pick, 0, 'mint', port);
-  if (!leaving) return { requests: [], landingInfo: [] };
+  if (!leaving) return none;
   if (!psbt) throw leaving.refusal;
   const flow = singleTxFlowOf(psbt, params.network);
   const ctx = inscribeConsentContext({
@@ -494,5 +498,9 @@ export async function consentedMint(
     spentCoinScripts: [],
     tipAddress: params.tip && params.tip.valueSats > 0 ? params.tip.address : null,
   });
-  return { requests: assertInscribeConsented([leaving], flow, ctx, params.assetConsents), landingInfo: inscribeLandingInfo([leaving], flow, ctx) };
+  return {
+    requests: assertInscribeConsented([leaving], flow, ctx, params.assetConsents),
+    landingInfo: inscribeLandingInfo([leaving], flow, ctx),
+    landingCovered: inscribeLandingCovered([leaving], flow, ctx),
+  };
 }

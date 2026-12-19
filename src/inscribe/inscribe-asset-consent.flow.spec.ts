@@ -73,13 +73,13 @@ describe('readActionInputs reads what leaves with positions', () => {
   it('an inscription elsewhere on the coin is placed at its offset', async () => {
     const [l] = await readActionInputs(scanSaying({ inscriptionIds: [OTHER] }), readSaying({ assets: [inscriptionAt(OTHER, 9_000)] }), [satSourceExpected]);
     expect({ placed: l.placed, unchecked: l.unchecked }).toEqual({
-      placed: [{ kind: 'inscription', text: `Inscription ${OTHER}`, offset: 9_000n, onChosenSat: false }], unchecked: false,
+      placed: [{ kind: 'inscription', id: OTHER, text: `Inscription ${OTHER}`, offset: 9_000n, onChosenSat: false }], unchecked: false,
     });
   });
 
   it('an inscription on the chosen sat is a reinscription', async () => {
     const [l] = await readActionInputs(scanSaying({ inscriptionIds: [INSC] }), readSaying({ assets: [inscriptionAt(INSC, CHOSEN)] }), [satSourceExpected]);
-    expect(l.placed).toEqual([{ kind: 'inscription', text: `Inscription ${INSC}`, offset: BigInt(CHOSEN), onChosenSat: true }]);
+    expect(l.placed).toEqual([{ kind: 'inscription', id: INSC, text: `Inscription ${INSC}`, offset: BigInt(CHOSEN), onChosenSat: true }]);
   });
 
   it('a cat on the chosen sat is on the landing sat too, as a cat', async () => {
@@ -89,7 +89,7 @@ describe('readActionInputs reads what leaves with positions', () => {
       readSaying({ assets: [{ kind: 'cat', catId, number: 0, satpoint: satpoint(CHOSEN), sat: null }] }),
       [satSourceExpected],
     );
-    expect(l.placed).toEqual([{ kind: 'cat', text: 'Cat #0', offset: BigInt(CHOSEN), onChosenSat: true }]);
+    expect(l.placed).toEqual([{ kind: 'cat', id: catId, text: 'Cat #0', offset: BigInt(CHOSEN), onChosenSat: true }]);
   });
 
   it.each<[string, ContentScanPort, CatUtxoContentPort]>([

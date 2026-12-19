@@ -5,6 +5,7 @@ import {
   expertRequiredCause,
   FundingRecommendation,
   FundingRecommendationStatus,
+  LandingRefusal,
   recommendFunding,
   WalletAddressTopology,
 } from '../cat21-fee/funding-safety.js';
@@ -315,18 +316,28 @@ export async function recommendAvoidingConfirmation<T extends AnnotatedFundingUt
   targetSats: number,
   preferredSats: number | undefined,
   topology: WalletAddressTopology | undefined,
-  needsConfirmation: (coin: T) => Promise<boolean>,
+  landingRefusalOf: (coin: T) => Promise<LandingRefusal | null>,
 ): Promise<FundingRecommendation<T>> {
-  const setAside = new Set<string>();
+  const read = new Map<string, LandingRefusal | null>();
+  const key = (c: { txid: string; vout: number }) => `${c.txid}:${c.vout}`;
   let current = recommendation;
   while (current.recommended && current.recommended.bucket !== 'clean') {
     const coin = current.recommended;
-    if (!(await needsConfirmation(coin))) break;
-    setAside.add(`${coin.txid}:${coin.vout}`);
-    current = recommendFunding(recommendation.candidates.filter((c) => !setAside.has(`${c.txid}:${c.vout}`)), targetSats, preferredSats, topology);
+    const refusal = await landingRefusalOf(coin);
+    read.set(key(coin), refusal);
+    if (refusal === null) break;
+    current = recommendFunding(recommendation.candidates.filter((c) => !read.get(key(c))), targetSats, preferredSats, topology);
   }
-  if (!current.recommended) return recommendation;
-  return current === recommendation ? recommendation : { ...current, candidates: recommendation.candidates };
+  // Each coin read carries what was found; the others carry no claim.
+  const annotate = (c: T): T => (read.has(key(c)) ? { ...c, landingRefusal: read.get(key(c)) ?? null } : c);
+  const candidates = recommendation.candidates.map(annotate);
+  const chosen = current.recommended ? current : recommendation;
+  return { ...chosen, recommended: chosen.recommended ? annotate(chosen.recommended) : null, candidates };
+}
+
+/** True unless the recommended coin is refused outright by the landing check: a page shows such a coin, never as the best fit. */
+export function recommendedUsable(recommendation: FundingRecommendation<AnnotatedFundingUtxo>): boolean {
+  return recommendation.recommended?.landingRefusal?.kind !== 'hard';
 }
 
 /**
