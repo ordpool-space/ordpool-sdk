@@ -16,6 +16,7 @@ import {
   ORD_STOCK_URL,
   ORD_URL,
   SeededPalindromeCoin,
+  getStockOrdOutput,
   isFewDigitPalindrome,
   rpc,
   seedPalindromeCoin,
@@ -56,6 +57,20 @@ describe('seedPalindromeCoin', () => {
     // paliblock. The seed's sat must be named in one of the few-digit forms.
     const kinds = (answer.assets?.rareSats ?? []).filter((r) => r.sat === String(coin.sat)).map((r) => r.kind);
     expect(kinds.filter((k) => /^palindrome-(1d|2d|3d)$/.test(k))).toHaveLength(1);
+  });
+
+  it('a second seed spends the next coinbase and also starts its coin on a palindrome', async () => {
+    // Each seed spends the oldest unspent coinbase, so this one comes from a
+    // later block than the first: the seed holds on two different coinbases,
+    // whichever blocks earlier specs left over.
+    const second = await seedPalindromeCoin({ address: rpc('-rpcwallet=ordpool-e2e', 'getnewaddress', '', 'bech32m').trim(), valueSats: 300_000 });
+    await waitForOrdSync(Number(rpc('getblockcount').trim()));
+    const firstSatOf = async (c: SeededPalindromeCoin) => (await getStockOrdOutput(`${c.txid}:${c.vout}`)).sat_ranges[0][0];
+    expect({
+      laterBlock: second.coinbaseHeight > coin.coinbaseHeight,
+      palindromes: [isFewDigitPalindrome(coin.sat), isFewDigitPalindrome(second.sat)],
+      startsOnIt: [await firstSatOf(coin) === coin.sat, await firstSatOf(second) === second.sat],
+    }).toEqual({ laterBlock: true, palindromes: [true, true], startsOnIt: [true, true] });
   });
 
   it('with the check off, the same coin is plain bitcoin', async () => {
