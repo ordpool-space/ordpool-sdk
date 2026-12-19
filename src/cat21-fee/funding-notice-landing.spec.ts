@@ -73,20 +73,24 @@ const inscribeParams = (over: Partial<InscribeCoreParams> = {}): InscribeCorePar
 const lone = { spendableUtxos: async () => [{ txid: X, vout: 0, value: 60_000 }] };
 
 describe('the funding notice leaves out what the landing information covers', () => {
-  it('fundingNoticeView: a coin whose only named asset is covered gets no notice; another asset on it stays', () => {
+  it('fundingNoticeView: a coin whose only named asset is covered gets no notice; another asset on it stays, and comes back to the wallet; an untraced coin keeps the general sentence', () => {
     const assets = { ...NOTHING, inscriptionIds: [INSC], catIds: [CAT], cats: [{ catId: CAT, number: 9, sat: null }] };
     const onlyCovered = fundingNoticeView({ bucket: 'assets', assets: { ...NOTHING, inscriptionIds: [INSC] }, landingCovered: { inscriptionIds: [INSC], catIds: [], rareSats: [], runeNames: [] } });
     const withCat = fundingNoticeView({ bucket: 'assets', assets, landingCovered: { inscriptionIds: [INSC], catIds: [], rareSats: [], runeNames: [] } });
     const catCovered = fundingNoticeView({ bucket: 'assets', assets, landingCovered: { inscriptionIds: [], catIds: [CAT], rareSats: [], runeNames: [] } });
+    // No landingCovered: the SDK did not follow this coin through a build (a transfer, a bid).
+    const untraced = fundingNoticeView({ bucket: 'assets', assets });
     expect({
       onlyCovered,
       withCat: noticeTextOf(withCat).includes(INSC),
       withCatSentence: withCat?.sentence,
       catCoveredNamesCat: noticeTextOf(catCovered).includes('Cat #9'),
+      untracedSentence: untraced?.sentence,
     }).toEqual({
       onlyCovered: null, withCat: false,
-      withCatSentence: 'They leave the coin and go to whoever this transaction pays, back to you as change, or to the miners.',
+      withCatSentence: 'They leave the coin and come back to you, so they stay yours.',
       catCoveredNamesCat: false,
+      untracedSentence: 'They leave the coin and go to whoever this transaction pays, back to you as change, or to the miners.',
     });
   });
 

@@ -71,6 +71,13 @@ export interface FundingNoticeOptions extends Pick<CoinCardOptions, 'runeEtching
 
 const NAMED_SENTENCE =
   'They leave the coin and go to whoever this transaction pays, back to you as change, or to the miners.';
+/**
+ * For a coin whose every asset the SDK followed through the build
+ * (`landingCovered`, a mint or an inscribe): what goes elsewhere is named in
+ * an information line or a statement, so what the notice still names comes
+ * back to the wallet.
+ */
+const HOME_SENTENCE = 'They leave the coin and come back to you, so they stay yours.';
 const UNKNOWN_SENTENCE =
   'Whatever it carries leaves the coin and goes to whoever this transaction pays, back to you as change, or to the miners.';
 
@@ -84,6 +91,7 @@ export function fundingNoticeView(
   options: FundingNoticeOptions = {},
 ): FundingNoticeView | null {
   if (!pick || pick.bucket === 'clean') return null;
+  const traced = pick.landingCovered !== undefined;
   // What the landing sat carries and keeps is information, not a notice; a
   // coin with nothing else named needs no notice at all.
   if (coversEverything(pick.assets, pick.landingCovered)) return null;
@@ -102,7 +110,7 @@ export function fundingNoticeView(
     view = {
       heading: 'This payment uses a coin that carries assets',
       assetLines: coinAssetLines(pick.assets, options),
-      sentence: NAMED_SENTENCE,
+      sentence: traced ? HOME_SENTENCE : NAMED_SENTENCE,
     };
   } else if (pick.bucket === 'assets') {
     view = {
