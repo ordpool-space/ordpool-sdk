@@ -1387,8 +1387,7 @@ export class InscribeMintOrchestrator {
         fundingRecommendation, target, target + changeDustFloor(wallet.paymentAddress), resolveFundingTopology(this.deps.fundingTopology, wallet),
         async (coin) => {
           try {
-            this.consentedSingle(await this.withFundingSingle([], ready, coin, landingPort), ready, wallet, feeRate, coin);
-            return null;
+            return { covered: this.consentedSingle(await this.withFundingSingle([], ready, coin, landingPort), ready, wallet, feeRate, coin).landingCovered };
           } catch (err) {
             return landingRefusalOf(err);
           }
@@ -1515,8 +1514,7 @@ export class InscribeMintOrchestrator {
         fundingRecommendation, target, target + changeDustFloor(wallet.paymentAddress), resolveFundingTopology(this.deps.fundingTopology, wallet),
         async (coin) => {
           try {
-            this.consentedBatch(await this.withFundingBatch([], ready, coin, landingPort), ready, wallet, feeRate, coin);
-            return null;
+            return { covered: this.consentedBatch(await this.withFundingBatch([], ready, coin, landingPort), ready, wallet, feeRate, coin).landingCovered };
           } catch (err) {
             return landingRefusalOf(err);
           }

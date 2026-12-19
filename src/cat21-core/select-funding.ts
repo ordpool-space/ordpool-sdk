@@ -5,10 +5,12 @@ import {
   expertRequiredCause,
   FundingRecommendation,
   FundingRecommendationStatus,
+  LandingCovered,
   LandingRefusal,
   recommendFunding,
   WalletAddressTopology,
 } from '../cat21-fee/funding-safety.js';
+import { coversEverything } from '../cat21-fee/funding-notice-view.js';
 import { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
 import type { CatUtxoContentPort } from './cat-utxo-content.js';
 import { classificationAssets, classificationVerdict, ContentScanPort, namesAssets, UtxoAssetDetail } from './ports.js';
@@ -309,10 +311,20 @@ export function resolveFundingPick<T extends AnnotatedFundingUtxo>(
 }
 
 /**
+ * What the landing check answers for one coin on the real build: a refusal
+ * (a checkbox, or refused outright), or what an information line names on its
+ * landing sat (`covered`) when nothing needs a word beyond that. `null`: the
+ * coin carries nothing the check reads.
+ */
+export type LandingRead = LandingRefusal | { covered: LandingCovered } | null;
+
+const refusalOfRead = (r: LandingRead): LandingRefusal | null => (r !== null && 'code' in r ? r : null);
+
+/**
  * The recommendation without a coin the person would have to confirm or that
- * would be refused outright. `needsConfirmation` answers for one coin
- * whether spending it on this action needs a checkbox (unchecked content,
- * an asset leaving for someone else's address) or is refused (an asset
+ * would be refused outright. `readLanding` answers for one coin whether
+ * spending it on this action needs a checkbox (unchecked content, an asset
+ * leaving for someone else's address or the miner) or is refused (an asset
  * without a position, a cat under a new cat). Only the coin the
  * recommendation would pick is asked, and only when it is not clean; such a
  * coin is set aside and the pick made again from the remaining candidates,
@@ -320,29 +332,49 @@ export function resolveFundingPick<T extends AnnotatedFundingUtxo>(
  * that needs a confirmation is then spent only by a deliberate pick: with no
  * coin left that needs nothing, the original recommendation stands, and the
  * page shows its request. The candidate list stays whole for the picker.
+ *
+ * On a one-address wallet a coin with named assets is `expert-required`. It
+ * becomes `asset-notice` when every asset on it stays on the landing sat and
+ * stays the wallet's own (`stayEntirely`): nothing then leaves and nothing
+ * else on the coin moves, so the information line is the whole story.
  */
 export async function recommendAvoidingConfirmation<T extends AnnotatedFundingUtxo>(
   recommendation: FundingRecommendation<T>,
   targetSats: number,
   preferredSats: number | undefined,
   topology: WalletAddressTopology | undefined,
-  landingRefusalOf: (coin: T) => Promise<LandingRefusal | null>,
+  readLanding: (coin: T) => Promise<LandingRead>,
 ): Promise<FundingRecommendation<T>> {
-  const read = new Map<string, LandingRefusal | null>();
+  const read = new Map<string, LandingRead>();
   const key = (c: { txid: string; vout: number }) => `${c.txid}:${c.vout}`;
   let current = recommendation;
   while (current.recommended && current.recommended.bucket !== 'clean') {
     const coin = current.recommended;
-    const refusal = await landingRefusalOf(coin);
-    read.set(key(coin), refusal);
-    if (refusal === null) break;
-    current = recommendFunding(recommendation.candidates.filter((c) => !read.get(key(c))), targetSats, preferredSats, topology);
+    const answer = await readLanding(coin);
+    read.set(key(coin), answer);
+    if (refusalOfRead(answer) === null) break;
+    current = recommendFunding(recommendation.candidates.filter((c) => !refusalOfRead(read.get(key(c)) ?? null)), targetSats, preferredSats, topology);
   }
   // Each coin read carries what was found; the others carry no claim.
-  const annotate = (c: T): T => (read.has(key(c)) ? { ...c, landingRefusal: read.get(key(c)) ?? null } : c);
+  const annotate = (c: T): T => (read.has(key(c)) ? { ...c, landingRefusal: refusalOfRead(read.get(key(c)) ?? null) } : c);
   const candidates = recommendation.candidates.map(annotate);
   const chosen = current.recommended ? current : recommendation;
-  return { ...chosen, recommended: chosen.recommended ? annotate(chosen.recommended) : null, candidates };
+  const recommended = chosen.recommended ? annotate(chosen.recommended) : null;
+  const answer = recommended ? read.get(key(recommended)) : undefined;
+  if (chosen.status === 'expert-required' && recommended && answer && stayEntirely(recommended, answer)) {
+    return { ...chosen, status: 'asset-notice', recommended: { ...recommended, landingCovered: answer.covered }, candidates };
+  }
+  return { ...chosen, recommended, candidates };
+}
+
+/**
+ * Whether everything on the coin is named by the landing information and
+ * nothing needs a checkbox: a fully checked coin whose assets the scan names,
+ * each on the landing sat and the wallet's own after the spend.
+ */
+function stayEntirely(coin: AnnotatedFundingUtxo, answer: LandingRead): answer is { covered: LandingCovered } {
+  if (answer === null || 'code' in answer) return false;
+  return coin.bucket === 'assets' && coversEverything(coin.assets, answer.covered);
 }
 
 /** True unless the recommended coin is refused outright by the landing check: a page shows such a coin, never as the best fit. */

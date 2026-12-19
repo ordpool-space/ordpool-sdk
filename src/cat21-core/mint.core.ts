@@ -309,8 +309,7 @@ async function planMint(
         // build has the size the target was measured with and this does not
         // occur; it is closed here all the same.
         if (!resolved) return { code: 'preview-failed', userMessage: previewFailure('no fee resolves for this funding coin').userMessage, kind: 'hard' };
-        await consentedMint({ ...params, assetConsents: [] }, coin, resolved.built.psbt, ports.catUtxoContent);
-        return null;
+        return { covered: (await consentedMint({ ...params, assetConsents: [] }, coin, resolved.built.psbt, ports.catUtxoContent)).landingCovered };
       } catch (err) {
         return landingRefusalOf(err);
       }

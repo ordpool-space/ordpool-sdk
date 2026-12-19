@@ -33,6 +33,19 @@ export interface FundingNoticePick {
 }
 
 /** `assets` without what `covered` names: those stay the wallet's own and are told as information. */
+/**
+ * Whether the information lines and statements name everything on the coin:
+ * a fully checked coin with named assets, nothing left beyond `covered`.
+ * Then the coin needs no notice, and on a one-address wallet it is not
+ * blocked (`recommendAvoidingConfirmation`).
+ */
+export function coversEverything(assets: UtxoAssetDetail | undefined, covered: LandingCovered | undefined): boolean {
+  if (!assets || !covered || !namesAssets(assets)) return false;
+  const rest = withoutCovered(assets, covered);
+  return !namesAssets(rest) && !rest.incomplete;
+}
+
+/** The coin's assets without those an information line or a statement already names (`LandingCovered`). */
 function withoutCovered(assets: UtxoAssetDetail, covered: LandingCovered | undefined): UtxoAssetDetail {
   if (!covered) return assets;
   const inscriptions = new Set(covered.inscriptionIds);
@@ -73,10 +86,9 @@ export function fundingNoticeView(
   if (!pick || pick.bucket === 'clean') return null;
   // What the landing sat carries and keeps is information, not a notice; a
   // coin with nothing else named needs no notice at all.
+  if (coversEverything(pick.assets, pick.landingCovered)) return null;
   if (pick.assets && pick.landingCovered && namesAssets(pick.assets)) {
-    const rest = withoutCovered(pick.assets, pick.landingCovered);
-    if (!namesAssets(rest) && !rest.incomplete) return null;
-    pick = { ...pick, assets: rest };
+    pick = { ...pick, assets: withoutCovered(pick.assets, pick.landingCovered) };
   }
 
   let view: FundingNoticeView;

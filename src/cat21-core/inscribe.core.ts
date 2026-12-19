@@ -415,8 +415,9 @@ async function planInscribeFunding(params: InscribeCoreParams, ports: InscribePl
       try {
         const leaving = await readFundingLanding(coin, params.satOffset ?? 0, 'inscribe', ports.catUtxoContent);
         if (!leaving) return null;
-        assertInscribeConsented([leaving], inscribeFlowOf(createInscribeTransactionsOf(inscribeArgsOn(params, coin)), params.network), inscribeContextOf(params), []);
-        return null;
+        const flow = inscribeFlowOf(createInscribeTransactionsOf(inscribeArgsOn(params, coin)), params.network);
+        assertInscribeConsented([leaving], flow, inscribeContextOf(params), []);
+        return { covered: inscribeLandingCovered([leaving], flow, inscribeContextOf(params)) };
       } catch (err) {
         return landingRefusalOf(err);
       }
