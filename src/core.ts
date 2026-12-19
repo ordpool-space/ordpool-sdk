@@ -96,6 +96,7 @@ export * from './wallet/xpub/classify-outpoint.js';
 export * from './cat21-ord/inspect-cat-utxo.js';
 export * from './cat21-ord/parse-ord-json.js';
 export { lookupCatNumber } from './cat21-ord/cat-number.js';
+export { dedupeUtxosByOutpoint } from './cat21-core/dedupe-utxos.js';
 export * from './wallet/xpub/make-watch-only-probe.js';
 /* jscpd:ignore-end */
 

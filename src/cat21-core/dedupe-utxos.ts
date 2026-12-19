@@ -8,21 +8,26 @@
  * `<txid>:0` entries of 500 000 sats for an address that had received 500 000
  * once.
  *
- * Both copies describe the same output and therefore carry the same value, so
- * which one survives cannot matter; only that one does. The first is kept, so
- * the endpoint's own ordering is otherwise preserved.
+ * Both copies describe the same output and carry the same value, but not the
+ * same status, and the status decides what a wallet does with the coin: an
+ * unconfirmed copy counts as inbound, not as spendable. So the confirmed copy
+ * survives (`status.confirmed === true`); among copies with the same status,
+ * the first. The survivor takes the place of the outpoint's first copy, so
+ * the endpoint's own ordering is preserved.
  *
  * This lives here, and every UTXO source in the SDK runs its result through it,
  * because the alternative is each consumer remembering a quirk of an indexer
  * they never call directly.
  */
-export function dedupeUtxosByOutpoint<T extends { txid: string; vout: number }>(
+export function dedupeUtxosByOutpoint<T extends { txid: string; vout: number; status?: { confirmed?: boolean } }>(
   utxos: ReadonlyArray<T>,
 ): T[] {
   const byOutpoint = new Map<string, T>();
   for (const utxo of utxos) {
     const key = `${utxo.txid}:${utxo.vout}`;
-    if (!byOutpoint.has(key)) byOutpoint.set(key, utxo);
+    const kept = byOutpoint.get(key);
+    // A Map keeps the position of the first set for a key, so replacing keeps the order.
+    if (!kept || (utxo.status?.confirmed === true && kept.status?.confirmed !== true)) byOutpoint.set(key, utxo);
   }
   return [...byOutpoint.values()];
 }

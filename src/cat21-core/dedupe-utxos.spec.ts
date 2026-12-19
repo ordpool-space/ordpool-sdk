@@ -8,6 +8,7 @@
 import { describe, expect, it } from '@jest/globals';
 
 import { dedupeUtxosByOutpoint } from './dedupe-utxos.js';
+import * as core from '../core.js';
 
 const TXID = 'a8e8467c132d2198513552b56c4768f989c4af739a9d83b5df7cc60c6c2e708d';
 const CONFIRMED = { txid: TXID, vout: 0, value: 500_000, status: { confirmed: true } };
@@ -20,8 +21,13 @@ describe('dedupeUtxosByOutpoint', () => {
     expect(deduped.reduce((sum, u) => sum + u.value, 0)).toBe(500_000);
   });
 
-  it('does the same whichever order the copies arrive in', () => {
-    expect(dedupeUtxosByOutpoint([PENDING, CONFIRMED])).toHaveLength(1);
+  it('keeps the confirmed copy whichever order the copies arrive in: an unconfirmed one would count as inbound, not spendable', () => {
+    expect([dedupeUtxosByOutpoint([PENDING, CONFIRMED]), dedupeUtxosByOutpoint([CONFIRMED, PENDING])]).toEqual([[CONFIRMED], [CONFIRMED]]);
+  });
+
+  it('the confirmed copy takes the place of the first copy, so the order holds', () => {
+    const other = { txid: 'b'.repeat(64), vout: 0, value: 7, status: { confirmed: true } };
+    expect(dedupeUtxosByOutpoint([PENDING, other, CONFIRMED])).toEqual([CONFIRMED, other]);
   });
 
   it('keeps genuinely different outpoints, including the same txid at another vout', () => {
@@ -40,5 +46,9 @@ describe('dedupeUtxosByOutpoint', () => {
 
   it('an empty list stays empty', () => {
     expect(dedupeUtxosByOutpoint([])).toEqual([]);
+  });
+
+  it('is exported from ordpool-sdk/core', () => {
+    expect(core.dedupeUtxosByOutpoint).toBe(dedupeUtxosByOutpoint);
   });
 });
