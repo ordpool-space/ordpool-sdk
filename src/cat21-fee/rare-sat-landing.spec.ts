@@ -104,7 +104,7 @@ describe('a rare sat on the landing sat', () => {
   });
 
   it('with a cat, an inscription inscribed onto both at home: one line', async () => {
-    const r = await inscribe(withRare(uncommonAt(0), { catIds: [CAT], cats: [{ catId: CAT, number: 9 }] }), [catAt(0)]);
+    const r = await inscribe(withRare(uncommonAt(0), { catIds: [CAT], cats: [{ catId: CAT, number: 9, sat: null }] }), [catAt(0)]);
     expect({ info: r.info, places: r.places }).toEqual({
       info: ['The new inscription is inscribed on the sat of Cat #9, which is also the uncommon sat from block\u00a09. Cat #9 and the rare sat are not lost: they stay yours and the sat now also carries the new inscription.'],
       places: { 'cat #9': 1, 'uncommon sat from block 9': 1 },

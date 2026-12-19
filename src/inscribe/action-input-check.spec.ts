@@ -34,7 +34,7 @@ describe('judgeActionInput: sat-source and satpoint', () => {
     ['the chosen sat is rare', has({ rareSats: [rare(100)] }), 'ok'],
     ['an inscription on the coin (ord refuses it)', has({ inscriptionIds: [OTHER] }), 'carries-assets'],
     ['a rune', has({ runeNames: ['UNCOMMON•GOODS'] }), 'carries-assets'],
-    ['a cat', has({ catIds: [parseCatId('c'.repeat(64))], cats: [{ catId: parseCatId('c'.repeat(64)), number: 7 }] }), 'carries-assets'],
+    ['a cat', has({ catIds: [parseCatId('c'.repeat(64))], cats: [{ catId: parseCatId('c'.repeat(64)), number: 7, sat: null }] }), 'carries-assets'],
     ['a rare sat elsewhere on the coin', has({ rareSats: [rare(100), rare(9)] }), 'carries-assets'],
     ['only a headline rare sat, position unknown', has({ rareSat: { sat: '5000000100', block: 1, rarity: 'uncommon' } }), 'carries-assets'],
     ['a partial scan', has({ inscriptionIds: [OTHER], incomplete: true }), 'unknown-content'],

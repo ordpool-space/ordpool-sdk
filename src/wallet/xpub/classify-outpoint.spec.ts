@@ -20,12 +20,13 @@ const CAT21ORD = 'https://ord.cat21.space';
 const OUTPOINT = 'aa'.repeat(32) + ':0';
 
 /** Route a mocked fetch by which ord host + path the URL hits. */
-function routeFetch(ordBody: unknown, cat21Body: unknown, opts: { ordStatus?: number; cat21Status?: number; catLookup?: 'found' | 'not-found' } = {}) {
+function routeFetch(ordBody: unknown, cat21Body: unknown, opts: { ordStatus?: number; cat21Status?: number; catLookup?: 'found' | 'not-found'; catAt?: { satpoint: string; sat: number } } = {}) {
   const spy = jest.fn((url: string) => {
-    // cat21-ord's `GET /inscription/<key>`: the captured cat record for that key (number 0), or 404.
+    // cat21-ord's `GET /inscription/<key>`: the captured cat record for that key (number 0, placed by `catAt`), or 404.
     if (url.startsWith(CAT21ORD) && url.includes('/inscription/')) {
       if (opts.catLookup === 'not-found') return new Response('not found', { status: 404 });
-      return new Response(JSON.stringify(cat21OrdCatAnswerFixture(url.split('/inscription/')[1], 0, `${'aa'.repeat(32)}:0:0`)), { status: 200 });
+      const at = opts.catAt ?? { satpoint: `${'aa'.repeat(32)}:0:0`, sat: null };
+      return new Response(JSON.stringify(cat21OrdCatAnswerFixture(url.split('/inscription/')[1], 0, at.satpoint, at.sat)), { status: 200 });
     }
     if (url.startsWith(ORD)) return new Response(JSON.stringify(ordBody), { status: opts.ordStatus ?? 200 });
     if (url.startsWith(CAT21ORD)) return new Response(JSON.stringify(cat21Body), { status: opts.cat21Status ?? 200 });
@@ -65,10 +66,11 @@ describe('classifyOutpoint', () => {
     expect(c.inscriptionIds).toEqual(['bb'.repeat(32) + 'i0']);
   });
 
-  it('is NOT clean when cat21-ord reports a cat, and reads catSat from cat21-ord ranges', async () => {
+  it('is NOT clean when cat21-ord reports a cat, and reads catSat from the cat\'s own record', async () => {
     routeFetch(
       { ...CLEAN.ord, inscriptions: [], runes: {}, sat_ranges: [[1_000_000_000, 1_000_000_010]] },
       { ...CLEAN.cat21Ord, cats: ['cc'.repeat(32) + 'i0'], sat_ranges: [[596_964_966_600_565, 596_964_966_600_566]] },
+      { catAt: { satpoint: `${OUTPOINT}:0`, sat: 596_964_966_600_565 } },
     );
 
     const c = await classifyOutpoint(OUTPOINT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES });
@@ -157,7 +159,7 @@ describe('classifyOutpoint cat numbers', () => {
 
     const c = await classifyOutpoint(cat21OrdOutputWithCatFixture.outpoint, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES });
 
-    expect({ clean: c.clean, cats: c.cats }).toEqual({ clean: false, cats: [{ catId: CAT_ID, number: 2 }] });
+    expect({ clean: c.clean, cats: c.cats }).toEqual({ clean: false, cats: [{ catId: CAT_ID, number: 2, sat: cat21OrdCatInscriptionFixture.sat }] });
     expect(inscriptionCalls(spy)).toEqual([`${CAT21ORD}/inscription/${CAT_KEY}`]);
   });
 
@@ -169,7 +171,7 @@ describe('classifyOutpoint cat numbers', () => {
 
     const c = await classifyOutpoint(cat21OrdOutputWithCatFixture.outpoint, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES });
 
-    expect({ clean: c.clean, cats: c.cats }).toEqual({ clean: false, cats: [{ catId: CAT_ID, number: null }] });
+    expect({ clean: c.clean, cats: c.cats }).toEqual({ clean: false, cats: [{ catId: CAT_ID, number: null, sat: answer.status === 200 ? cat21OrdCatInscriptionFixture.sat : null }] });
   });
 
   it('catNumbers: false asks nothing and lists the cats without numbers', async () => {
@@ -179,7 +181,7 @@ describe('classifyOutpoint cat numbers', () => {
       ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES, catNumbers: false,
     });
 
-    expect({ cats: c.cats, lookups: inscriptionCalls(spy) }).toEqual({ cats: [{ catId: CAT_ID, number: null }], lookups: [] });
+    expect({ cats: c.cats, lookups: inscriptionCalls(spy) }).toEqual({ cats: [{ catId: CAT_ID, number: null, sat: null }], lookups: [] });
   });
 });
 

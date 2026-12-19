@@ -259,7 +259,7 @@ describe('mint: the new cat goes onto the funding coin\'s first sat', () => {
   });
   const ports = (assets: CatUtxoAsset[]) => ({
     utxos: { spendableUtxos: async () => [{ txid: FUNDING_TXID, vout: 0, value: 50_000 }] },
-    scan: scanNaming({ inscriptionIds: [OTHER], catIds: [CAT_ID], cats: [{ catId: CAT_ID, number: 42 }] }),
+    scan: scanNaming({ inscriptionIds: [OTHER], catIds: [CAT_ID], cats: [{ catId: CAT_ID, number: 42, sat: null }] }),
     catUtxoContent: readSaying({ assets }),
   });
   const signer = () => {

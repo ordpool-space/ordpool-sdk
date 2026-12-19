@@ -5,7 +5,7 @@ import { CatOnOutpoint, ContentScanPort, UtxoAssetDetail, UtxoClassification } f
 import { Cat21SdkConfig } from './cat21-sdk-config.js';
 import { fetchJson } from './http-fetch.helper.js';
 import type { CatId } from '../cat21-core/cat-id.js';
-import { knownCatSat, lookupCatNumber } from '../cat21-ord/cat-number.js';
+import { catSatIn, lookupCatRecord, sharedCatSat, type CatRecord } from '../cat21-ord/cat-number.js';
 import type { CatUtxoContent, CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import { inspectCatUtxoViaOrd } from '../cat21-ord/inspect-cat-utxo.js';
 import { classifyUtxoContent, scanOutcome } from './utxo-content.classify.js';
@@ -160,14 +160,14 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
         if (outcome.kind === 'unknown') {
           return { kind: 'scan-failed', message: outcome.message };
         }
-        const cats = await this.catsWithNumbers(c.catIds);
+        const cats = await this.catsOn(outpoint, c.catIds);
         const content: UtxoContent = {
           outpoint,
           inscriptionIds: c.inscriptionIds,
           runes: c.runes,
           catIds: c.catIds,
           cats,
-          catSat: knownCatSat(c.catSat, cats),
+          catSat: sharedCatSat(cats),
           rareSat: c.rareSat,
           rareSats: c.rareSats,
           incomplete: outcome.incomplete,
@@ -239,23 +239,23 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
   }
 
   /**
-   * Cat numbers by cat id. A cat's number never changes, so a number
-   * once read stays cached for the scanner's lifetime, across `reset()` too.
-   * A failed lookup is not cached, so the next scan asks again.
+   * Cat records by output and cat id. A cat in a given output keeps its number
+   * and its sat there, so a record once read stays cached for the scanner's
+   * lifetime, across `reset()` too; the same cat in another output is read
+   * again. A failed lookup is not cached, so the next scan asks again.
    */
-  private readonly catNumbers = new Map<CatId, number>();
+  private readonly catRecords = new Map<string, CatRecord>();
 
   /**
-   * The cats with their numbers (`lookupCatNumber`), a failed lookup as
-   * `number: null`.
+   * The cats on `outpoint` with their numbers and sats (`lookupCatRecord`,
+   * `catSatIn`), a failed lookup as `number: null, sat: null`.
    */
-  private async catsWithNumbers(catIds: CatId[]): Promise<CatOnOutpoint[]> {
+  private async catsOn(outpoint: string, catIds: CatId[]): Promise<CatOnOutpoint[]> {
     return Promise.all(catIds.map(async (catId): Promise<CatOnOutpoint> => {
-      const cached = this.catNumbers.get(catId);
-      if (cached !== undefined) return { catId, number: cached };
-      const number = await lookupCatNumber(this.config.cat21OrdApiUrl, catId);
-      if (number !== null) this.catNumbers.set(catId, number);
-      return { catId, number };
+      const key = `${outpoint}|${catId}`;
+      const record = this.catRecords.get(key) ?? await lookupCatRecord(this.config.cat21OrdApiUrl, catId);
+      if (record) this.catRecords.set(key, record);
+      return { catId, number: record?.number ?? null, sat: catSatIn(outpoint, record) };
     }));
   }
 

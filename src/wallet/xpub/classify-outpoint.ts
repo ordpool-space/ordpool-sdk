@@ -14,7 +14,7 @@ import { OrdHttpStatusError } from '../../cat21-ord/ord-http-status-error.js';
 import { CatOnOutpoint, UtxoAssetDetail, UtxoClassification } from '../../cat21-core/ports.js';
 import { readRuneBalances } from '../../cat21-mint/rune-amount.js';
 import type { ContentScanSetting } from '../../cat21-mint/content-scan-setting.js';
-import { knownCatSat, lookupCatNumber } from '../../cat21-ord/cat-number.js';
+import { catSatIn, lookupCatRecord, sharedCatSat } from '../../cat21-ord/cat-number.js';
 import { classifyUtxoContent, partialScan, scanOutcome, UtxoContentClassification } from '../../cat21-mint/utxo-content.classify.js';
 import {
   Cat21OrdOutputResponse,
@@ -41,11 +41,13 @@ export interface ClassifyOutpointOptions {
 export interface OutpointClassification extends UtxoContentClassification {
   outpoint: string;
   /**
-   * The cats in `catIds` order with their cat numbers; `number` is null when
-   * the lookup failed or was not asked for. Display only: `clean` never
-   * depends on it.
+   * The cats in `catIds` order with their cat numbers and sats; `number` and
+   * `sat` are null when the lookup failed or was not asked for. Display only:
+   * `clean` never depends on it.
    */
   cats: CatOnOutpoint[];
+  /** The sat every cat sits on (`sharedCatSat`); null when not known or not shared. */
+  catSat: number | null;
 }
 
 export async function classifyOutpoint(
@@ -58,11 +60,11 @@ export async function classifyOutpoint(
   ]);
   const classification = classifyUtxoContent(ord, cat21Ord, options.contentScan);
   const lookUp = options.catNumbers ?? true;
-  const cats = await Promise.all(classification.catIds.map(async (catId): Promise<CatOnOutpoint> => ({
-    catId,
-    number: lookUp ? await lookupCatNumber(options.cat21OrdApiUrl, catId, { signal: options.signal }) : null,
-  })));
-  return { outpoint, ...classification, cats, catSat: knownCatSat(classification.catSat, cats) };
+  const cats = await Promise.all(classification.catIds.map(async (catId): Promise<CatOnOutpoint> => {
+    const record = lookUp ? await lookupCatRecord(options.cat21OrdApiUrl, catId, { signal: options.signal }) : null;
+    return { catId, number: record?.number ?? null, sat: catSatIn(outpoint, record) };
+  }));
+  return { outpoint, ...classification, cats, catSat: sharedCatSat(cats) };
 }
 
 /**

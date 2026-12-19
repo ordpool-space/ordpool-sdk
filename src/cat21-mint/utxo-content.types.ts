@@ -101,15 +101,14 @@ export interface UtxoContent {
    */
   cats: CatOnOutpoint[];
   /**
-   * Sat the cats at this outpoint sit on, or `null` when the outpoint holds
-   * no cats or ord returned no sat ranges.
+   * The sat every cat at this outpoint sits on, from each cat's cat21-ord
+   * record (`sharedCatSat`); null when there are no cats, a cat's sat is not
+   * known, or the cats sit on different sats (each `cats[i].sat` says where).
    *
-   * CAT-21 pins a cat to offset 0 of its output (FIFO), so every cat here
-   * shares the first sat of the first range. That makes the sat derivable from
-   * the scan alone, with no per-cat lookup, and it is what a UI should link to:
-   * a sat page shows every cat riding that sat and where it sits now, whereas
-   * the mint transaction shows only where a cat started and misleads once it
-   * has moved.
+   * A cat can sit anywhere on a coin: its satpoint says where, the output's
+   * first sat does not. A sat page is what a UI links to: it shows every cat
+   * riding that sat and where it sits now, whereas the mint transaction shows
+   * only where a cat started and misleads once it has moved.
    */
   catSat: number | null;
   /**

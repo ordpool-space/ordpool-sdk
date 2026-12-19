@@ -45,7 +45,7 @@ const reading = (answers: Record<string, CatUtxoAsset[]>, runes: Record<string, 
 const scanOf = (details: Record<string, Partial<UtxoAssetDetail>>): ContentScanPort => ({
   classify: async (o) => (details[o] ? { verdict: 'has-assets', assets: { ...NOTHING, ...details[o] } } : 'clean'),
 });
-const CAT_DETAIL = { catIds: [CAT], cats: [{ catId: CAT, number: 7 }] };
+const CAT_DETAIL = { catIds: [CAT], cats: [{ catId: CAT, number: 7, sat: null }] };
 const coinsOf = (...c: Array<[string, number]>) => ({ spendableUtxos: async () => c.map(([txid, value]) => ({ txid, vout: 0, value })) });
 
 const mintParams = (over: Partial<MintCoreParams> = {}): MintCoreParams => ({

@@ -97,7 +97,7 @@ describe('catOutputFixture carries the /inscription answer for its own cat', () 
 
       const classification = await scanner.classify(`${'d'.repeat(64)}:0`);
 
-      expect(typeof classification === 'string' ? classification : classification.assets?.cats).toEqual([{ catId, number: 1234 }]);
+      expect(typeof classification === 'string' ? classification : classification.assets?.cats).toEqual([{ catId, number: 1234, sat: null }]);
     } finally {
       globalThis.fetch = original;
     }

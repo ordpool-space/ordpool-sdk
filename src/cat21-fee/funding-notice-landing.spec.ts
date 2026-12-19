@@ -74,7 +74,7 @@ const lone = { spendableUtxos: async () => [{ txid: X, vout: 0, value: 60_000 }]
 
 describe('the funding notice leaves out what the landing information covers', () => {
   it('fundingNoticeView: a coin whose only named asset is covered gets no notice; another asset on it stays', () => {
-    const assets = { ...NOTHING, inscriptionIds: [INSC], catIds: [CAT], cats: [{ catId: CAT, number: 9 }] };
+    const assets = { ...NOTHING, inscriptionIds: [INSC], catIds: [CAT], cats: [{ catId: CAT, number: 9, sat: null }] };
     const onlyCovered = fundingNoticeView({ bucket: 'assets', assets: { ...NOTHING, inscriptionIds: [INSC] }, landingCovered: { inscriptionIds: [INSC], catIds: [], rareSats: [], runeNames: [] } });
     const withCat = fundingNoticeView({ bucket: 'assets', assets, landingCovered: { inscriptionIds: [INSC], catIds: [], rareSats: [], runeNames: [] } });
     const catCovered = fundingNoticeView({ bucket: 'assets', assets, landingCovered: { inscriptionIds: [], catIds: [CAT], rareSats: [], runeNames: [] } });
@@ -109,7 +109,7 @@ describe('the funding notice leaves out what the landing information covers', ()
   });
 
   it('inscribe onto the sat of a cat that stays yours, with an inscription elsewhere on the coin: the cat in the information line only, the inscription in the notice only', async () => {
-    const scan = scanOf({ [`${X}:0`]: { inscriptionIds: [INSC], catIds: [CAT], cats: [{ catId: CAT, number: 9 }] } });
+    const scan = scanOf({ [`${X}:0`]: { inscriptionIds: [INSC], catIds: [CAT], cats: [{ catId: CAT, number: 9, sat: null }] } });
     const { simulation } = await previewInscribe(inscribeParams(), { utxos: lone, scan, catUtxoContent: reading({ [`${X}:0`]: [catAt(X, 0), inscriptionAt(X, 5_000)] }) });
     const notice = fundingNoticeView(simulation.fundingUtxo);
     const noticeText = noticeTextOf(notice);
@@ -162,7 +162,7 @@ async function inscribeSnapshotOn(scan: ContentScanPort, port: CatUtxoContentPor
 
 describe('each coin the landing check read says what it found; a coin refused outright is never the usable best fit', () => {
   const three = { spendableUtxos: async () => [{ txid: X, vout: 0, value: 60_000 }, { txid: Y, vout: 0, value: 90_000 }, { txid: Z, vout: 0, value: 120_000 }] };
-  const scan = scanOf({ [`${X}:0`]: { catIds: [CAT], cats: [{ catId: CAT, number: 9 }] }, [`${Y}:0`]: { inscriptionIds: [INSC] }, [`${Z}:0`]: { inscriptionIds: [INSC] } });
+  const scan = scanOf({ [`${X}:0`]: { catIds: [CAT], cats: [{ catId: CAT, number: 9, sat: null }] }, [`${Y}:0`]: { inscriptionIds: [INSC] }, [`${Z}:0`]: { inscriptionIds: [INSC] } });
 
   it('X refused outright (hard), Y clean on its landing sat (null), Z never read (no field); the pick is Y, usable', async () => {
     const { simulation } = await previewMint(mintParams({ recipientAddress: FOREIGN, ownAddresses: [] }), {
@@ -184,7 +184,7 @@ describe('each coin the landing check read says what it found; a coin refused ou
   });
 
   it('the only coin refused outright stays the recommendation, marked not usable as the best fit', async () => {
-    const { simulation, refusal } = await previewMint(mintParams(), { utxos: lone, scan: scanOf({ [`${X}:0`]: { catIds: [CAT], cats: [{ catId: CAT, number: 9 }] } }), catUtxoContent: reading({ [`${X}:0`]: [catAt(X, 0)] }) });
+    const { simulation, refusal } = await previewMint(mintParams(), { utxos: lone, scan: scanOf({ [`${X}:0`]: { catIds: [CAT], cats: [{ catId: CAT, number: 9, sat: null }] } }), catUtxoContent: reading({ [`${X}:0`]: [catAt(X, 0)] }) });
     expect({ recommended: simulation.recommendation.recommended?.txid, usable: simulation.recommendedUsable, fundingUtxo: simulation.fundingUtxo, refusal: refusal?.code })
       .toEqual({ recommended: X, usable: false, fundingUtxo: null, refusal: 'funding-sat-unconfirmed' });
   });

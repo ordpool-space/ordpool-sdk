@@ -500,7 +500,7 @@ describe('InscribeMintOrchestrator: a coin the inscription spends for its own sa
 
   it('single: a sat-source coin with a cat on it is refused, the cat named, and nothing is priced', async () => {
     const cat = parseCatId('c'.repeat(64));
-    const o = new InscribeMintOrchestrator(depsAnswering({ [`${satSource.txid}:0`]: detail({ catIds: [cat], cats: [{ catId: cat, number: 7 }] }) }));
+    const o = new InscribeMintOrchestrator(depsAnswering({ [`${satSource.txid}:0`]: detail({ catIds: [cat], cats: [{ catId: cat, number: 7, sat: null }] }) }));
     await o.setWallet(wallet);
     o.setContent(content({ satTarget: { kind: 'in-utxo', utxo: { ...satSource, offset: 0 }, offset: 0 } }));
     o.setFeeRate(10);
@@ -646,7 +646,7 @@ describe('InscribeMintOrchestrator: a coin the inscription spends for its own sa
   it('an explicit padding coin with a cat on it is used without a confirmation: every sat of it goes to the wallet\'s own padding output', async () => {
     const pad = coin('e', 250);
     const cat = parseCatId('c'.repeat(64));
-    const o = new InscribeMintOrchestrator(depsAnswering({ [`${pad.txid}:0`]: detail({ catIds: [cat], cats: [{ catId: cat, number: 9 }] }) }));
+    const o = new InscribeMintOrchestrator(depsAnswering({ [`${pad.txid}:0`]: detail({ catIds: [cat], cats: [{ catId: cat, number: 9, sat: null }] }) }));
     await o.setWallet(wallet);
     o.setContent(content({ paddingUtxo: pad }));
     o.setFeeRate(10);

@@ -51,9 +51,9 @@ export interface UtxoAssetDetail {
    */
   cats: CatOnOutpoint[];
   /**
-   * The sat every cat here sits on (CAT-21 pins a cat to offset 0 of its
-   * output), for linking a cat whose number is unknown to its sat page. Null
-   * when there are no cats or no sat ranges.
+   * The sat every cat here sits on, from each cat's record (`sharedCatSat`):
+   * null when there are no cats, a cat's sat is not known, or the cats sit on
+   * different sats (`cats[i].sat` says where each one sits).
    */
   catSat: number | null;
   /**
@@ -113,6 +113,8 @@ export interface RareSatOnCoin {
 export interface CatOnOutpoint {
   catId: CatId;
   number: number | null;
+  /** The sat this cat sits on in the output, from its cat21-ord record (`catSatIn`); null when not known. */
+  sat: number | null;
 }
 
 /**

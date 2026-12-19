@@ -21,26 +21,61 @@ export async function lookupCatNumber(
   catId: CatId,
   opts: { signal?: AbortSignal } = {},
 ): Promise<number | null> {
+  return (await lookupCatRecord(cat21OrdApiUrl, catId, opts))?.number ?? null;
+}
+
+/** What cat21-ord's record of one cat says: its number, and where it sits (`satpoint`, and `sat` with `--index-sats`). */
+export interface CatRecord {
+  number: number | null;
+  satpoint: string | null;
+  sat: number | null;
+}
+
+/**
+ * The record of one cat from cat21-ord's `GET /inscription/<key>`, under the
+ * same rules as `lookupCatNumber`: null when the lookup fails or the answer
+ * is not the record of the key asked for.
+ */
+export async function lookupCatRecord(
+  cat21OrdApiUrl: string,
+  catId: CatId,
+  opts: { signal?: AbortSignal } = {},
+): Promise<CatRecord | null> {
   if (!isCatId(catId)) return null;
   const key = cat21OrdKeyOfCat(catId);
   const url = `${cat21OrdApiUrl.replace(/\/+$/, '')}/inscription/${key}`;
   try {
     const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: opts.signal });
     if (!response.ok) return null;
-    const body = (await response.json()) as { id?: unknown; number?: unknown };
+    const body = (await response.json()) as { id?: unknown; number?: unknown; satpoint?: unknown; sat?: unknown };
     if (body.id !== key) return null;
-    return typeof body.number === 'number' && Number.isSafeInteger(body.number) ? body.number : null;
+    return {
+      number: typeof body.number === 'number' && Number.isSafeInteger(body.number) ? body.number : null,
+      satpoint: typeof body.satpoint === 'string' ? body.satpoint : null,
+      sat: typeof body.sat === 'number' && Number.isSafeInteger(body.sat) ? body.sat : null,
+    };
   } catch {
     return null;
   }
 }
 
 /**
- * The sat the cats sit on, only when every cat's record was found: the same
- * cat21-ord record gives both its number and its position. A cat whose
- * lookup failed has no known position, so no sat is claimed for it
- * (`readFundingLanding` refuses such a coin for the same reason).
+ * The sat a cat sits on in `outpoint`, from its record: null unless the
+ * record places the cat on that very output (`<txid>:<vout>:<offset>`). A
+ * cat can sit anywhere on a coin, so the output's first sat says nothing
+ * about it.
  */
-export function knownCatSat(catSat: number | null, cats: ReadonlyArray<{ number: number | null }>): number | null {
-  return cats.some((c) => c.number === null) ? null : catSat;
+export function catSatIn(outpoint: string, record: CatRecord | null): number | null {
+  if (!record || record.sat === null || record.satpoint === null) return null;
+  return record.satpoint.startsWith(`${outpoint}:`) ? record.sat : null;
+}
+
+/**
+ * The sat all the cats sit on, when each one's sat on the output is known
+ * and they share it; null otherwise (no cats, a cat without a known sat,
+ * cats on different sats). Each cat carries its own `sat` beside it.
+ */
+export function sharedCatSat(cats: ReadonlyArray<{ sat: number | null }>): number | null {
+  const first = cats[0]?.sat ?? null;
+  return first !== null && cats.every((c) => c.sat === first) ? first : null;
 }

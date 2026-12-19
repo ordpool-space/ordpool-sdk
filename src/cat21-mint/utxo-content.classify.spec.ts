@@ -167,7 +167,6 @@ describe('classifyUtxoContent — the content-safety gate', () => {
     expect(r.inscriptionIds).toEqual([]);
     expect(r.runes).toBeNull();
     expect(r.catIds).toEqual([]);
-    expect(r.catSat).toBeNull();
     expect(r.rareSat).toBeNull();
   });
 
@@ -189,7 +188,7 @@ describe('classifyUtxoContent — the content-safety gate', () => {
     expect(emptyRunes.runes).toBeNull();
   });
 
-  it('CAT present → NOT clean, catSat read from cat21-ord (authoritative)', () => {
+  it('CAT present → NOT clean (where it sits comes from its own record, `catSatIn`)', () => {
     const catKey = 'b'.repeat(64) + 'i0';
     const catId = 'b'.repeat(64);
     const r = classifyUtxoContent(
@@ -198,7 +197,6 @@ describe('classifyUtxoContent — the content-safety gate', () => {
     );
     expect(r.clean).toBe(false);
     expect(r.catIds).toEqual([catId]);
-    expect(r.catSat).toBe(BLOCK1_FIRST_SAT + 1); // first sat of cat21-ord's first range
   });
 
   it('RARE SAT (block-first-sat → uncommon) → NOT clean — the regtest-shaped case', () => {
@@ -334,7 +332,7 @@ describe('detectRareSat — rarity ladder over sat_ranges', () => {
   });
 });
 
-describe('firstSat — the cat sat (offset 0 of the first range)', () => {
+describe('firstSat: the sat at offset 0 of the first range', () => {
   it('returns the opening sat of the first range', () => {
     expect(firstSat([[100, 200]])).toBe(100);
     expect(firstSat([[BLOCK1_FIRST_SAT, BLOCK1_FIRST_SAT + 1], [999, 1000]])).toBe(BLOCK1_FIRST_SAT);
@@ -349,7 +347,7 @@ describe('firstSat — the cat sat (offset 0 of the first range)', () => {
 describe('scanOutcome does not trust `clean` alone', () => {
   const said = (over: Partial<UtxoContentClassification>): UtxoContentClassification => ({
     clean: true, indexed: true, rarityChecked: true, networkChecked: true,
-    inscriptionIds: [], runes: null, catIds: [], catSat: null, rareSat: null, rareSats: [],
+    inscriptionIds: [], runes: null, catIds: [], rareSat: null, rareSats: [],
     ...over,
   });
 

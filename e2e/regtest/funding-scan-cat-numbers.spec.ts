@@ -109,8 +109,10 @@ describe('funding scan: cat numbers from cat21-ord', () => {
   }, 180_000);
 
   it('lists both cats on the shared output with the numbers cat21-ord gives them', async () => {
-    const numberA = (await getOrdInscription(cat21OrdKeyOfMint(catA))).number;
-    const numberB = (await getOrdInscription(cat21OrdKeyOfMint(catB))).number;
+    const recordA = await getOrdInscription(cat21OrdKeyOfMint(catA));
+    const recordB = await getOrdInscription(cat21OrdKeyOfMint(catB));
+    const numberA = recordA.number;
+    const numberB = recordB.number;
     expect(numberB).toBe(numberA + 1);
 
     const scanner = new UtxoContentScanner({
@@ -128,10 +130,11 @@ describe('funding scan: cat numbers from cat21-ord', () => {
       .toEqual({
         verdict: 'has-assets',
         catIds: [catA, catB].sort(),
-        cats: [{ catId: catA, number: numberA }, { catId: catB, number: numberB }].sort((a, b) => (a.catId < b.catId ? -1 : 1)),
+        // Each cat's sat as its own record in cat21-ord gives it on this output.
+        cats: [{ catId: catA, number: numberA, sat: recordA.sat }, { catId: catB, number: numberB, sat: recordB.sat }].sort((a, b) => (a.catId < b.catId ? -1 : 1)),
       });
     expect(cats?.map((c) => c.catId)).toEqual(catIds);
-    // The sat both cats sit on, for linking a cat whose number is unknown.
-    expect(classification.assets.catSat).toBe((await getOrdInscription(cat21OrdKeyOfMint(catA))).sat);
+    // Both sit on one sat, so it is the shared one.
+    expect({ same: recordA.sat === recordB.sat, catSat: classification.assets.catSat }).toEqual({ same: true, catSat: recordA.sat });
   });
 });

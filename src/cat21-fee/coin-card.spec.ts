@@ -260,7 +260,7 @@ describe('coinCardView', () => {
       inscriptionIds: [INSCRIPTION],
       runeNames: ['UNCOMMON•GOODS'],
       catIds: [CAT_ID],
-      cats: [{ catId: CAT_ID, number: 1385 }],
+      cats: [{ catId: CAT_ID, number: 1385, sat: null }],
       catSat: 1_000_000,
       rareSat: { sat: '1234567', block: 73, rarity: 'uncommon' }, rareSats: [], incomplete: false,
       runeBalances: { 'UNCOMMON•GOODS': { amount: '1', divisibility: 0, symbol: '⧉' } },
@@ -315,7 +315,7 @@ describe('coinCardView', () => {
   });
 
   it('a cat without a number: counted, linked to its sat when known, plain text otherwise; never by an id', () => {
-    const unnumbered = { catIds: [CAT_ID], cats: [{ catId: CAT_ID, number: null }] };
+    const unnumbered = { catIds: [CAT_ID], cats: [{ catId: CAT_ID, number: null, sat: null }] };
     expect(coinAssetLines(detail({ ...unnumbered, catSat: 42 }))).toEqual([
       { text: 'A cat, number unknown', title: 'A cat, number unknown, on sat\u00a042', href: 'https://cat21.space/sat/42', parts: ONE_UNNUMBERED_CAT_PARTS },
     ]);
@@ -325,7 +325,7 @@ describe('coinCardView', () => {
   });
 
   it('two cats without a number are one line with their count', () => {
-    const unnumbered = { catIds: [CAT_ID, D_CAT_ID], cats: [{ catId: CAT_ID, number: null }, { catId: D_CAT_ID, number: null }] };
+    const unnumbered = { catIds: [CAT_ID, D_CAT_ID], cats: [{ catId: CAT_ID, number: null, sat: null }, { catId: D_CAT_ID, number: null, sat: null }] };
     expect(coinAssetLines(detail({ ...unnumbered, catSat: 42 }))).toEqual([
       {
         text: '2\u00a0cats, numbers unknown', title: '2\u00a0cats, numbers unknown, on sat\u00a042', href: 'https://cat21.space/sat/42',
@@ -343,9 +343,9 @@ describe('coinCardView', () => {
   // A cat has no inscription id (HQ FAMILY_UX): no cat line shows, links or
   // titles one, numbered or not, with or without its sat.
   it.each([
-    ['numbered', { catIds: [CAT_ID], cats: [{ catId: CAT_ID, number: 7 }], catSat: 42 }],
-    ['unnumbered, sat known', { catIds: [CAT_ID], cats: [{ catId: CAT_ID, number: null }], catSat: 42 }],
-    ['unnumbered, sat unknown', { catIds: [CAT_ID], cats: [{ catId: CAT_ID, number: null }], catSat: null }],
+    ['numbered', { catIds: [CAT_ID], cats: [{ catId: CAT_ID, number: 7, sat: null }], catSat: 42 }],
+    ['unnumbered, sat known', { catIds: [CAT_ID], cats: [{ catId: CAT_ID, number: null, sat: null }], catSat: 42 }],
+    ['unnumbered, sat unknown', { catIds: [CAT_ID], cats: [{ catId: CAT_ID, number: null, sat: null }], catSat: null }],
   ])('a %s cat line carries no inscription-style id anywhere', (_name, cats) => {
     const line = JSON.stringify(coinAssetLines(detail(cats)));
     expect(line).not.toMatch(/[0-9a-f]{6,}i\d/);
@@ -362,7 +362,7 @@ describe('contentLines: parts mark exactly the asset lines', () => {
     ['assets that could not be named', coin({ bucket: 'assets', assets: detail() }), [['text', 'title', 'href']]],
     [
       'a coin with an inscription and a cat',
-      coin({ bucket: 'assets', assets: detail({ inscriptionIds: [INSCRIPTION], catIds: [CAT_ID], cats: [{ catId: CAT_ID, number: 7 }] }) }),
+      coin({ bucket: 'assets', assets: detail({ inscriptionIds: [INSCRIPTION], catIds: [CAT_ID], cats: [{ catId: CAT_ID, number: 7, sat: null }] }) }),
       [['text', 'title', 'href', 'parts'], ['text', 'title', 'href', 'parts']],
     ],
   ])('%s', (_name, candidate, keys) => {
@@ -375,7 +375,7 @@ describe('coinAssetParts: each line with its identifier apart', () => {
     inscriptionIds: [INSCRIPTION],
     runeNames: ['UNCOMMON•GOODS'],
     catIds: [CAT_ID, D_CAT_ID],
-    cats: [{ catId: CAT_ID, number: 1385 }, { catId: D_CAT_ID, number: null }],
+    cats: [{ catId: CAT_ID, number: 1385, sat: null }, { catId: D_CAT_ID, number: null, sat: null }],
     catSat: 42,
     rareSat: { sat: '1234567', block: 73, rarity: 'uncommon' }, rareSats: [], incomplete: false,
   });
@@ -427,7 +427,7 @@ describe('linkFor', () => {
     inscriptionIds: [INSCRIPTION],
     runeNames: ['UNCOMMON•GOODS'],
     catIds: [CAT_ID, D_CAT_ID],
-    cats: [{ catId: CAT_ID, number: 1385 }, { catId: D_CAT_ID, number: null }],
+    cats: [{ catId: CAT_ID, number: 1385, sat: null }, { catId: D_CAT_ID, number: null, sat: null }],
     catSat: 42,
     rareSat: { sat: '1234567', block: 73, rarity: 'uncommon' }, rareSats: [], incomplete: false,
   });
@@ -455,7 +455,7 @@ describe('linkFor', () => {
 
   it('an unnumbered cat without a sat asks for no link at all', () => {
     const calls: string[] = [];
-    const lines = coinAssetLines(detail({ catIds: [CAT_ID], cats: [{ catId: CAT_ID, number: null }] }), {
+    const lines = coinAssetLines(detail({ catIds: [CAT_ID], cats: [{ catId: CAT_ID, number: null, sat: null }] }), {
       linkFor: (kind, ref) => { calls.push(`${kind}:${ref}`); return `https://test.example/${kind}/${ref}`; },
     });
     expect({ calls, hrefs: lines.map((l) => l.href) }).toEqual({ calls: [], hrefs: [null] });

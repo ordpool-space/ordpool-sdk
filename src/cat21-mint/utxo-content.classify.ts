@@ -66,8 +66,6 @@ export interface UtxoContentClassification {
   runes: { [runeName: string]: unknown } | null;
   /** The cats on the output, by id (mint txid). */
   catIds: CatId[];
-  /** Sat the cats sit on (offset 0), or null when no cats / no ranges. */
-  catSat: number | null;
   /** The rarest sat in `rareSats`, the first of equals; null when it is empty. */
   rareSat: { sat: string; block: number; rarity: RareSatKind } | null;
   /** Every rare sat on the output (block starts, and rare palindromes where `contentScan` counts them), in coin order. Empty when not checked. */
@@ -128,15 +126,7 @@ export function classifyUtxoContent(
   const clean = indexed && rarityChecked && networkChecked
     && inscriptionIds.length === 0 && !runes && catIds.length === 0 && (rareSats ?? []).length === 0;
 
-  // Source the cat's sat from cat21-ord (the cat indexer, authoritative and
-  // always in step with `cats`); fall back to the full ord only if cat21-ord
-  // returned no ranges. Reading it from the full ord alone yielded catSat=null
-  // whenever that instance had not indexed the output.
-  const catSat = catIds.length > 0
-    ? (firstSat(cat21Ord.sat_ranges) ?? firstSat(ord.sat_ranges))
-    : null;
-
-  return { clean, indexed, rarityChecked, networkChecked, inscriptionIds, runes, catIds, catSat, rareSat, rareSats: rareSats ?? [] };
+  return { clean, indexed, rarityChecked, networkChecked, inscriptionIds, runes, catIds, rareSat, rareSats: rareSats ?? [] };
 }
 
 /**
@@ -181,11 +171,9 @@ function headlineRareSat(rareSats: ReadonlyArray<RareSatOnCoin>): { sat: string;
 }
 
 /**
- * First sat of the first range, where a CAT-21 cat sits.
- *
- * The protocol pins a cat to offset 0 of its output, so the ranges do not
- * need walking: the opening sat of the first range is the cat's sat. Returns
- * null when ord supplied no ranges (an output it has not indexed).
+ * First sat of the first range: the sat at offset 0 of the output. Returns
+ * null when ord supplied no ranges (an output it has not indexed). Where a
+ * cat sits comes from its own satpoint (`catSatIn`), not from this.
  */
 export function firstSat(
   ranges: ReadonlyArray<readonly [number, number]> | null | undefined,

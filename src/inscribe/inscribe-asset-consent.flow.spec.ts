@@ -85,7 +85,7 @@ describe('readActionInputs reads what leaves with positions', () => {
   it('a cat on the chosen sat is on the landing sat too, as a cat', async () => {
     const catId = parseCatId('a'.repeat(64));
     const { leavings: [l] } = await readActionInputs(
-      scanSaying({ catIds: [catId], cats: [{ catId, number: 0 }] }),
+      scanSaying({ catIds: [catId], cats: [{ catId, number: 0, sat: null }] }),
       readSaying({ assets: [{ kind: 'cat', catId, number: 0, satpoint: satpoint(CHOSEN), sat: null }] }),
       [satSourceExpected],
     );
@@ -210,7 +210,7 @@ describe('the core previews the request and executes only with its token', () =>
     const cat = { kind: 'cat' as const, catId: parseCatId('a'.repeat(64)), number: 3, satpoint: satpoint(CHOSEN + 10), sat: 1 };
     const sim = await simulateInscribe(params({ recipientAddress: owner.address! }), {
       ...ports,
-      scan: scanSaying({ catIds: [cat.catId], cats: [{ catId: cat.catId, number: 3 }] }),
+      scan: scanSaying({ catIds: [cat.catId], cats: [{ catId: cat.catId, number: 3, sat: null }] }),
       catUtxoContent: readSaying({ assets: [cat] }),
     });
     expect({ status: sim.status, requests: sim.assetConsentRequests }).toEqual({ status: 'ready', requests: [] });

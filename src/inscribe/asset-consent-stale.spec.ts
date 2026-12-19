@@ -80,8 +80,8 @@ describe('a mint carries at most one request', () => {
     ['an inscription on the first sat, to someone else', [insc(A, 0)], { inscriptionIds: [A] }, {}],
     ['an inscription on the first sat, home', [insc(A, 0)], { inscriptionIds: [A] }, { recipientAddress: ORDINALS, ownAddresses: [ORDINALS] }],
     ['two inscriptions on the first sat and one elsewhere, to someone else', [insc(A, 0), insc(B, 0), insc(A, 9_000)], { inscriptionIds: [A, B] }, {}],
-    ['a cat elsewhere and an inscription on the first sat', [cat(9_000), insc(A, 0)], { inscriptionIds: [A], catIds: [CAT], cats: [{ catId: CAT, number: 9 }] }, {}],
-    ['assets elsewhere only', [insc(A, 9_000), cat(20_000)], { inscriptionIds: [A], catIds: [CAT], cats: [{ catId: CAT, number: 9 }] }, {}],
+    ['a cat elsewhere and an inscription on the first sat', [cat(9_000), insc(A, 0)], { inscriptionIds: [A], catIds: [CAT], cats: [{ catId: CAT, number: 9, sat: null }] }, {}],
+    ['assets elsewhere only', [insc(A, 9_000), cat(20_000)], { inscriptionIds: [A], catIds: [CAT], cats: [{ catId: CAT, number: 9, sat: null }] }, {}],
   ];
   it.each(cases)('%s', async (_name, assets, scanned, over) => {
     const r = await previewMint(mintParams(over), { utxos: lone, scan: scanNaming(scanned), catUtxoContent: reading(assets) });

@@ -210,7 +210,7 @@ function numberedCatPart(number: number, link: CoinLinkFor): CoinAssetPart {
 
 /**
  * The cats whose number the lookup did not give, as one line: their count,
- * linked to the sat they all sit on (CAT-21 pins a cat to offset 0), where
+ * linked to the sat they all sit on (`catSat`, from their records), where
  * cat21.space names every cat on it. Plain text when the sat is not known.
  */
 function unnumberedCatsPart(count: number, catSat: number | null, link: CoinLinkFor): CoinAssetPart {
@@ -243,7 +243,7 @@ export function coinAssetParts(
       : `Rune ${name} ${formatRunePile(balance)}`;
     parts.push({ kind: 'rune', label: text, id: null, short: null, href: link('rune', name), title: text });
   }
-  const cats: CatOnOutpoint[] = assets.cats.length > 0 ? assets.cats : assets.catIds.map((catId) => ({ catId, number: null }));
+  const cats: CatOnOutpoint[] = assets.cats.length > 0 ? assets.cats : assets.catIds.map((catId) => ({ catId, number: null, sat: null }));
   for (const cat of cats) if (cat.number !== null) parts.push(numberedCatPart(cat.number, link));
   const unnumbered = cats.filter((cat) => cat.number === null).length;
   if (unnumbered > 0) parts.push(unnumberedCatsPart(unnumbered, assets.catSat, link));
