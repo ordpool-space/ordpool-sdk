@@ -1,6 +1,6 @@
 import { firstValueFrom, from } from 'rxjs';
 import { catUtxoAwareFailure, CatUtxoRefusedError, readCatUtxoForTransfer, type CatUtxoContent, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
-import { consentGiven, type AssetConsent, type AssetConsentRequest } from '../cat21-core/asset-consent.js';
+import { consentGiven, withConsentStale, type AssetConsent, type AssetConsentRequest, type ConsentStale } from '../cat21-core/asset-consent.js';
 import { hex } from '@scure/base';
 
 import {
@@ -139,6 +139,12 @@ export interface TransferSnapshot extends TxFailureSnapshotFields, PreviewSnapsh
   /** True when `assetConsentRequest` is null or confirmed by `setAssetConsents`. The CTA needs it true. */
   assetConsentGiven: boolean;
   /**
+   * Set when a confirmation was given for a request that has since changed
+   * (`consentStaleOf`): its code and the sentence to show above the
+   * checkbox. Null otherwise.
+   */
+  consentStale: ConsentStale | null;
+  /**
    * What each candidate coin would cost as the funding input, on the same
    * outpoint key the recommendation uses (`outpointKey`). A picker binds to it
    * so every surface shows one figure, and `absorbedSubDustSats` tells a coin
@@ -213,7 +219,7 @@ export class Cat21TransferOrchestrator {
     targetPostageSats: null,
     fundingRecommendation: EMPTY_RECOMMENDATION,
     simulation: null, catUtxoContent: null,
-    assetConsentRequest: null, assetConsentGiven: true,
+    assetConsentRequest: null, assetConsentGiven: true, consentStale: null,
     candidateFees: [],
     fundingRequirementSats: 0,
     fundingPreferredSats: 0,
@@ -593,6 +599,7 @@ export class Cat21TransferOrchestrator {
    * a bare `errorMessage`.
    */
   private patch(next: Omit<Partial<TransferSnapshot>, keyof TxFailureSnapshotFields> & TxFailurePatch): void {
+    next = withConsentStale(next, this.assetConsents);
     this.store.patch(next);
   }
 }

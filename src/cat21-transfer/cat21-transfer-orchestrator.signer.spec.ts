@@ -139,6 +139,17 @@ describe('Cat21TransferOrchestrator — what leaves beyond the cat\'s sat is con
     o.setFeeRate(10);
   };
 
+  it('a confirmation for a request that has since changed: the snapshot names it as stale, with its sentence; unconfirmed it is null', async () => {
+    const o = new Cat21TransferOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => withInscription } }));
+    await start(o);
+    const fresh = await waitFor(o, (x) => x.assetConsentRequest !== null);
+    o.setAssetConsents([{ token: 'f'.repeat(64) }]);
+    const stale = await waitFor(o, (x) => x.consentStale !== null);
+    expect({ fresh: fresh.consentStale, stale: stale.consentStale, given: stale.assetConsentGiven }).toEqual({
+      fresh: null, stale: { code: 'asset-consent-stale', userMessage: 'What goes along with this transaction changed after you confirmed it. Read the list below again and confirm what goes along.' }, given: false,
+    });
+  });
+
   it('the preview shows the request with its statement, unconfirmed; the CTA stays without a simulation', async () => {
     const o = new Cat21TransferOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => withInscription } }));
     await start(o);
