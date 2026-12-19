@@ -133,7 +133,7 @@ describe('Cat21AcceptBidOrchestrator — seller sign + broadcast (signer mocked)
     parsed(o);
     await expect(o.acceptBid()).rejects.toMatchObject({
       reason: 'not-named', catIds: [CAT_B], inscriptionIds: [],
-      consentRequest: { statements: ['I know that Cat #2 goes to the buyer.'] },
+      consentRequest: { statements: [`I know that Cat #2 goes to the buyer (${BUYER_RECEIVE}).`] },
     });
     expect(mockSignBidAccept).not.toHaveBeenCalled();
     const s = o.getSnapshot();
@@ -193,7 +193,7 @@ describe('Cat21AcceptBidOrchestrator — seller sign + broadcast (signer mocked)
     for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
     const before = o.getSnapshot();
     expect({ state: before.state, reason: before.acceptRefusal?.reason, statements: before.assetConsentRequest?.statements, given: before.assetConsentGiven }).toEqual({
-      state: 'parsed', reason: 'runes', statements: ['I know that UNCOMMON•GOODS, amount unknown goes to the buyer.'], given: false,
+      state: 'parsed', reason: 'runes', statements: [`I know that UNCOMMON•GOODS, amount unknown goes to the buyer (${BUYER_RECEIVE}).`], given: false,
     });
     await expect(o.acceptBid()).rejects.toMatchObject({ reason: 'runes' });
     expect(mockSignBidAccept).not.toHaveBeenCalled();

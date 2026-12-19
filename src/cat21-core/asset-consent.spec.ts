@@ -95,10 +95,10 @@ describe('assetConsentRequest: statements', () => {
       unchecked: { destinations: [{ kind: 'recipient', vout: 0, script: RECIPIENT, address: null }, { kind: 'fee', vout: null, script: null, address: null }] },
     });
     expect(r.statements).toEqual([
-      'I know that Inscription cc…i0 goes to the recipient.',
+      'I know that Inscription cc…i0 goes to the recipient (output 0).',
       'I know that Cat #7 goes to the miner as fee and is lost.',
-      'I know that UNCOMMON•GOODS 1 goes to the buyer.',
-      'I know that the contents of this coin could not be checked, and whatever is on it goes to the recipient and the miner as fee, where it is lost.',
+      'I know that UNCOMMON•GOODS 1 goes to the buyer (output 0).',
+      'I know that the contents of this coin could not be checked, and whatever is on it goes to the recipient (output 0) and the miner as fee, where it is lost.',
     ]);
   });
 
@@ -149,5 +149,31 @@ describe('the token binds the confirmation to what was shown', () => {
     expect(consentGiven({ token }, [{ token: token.replace(/.$/, (c) => (c === '0' ? '1' : '0')) }])).toBe(false);
     expect(consentGiven({ token }, undefined)).toBe(false);
     expect(consentGiven({ token }, [])).toBe(false);
+  });
+});
+
+describe('assetConsentRequest: every destination that is not yours names its full address', () => {
+  // A real-length address: a shortened form would let two similar addresses pass for each other.
+  const ADDR = 'bc1pmfr3p9j00pfxjh0zmgp99y8zftmd3s5pmedqhyptwy6lm87hf5sspknck9';
+  const to = (kind: 'recipient' | 'buyer' | 'other') => ({ kind, vout: 0, script: RECIPIENT, address: ADDR });
+  const kinds = ['recipient', 'buyer', 'other'] as const;
+
+  it.each(kinds)('%s: an item, an item carrying the new inscription, a reinscription and an unchecked coin', (kind) => {
+    const r = assetConsentRequest({
+      ...BASE,
+      items: [{ text: 'Cat #7', destination: to(kind) }, { text: 'Cat #8', destination: to(kind), carrying: 'inscription' }],
+      reinscription: { text: 'Inscription cc…i0', count: 1, destination: to(kind) },
+      unchecked: { destinations: [to(kind), { kind: 'fee', vout: null, script: null, address: null }] },
+    });
+    expect({ count: r.statements.length, withAddress: r.statements.filter((st) => st.includes(`(${ADDR})`)).length }).toEqual({ count: 4, withAddress: 4 });
+  });
+
+  it('an output without an address is named by its number, for the recipient and the buyer as for any other', () => {
+    const r = assetConsentRequest({ ...BASE, items: kinds.map((kind) => ({ text: 'Cat #7', destination: { kind, vout: 3, script: RECIPIENT, address: null } })) });
+    expect(r.statements).toEqual([
+      'I know that Cat #7 goes to the recipient (output 3).',
+      'I know that Cat #7 goes to the buyer (output 3).',
+      'I know that Cat #7 goes to an output that is not yours (output 3).',
+    ]);
   });
 });

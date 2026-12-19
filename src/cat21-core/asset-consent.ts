@@ -55,7 +55,7 @@ export interface AssetDestination {
   vout: number | null;
   /** The output's script, hex. */
   script: string | null;
-  /** The output's address, for an `other` destination's statement; null when it has none. */
+  /** The output's address, named in full in every statement about this destination; null when it has none. */
   address: string | null;
 }
 
@@ -288,10 +288,16 @@ export function leavingDestinationsOfInput(
   return out;
 }
 
+/**
+ * Where a statement says an asset goes. An output is named by its full
+ * address, never shortened: two similar addresses must not be mistaken for
+ * each other. An output without an address is named by its number.
+ */
 function destinationPhrase(d: AssetDestination): string {
+  const where = d.address ? d.address : `output ${d.vout}`;
   switch (d.kind) {
-    case 'recipient': return 'the recipient';
-    case 'buyer': return 'the buyer';
+    case 'recipient': return `the recipient (${where})`;
+    case 'buyer': return `the buyer (${where})`;
     case 'fee': return 'the miner as fee, where it is lost';
     case 'other': return d.address ? `an address that is not yours (${d.address})` : `an output that is not yours (output ${d.vout})`;
   }

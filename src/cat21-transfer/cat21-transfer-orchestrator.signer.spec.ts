@@ -144,7 +144,7 @@ describe('Cat21TransferOrchestrator — what leaves beyond the cat\'s sat is con
     await start(o);
     const s = await waitFor(o, (x) => x.assetConsentRequest !== null);
     expect({ state: s.state, given: s.assetConsentGiven, statements: s.assetConsentRequest?.statements, simulation: s.simulation }).toEqual({
-      state: 'error', given: false, statements: [`I know that Inscription ${INSC} goes to the recipient.`], simulation: null,
+      state: 'error', given: false, statements: [`I know that Inscription ${INSC} goes to the recipient (${FOREIGN_ADDR}).`], simulation: null,
     });
     await expect(o.transfer()).rejects.toThrow();
     expect(mockSignTransfer).not.toHaveBeenCalled();
