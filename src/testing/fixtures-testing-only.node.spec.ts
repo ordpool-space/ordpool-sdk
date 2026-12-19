@@ -1,0 +1,65 @@
+/**
+ * @test-kind unit
+ * Real:   the main entry, `/core` and `/testing` as compiled from source, and every `*.fixtures.ts` under src
+ * Faked:  nothing
+ * Proves: no test fixture is reachable from the main entry or `/core`, by name or as the same object; every
+ *         fixture a consumer uses is exported by `ordpool-sdk/testing`, all of its exports; a fixture file that
+ *         is in neither list fails here until it is placed.
+ */
+import { describe, expect, it } from '@jest/globals';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+
+import * as main from '../index.js';
+import * as core from '../core.js';
+import * as testing from '../testing.js';
+import * as catUtxoContentFixtures from '../cat21-core/cat-utxo-content.fixtures.js';
+import * as coinAnswers from '../cat21-mint/coin-answers.fixtures.js';
+import * as electrsUtxo from '../cat21-mint/electrs-utxo.fixtures.js';
+import * as preciseFees from '../cat21-mint/precise-fees.fixtures.js';
+import * as recommendedFees from '../cat21-mint/recommended-fees.fixtures.js';
+import * as utxoContent from '../cat21-mint/utxo-content.fixtures.js';
+import * as catsAtOutput from '../cat21-ord/cats-at-output.fixtures.js';
+
+const SRC = path.resolve(__dirname, '..');
+
+/** Every fixture file, and where it is exported: `testing` for consumers, `internal` for the SDK's own specs. */
+const FIXTURES: Record<string, { where: 'testing' | 'internal'; module: Record<string, unknown> }> = {
+  'cat21-core/cat-utxo-content.fixtures.ts': { where: 'internal', module: catUtxoContentFixtures },
+  'cat21-mint/coin-answers.fixtures.ts': { where: 'testing', module: coinAnswers },
+  'cat21-mint/electrs-utxo.fixtures.ts': { where: 'testing', module: electrsUtxo },
+  'cat21-mint/precise-fees.fixtures.ts': { where: 'testing', module: preciseFees },
+  'cat21-mint/recommended-fees.fixtures.ts': { where: 'testing', module: recommendedFees },
+  'cat21-mint/utxo-content.fixtures.ts': { where: 'testing', module: utxoContent },
+  'cat21-ord/cats-at-output.fixtures.ts': { where: 'testing', module: catsAtOutput },
+};
+
+function fixtureFiles(dir: string): string[] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) return fixtureFiles(full);
+    return e.name.endsWith('.fixtures.ts') ? [path.relative(SRC, full)] : [];
+  });
+}
+
+const reachable = (entry: Record<string, unknown>, name: string, value: unknown) =>
+  name in entry || Object.values(entry).some((v) => v === value && typeof v === 'object' && v !== null);
+
+describe('test fixtures are exported only by ordpool-sdk/testing', () => {
+  it('every fixture file under src is placed', () => {
+    expect(fixtureFiles(SRC).sort()).toEqual(Object.keys(FIXTURES).sort());
+  });
+
+  it.each(Object.entries(FIXTURES))('%s: nothing of it from the main entry or /core', (_file, { module }) => {
+    const leaks = Object.entries(module).flatMap(([name, value]) => [
+      ...(reachable(main as Record<string, unknown>, name, value) ? [`main:${name}`] : []),
+      ...(reachable(core as Record<string, unknown>, name, value) ? [`core:${name}`] : []),
+    ]);
+    expect(leaks).toEqual([]);
+  });
+
+  it.each(Object.entries(FIXTURES).filter(([, f]) => f.where === 'testing'))('%s: all of it from /testing', (_file, { module }) => {
+    const missing = Object.keys(module).filter((name) => (testing as Record<string, unknown>)[name] !== module[name]);
+    expect(missing).toEqual([]);
+  });
+});
