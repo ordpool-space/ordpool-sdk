@@ -66,25 +66,25 @@ const satSourceExpected = { role: 'sat-source' as const, txid: SAT_TXID, vout: 0
 describe('readActionInputs reads what leaves with positions', () => {
   it('a clean coin leaves nothing and is not read', async () => {
     const read = jest.fn(async () => { throw new Error('not read'); });
-    await expect(readActionInputs(scanSaying('clean'), { inspectCatUtxo: read }, [satSourceExpected])).resolves.toEqual([]);
+    await expect(readActionInputs(scanSaying('clean'), { inspectCatUtxo: read }, [satSourceExpected])).resolves.toEqual({ leavings: [], chosenRareSat: null });
     expect(read).not.toHaveBeenCalled();
   });
 
   it('an inscription elsewhere on the coin is placed at its offset', async () => {
-    const [l] = await readActionInputs(scanSaying({ inscriptionIds: [OTHER] }), readSaying({ assets: [inscriptionAt(OTHER, 9_000)] }), [satSourceExpected]);
+    const { leavings: [l] } = await readActionInputs(scanSaying({ inscriptionIds: [OTHER] }), readSaying({ assets: [inscriptionAt(OTHER, 9_000)] }), [satSourceExpected]);
     expect({ placed: l.placed, unchecked: l.unchecked }).toEqual({
       placed: [{ kind: 'inscription', id: OTHER, text: `Inscription ${OTHER}`, offset: 9_000n, onChosenSat: false }], unchecked: false,
     });
   });
 
   it('an inscription on the chosen sat is a reinscription', async () => {
-    const [l] = await readActionInputs(scanSaying({ inscriptionIds: [INSC] }), readSaying({ assets: [inscriptionAt(INSC, CHOSEN)] }), [satSourceExpected]);
+    const { leavings: [l] } = await readActionInputs(scanSaying({ inscriptionIds: [INSC] }), readSaying({ assets: [inscriptionAt(INSC, CHOSEN)] }), [satSourceExpected]);
     expect(l.placed).toEqual([{ kind: 'inscription', id: INSC, text: `Inscription ${INSC}`, offset: BigInt(CHOSEN), onChosenSat: true }]);
   });
 
   it('a cat on the chosen sat is on the landing sat too, as a cat', async () => {
     const catId = parseCatId('a'.repeat(64));
-    const [l] = await readActionInputs(
+    const { leavings: [l] } = await readActionInputs(
       scanSaying({ catIds: [catId], cats: [{ catId, number: 0 }] }),
       readSaying({ assets: [{ kind: 'cat', catId, number: 0, satpoint: satpoint(CHOSEN), sat: null }] }),
       [satSourceExpected],
@@ -99,7 +99,7 @@ describe('readActionInputs reads what leaves with positions', () => {
     ['a named inscription the read misses', scanSaying({ inscriptionIds: [OTHER] }), readSaying({ assets: [] })],
     ['a partial scan', scanSaying({ inscriptionIds: [OTHER], incomplete: true }), readSaying({ assets: [inscriptionAt(OTHER, 9_000)] })],
   ])('%s: the whole coin is unchecked', async (_name, scan, read) => {
-    const [l] = await readActionInputs(scan, read, [satSourceExpected]);
+    const { leavings: [l] } = await readActionInputs(scan, read, [satSourceExpected]);
     expect(l.unchecked).toBe(true);
   });
 
@@ -152,7 +152,7 @@ describe('the engine signs nothing for an unread or unconfirmed action input', (
   });
 
   it('something leaving, not confirmed: refused with the request, before the wallet is asked; confirmed, it signs', async () => {
-    const leavings = await readActionInputs(scanSaying({ inscriptionIds: [OTHER] }), readSaying({ assets: [inscriptionAt(OTHER, CHOSEN + 10)] }), [satSourceExpected]);
+    const { leavings } = await readActionInputs(scanSaying({ inscriptionIds: [OTHER] }), readSaying({ assets: [inscriptionAt(OTHER, CHOSEN + 10)] }), [satSourceExpected]);
     const prompt = signingPrompt();
     let thrown: unknown;
     try {

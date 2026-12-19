@@ -515,7 +515,7 @@ export async function consentedMint(
   });
   return {
     requests: assertInscribeConsented([leaving], flow, ctx, params.assetConsents),
-    landingInfo: inscribeLandingInfo([leaving], flow, ctx),
+    landingInfo: inscribeLandingInfo([leaving], flow, ctx, null),
     landingCovered: inscribeLandingCovered([leaving], flow, ctx),
   };
 }

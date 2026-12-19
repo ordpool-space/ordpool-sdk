@@ -11,6 +11,7 @@
  */
 import { describe, expect, it } from '@jest/globals';
 import { secp256k1, schnorr } from '@noble/curves/secp256k1';
+import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
 import { Network, toScureNetwork } from '../network.js';
@@ -30,6 +31,7 @@ const mintPayment = btc.p2wpkh(PUB, scure).address!;
 const tr = btc.p2tr(schnorr.getPublicKey(PRIV), undefined, scure, true);
 const OWNER_PRIV = new Uint8Array(32).fill(0xcd);
 const owner = btc.p2tr(schnorr.getPublicKey(OWNER_PRIV), undefined, scure, true);
+const FOREIGN = btc.p2tr(hex.decode('79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798'), undefined, scure).address!;
 
 const X = 'a'.repeat(64);
 const SRC = 'e'.repeat(64);
@@ -101,5 +103,54 @@ describe('a sat with several kinds is one sat in every sentence', () => {
     expect(simulation.landingInfo.map(plain)).toEqual([
       `The new inscription is inscribed on a sat that already carries Inscription ${shortenIdentifier(INSC)}, which is also the uncommon sat from block 9. Both stay yours.`,
     ]);
+  });
+
+  describe('the rare sat a sat source was chosen for', () => {
+    const rare: RareSatOnCoin = { sat: '45000005000', offset: 5_000, block: 9, kind: 'uncommon' };
+    const satSourceParams = (recipient: string): InscribeCoreParams => ({
+      walletType: KnownOrdinalWalletType.xpub, paymentPublicKey: PUB, paymentAddress: tr.address!, recipientAddress: recipient,
+      ownAddresses: [owner.address!], body: new TextEncoder().encode('x'), contentType: 'text/plain', postageSats: 600, feeRatePerVbyte: 3,
+      network: NETWORK, fundingTopology: 'separate-payment-address',
+      satSource: { txid: SRC, vout: 0, value: 20_000, scriptPubKey: owner.script, tapInternalKey: schnorr.getPublicKey(OWNER_PRIV), address: owner.address!, offset: 5_000 },
+    });
+    const run = async (recipient: string, withInscription: boolean, token?: string) => {
+      const inscription: CatUtxoAsset = { kind: 'inscription', inscriptionId: INSC, number: 1, satpoint: `${SRC}:0:5000`, sat: null };
+      const { simulation } = await previewInscribe({ ...satSourceParams(recipient), assetConsents: token ? [{ token }] : [] }, {
+        utxos: coinsOf([X, 60_000]),
+        scan: scanOf({ [`${SRC}:0`]: { inscriptionIds: withInscription ? [INSC] : [], rareSats: [rare], rareSat: { sat: rare.sat, block: 9, rarity: 'uncommon' } } }),
+        catUtxoContent: reading({ [`${SRC}:0`]: withInscription ? [inscription] : [] }),
+      });
+      return {
+        info: simulation.landingInfo.map(plain),
+        statements: simulation.assetConsentRequests.flatMap((q) => q.statements).map(plain),
+        token: simulation.assetConsentRequests[0]?.token,
+      };
+    };
+
+    it('alone, kept: the information line, nothing asked', async () => {
+      expect(await run(owner.address!, false)).toEqual({
+        info: ['The new inscription is inscribed on the uncommon sat from block 9. The rare sat is not lost: it stays yours and now carries the new inscription.'],
+        statements: [], token: undefined,
+      });
+    });
+
+    it('alone, to someone else: no box, the information line names the recipient in full', async () => {
+      expect(await run(FOREIGN, false)).toEqual({
+        info: [`The new inscription is inscribed on the uncommon sat from block 9 you picked, which goes to the recipient (${FOREIGN}) with it.`],
+        statements: [], token: undefined,
+      });
+    });
+
+    it('carrying an inscription, to someone else: the usual box for the inscription; once it is ticked, the rare sat is told with the recipient', async () => {
+      const asked = await run(FOREIGN, true);
+      const given = await run(FOREIGN, true, asked.token);
+      expect({ asked: { info: asked.info, statements: asked.statements }, given: given.info }).toEqual({
+        asked: {
+          info: [],
+          statements: [`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${INSC}, and both go to the recipient (${FOREIGN}).`],
+        },
+        given: [`The new inscription is inscribed on the uncommon sat from block 9 you picked, which goes to the recipient (${FOREIGN}) with it.`],
+      });
+    });
   });
 });

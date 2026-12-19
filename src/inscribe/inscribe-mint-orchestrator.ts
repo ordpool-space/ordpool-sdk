@@ -95,7 +95,7 @@ import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { PreviewSnapshotFields, refuseStalePreview, sameInput } from '../cat21-core/orchestrator-support.js';
 import { ActionInputExpectation, ActionInputRefusal, actionInputRefusalOf } from './action-input-check.js';
-import { assertInscribeConsented, consentRequestsOf, inscribeConsentContext, inscribeFlowOf, inscribeLandingCovered, inscribeLandingInfo, landingRefusalOf, readActionInputs, readFundingLanding, type InscribeConsentContext, type InscribeFlow, type InscribeLeaving } from './inscribe-asset-consent.js';
+import { assertInscribeConsented, consentRequestsOf, type ChosenRareSat, inscribeConsentContext, inscribeFlowOf, inscribeLandingCovered, inscribeLandingInfo, landingRefusalOf, readActionInputs, readFundingLanding, type InscribeConsentContext, type InscribeFlow, type InscribeLeaving } from './inscribe-asset-consent.js';
 import type { AssetConsent, AssetConsentRequest } from '../cat21-core/asset-consent.js';
 import type { CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 
@@ -619,8 +619,8 @@ interface ConsentedBuild { requests: AssetConsentRequest[]; landingInfo: string[
 const NOTHING_LANDS: ConsentedBuild = { requests: [], landingInfo: [], landingCovered: { inscriptionIds: [], catIds: [], rareSats: [], runeNames: [] } };
 
 /** `assertInscribeConsented` on the built flow, with what stays the wallet's own told as information. */
-function consentedBuild(leavings: InscribeLeaving[], flow: InscribeFlow, ctx: InscribeConsentContext, consents: ReadonlyArray<AssetConsent>): ConsentedBuild {
-  return { requests: assertInscribeConsented(leavings, flow, ctx, consents), landingInfo: inscribeLandingInfo(leavings, flow, ctx), landingCovered: inscribeLandingCovered(leavings, flow, ctx) };
+function consentedBuild(leavings: InscribeLeaving[], chosenRareSat: ChosenRareSat | null, flow: InscribeFlow, ctx: InscribeConsentContext, consents: ReadonlyArray<AssetConsent>): ConsentedBuild {
+  return { requests: assertInscribeConsented(leavings, flow, ctx, consents), landingInfo: inscribeLandingInfo(leavings, flow, ctx, chosenRareSat), landingCovered: inscribeLandingCovered(leavings, flow, ctx) };
 }
 
 /** The confirmation state a refusal leaves in the snapshot: its requests, not yet confirmed. */
@@ -960,7 +960,7 @@ export class InscribeMintOrchestrator {
     ready = await this.resolvePadding(ready, wallet, this.recomputeSeq);
     let leavings: InscribeLeaving[];
     try {
-      leavings = await readActionInputs(this.deps.scan, this.deps.catUtxoContent, singleActionInputs(ready));
+      ({ leavings } = await readActionInputs(this.deps.scan, this.deps.catUtxoContent, singleActionInputs(ready)));
     } catch (err) {
       this.reportMintRefusal(err);
       throw err;
@@ -1030,12 +1030,16 @@ export class InscribeMintOrchestrator {
    * the transactions the resolved coin builds. Without a coin there is no
    * destination to confirm, so a coin with something leaving stays refused.
    */
-  private consentedSingle(leavings: InscribeLeaving[], ready: InscribeContent, wallet: InscribeWalletContext, feeRate: number, coin: TxnOutput | null): ConsentedBuild {
-    if (leavings.length === 0) return NOTHING_LANDS;
-    if (!coin) throw leavings[0].refusal;
+  private consentedSingle(leavings: InscribeLeaving[], chosenRareSat: ChosenRareSat | null, ready: InscribeContent, wallet: InscribeWalletContext, feeRate: number, coin: TxnOutput | null): ConsentedBuild {
+    if (leavings.length === 0 && !chosenRareSat) return NOTHING_LANDS;
+    if (!coin) {
+      if (leavings.length > 0) throw leavings[0].refusal;
+      return NOTHING_LANDS;
+    }
     const args = this.singleArgs(ready, wallet, feeRate, coin);
     return consentedBuild(
       leavings,
+      chosenRareSat,
       inscribeFlowOf(createInscribeTransactionsOf(args), this.deps.network),
       inscribeConsentContext({
         action: 'inscribe',
@@ -1069,9 +1073,12 @@ export class InscribeMintOrchestrator {
   }
 
   /** The same for a batch: its satpoint coins, checked on the build for the resolved coin. */
-  private consentedBatch(leavings: InscribeLeaving[], ready: InscribeBatchContent, wallet: InscribeWalletContext, feeRate: number, coin: TxnOutput | null): ConsentedBuild {
-    if (leavings.length === 0) return NOTHING_LANDS;
-    if (!coin) throw leavings[0].refusal;
+  private consentedBatch(leavings: InscribeLeaving[], chosenRareSat: ChosenRareSat | null, ready: InscribeBatchContent, wallet: InscribeWalletContext, feeRate: number, coin: TxnOutput | null): ConsentedBuild {
+    if (leavings.length === 0 && !chosenRareSat) return NOTHING_LANDS;
+    if (!coin) {
+      if (leavings.length > 0) throw leavings[0].refusal;
+      return NOTHING_LANDS;
+    }
     const args = batchArgs(ready, wallet, feeRate, this.deps.network, coin);
     // The same builder the engine signs: with wallet inputs (parents,
     // satpoints) the child build, otherwise the plain batch.
@@ -1080,6 +1087,7 @@ export class InscribeMintOrchestrator {
       : createBatchInscribeTransactions({ ...args, walletType: wallet.type });
     return consentedBuild(
       leavings,
+      chosenRareSat,
       inscribeFlowOf(built, this.deps.network),
       inscribeConsentContext({
         action: 'inscribe',
@@ -1141,7 +1149,7 @@ export class InscribeMintOrchestrator {
       await this.ensureBatchBrotli(batch);
       let ready = await this.resolveBatchCompression(batch, this.recomputeSeq);
       ready = await this.resolveBatchParents(ready, wallet, this.recomputeSeq);
-      const leavings = await readActionInputs(this.deps.scan, this.deps.catUtxoContent, batchActionInputs(ready));
+      const { leavings } = await readActionInputs(this.deps.scan, this.deps.catUtxoContent, batchActionInputs(ready));
       const args = batchArgs(ready, wallet, feeRate, this.deps.network, selected);
       // Once the commit is signed the wallet is asked for the reveal's own
       // inputs; nothing is sent until both are signed. Marking the step on the
@@ -1283,9 +1291,10 @@ export class InscribeMintOrchestrator {
     // A chosen sat may need a second coin; sourcing it changes the commit's
     // shape, so it happens before anything is priced.
     let leavings: InscribeLeaving[];
+    let chosenRareSat: ChosenRareSat | null;
     try {
       ready = await this.resolvePadding(ready, wallet, seq);
-      leavings = await readActionInputs(this.deps.scan, this.deps.catUtxoContent, singleActionInputs(ready));
+      ({ leavings, chosenRareSat } = await readActionInputs(this.deps.scan, this.deps.catUtxoContent, singleActionInputs(ready)));
     } catch (err) {
       this.reportRecomputeFailure(seq, err);
       return;
@@ -1387,7 +1396,7 @@ export class InscribeMintOrchestrator {
         fundingRecommendation, target, target + changeDustFloor(wallet.paymentAddress), resolveFundingTopology(this.deps.fundingTopology, wallet),
         async (coin) => {
           try {
-            return { covered: this.consentedSingle(await this.withFundingSingle([], ready, coin, landingPort), ready, wallet, feeRate, coin).landingCovered };
+            return { covered: this.consentedSingle(await this.withFundingSingle([], ready, coin, landingPort), null, ready, wallet, feeRate, coin).landingCovered };
           } catch (err) {
             return landingRefusalOf(err);
           }
@@ -1415,7 +1424,7 @@ export class InscribeMintOrchestrator {
     let landingInfo: string[] = [];
     let landingCovered: LandingCovered = { inscriptionIds: [], catIds: [], rareSats: [], runeNames: [] };
     try {
-      ({ requests: assetConsentRequests, landingInfo, landingCovered } = this.consentedSingle(await this.withFundingSingle(leavings, ready, resolvedFundingUtxo, landingPort), ready, wallet, feeRate, resolvedFundingUtxo));
+      ({ requests: assetConsentRequests, landingInfo, landingCovered } = this.consentedSingle(await this.withFundingSingle(leavings, ready, resolvedFundingUtxo, landingPort), chosenRareSat, ready, wallet, feeRate, resolvedFundingUtxo));
     } catch (err) {
       this.reportRecomputeFailure(seq, err, revealWeight, keptOnRefusal(err, simulations, fundingRecommendation));
       return;
@@ -1451,11 +1460,12 @@ export class InscribeMintOrchestrator {
 
     let probe: SimulateInscribeFeesResult;
     let leavings: InscribeLeaving[];
+    let chosenRareSat: ChosenRareSat | null;
     try {
       await this.ensureBatchBrotli(batch);
       ready = await this.resolveBatchCompression(batch, seq);
       ready = await this.resolveBatchParents(ready, wallet, seq);
-      leavings = await readActionInputs(this.deps.scan, this.deps.catUtxoContent, batchActionInputs(ready));
+      ({ leavings, chosenRareSat } = await readActionInputs(this.deps.scan, this.deps.catUtxoContent, batchActionInputs(ready)));
       // Measured with noLimit so the weight is known even when it is over the
       // limit: the page shows it against the limit either way.
       probe = simulateFor({ txid: '0'.repeat(64), vout: 0, value: 100_000_000, status: { confirmed: true } }, true);
@@ -1514,7 +1524,7 @@ export class InscribeMintOrchestrator {
         fundingRecommendation, target, target + changeDustFloor(wallet.paymentAddress), resolveFundingTopology(this.deps.fundingTopology, wallet),
         async (coin) => {
           try {
-            return { covered: this.consentedBatch(await this.withFundingBatch([], ready, coin, landingPort), ready, wallet, feeRate, coin).landingCovered };
+            return { covered: this.consentedBatch(await this.withFundingBatch([], ready, coin, landingPort), null, ready, wallet, feeRate, coin).landingCovered };
           } catch (err) {
             return landingRefusalOf(err);
           }
@@ -1542,7 +1552,7 @@ export class InscribeMintOrchestrator {
     let landingInfo: string[] = [];
     let landingCovered: LandingCovered = { inscriptionIds: [], catIds: [], rareSats: [], runeNames: [] };
     try {
-      ({ requests: assetConsentRequests, landingInfo, landingCovered } = this.consentedBatch(await this.withFundingBatch(leavings, ready, resolvedFundingUtxo, landingPort), ready, wallet, feeRate, resolvedFundingUtxo));
+      ({ requests: assetConsentRequests, landingInfo, landingCovered } = this.consentedBatch(await this.withFundingBatch(leavings, ready, resolvedFundingUtxo, landingPort), chosenRareSat, ready, wallet, feeRate, resolvedFundingUtxo));
     } catch (err) {
       this.reportRecomputeFailure(seq, err, revealWeight, keptOnRefusal(err, simulations, fundingRecommendation));
       return;

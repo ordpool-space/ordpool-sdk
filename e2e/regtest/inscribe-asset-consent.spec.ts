@@ -59,7 +59,7 @@ describe('a reinscription on regtest is refused until confirmed, and confirmed i
       scriptPubKey: owner.script, tapInternalKey: ownerXonly, address: owner.address!, offset: 0,
     };
 
-    const leavings = await readActionInputs(scanner, scanner, [{ role: 'sat-source', txid: seeded.txid, vout: seeded.vout, offset: 0 }]);
+    const { leavings } = await readActionInputs(scanner, scanner, [{ role: 'sat-source', txid: seeded.txid, vout: seeded.vout, offset: 0 }]);
     expect(leavings.map((l) => l.placed.map((p) => p.onChosenSat))).toEqual([[true]]);
 
     const f = await fundUninscribed();

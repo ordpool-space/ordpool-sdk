@@ -18,7 +18,7 @@ import { ContentScanPort, CoreFundingUtxo, UtxosPort } from './ports.js';
 import type { InscribeBroadcastTransport } from '../inscribe/inscribe-package-broadcast.js';
 import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, readOncePerOutpoint, recommendAvoidingConfirmation, recommendedUsable, selectFunding, unpickedFundingStatus, withoutActionInputs, type FundingStatus } from './select-funding.js';
 import { InscribeInputError } from '../inscribe/inscribe-errors.js';
-import { assertInscribeConsented, consentRequestsOf, inscribeConsentContext, inscribeFlowOf, inscribeLandingCovered, inscribeLandingInfo, landingRefusalOf, readActionInputs, readFundingLanding, type InscribeLeaving } from '../inscribe/inscribe-asset-consent.js';
+import { assertInscribeConsented, consentRequestsOf, type ChosenRareSat, inscribeConsentContext, inscribeFlowOf, inscribeLandingCovered, inscribeLandingInfo, landingRefusalOf, readActionInputs, readFundingLanding, type InscribeLeaving } from '../inscribe/inscribe-asset-consent.js';
 import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
 import type { CatUtxoContentPort } from './cat-utxo-content.js';
 
@@ -158,6 +158,8 @@ export interface InscribeSimulation {
 interface InscribePlan {
   /** What leaves with the action inputs, read with positions (`readActionInputs`). */
   leavings: InscribeLeaving[];
+  /** The rare sat the sat source was chosen for, told in the information lines (`readActionInputs`). */
+  chosenRareSat: ChosenRareSat | null;
   /** The confirmed requests for the pick's build; empty when nothing leaves. */
   assetConsentRequests: AssetConsentRequest[];
   /** The information lines for the pick's build (`inscribeLandingInfo`). */
@@ -366,12 +368,15 @@ function inscribeArgsOn(params: InscribeCoreParams, coin: CoreFundingUtxo) {
  */
 function consentedInscribe(params: InscribeCoreParams, plan: InscribePlan): InscribePlan {
   if (plan.fundingRefusal) throw plan.fundingRefusal;
-  if (plan.leavings.length === 0) return plan;
-  if (!plan.pick) throw plan.leavings[0].refusal;
+  if (plan.leavings.length === 0 && !plan.chosenRareSat) return plan;
+  if (!plan.pick) {
+    if (plan.leavings.length > 0) throw plan.leavings[0].refusal;
+    return plan;
+  }
   const flow = inscribeFlowOf(createInscribeTransactionsOf(inscribeArgsOn(params, plan.pick)), params.network);
   const ctx = inscribeContextOf(params);
   const assetConsentRequests = assertInscribeConsented(plan.leavings, flow, ctx, params.assetConsents);
-  return { ...plan, assetConsentRequests, landingInfo: inscribeLandingInfo(plan.leavings, flow, ctx), landingCovered: inscribeLandingCovered(plan.leavings, flow, ctx) };
+  return { ...plan, assetConsentRequests, landingInfo: inscribeLandingInfo(plan.leavings, flow, ctx, plan.chosenRareSat), landingCovered: inscribeLandingCovered(plan.leavings, flow, ctx) };
 }
 
 function fundingOutputOf(pick: CoreFundingUtxo): InscribeAndBroadcastArgs['paymentOutput'] {
@@ -382,11 +387,11 @@ async function planInscribeFunding(params: InscribeCoreParams, ports: InscribePl
   // The coin holding the chosen sat and the padding coin are spent whole:
   // read what else is on each, with positions, before anything is priced.
   // What no confirmation lifts refuses here.
-  const leavings = await readActionInputs(ports.scan, ports.catUtxoContent, [
+  const { leavings, chosenRareSat } = await readActionInputs(ports.scan, ports.catUtxoContent, [
     ...(params.satSource ? [{ role: 'sat-source' as const, txid: params.satSource.txid, vout: params.satSource.vout, offset: params.satSource.offset }] : []),
     ...(params.paddingUtxo ? [{ role: 'padding' as const, txid: params.paddingUtxo.txid, vout: params.paddingUtxo.vout, offset: -1 }] : []),
   ]);
-  const base = { leavings, assetConsentRequests: [], landingInfo: [] };
+  const base = { leavings, chosenRareSat, assetConsentRequests: [], landingInfo: [] };
   const empty = recommendFunding<CoreFundingUtxo & AnnotatedFundingUtxo>([], 0);
   const { target, error: targetError } = inscribeFundingTarget(params);
   if (target == null) {

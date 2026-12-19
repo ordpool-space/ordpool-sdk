@@ -126,7 +126,7 @@ describe('what the new inscription lands on: information when it stays yours, a 
   const outcome = (placed: InscribeLeaving['placed'], flow: ReturnType<typeof inscribeFlowOf>, c = ctx()) => {
     const r = inscribeConsentRequest(leaving({ placed }), flow, c);
     if (r === 'underivable') throw new Error('underivable');
-    return { request: r && { reason: r.reason, statements: r.statements }, info: inscribeLandingInfo([leaving({ placed })], flow, c) };
+    return { request: r && { reason: r.reason, statements: r.statements }, info: inscribeLandingInfo([leaving({ placed })], flow, c, null) };
   };
 
   it('a reinscription to someone else: confirmed, both go to the recipient', () => {

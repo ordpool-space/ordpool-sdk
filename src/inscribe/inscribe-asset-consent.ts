@@ -27,7 +27,7 @@ import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
 import {
-  assetConsentRequest, consentGiven, consentStaleOf, needsConsent, runeDestinationVout, satEndsOfInput, traceSat,
+  assetConsentRequest, consentGiven, consentStaleOf, destinationPhrase, needsConsent, runeDestinationVout, satEndsOfInput, traceSat,
   type AssetConsent, type AssetConsentItem, type AssetConsentRequest, type AssetConsentRequestInput, type AssetDestination, type FlowStep, type FlowTx, type SatEnd,
 } from '../cat21-core/asset-consent.js';
 import { flowTxOfPsbt, scriptHexOf } from '../cat21-core/asset-consent-psbt.js';
@@ -36,6 +36,7 @@ import { classificationAssets, type ContentScanPort, type RareSatOnCoin, type Ut
 import { rareSatGroupInSentence, shortenIdentifier } from '../cat21-fee/coin-card.js';
 import { toScureNetwork, type Network } from '../network.js';
 import { assertActionInput, judgeActionInput, scanActionInputs, type ActionInputExpectation, type ActionInputVerdict } from './action-input-check.js';
+import { keepNumbersOnOneLine } from '../format/mempool-format.js';
 import { InscribeInputError } from './inscribe-errors.js';
 import type { LandingCovered, LandingRefusal } from '../cat21-fee/funding-safety.js';
 
@@ -367,12 +368,24 @@ function shortAssetName(a: CatUtxoAsset): string {
  * nothing is confirmed; the lines are never a gate. One per leaving that
  * has something on its landing sat.
  */
-export function inscribeLandingInfo(leavings: ReadonlyArray<InscribeLeaving>, flow: InscribeFlow, ctx: InscribeConsentContext): string[] {
+export function inscribeLandingInfo(
+  leavings: ReadonlyArray<InscribeLeaving>,
+  flow: InscribeFlow,
+  ctx: InscribeConsentContext,
+  chosenRareSat: ChosenRareSat | null,
+): string[] {
   const lines: string[] = [];
   for (const leaving of leavings) {
-    if (landingDestination(leaving, flow, ctx) !== 'home') continue;
-    const onChosen = leaving.placed.filter((p) => p.onChosenSat);
+    const landing = landingDestination(leaving, flow, ctx);
+    if (landing === null) continue;
     const rare = leaving.rareSats.filter((r) => r.onChosenSat).map((r) => r.text).join(' and ');
+    if (landing !== 'home') {
+      // A sat source's chosen rare sat goes with the new inscription; it was
+      // picked for that, so it is told, and what else sits on it is asked.
+      if (leaving.role === 'sat-source' && rare) lines.push(chosenSatLeaves(rare, landing));
+      continue;
+    }
+    const onChosen = leaving.placed.filter((p) => p.onChosenSat);
     const names = onChosen.map(shortName).join(' and ');
     const many = onChosen.length > 1;
     // The rare sat the landing sat is, said once beside what else sits there.
@@ -399,7 +412,21 @@ export function inscribeLandingInfo(leavings: ReadonlyArray<InscribeLeaving>, fl
     const subject = onChosen.every((p) => p.kind === 'cat') ? `${names} ${many ? 'are' : 'is'} not lost:` : `${many ? 'They are' : 'It is'} not lost:`;
     lines.push(`${made} on the sat of ${names}. ${subject} ${many ? 'they stay yours and now also carry' : 'it stays yours and now also carries'} ${what}.`);
   }
+  // A chosen rare sat on a coin that carries nothing else has no leaving.
+  if (chosenRareSat && !leavings.some((l) => l.outpoint === chosenRareSat.outpoint)) {
+    const at = flow.inputAt(chosenRareSat.outpoint);
+    if (!at) throw new Error(`Internal error: ${chosenRareSat.outpoint} is not an input of the built inscribe`);
+    const destination = destinationOfEnd(flow, traceSat(flow.chain, at.step, at.inputIndex, chosenRareSat.offset), ctx);
+    lines.push(destination === 'home'
+      ? `The new inscription is inscribed on ${chosenRareSat.text}. The rare sat is not lost: it stays yours and now carries the new inscription.`
+      : chosenSatLeaves(chosenRareSat.text, destination));
+  }
   return lines;
+}
+
+/** The chosen rare sat going to someone else with the new inscription: said, with the full address. */
+function chosenSatLeaves(rare: string, destination: AssetDestination): string {
+  return keepNumbersOnOneLine(`The new inscription is inscribed on ${rare} you picked, which goes to ${destinationPhrase(destination)} with it.`);
 }
 
 /**
@@ -534,6 +561,20 @@ export function consentRequestsOf(err: InscribeInputError): AssetConsentRequest[
   return (err.details as { consentRequests?: AssetConsentRequest[] }).consentRequests ?? [];
 }
 
+/** The rare sat a sat source was chosen for: its coin, its offset, and how a sentence names it. */
+export interface ChosenRareSat {
+  outpoint: string;
+  offset: bigint;
+  text: string;
+}
+
+/** What the action inputs carry: what leaves with each, and the rare sat a sat source was chosen for. */
+export interface ActionInputsRead {
+  leavings: InscribeLeaving[];
+  /** Null when there is no sat source or its chosen sat is not rare. Never a refusal: it is told, not asked. */
+  chosenRareSat: ChosenRareSat | null;
+}
+
 /**
  * Scan every action input; refuse what no confirmation lifts, and return
  * what leaves with each consentable one (`sat-source`, `satpoint`,
@@ -543,26 +584,30 @@ export async function readActionInputs(
   scan: ContentScanPort,
   catUtxoContent: CatUtxoContentPort,
   expected: ReadonlyArray<ActionInputExpectation>,
-): Promise<InscribeLeaving[]> {
+): Promise<ActionInputsRead> {
   const answers = await scanActionInputs(scan, expected);
   const leavings: InscribeLeaving[] = [];
+  let chosenRareSat: ChosenRareSat | null = null;
   for (const [i, e] of expected.entries()) {
-    const verdict = judgeActionInput(e, answers[i]);
+    const scanned = answers[i];
+    const chosenEntries = e.role === 'sat-source' && scanned !== 'failed'
+      ? (classificationAssets(scanned)?.rareSats ?? []).filter((r) => r.offset === e.offset)
+      : [];
+    if (chosenEntries.length > 0) {
+      chosenRareSat = { outpoint: `${e.txid}:${e.vout}`, offset: BigInt(e.offset), text: rareSatGroupInSentence(chosenEntries) };
+    }
+    const verdict = judgeActionInput(e, scanned);
     if (verdict.ok) continue;
     if (e.role === 'parent' || verdict.reason === 'parent-missing') {
       assertActionInput(e, verdict);
       continue;
     }
     const refusal = refusalOf(e, verdict);
-    const answer = answers[i];
-    const chosenRareSats = e.role === 'sat-source' && answer !== 'failed'
-      ? (classificationAssets(answer)?.rareSats ?? []).filter((r) => r.offset === e.offset)
-      : [];
-    const read = await readInscribeLeaving({ ...e, role: e.role }, refusal, verdict.reason === 'carries-assets' ? verdict.others : null, chosenRareSats, catUtxoContent);
+    const read = await readInscribeLeaving({ ...e, role: e.role }, refusal, verdict.reason === 'carries-assets' ? verdict.others : null, chosenEntries, catUtxoContent);
     if (read instanceof InscribeInputError) throw read;
     leavings.push(read);
   }
-  return leavings;
+  return { leavings, chosenRareSat };
 }
 
 /** The error `assertActionInput` throws for this verdict, as a value. */

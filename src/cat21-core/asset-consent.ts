@@ -297,7 +297,7 @@ export function leavingDestinationsOfInput(
  * address, never shortened: two similar addresses must not be mistaken for
  * each other. An output without an address is named by its number.
  */
-function destinationPhrase(d: AssetDestination): string {
+export function destinationPhrase(d: AssetDestination): string {
   const where = d.address ? d.address : `output ${d.vout}`;
   switch (d.kind) {
     case 'recipient': return `the recipient (${where})`;
