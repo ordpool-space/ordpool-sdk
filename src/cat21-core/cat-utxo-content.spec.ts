@@ -17,6 +17,7 @@
  *          ord's `offer accept` does.
  */
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { shortenIdentifier } from '../format/short-id.js';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
@@ -158,13 +159,13 @@ describe('assertCatUtxoMovable', () => {
     expect((err as CatUtxoRefusedError).reason).toBe('content-unknown');
     expect((err as CatUtxoRefusedError).content?.assets).toEqual(content.assets);
     expect((err as Error).message).toBe(
-      `This coin carries Cat #1, inscription ${INSCRIPTION}, and the index does not say where on the coin they sit, so it cannot be moved safely.`,
+      `This coin carries Cat #1, Inscription ${shortenIdentifier(INSCRIPTION)}, and the index does not say where on the coin they sit, so it cannot be moved safely.`,
     );
   });
 
   it('names the cat and the inscription on another sat in the refusal', async () => {
     const err = await assertCatUtxoMovable(portAnswering(withAssets(insc(INSCRIPTION, SAT + 400))), 'o:0').catch((e: unknown) => e);
-    expect((err as Error).message).toBe(`This coin carries Cat #1 and, on another sat, inscription ${INSCRIPTION}. Moving it would move all of them.`);
+    expect((err as Error).message).toBe(`This coin carries Cat #1 and, on another sat, Inscription ${shortenIdentifier(INSCRIPTION)}. Moving it would move all of them.`);
   });
 
   it('names everything on the cat\'s sat first, then everything on another sat', async () => {
@@ -172,7 +173,7 @@ describe('assertCatUtxoMovable', () => {
     const content = withAssets(cat(CAT_B, SAT, 2), insc(INSCRIPTION, SAT), insc(other, SAT + 400));
     const err = await assertCatUtxoMovable(portAnswering(content), 'o:0').catch((e: unknown) => e);
     expect((err as Error).message).toBe(
-      `This coin carries Cat #1, Cat #2, inscription ${INSCRIPTION} and, on another sat, inscription ${other}. Moving it would move all of them.`,
+      `This coin carries Cat #1, Cat #2, Inscription ${shortenIdentifier(INSCRIPTION)} and, on another sat, Inscription ${shortenIdentifier(other)}. Moving it would move all of them.`,
     );
   });
 
@@ -267,7 +268,7 @@ describe('inspectCatUtxoViaOrd', () => {
     const err = await assertCatUtxoMovable({ inspectCatUtxo: async () => content }, OUT).catch((e: unknown) => e);
     expect((err as CatUtxoRefusedError).reason).toBe('content-unknown');
     expect((err as Error).message).toBe(
-      `This coin carries inscription ${ordInscriptionFixture.id}, and the index does not say where on the coin it sits, so it cannot be moved safely.`,
+      `This coin carries Inscription ${shortenIdentifier(ordInscriptionFixture.id)}, and the index does not say where on the coin it sits, so it cannot be moved safely.`,
     );
   });
 

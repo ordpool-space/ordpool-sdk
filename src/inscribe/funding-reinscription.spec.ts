@@ -156,7 +156,7 @@ describe('inscribe without a sat source: the funding coin\'s sat', () => {
     expect({ code: err.code, role: request.role, reason: request.reason, statements: request.statements, userMessage: err.userMessage }).toEqual({
       code: 'funding-sat-unconfirmed', role: 'funding', reason: 'reinscription', statements: [SENTENCE],
       // userMessage keeps a number and the next word on one line (keepNumbersOnOneLine): a non-breaking space.
-      userMessage: `The coin paying for this inscription carries Inscription ${OTHER}\u00a0on the sat the new inscription goes onto. Confirm it below to use this coin.`,
+      userMessage: `The coin paying for this inscription carries Inscription ${shortenIdentifier(OTHER)}\u00a0on the sat the new inscription goes onto. Confirm it below to use this coin.`,
     });
     const sim = await simulateInscribe(params({ assetConsents: [{ token: request.token }] }), ports([inscriptionAt(0)]));
     expect({ status: sim.status, requests: sim.assetConsentRequests }).toEqual({ status: 'asset-notice', requests: [request] });
@@ -277,7 +277,7 @@ describe('mint: the new cat goes onto the funding coin\'s first sat', () => {
     expect({ code: err.code, role: request.role, action: request.action, reason: request.reason, statements: request.statements, userMessage: err.userMessage }).toEqual({
       code: 'funding-sat-unconfirmed', role: 'funding', action: 'mint', reason: 'funding-sat-unconfirmed',
       statements: [`I know that Inscription ${OTHER} goes to the recipient (${FOREIGN}), together with the new cat on its sat.`],
-      userMessage: `The coin paying for this mint carries Inscription ${OTHER}\u00a0on the sat the new cat goes onto. Confirm it below to use this coin.`,
+      userMessage: `The coin paying for this mint carries Inscription ${shortenIdentifier(OTHER)}\u00a0on the sat the new cat goes onto. Confirm it below to use this coin.`,
     });
     const sim = await simulateMint(params({ assetConsents: [{ token: request.token }] }), ports([inscriptionAt(0)]));
     expect(sim.assetConsentRequests).toEqual([request]);

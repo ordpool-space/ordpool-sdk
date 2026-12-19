@@ -13,6 +13,7 @@ import { formatRunePile } from '../cat21-mint/rune-amount.js';
 import type { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
 import { ordpoolFamilyMember } from '../family/ordpool-family.js';
 import { formatFiatAmount, formatSatAmount, NBSP } from '../format/mempool-format.js';
+import { shortenIdentifier } from '../format/short-id.js';
 import type { FiatDisplayOptions } from '../format/mempool-format.js';
 import { CandidateFeeRow, classifyCandidateFee, outpointKey } from './candidate-fees.js';
 import { COST_LINE_LABELS } from './cost-line-labels.js';
@@ -32,15 +33,7 @@ export const COIN_LIST_ARIA_LABEL = 'Funding coin';
 /** Prefix of every reason a coin cannot be picked. Typographic apostrophe. */
 export const COIN_CANNOT_BE_PICKED_PREFIX = 'Can’t be picked: ';
 
-/**
- * Shorten an identifier to its first and last `keep` characters around a
- * single ellipsis character: `6fb976ab…bba1d897`. A value no longer than the
- * two ends together is returned whole, since shortening it would hide nothing.
- */
-export function shortenIdentifier(value: string, keep = 8): string {
-  if (value.length <= keep * 2) return value;
-  return `${value.slice(0, keep)}…${value.slice(-keep)}`;
-}
+export { shortenIdentifier } from '../format/short-id.js';
 
 /**
  * A fee rate as the cards name it: `5 sat/vB`, `0.5 sat/vB`, at most two

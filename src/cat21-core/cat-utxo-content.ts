@@ -58,6 +58,7 @@ import { OrdHttpStatusError } from '../cat21-ord/ord-http-status-error.js';
 import { canonicalCatIds, parseCatId, type CatId } from './cat-id.js';
 import { canonicalInscriptionIds, normalizeInscriptionId, type InscriptionId } from './inscription-id.js';
 import { errorMessage } from '../wallet/wallet-error.js';
+import { shortenIdentifier } from '../format/short-id.js';
 import type { AssetConsentRequest, ConsentStale } from './asset-consent.js';
 
 export { canonicalCatIds, isCatId, parseCatId, type CatId } from './cat-id.js';
@@ -409,6 +410,15 @@ export function catUtxoAssetLabel(a: CatUtxoAsset): string {
   return a.sat !== null ? `a cat on sat ${a.sat}` : 'a cat whose number is not known';
 }
 
+/**
+ * How a sentence a person reads names an asset: a cat by its number
+ * (`catUtxoAssetLabel`), an inscription by the short form of its id, as the
+ * funding notice shows it. Log lines and ord's own wording keep full ids.
+ */
+function sentenceName(a: CatUtxoAsset): string {
+  return a.kind === 'inscription' ? `Inscription ${shortenIdentifier(a.inscriptionId)}` : catUtxoAssetLabel(a);
+}
+
 /** The cats and inscriptions a refusal is about, in ord's style: "cat <id>", "inscription <id>". */
 function refusalItems(refusal: CatUtxoRefusal): string {
   return [
@@ -437,7 +447,7 @@ function catUtxoRefusalMessage(refusal: CatUtxoRefusal, outpoint: string): strin
       if (cause?.kind === 'http-status') return `This coin could not be read (the index answered ${cause.status}), so it cannot be moved safely. Try again.`;
       const unplaced = (c?.assets ?? []).filter((a) => a.satpoint === null);
       if (cause?.kind === 'unplaced' && unplaced.length > 0) {
-        return `This coin carries ${unplaced.map(catUtxoAssetLabel).join(', ')}, and the index does not say where on the coin ${unplaced.length === 1 ? 'it sits' : 'they sit'}, so it cannot be moved safely.`;
+        return `This coin carries ${unplaced.map(sentenceName).join(', ')}, and the index does not say where on the coin ${unplaced.length === 1 ? 'it sits' : 'they sit'}, so it cannot be moved safely.`;
       }
       return 'The content of this coin is not known yet, so it cannot be moved safely. Try again once the indexes have caught up.';
     }
@@ -447,7 +457,7 @@ function catUtxoRefusalMessage(refusal: CatUtxoRefusal, outpoint: string): strin
     // sits on another sat.
     case 'multiple-cats':
     case 'additional-inscriptions':
-      return `This coin carries ${onCatSat.map(catUtxoAssetLabel).join(', ')} and, on another sat, ${elsewhere.map(catUtxoAssetLabel).join(', ')}. Moving it would move all of them.`;
+      return `This coin carries ${onCatSat.map(sentenceName).join(', ')} and, on another sat, ${elsewhere.map(sentenceName).join(', ')}. Moving it would move all of them.`;
     case 'runes':
       return `This coin also carries runes (${(c?.runeNames ?? []).map((name) => runeLine(name, c?.runeBalances ?? null)).join(', ')}). Moving it would move them too.`;
     // The accept refusals keep ord's wording (accept.rs, ord 5a0d2d77) and
@@ -477,7 +487,7 @@ function catUtxoRefusalSentence(refusal: CatUtxoRefusal): string | null {
     const asset = assets.find((a) => a.kind === 'cat' && a.catId === id);
     return asset ? catUtxoAssetLabel(asset) : `the cat minted in ${id}`;
   };
-  const inscriptionName = (id: InscriptionId): string => `inscription ${id}`;
+  const inscriptionName = (id: InscriptionId): string => `Inscription ${shortenIdentifier(id)}`;
   const names = [...refusal.catIds.map(catName), ...refusal.inscriptionIds.map(inscriptionName)].join(', ');
   const one = refusal.catIds.length + refusal.inscriptionIds.length === 1;
   switch (refusal.reason) {

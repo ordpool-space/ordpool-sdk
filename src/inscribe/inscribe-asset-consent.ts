@@ -531,10 +531,11 @@ export async function readFundingLanding(
   const outpoint = `${funding.txid}:${funding.vout}`;
   const subject = action === 'mint' ? 'cat' : 'inscription';
   const paying = action === 'mint' ? 'this mint' : 'this inscription';
-  const refusal = (what: string) => new InscribeInputError(
+  // The log line names full ids; the sentence names them as the notice does.
+  const refusal = (what: string, userWhat = what) => new InscribeInputError(
     'funding-sat-unconfirmed',
     `funding ${outpoint}: ${what} on the sat the new ${subject} goes onto, unconfirmed`,
-    `The coin paying for ${paying} ${what} on the sat the new ${subject} goes onto. Confirm it below to use this coin.`,
+    `The coin paying for ${paying} ${userWhat} on the sat the new ${subject} goes onto. Confirm it below to use this coin.`,
     { role: 'funding', outpoint },
   );
   // What the scan named on the coin, when it did: then only the sat it sits on is unknown.
@@ -603,7 +604,7 @@ export async function readFundingLanding(
   return {
     role: 'funding',
     outpoint,
-    refusal: refusal(`carries ${texts.join(' and ')}`),
+    refusal: refusal(`carries ${texts.join(' and ')}`, `carries ${placed.map(shortName).join(' and ')}`),
     placed,
     rareSats: [],
     runes: [],
