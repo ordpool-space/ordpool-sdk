@@ -489,10 +489,12 @@ function catUtxoRefusalSentence(refusal: CatUtxoRefusal): string | null {
   };
   const inscriptionName = (id: InscriptionId): string => `Inscription ${shortenIdentifier(id)}`;
   const names = [...refusal.catIds.map(catName), ...refusal.inscriptionIds.map(inscriptionName)].join(', ');
+  // A sentence that opens with a name opens with a capital, also for a cat known only by its kind.
+  const Names = names.charAt(0).toUpperCase() + names.slice(1);
   const one = refusal.catIds.length + refusal.inscriptionIds.length === 1;
   switch (refusal.reason) {
     case 'duplicate-name':
-      return `${names} is named twice. Name each cat and inscription once.`;
+      return `${Names} is named twice. Name each cat and inscription once.`;
     case 'nothing-on-input':
       return 'This coin carries no cat and no inscription.';
     case 'not-named':
@@ -500,7 +502,7 @@ function catUtxoRefusalSentence(refusal: CatUtxoRefusal): string | null {
     case 'not-on-input':
       return `This coin does not carry ${names}.`;
     case 'offset-not-zero':
-      return `${names} ${one ? 'does' : 'do'} not sit on the first sat of this coin. A coin like this cannot be traded for now.`;
+      return `${Names} ${one ? 'does' : 'do'} not sit on the first sat of this coin. A coin like this cannot be traded for now.`;
     default:
       return null;
   }
