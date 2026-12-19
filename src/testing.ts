@@ -14,4 +14,5 @@ export * from './cat21-mint/precise-fees.fixtures.js';
 export * from './cat21-mint/electrs-utxo.fixtures.js';
 export * from './cat21-ord/cats-at-output.fixtures.js';
 export * from './testing/bid-psbt.js';
+export * from './testing/json-shape.js';
 export * from './testing/bip322-signer.js';

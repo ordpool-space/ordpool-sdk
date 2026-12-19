@@ -302,12 +302,13 @@ export function inscribedOutputFixture(inscriptionId: string = INSCRIBED_ORD.ins
 
 /**
  * cat21-ord's `GET /inscription/<key>` answer for a cat, the captured cat
- * #155 with `id` (cat21-ord's key), `number` and `satpoint` (the mint
- * output) set to the caller's cat, so the number lookup the scan makes finds
- * a matching record.
+ * #155 with `id` (cat21-ord's key), `number` and `satpoint` set to the
+ * caller's cat, so the number lookup the scan makes finds a matching record.
+ * `satpoint` defaults to the first sat of the mint output; a cat on another
+ * coin passes the satpoint on that coin.
  */
-export function catInscriptionFixture(catId: CatId, catNumber: number): typeof CAT_INSCRIPTION {
-  return { ...copy(CAT_INSCRIPTION), id: cat21OrdKeyOfCat(catId), number: catNumber, satpoint: `${catId}:0:0` } as unknown as typeof CAT_INSCRIPTION;
+export function catInscriptionFixture(catId: CatId, catNumber: number, satpoint = `${catId}:0:0`): typeof CAT_INSCRIPTION {
+  return { ...copy(CAT_INSCRIPTION), id: cat21OrdKeyOfCat(catId), number: catNumber, satpoint } as unknown as typeof CAT_INSCRIPTION;
 }
 
 /**

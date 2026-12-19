@@ -378,17 +378,17 @@ function copyOf(answers: CapturedCoinAnswers): CapturedCoinAnswers {
   return JSON.parse(JSON.stringify(answers)) as CapturedCoinAnswers;
 }
 
-/** A coin with one ord inscription on its first sat (10 000 sats). Captured. */
+/** A coin with one ord inscription on its first sat (10 000 sats); that sat is regtest block 1's first, uncommon. Captured. */
 export function inscribedAt0CoinAnswers(): CapturedCoinAnswers {
   return copyOf(INSCRIBED_AT_0);
 }
 
-/** A cat coin (3 000 sats): the cat on the first sat, an ord inscription at offset 1000. Captured. */
+/** A cat coin (3 000 sats): the cat on the first sat, an ord inscription at offset 1000 on an uncommon sat (a block's first). Captured. */
 export function catWithInscriptionAt1000CoinAnswers(): CapturedCoinAnswers {
   return copyOf(CAT_WITH_INSCRIPTION_AT_1000);
 }
 
-/** A cat coin (600 sats) whose first sat carries the cat and an ord inscription. Captured. */
+/** A cat coin (600 sats) whose first sat carries the cat and an ord inscription; that sat is uncommon (a block's first). Captured. */
 export function catWithInscriptionOnCatSatCoinAnswers(): CapturedCoinAnswers {
   return copyOf(CAT_WITH_INSCRIPTION_ON_CAT_SAT);
 }
@@ -412,4 +412,74 @@ export function routesForCoinAnswers(
   for (const [id, body] of Object.entries(answers.ordInscriptions)) routes[`${ord}/inscription/${id}`] = body;
   for (const [key, body] of Object.entries(answers.cat21OrdInscriptions)) routes[`${cat21Ord}/inscription/${key}`] = body;
   return routes;
+}
+
+/** The captured answers the builders below take their fields from, one per server and kind. */
+const STOCK_OUTPUT = INSCRIBED_AT_0.ord;
+const STOCK_INSCRIPTION = Object.values(INSCRIBED_AT_0.ordInscriptions)[0];
+const CAT21_OUTPUT = CAT_WITH_INSCRIPTION_AT_1000.cat21Ord;
+const CAT21_CAT = Object.values(CAT_WITH_INSCRIPTION_AT_1000.cat21OrdInscriptions)[0];
+
+/**
+ * The default first sat of a built coin: the sat after regtest block 1's
+ * first, so a common sat. A block's first sat is uncommon, and the captured
+ * coins start on one (their `charms` say `coin` and `uncommon`); a built coin
+ * carries a rare sat only when its caller places one there.
+ */
+export const BUILT_COIN_FIRST_SAT = 5_000_000_001;
+
+function satpointParts(satpoint: string): { outpoint: string; offset: number } {
+  const m = /^([0-9a-f]{64}:\d+):(\d+)$/.exec(satpoint);
+  if (!m) throw new Error(`not a satpoint (<txid>:<vout>:<offset>): ${satpoint}`);
+  return { outpoint: m[1], offset: Number(m[2]) };
+}
+
+/**
+ * Stock ord's `GET /inscription/<id>` answer for an inscription the caller
+ * places: the captured answer with only `id`, `satpoint`, `sat` and `charms`
+ * set (`charms` empty: a common sat). Every field is the captured one.
+ */
+export function inscriptionAnswerFixture(inscriptionId: string, satpoint: string, sat: number | null = null): Record<string, unknown> {
+  satpointParts(satpoint);
+  return { ...JSON.parse(JSON.stringify(STOCK_INSCRIPTION)), id: inscriptionId, satpoint, sat, charms: [] };
+}
+
+/** cat21-ord's `GET /inscription/<key>` answer for a cat the caller places: the captured cat with `id`, `number`, `satpoint`, `sat` and `charms` set. */
+export function cat21OrdCatAnswerFixture(catKey: string, catNumber: number, satpoint: string, sat: number | null = null): Record<string, unknown> {
+  satpointParts(satpoint);
+  return { ...JSON.parse(JSON.stringify(CAT21_CAT)), id: catKey, number: catNumber, satpoint, sat, charms: [] };
+}
+
+/**
+ * Whole-coin answers for a coin the caller describes: its outpoint and
+ * value, the ord inscriptions and the cats on it with their offsets. Both
+ * `/output` answers are the captured ones with the outpoint, value, sat
+ * range and listed assets set; each asset gets its `/inscription` answer.
+ * Refuses an offset outside the coin, so a satpoint never names another
+ * output than the one `/output` describes. Serve it with `routesForCoinAnswers`.
+ */
+export function builtCoinAnswers(coin: {
+  outpoint: string;
+  value: number;
+  inscriptions?: ReadonlyArray<{ id: string; offset: number }>;
+  cats?: ReadonlyArray<{ key: string; number: number; offset: number }>;
+  firstSat?: number;
+}): CapturedCoinAnswers {
+  const [txid] = coin.outpoint.split(':');
+  satpointParts(`${coin.outpoint}:0`);
+  const firstSat = coin.firstSat ?? BUILT_COIN_FIRST_SAT;
+  const place = (offset: number) => {
+    if (!Number.isInteger(offset) || offset < 0 || offset >= coin.value) throw new Error(`offset ${offset} is outside the ${coin.value}-sat coin ${coin.outpoint}`);
+    return { satpoint: `${coin.outpoint}:${offset}`, sat: firstSat + offset };
+  };
+  const inscriptions = coin.inscriptions ?? [];
+  const cats = coin.cats ?? [];
+  const common = { outpoint: coin.outpoint, transaction: txid, value: coin.value, sat_ranges: [[firstSat, firstSat + coin.value]] };
+  return {
+    outpoint: coin.outpoint,
+    ord: { ...JSON.parse(JSON.stringify(STOCK_OUTPUT)), ...common, inscriptions: inscriptions.map((i) => i.id) },
+    cat21Ord: { ...JSON.parse(JSON.stringify(CAT21_OUTPUT)), ...common, cats: cats.map((c) => c.key) },
+    ordInscriptions: Object.fromEntries(inscriptions.map((i) => { const p = place(i.offset); return [i.id, inscriptionAnswerFixture(i.id, p.satpoint, p.sat)]; })),
+    cat21OrdInscriptions: Object.fromEntries(cats.map((c) => { const p = place(c.offset); return [c.key, cat21OrdCatAnswerFixture(c.key, c.number, p.satpoint, p.sat)]; })),
+  };
 }
