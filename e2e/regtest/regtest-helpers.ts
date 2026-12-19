@@ -258,6 +258,16 @@ export async function waitForUtxoAt(
 }
 
 /**
+ * Wait until electrs lists the output of `txid` worth `expectedSats` at
+ * `address`: the coin a funding transaction just made, not any coin of that
+ * value already there (a seeded coin of the same value would be taken for
+ * it and spent twice).
+ */
+export async function waitForUtxoOf(address: string, txid: string, expectedSats: number): Promise<ElectrsUtxo> {
+  return waitForUtxoMatching(address, (u) => u.txid === txid && u.value === expectedSats, `txid=${txid} value=${expectedSats}`);
+}
+
+/**
  * Wait until electrs's address-history index lists `expectedTxid`
  * against `address` (in either the spending or receiving slot).
  * Use this when you need to assert on the SAME tx from multiple
@@ -365,11 +375,11 @@ export async function getCat21OrdOutputCats(outpoint: string): Promise<string[]>
  * Deterministic clean funding, regardless of which coinbase the wallet selects.
  */
 export async function fundCommonSats(paymentAddress: string, amountBtc: number): Promise<void> {
-  sendFromWalletChangeFirst(paymentAddress, amountBtc);
+  const txid = sendFromWalletChangeFirst(paymentAddress, amountBtc);
 
   const tip = mineBlocks(1);
   await waitForElectrsSync(tip);
-  await waitForUtxoAt(paymentAddress, Math.round(amountBtc * 1e8));
+  await waitForUtxoOf(paymentAddress, txid, Math.round(amountBtc * 1e8));
   // Both ord instances must have indexed the funding block before any content
   // scan, or /output 404s -> scan-failed -> no auto-pick.
   await waitForOrdStockSync(tip);
@@ -2328,10 +2338,10 @@ async function seedCat(options: { ordinalsAddress: string; valueSats?: number })
   // Change first: an asset on the wallet coin's first sats stays in the
   // wallet's change, so the funding coin, and the cat minted on its first sat,
   // carries nothing else.
-  sendFromWalletChangeFirst(fundingAddress, Number((fundingSats / 1e8).toFixed(8)));
+  const fundingTxid = sendFromWalletChangeFirst(fundingAddress, Number((fundingSats / 1e8).toFixed(8)));
   let tip = mineBlocks(1);
   await waitForElectrsSync(tip);
-  const funding = await waitForUtxoAt(fundingAddress, fundingSats);
+  const funding = await waitForUtxoOf(fundingAddress, fundingTxid, fundingSats);
 
   // lockTime 21 IS the mint: cat21-ord indexes any such output as a cat.
   // Sequence 0xfffffffe is the non-RBF value every third-party wallet gets,
@@ -2454,10 +2464,10 @@ export async function seedCatCoin(
   if (owner === undefined) throw new Error('seedCatCoin: no funding address');
 
   const clean = async (sats: number) => {
-    sendFromWalletChangeFirst(owner, Number((sats / 1e8).toFixed(8)));
+    const txid = sendFromWalletChangeFirst(owner, Number((sats / 1e8).toFixed(8)));
     const tip = mineBlocks(1);
     await waitForElectrsSync(tip);
-    const u = await waitForUtxoAt(owner, sats);
+    const u = await waitForUtxoOf(owner, txid, sats);
     return { txid: u.txid, vout: u.vout, value: u.value };
   };
   const inputs: Array<{ txid: string; vout: number; value: number }> = [];
@@ -2559,16 +2569,19 @@ function moveKey(seed: string): {
   const owner = payment.address;
   if (owner === undefined) throw new Error(`${seed}: no address for the move`);
   const clean = async (sats: number) => {
-    sendFromWalletChangeFirst(owner, Number((sats / 1e8).toFixed(8)));
+    const txid = sendFromWalletChangeFirst(owner, Number((sats / 1e8).toFixed(8)));
     const tip = mineBlocks(1);
     await waitForElectrsSync(tip);
-    const u = await waitForUtxoAt(owner, sats);
+    const u = await waitForUtxoOf(owner, txid, sats);
     return { txid: u.txid, vout: u.vout, value: u.value };
   };
   return {
     address: owner,
     async moveBehind(coin, offset, destination, valueSats) {
-      const FEE_COIN = 1_000_000;
+      // The fee coin also pays whatever the destination coin holds beyond the
+      // filler and the moved coin, so the change stays at 997 000 sats or more
+      // however large `valueSats` is.
+      const FEE_COIN = 1_000_000 + Math.max(0, valueSats - offset - coin.value);
       const inputs = [await clean(offset), coin, await clean(FEE_COIN)];
       const tx = new btc.Transaction({ lockTime: 0 });
       for (const input of inputs) {

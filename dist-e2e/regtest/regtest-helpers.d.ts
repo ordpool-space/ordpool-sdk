@@ -119,6 +119,13 @@ export declare function waitForUtxoMatching(address: string, predicate: (u: Elec
 /** Common case: poll for a UTXO of exactly `expectedSats`. */
 export declare function waitForUtxoAt(address: string, expectedSats: number): Promise<ElectrsUtxo>;
 /**
+ * Wait until electrs lists the output of `txid` worth `expectedSats` at
+ * `address`: the coin a funding transaction just made, not any coin of that
+ * value already there (a seeded coin of the same value would be taken for
+ * it and spent twice).
+ */
+export declare function waitForUtxoOf(address: string, txid: string, expectedSats: number): Promise<ElectrsUtxo>;
+/**
  * Wait until electrs's address-history index lists `expectedTxid`
  * against `address` (in either the spending or receiving slot).
  * Use this when you need to assert on the SAME tx from multiple

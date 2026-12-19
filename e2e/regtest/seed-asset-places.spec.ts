@@ -125,6 +125,27 @@ describe('seed helpers report where each asset sits, as the indexes do', () => {
       .toEqual({ satpoint: `${c.txid}:0:7000`, rarity: 'uncommon', address, value: 20_000, inscriptions: [] });
   }, 600_000);
 
+  // The filler and the moved coin can have the same value: each coin is
+  // taken by the transaction that made it, never by its value.
+  it('seedRareSatCoin with rareAt 546 (the filler as large as the seeded coin): one input each, the sat at 546', async () => {
+    const address = freshAddress();
+    const c = await seedRareSatCoin({ address, valueSats: 2_500, rareAt: 546 });
+    const place = await getStockOrdSatPlace(c.sat);
+    expect({ satpoint: place.satpoint, rarity: place.rarity, value: c.value }).toEqual({ satpoint: `${c.txid}:0:546`, rarity: 'uncommon', value: 2_500 });
+  }, 600_000);
+
+  it('seedCatCoin with catOffset 546 on a 1 092-sat coin (the filler as large as the rest): the cat at 546', async () => {
+    const c = await seedCatCoin({ ordinalsAddress: freshAddress(), valueSats: 1_092, extras: { catOffset: 546 } });
+    expect({ satpoint: (await catPlace(c.cat.id)).satpoint, value: c.value }).toEqual({ satpoint: `${c.txid}:0:546`, value: 1_092 });
+  }, 600_000);
+
+  it('seedInscribedCoin with inscriptionAt 1 000 000 on a 2 000 000-sat coin: the fee coin covers the larger coin', async () => {
+    const address = freshAddress();
+    const c = await seedInscribedCoin({ address, valueSats: 2_000_000, inscriptionAt: 1_000_000 });
+    expect({ satpoint: c.satpoint, value: c.value, inscriptions: await getStockOrdOutputInscriptions(`${c.txid}:0`) })
+      .toEqual({ satpoint: `${c.txid}:0:1000000`, value: 2_000_000, inscriptions: [c.inscriptionId] });
+  }, 600_000);
+
   it('seedCatCoin with catOffset: the cat at the offset asked for, cat21-ord agreeing, the only cat on the coin, nothing else on it', async () => {
     const c = await seedCatCoin({ ordinalsAddress: freshAddress(), valueSats: 3_000, extras: { catOffset: 700 } });
     const place = await catPlace(c.cat.id);
