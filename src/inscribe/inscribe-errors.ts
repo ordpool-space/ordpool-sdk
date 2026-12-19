@@ -47,6 +47,8 @@ export type InscribeErrorCode =
   | 'action-input-unchecked'
   /** The funding coin carries something on the sat the new inscription or cat goes onto, and no confirmation of that was given. */
   | 'funding-sat-unconfirmed'
+  /** The scan named what the funding coin carries, but the read could not say on which sat; no confirmation of that was given. */
+  | 'funding-sat-position-unknown'
   | 'reveal-too-heavy'
   | 'properties-too-large'
   | 'property-compression-ratio'
@@ -151,4 +153,9 @@ export function failInscribe(
 export function inscribeUserMessage(err: unknown): string {
   if (err instanceof InscribeInputError) return err.userMessage;
   return err instanceof Error ? err.message : String(err);
+}
+
+/** The codes a refusal of the funding coin's landing sat comes with: both offer another coin or a confirmation, never a failure. */
+export function isFundingLandingCode(code: InscribeErrorCode): code is 'funding-sat-unconfirmed' | 'funding-sat-position-unknown' {
+  return code === 'funding-sat-unconfirmed' || code === 'funding-sat-position-unknown';
 }

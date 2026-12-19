@@ -69,6 +69,12 @@ export interface InscribeLeaving {
   runes: string[];
   /** True when the content could not be checked: the whole coin is named as unchecked. */
   unchecked: boolean;
+  /**
+   * On an unchecked coin: what the scan named on it (inscriptions and cats,
+   * full names), when it named something but the read could not say on which
+   * sat. Empty otherwise.
+   */
+  known: string[];
 }
 
 /**
@@ -83,7 +89,7 @@ export async function readInscribeLeaving(
   port: CatUtxoContentPort,
 ): Promise<InscribeLeaving | InscribeInputError> {
   const outpoint = `${expected.txid}:${expected.vout}`;
-  const base = { role: expected.role, outpoint, refusal, placed: [], rareSats: [], runes: [] };
+  const base = { role: expected.role, outpoint, refusal, placed: [], rareSats: [], runes: [], known: [] };
   if (!verdictDetail) return { ...base, unchecked: true };
   let content;
   try {
@@ -253,7 +259,7 @@ export function inscribeConsentRequest(leaving: InscribeLeaving, flow: InscribeF
     if (destination !== 'home') for (const line of leaving.runes) items.push({ text: line, destination });
   }
   const unchecked = leaving.unchecked
-    ? { destinations: distinctDestinations(satEndsOfInput(flow.chain, at.step, at.inputIndex).map((end) => destinationOfEnd(flow, end, ctx))) }
+    ? { destinations: distinctDestinations(satEndsOfInput(flow.chain, at.step, at.inputIndex).map((end) => destinationOfEnd(flow, end, ctx))), known: leaving.known }
     : null;
   const input = {
     network: ctx.network,
@@ -505,7 +511,7 @@ export function inscribeConsentContext(args: {
  * settled).
  */
 export async function readFundingLanding(
-  funding: { txid: string; vout: number; bucket?: string },
+  funding: { txid: string; vout: number; bucket?: string; assets?: UtxoAssetDetail },
   satOffset: number,
   action: 'inscribe' | 'mint',
   port: CatUtxoContentPort,
@@ -520,9 +526,21 @@ export async function readFundingLanding(
     `The coin paying for ${paying} ${what} on the sat the new ${subject} goes onto. Confirm it below to use this coin.`,
     { role: 'funding', outpoint },
   );
-  const unchecked = (): InscribeLeaving => ({
-    role: 'funding', outpoint, refusal: refusal('could not be checked for what sits'), placed: [], rareSats: [], runes: [], unchecked: true,
-  });
+  // What the scan named on the coin, when it did: then only the sat it sits on is unknown.
+  const scanned = funding.bucket === 'assets' && funding.assets ? funding.assets : null;
+  const knownFull = scanned ? [...scanned.inscriptionIds.map((id) => `Inscription ${id}`), ...scanned.cats.map((c) => (c.number !== null ? `Cat #${c.number}` : 'a cat whose number is not known'))] : [];
+  const knownShort = scanned ? [...scanned.inscriptionIds.map((id) => `Inscription ${shortenIdentifier(id)}`), ...scanned.cats.map((c) => (c.number !== null ? `Cat #${c.number}` : 'a cat whose number is not known'))] : [];
+  const unchecked = (): InscribeLeaving => (knownFull.length > 0
+    ? {
+      role: 'funding', outpoint, placed: [], rareSats: [], runes: [], unchecked: true, known: knownFull,
+      refusal: new InscribeInputError(
+        'funding-sat-position-unknown',
+        `funding ${outpoint}: carries ${knownFull.join(' and ')}, the sat it sits on could not be read, unconfirmed`,
+        `The coin paying for ${paying} carries ${knownShort.join(' and ')}, but on which of its sats could not be checked. Confirm it below to use this coin.`,
+        { role: 'funding', outpoint },
+      ),
+    }
+    : { role: 'funding', outpoint, refusal: refusal('could not be checked for what sits'), placed: [], rareSats: [], runes: [], unchecked: true, known: [] });
   let content;
   try {
     content = await port.inspectCatUtxo(outpoint);
@@ -567,5 +585,6 @@ export async function readFundingLanding(
     rareSats: [],
     runes: [],
     unchecked: false,
+    known: [],
   };
 }

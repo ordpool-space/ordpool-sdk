@@ -209,10 +209,10 @@ describe('Cat21MintOrchestrator: the new cat goes onto the funding coin\'s first
     unsub = o.subscribe((s) => { if (pred(s)) { unsub(); resolve(s); } });
   });
   const mintDecided = (x: MintSnapshot) => x.assetConsentRequests.length > 0 || (x.resolvedFundingStatus !== null && x.resolvedFundingStatus !== 'scanning');
-  const orchestrator = (port: CatUtxoContentPort) => new Cat21MintOrchestrator({
+  const orchestrator = (port: CatUtxoContentPort, onFunding: UtxoClassification = named) => new Cat21MintOrchestrator({
     catUtxoContent: port,
     getUtxos: async () => [funding],
-    scan: { classify: async (outpoint) => (outpoint === FUNDING ? named : 'clean') },
+    scan: { classify: async (outpoint) => (outpoint === FUNDING ? onFunding : 'clean') },
     broadcast: async () => 'broadcast-txid',
     network: Network.Mainnet,
     fundingTopology: 'derive',
@@ -280,8 +280,18 @@ describe('Cat21MintOrchestrator: the new cat goes onto the funding coin\'s first
     expect(sign).not.toHaveBeenCalled();
   });
 
-  it('a coin that could not be read: the refusal with its sentence above the checkbox, the coins kept, no pricing failure', async () => {
+  it('a coin the scan names but whose sat could not be read: its own refusal above the checkbox, no pricing failure', async () => {
     const o = orchestrator({ inspectCatUtxo: async () => { throw new Error('ord down'); } });
+    await o.setWallet(wallet);
+    o.setFeeRate(10);
+    const s = await waitMint(o, (x) => x.actionInputRefusal !== null || x.state === 'error');
+    expect({ code: s.actionInputRefusal?.code, state: s.state, requests: s.assetConsentRequests.length }).toEqual({ code: 'funding-sat-position-unknown', state: 'ready', requests: 1 });
+  });
+
+  it('a coin that could not be read: the refusal with its sentence above the checkbox, the coins kept, no pricing failure', async () => {
+    // A scan that names no inscription or cat: nothing says what is on the coin.
+    const runesOnly: UtxoClassification = { verdict: 'has-assets', assets: { ...NOTHING, runeNames: ['UNCOMMONGOODS'] } };
+    const o = orchestrator({ inspectCatUtxo: async () => { throw new Error('ord down'); } }, runesOnly);
     await o.setWallet(wallet);
     o.setFeeRate(10);
     const s = await waitMint(o, mintDecided);

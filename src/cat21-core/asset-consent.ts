@@ -82,8 +82,12 @@ export interface AssetConsentRequest {
   reason: string;
   /** Every named asset that leaves, each with its destination. */
   items: AssetConsentItem[];
-  /** Set when the coin's content could not be checked: every destination its sats go to. Null otherwise. */
-  unchecked: { destinations: AssetDestination[] } | null;
+  /**
+   * Set when the coin's content could not be checked: every destination its
+   * sats go to, and what the scan named on the coin (`known`, full names) when
+   * it named something but not on which sat. Null otherwise.
+   */
+  unchecked: { destinations: AssetDestination[]; known: string[] } | null;
   /**
    * Set when a new inscription goes onto a sat that already carries an ord
    * inscription and that sat leaves the wallet: what is already there
@@ -314,10 +318,14 @@ function reinscriptionStatement(r: NonNullable<AssetConsentRequestInput['reinscr
     + `and ${r.count > 1 ? 'all' : 'both'} go to ${destinationPhrase(r.destination)}.`;
 }
 
-function uncheckedStatement(destinations: readonly AssetDestination[]): string {
-  const phrases = destinations.map(destinationPhrase);
+function uncheckedStatement(unchecked: NonNullable<AssetConsentRequestInput['unchecked']>, action: AssetConsentAction): string {
+  const phrases = unchecked.destinations.map(destinationPhrase);
   const list = phrases.length <= 1 ? (phrases[0] ?? '') : `${phrases.slice(0, -1).join(', ')} and ${phrases[phrases.length - 1]}`;
-  return `I know that the contents of this coin could not be checked, and whatever is on it goes to ${list}.`;
+  if (unchecked.known.length === 0) return `I know that the contents of this coin could not be checked, and whatever is on it goes to ${list}.`;
+  // The scan named what is on the coin; only the sat it sits on is unknown.
+  const many = unchecked.known.length > 1;
+  return `I know that this coin carries ${unchecked.known.join(' and ')}, but not on which of its sats, `
+    + `so the new ${action === 'mint' ? 'cat' : 'inscription'} may go onto ${many ? 'one of them' : 'it'}, and ${many ? 'they go' : 'it goes'} to ${list}.`;
 }
 
 /** The request with its statements and token. */
@@ -325,7 +333,7 @@ export function assetConsentRequest(input: AssetConsentRequestInput): AssetConse
   const statements = [
     ...(input.reinscription ? [reinscriptionStatement(input.reinscription)] : []),
     ...input.items.map(itemStatement),
-    ...(input.unchecked ? [uncheckedStatement(input.unchecked.destinations)] : []),
+    ...(input.unchecked ? [uncheckedStatement(input.unchecked, input.action)] : []),
   ];
   return { ...input, statements, token: assetConsentToken(input) };
 }
@@ -349,7 +357,10 @@ export function assetConsentToken(input: AssetConsentRequestInput): string {
     input.outpoint,
     input.reason,
     input.items.map((i) => (i.carrying ? [i.text, destinationKey(i.destination), i.carrying] : [i.text, destinationKey(i.destination)])),
-    input.unchecked ? input.unchecked.destinations.map(destinationKey) : null,
+    // The names bind only when there are any, so every other token keeps its form.
+    input.unchecked
+      ? (input.unchecked.known.length > 0 ? [input.unchecked.destinations.map(destinationKey), input.unchecked.known] : input.unchecked.destinations.map(destinationKey))
+      : null,
     input.reinscription ? [input.reinscription.text, destinationKey(input.reinscription.destination)] : null,
   ]);
   return bytesToHex(sha256(utf8ToBytes(canonical)));

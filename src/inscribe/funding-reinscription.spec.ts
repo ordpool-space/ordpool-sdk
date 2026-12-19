@@ -224,12 +224,13 @@ describe('inscribe without a sat source: the funding coin\'s sat', () => {
   });
 
   it('a coin that could not be read is refused as unchecked', async () => {
-    const err = await refusalOf(simulateInscribe(params(), { ...ports([]), catUtxoContent: readSaying(new Error('ord down')) }));
+    // A scan that names no inscription or cat: nothing says what is on the coin.
+    const err = await refusalOf(simulateInscribe(params(), { ...ports([]), scan: scanNaming({ runeNames: ['UNCOMMONGOODS'] }), catUtxoContent: readSaying(new Error('ord down')) }));
     expect({ code: err.code, unchecked: consentRequestsOf(err)[0].unchecked !== null }).toEqual({ code: 'funding-sat-unconfirmed', unchecked: true });
   });
 
   it('an unchecked coin names the miner once, though its sats pay the commit fee and the reveal fee', async () => {
-    const unread = { ...ports([]), catUtxoContent: readSaying(new Error('ord down')) };
+    const unread = { ...ports([]), scan: scanNaming({ runeNames: ['UNCOMMONGOODS'] }), catUtxoContent: readSaying(new Error('ord down')) };
     const toOwn = consentRequestsOf(await refusalOf(simulateInscribe(params({ recipientAddress: paymentAddress }), unread)))[0];
     const toForeign = consentRequestsOf(await refusalOf(simulateInscribe(params(), unread)))[0];
     expect({ own: toOwn.statements, ownFees: toOwn.unchecked?.destinations.filter((d) => d.kind === 'fee').length, foreign: toForeign.statements }).toEqual({
@@ -290,7 +291,7 @@ describe('mint: the new cat goes onto the funding coin\'s first sat', () => {
   });
 
   it('an unchecked coin: the one transaction names the recipient and the miner once each', async () => {
-    const err = await refusalOf(simulateMint(params(), { ...ports([]), catUtxoContent: readSaying(new Error('ord down')) }));
+    const err = await refusalOf(simulateMint(params(), { ...ports([]), scan: scanNaming({ runeNames: ['UNCOMMONGOODS'] }), catUtxoContent: readSaying(new Error('ord down')) }));
     expect(consentRequestsOf(err)[0].statements).toEqual([
       `I know that the contents of this coin could not be checked, and whatever is on it goes to the recipient (${FOREIGN}) and the miner as fee, where it is lost.`,
     ]);

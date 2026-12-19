@@ -29,7 +29,7 @@ import { broadcastSigned, spendOfSignedTx } from './broadcast-spend.js';
 import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
 import type { CatUtxoContentPort } from './cat-utxo-content.js';
 import { assertInscribeConsented, consentRequestsOf, inscribeConsentContext, inscribeLandingCovered, inscribeLandingInfo, landingRefusalOf, readFundingLanding, singleTxFlowOf } from '../inscribe/inscribe-asset-consent.js';
-import { InscribeInputError } from '../inscribe/inscribe-errors.js';
+import { InscribeInputError, isFundingLandingCode } from '../inscribe/inscribe-errors.js';
 
 
 /**
@@ -398,7 +398,7 @@ export async function previewMint(
   try {
     consented = await consentedMint(params, plan.pick, plan.built?.psbt ?? null, ports.catUtxoContent);
   } catch (err) {
-    if (!(err instanceof InscribeInputError) || err.code !== 'funding-sat-unconfirmed') throw err;
+    if (!(err instanceof InscribeInputError) || !isFundingLandingCode(err.code)) throw err;
     refusal = err;
     consented = { requests: consentRequestsOf(err), landingInfo: [] };
   }

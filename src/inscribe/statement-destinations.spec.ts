@@ -64,7 +64,7 @@ const build = (over: Partial<CreateInscribeTransactionsArgs> = {}) => createInsc
 });
 const ctx = (tip: string | null = null) => inscribeConsentContext({ action: 'inscribe', network: NETWORK, paymentAddress: payTr, ownAddresses: [], spentCoinScripts: [owner.script], tipAddress: tip });
 const leaving = (over: Partial<InscribeLeaving>): InscribeLeaving => ({
-  role: 'sat-source', outpoint: SOURCE, refusal: new InscribeInputError('action-input-carries-assets', 'm', 'u', {}), placed: [], rareSats: [], runes: [], unchecked: false, ...over,
+  role: 'sat-source', outpoint: SOURCE, refusal: new InscribeInputError('action-input-carries-assets', 'm', 'u', {}), placed: [], rareSats: [], runes: [], unchecked: false, known: [], ...over,
 });
 const placed = (offset: number, kind: 'inscription' | 'cat' = 'cat', onChosenSat = false) => ({ kind, id: kind === 'cat' ? 'e'.repeat(64) : INSC, text: kind === 'cat' ? 'Cat #7' : `Inscription ${INSC}`, offset: BigInt(offset), onChosenSat });
 
