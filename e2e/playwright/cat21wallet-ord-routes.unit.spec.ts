@@ -10,8 +10,13 @@
  *         is navigated away before it closes
  */
 import {
+  CAT21_WALLET_API_HOST,
   CAT21_WALLET_ORD_HOST,
   cat21OrdRegtestUrl,
+  electrsAnswerOnMainnet,
+  installCat21WalletApiRoutes,
+  regtestAddressOnMainnet,
+  walletApiRegtestUrl,
   closeCat21WalletPage,
   installCat21WalletOrdRoutes,
   mainnetAddressOnRegtest,
@@ -149,5 +154,95 @@ describe('closeCat21WalletPage', () => {
       close: async () => { steps.push('close'); },
     } as never);
     expect(steps).toEqual(['goto about:blank', 'close']);
+  });
+});
+
+describe('Cat21 Wallet on api.ordpool.space: answered from the regtest stack', () => {
+  type Handler = (route: unknown) => Promise<void>;
+  const ELECTRS = 'http://localhost:3002';
+  const STUB = 'http://localhost:4010';
+  const TXID = 'a'.repeat(64);
+  const at = (path: string, targets: { electrsUrl: string; backendUrl?: string } = { electrsUrl: ELECTRS, backendUrl: STUB }) =>
+    walletApiRegtestUrl(new URL(`https://api.ordpool.space${path}`), targets);
+
+  it('each request from the wallet\'s list goes where the stack answers it; the rest has no answer', () => {
+    expect({
+      utxo: at(`/api/address/${PAYMENT}/utxo`),
+      txsPaged: at(`/api/address/${ORDINALS}/txs?after_txid=${TXID}`),
+      summary: at(`/api/address/${PAYMENT}`),
+      broadcast: at('/api/tx'),
+      tx: at(`/api/tx/${TXID}`),
+      outspends: at(`/api/txs/outspends?txids=${TXID},${'b'.repeat(64)}`),
+      fees: at('/api/v1/fees/precise'),
+      prices: at('/api/v1/prices'),
+      feesWithoutStub: at('/api/v1/fees/precise', { electrsUrl: ELECTRS }),
+      historicalPrice: at('/api/v1/historical-price?currency=USD&timestamp=1'),
+      notAnAddress: at('/api/address/not-an-address/utxo'),
+      other: at('/api/mempool/recent'),
+      hostMatches: [CAT21_WALLET_API_HOST.test('https://api.ordpool.space/api/tx'), CAT21_WALLET_API_HOST.test('https://ord.ordpool.space/api/tx')],
+    }).toEqual({
+      utxo: `${ELECTRS}/address/${PAYMENT_REGTEST}/utxo`,
+      txsPaged: `${ELECTRS}/address/${ORDINALS_REGTEST}/txs?after_txid=${TXID}`,
+      summary: `${ELECTRS}/address/${PAYMENT_REGTEST}`,
+      broadcast: `${ELECTRS}/tx`,
+      tx: `${ELECTRS}/tx/${TXID}`,
+      outspends: `${ELECTRS}/txs/outspends?txids=${TXID},${'b'.repeat(64)}`,
+      fees: `${STUB}/api/v1/fees/precise`,
+      prices: `${STUB}/api/v1/prices`,
+      feesWithoutStub: null,
+      historicalPrice: null,
+      notAnAddress: null,
+      other: null,
+      hostMatches: [true, false],
+    });
+  });
+
+  it('an electrs answer names the wallet\'s mainnet addresses again: the address summary, inputs and outputs', () => {
+    expect([
+      electrsAnswerOnMainnet({ address: PAYMENT_REGTEST, chain_stats: { tx_count: 1 } }),
+      electrsAnswerOnMainnet([{ vin: [{ prevout: { scriptpubkey_address: PAYMENT_REGTEST } }], vout: [{ scriptpubkey_address: ORDINALS_REGTEST }, { scriptpubkey_type: 'op_return' }] }]),
+      regtestAddressOnMainnet(PAYMENT),
+    ]).toEqual([
+      { address: PAYMENT, chain_stats: { tx_count: 1 } },
+      [{ vin: [{ prevout: { scriptpubkey_address: PAYMENT } }], vout: [{ scriptpubkey_address: ORDINALS }, { scriptpubkey_type: 'op_return' }] }],
+      null,
+    ]);
+  });
+
+  async function handler(): Promise<Handler> {
+    const routes: Handler[] = [];
+    await installCat21WalletApiRoutes({ route: async (_p: RegExp, h: Handler) => { routes.push(h); } } as never, { electrsUrl: ELECTRS, backendUrl: STUB });
+    return routes[0];
+  }
+  const answer = (body: unknown, contentType: string) => ({ ok: () => true, headers: () => ({ 'content-type': contentType }), json: async () => body });
+  async function call(h: Handler, url: string, response: ReturnType<typeof answer>) {
+    const c: { fetched?: string; fulfilled?: { response: unknown; headers: Record<string, string>; body?: string } } = {};
+    await h({ request: () => ({ url: () => url }), fetch: async (o: { url: string }) => { c.fetched = o.url; return response; }, fulfill: async (o: never) => { c.fulfilled = o; } });
+    return c;
+  }
+
+  it('a JSON answer from electrs is rewritten to mainnet; the broadcast\'s text and the stub\'s prices pass as they came', async () => {
+    const h = await handler();
+    const txs = await call(h, `https://api.ordpool.space/api/address/${PAYMENT}/txs`, answer([{ vout: [{ scriptpubkey_address: PAYMENT_REGTEST }] }], 'application/json'));
+    const broadcastAnswer = answer(TXID, 'text/plain');
+    const broadcast = await call(h, 'https://api.ordpool.space/api/tx', broadcastAnswer);
+    const pricesAnswer = answer({ USD: 1 }, 'application/json');
+    const prices = await call(h, 'https://api.ordpool.space/api/v1/prices', pricesAnswer);
+    expect({
+      txs: [txs.fetched, JSON.parse(txs.fulfilled?.body ?? 'null'), txs.fulfilled?.headers['access-control-allow-origin']],
+      broadcast: [broadcast.fetched, broadcast.fulfilled?.response === broadcastAnswer, broadcast.fulfilled?.body],
+      prices: [prices.fetched, prices.fulfilled?.response === pricesAnswer, prices.fulfilled?.body],
+    }).toEqual({
+      txs: [`${ELECTRS}/address/${PAYMENT_REGTEST}/txs`, [{ vout: [{ scriptpubkey_address: PAYMENT }] }], '*'],
+      broadcast: [`${ELECTRS}/tx`, true, undefined],
+      prices: [`${STUB}/api/v1/prices`, true, undefined],
+    });
+  });
+
+  it('a request nothing on the stack answers is aborted, never sent on', async () => {
+    const h = await handler();
+    const calls = { aborted: '', fetched: 0 };
+    await h({ request: () => ({ url: () => 'https://api.ordpool.space/api/v1/historical-price?currency=USD&timestamp=1' }), abort: async (e: string) => { calls.aborted = e; }, fetch: async () => { calls.fetched += 1; } });
+    expect(calls).toEqual({ aborted: 'failed', fetched: 0 });
   });
 });

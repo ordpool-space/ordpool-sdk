@@ -1,10 +1,14 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.CAT21_WALLET_ORD_HOST = void 0;
+exports.CAT21_WALLET_API_HOST = exports.CAT21_WALLET_ORD_HOST = void 0;
 exports.mainnetAddressOnRegtest = mainnetAddressOnRegtest;
 exports.cat21OrdRegtestUrl = cat21OrdRegtestUrl;
 exports.hasCat21WalletOrdRoutes = hasCat21WalletOrdRoutes;
 exports.installCat21WalletOrdRoutes = installCat21WalletOrdRoutes;
+exports.regtestAddressOnMainnet = regtestAddressOnMainnet;
+exports.walletApiRegtestUrl = walletApiRegtestUrl;
+exports.electrsAnswerOnMainnet = electrsAnswerOnMainnet;
+exports.installCat21WalletApiRoutes = installCat21WalletApiRoutes;
 exports.wasCancelledByItsPage = wasCancelledByItsPage;
 exports.closeCat21WalletPage = closeCat21WalletPage;
 const btc_signer_1 = require("@scure/btc-signer");
@@ -94,6 +98,103 @@ async function installCat21WalletOrdRoutes(context, opts = {}) {
             response,
             headers: { ...response.headers(), 'access-control-allow-origin': '*' },
         });
+    });
+}
+/**
+ * Cat21 Wallet's reads and writes on mainnet: every request to `https://api.ordpool.space/api/`.
+ * What it makes there (b15f8ed11, from its code): address reads (`/address/:a`, `/txs` paged with
+ * `?after_txid=`, `/utxo`), transaction reads (`/tx/:txid`, `/txs/outspends?txids=`), the
+ * broadcast (`POST /tx`), and ordpool backend reads (`/v1/fees/precise`, `/v1/prices`,
+ * `/v1/historical-price`).
+ */
+exports.CAT21_WALLET_API_HOST = /^https:\/\/api\.ordpool\.space\/api\//;
+/** A regtest address as the mainnet address of the same output script, or `null` for anything else. */
+function regtestAddressOnMainnet(address) {
+    try {
+        return (0, btc_signer_1.Address)(btc_signer_1.NETWORK).encode((0, btc_signer_1.Address)(REGTEST).decode(address));
+    }
+    catch {
+        return null;
+    }
+}
+/** The ordpool backend paths the wallet reads that the fees stub answers (`fees-electrs-stub.mjs`). */
+const BACKEND_PATHS = new Set(['/api/v1/fees/precise', '/api/v1/prices']);
+/**
+ * Where one of the wallet's requests to api.ordpool.space goes on the regtest stack, or `null` when
+ * nothing there answers it (the route then aborts it):
+ * - `/api/address/:a[/txs|/utxo][...]`: the regtest electrs, for the regtest twin of the address;
+ * - `/api/tx` (the broadcast), `/api/tx/:txid[...]`, `/api/txs/outspends`: the regtest electrs as
+ *   they are (txids are the same on every network);
+ * - `/api/v1/fees/precise`, `/api/v1/prices`: `backendUrl`, the fees stub, when the lane runs one.
+ * Everything else, `/api/v1/historical-price` included, has no regtest answer.
+ */
+function walletApiRegtestUrl(url, targets) {
+    const electrs = targets.electrsUrl.replace(/\/$/, '');
+    const address = /^\/api\/address\/([^/]+)(\/(?:txs|utxo)(?:\/.*)?)?$/.exec(url.pathname);
+    if (address) {
+        const twin = mainnetAddressOnRegtest(decodeURIComponent(address[1]));
+        return twin === null ? null : `${electrs}/address/${twin}${address[2] ?? ''}${url.search}`;
+    }
+    if (/^\/api\/(tx(\/[0-9a-f]{64}(\/.*)?)?|txs\/outspends)$/.test(url.pathname)) {
+        return `${electrs}${url.pathname.slice('/api'.length)}${url.search}`;
+    }
+    if (BACKEND_PATHS.has(url.pathname) && targets.backendUrl) {
+        return `${targets.backendUrl.replace(/\/$/, '')}${url.pathname}${url.search}`;
+    }
+    return null;
+}
+/**
+ * An electrs answer with every address in it (`address`, `scriptpubkey_address`) as its mainnet
+ * twin, so the wallet finds its own mainnet addresses in what it reads.
+ */
+function electrsAnswerOnMainnet(body) {
+    if (Array.isArray(body))
+        return body.map(electrsAnswerOnMainnet);
+    if (body === null || typeof body !== 'object')
+        return body;
+    return Object.fromEntries(Object.entries(body).map(([k, v]) => [
+        k,
+        (k === 'address' || k === 'scriptpubkey_address') && typeof v === 'string' ? (regtestAddressOnMainnet(v) ?? v) : electrsAnswerOnMainnet(v),
+    ]));
+}
+/**
+ * Answer Cat21 Wallet's requests to `api.ordpool.space/api/` from the regtest stack instead of
+ * production (`walletApiRegtestUrl`): electrs for addresses, transactions and the broadcast, the
+ * fees stub for fees and prices when the lane passes its `backendUrl`. An address electrs never saw
+ * answers its own empty list. A JSON answer from electrs goes back with its addresses on mainnet
+ * (`electrsAnswerOnMainnet`). A request nothing on the stack answers is aborted, never sent on.
+ * The WebSocket (`wss://api.ordpool.space/api/v1/ws`) is not routed and stays blocked.
+ *
+ * Install right after the context launches, with `installCat21WalletOrdRoutes`.
+ */
+async function installCat21WalletApiRoutes(context, opts = {}) {
+    const targets = { electrsUrl: opts.electrsUrl ?? regtest_helpers_1.ELECTRS_URL, backendUrl: opts.backendUrl };
+    await context.route(exports.CAT21_WALLET_API_HOST, async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        const target = walletApiRegtestUrl(url, targets);
+        if (target === null) {
+            await route.abort('failed');
+            return;
+        }
+        let response;
+        try {
+            response = await route.fetch({ url: target });
+        }
+        catch (e) {
+            if (wasCancelledByItsPage(request))
+                return;
+            throw e;
+        }
+        const answered = response.headers();
+        const headers = { ...answered, 'access-control-allow-origin': '*' };
+        const fromElectrs = target.startsWith(targets.electrsUrl.replace(/\/$/, ''));
+        const json = (answered['content-type'] ?? '').includes('application/json');
+        if (!fromElectrs || !json || !response.ok()) {
+            await route.fulfill({ response, headers });
+            return;
+        }
+        await route.fulfill({ response, headers, body: JSON.stringify(electrsAnswerOnMainnet(await response.json())) });
     });
 }
 /**

@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 
 import { onboardCat21Wallet } from '../onboard-cat21wallet';
 import { installLeatherOfflineRoutes } from '../leather-offline-routes';
-import { installCat21WalletOrdRoutes } from '../cat21wallet-ord-routes';
+import { installCat21WalletApiRoutes, installCat21WalletOrdRoutes } from '../cat21wallet-ord-routes';
 import { approveCat21WalletConnectPopup } from '../cat21wallet-sign-popup';
 import { launchWalletContext } from '../launch-wallet-context';
 import { HARNESS_URL } from '../../regtest/regtest-helpers';
@@ -64,6 +64,7 @@ test.beforeAll(async () => {
   // cat21-ord reads go to the regtest cat21-ord.
   await installLeatherOfflineRoutes(context);
   await installCat21WalletOrdRoutes(context);
+  await installCat21WalletApiRoutes(context);
 
   let [worker] = context.serviceWorkers();
   if (!worker) worker = await context.waitForEvent('serviceworker');

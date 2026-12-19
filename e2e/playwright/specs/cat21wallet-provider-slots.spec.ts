@@ -2,7 +2,7 @@ import { test, expect, BrowserContext } from '@playwright/test';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import { installLeatherOfflineRoutes } from '../leather-offline-routes';
-import { installCat21WalletOrdRoutes } from '../cat21wallet-ord-routes';
+import { installCat21WalletApiRoutes, installCat21WalletOrdRoutes } from '../cat21wallet-ord-routes';
 import { launchWalletContext } from '../launch-wallet-context';
 import { HARNESS_URL } from '../../regtest/regtest-helpers';
 import type { ProviderSlots } from '../fixtures/sdk-harness';
@@ -50,6 +50,7 @@ test.beforeAll(async () => {
   // CAT-21 wallet shares Leather's), and its cat21-ord reads go to regtest.
   await installLeatherOfflineRoutes(context);
   await installCat21WalletOrdRoutes(context);
+  await installCat21WalletApiRoutes(context);
 });
 
 test.afterAll(async () => {

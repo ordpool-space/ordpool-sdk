@@ -2,7 +2,7 @@ import { test, expect, BrowserContext } from '@playwright/test';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import { installLeatherOfflineRoutes } from '../leather-offline-routes';
-import { installCat21WalletOrdRoutes } from '../cat21wallet-ord-routes';
+import { installCat21WalletApiRoutes, installCat21WalletOrdRoutes } from '../cat21wallet-ord-routes';
 import { launchWalletContext } from '../launch-wallet-context';
 
 /**
@@ -52,6 +52,7 @@ test.beforeAll(async () => {
   // cat21-ord reads go to the regtest cat21-ord.
   await installLeatherOfflineRoutes(context);
   await installCat21WalletOrdRoutes(context);
+  await installCat21WalletApiRoutes(context);
 
   let [worker] = context.serviceWorkers();
   if (!worker) {

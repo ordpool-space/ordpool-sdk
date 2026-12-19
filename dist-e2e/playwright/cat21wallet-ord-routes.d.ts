@@ -47,6 +47,48 @@ export declare function installCat21WalletOrdRoutes(context: BrowserContext, opt
     ordUrl?: string;
 }): Promise<void>;
 /**
+ * Cat21 Wallet's reads and writes on mainnet: every request to `https://api.ordpool.space/api/`.
+ * What it makes there (b15f8ed11, from its code): address reads (`/address/:a`, `/txs` paged with
+ * `?after_txid=`, `/utxo`), transaction reads (`/tx/:txid`, `/txs/outspends?txids=`), the
+ * broadcast (`POST /tx`), and ordpool backend reads (`/v1/fees/precise`, `/v1/prices`,
+ * `/v1/historical-price`).
+ */
+export declare const CAT21_WALLET_API_HOST: RegExp;
+/** A regtest address as the mainnet address of the same output script, or `null` for anything else. */
+export declare function regtestAddressOnMainnet(address: string): string | null;
+/**
+ * Where one of the wallet's requests to api.ordpool.space goes on the regtest stack, or `null` when
+ * nothing there answers it (the route then aborts it):
+ * - `/api/address/:a[/txs|/utxo][...]`: the regtest electrs, for the regtest twin of the address;
+ * - `/api/tx` (the broadcast), `/api/tx/:txid[...]`, `/api/txs/outspends`: the regtest electrs as
+ *   they are (txids are the same on every network);
+ * - `/api/v1/fees/precise`, `/api/v1/prices`: `backendUrl`, the fees stub, when the lane runs one.
+ * Everything else, `/api/v1/historical-price` included, has no regtest answer.
+ */
+export declare function walletApiRegtestUrl(url: URL, targets: {
+    electrsUrl: string;
+    backendUrl?: string;
+}): string | null;
+/**
+ * An electrs answer with every address in it (`address`, `scriptpubkey_address`) as its mainnet
+ * twin, so the wallet finds its own mainnet addresses in what it reads.
+ */
+export declare function electrsAnswerOnMainnet(body: unknown): unknown;
+/**
+ * Answer Cat21 Wallet's requests to `api.ordpool.space/api/` from the regtest stack instead of
+ * production (`walletApiRegtestUrl`): electrs for addresses, transactions and the broadcast, the
+ * fees stub for fees and prices when the lane passes its `backendUrl`. An address electrs never saw
+ * answers its own empty list. A JSON answer from electrs goes back with its addresses on mainnet
+ * (`electrsAnswerOnMainnet`). A request nothing on the stack answers is aborted, never sent on.
+ * The WebSocket (`wss://api.ordpool.space/api/v1/ws`) is not routed and stays blocked.
+ *
+ * Install right after the context launches, with `installCat21WalletOrdRoutes`.
+ */
+export declare function installCat21WalletApiRoutes(context: BrowserContext, opts?: {
+    electrsUrl?: string;
+    backendUrl?: string;
+}): Promise<void>;
+/**
  * Whether the browser cancelled `request` because its page navigated away or
  * closed (`net::ERR_ABORTED`): its page no longer waits for an answer, so there
  * is none to forward, and `route.fetch` rejects for it. Any other failure,
