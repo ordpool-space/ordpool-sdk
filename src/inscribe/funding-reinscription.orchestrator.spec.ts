@@ -14,6 +14,7 @@
  *         none.
  */
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { shortenIdentifier } from '../cat21-fee/coin-card.js';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
@@ -230,7 +231,7 @@ describe('Cat21MintOrchestrator: the new cat goes onto the funding coin\'s first
     const s = await waitMint(o, mintDecided);
     expect({ given: s.assetConsentGiven, status: s.resolvedFundingStatus, requests: s.assetConsentRequests, info: s.landingInfo }).toEqual({
       given: true, status: 'asset-notice', requests: [],
-      info: [`The new cat is minted on the sat of Inscription ${OTHER}. Inscription ${OTHER} is not lost: it stays yours and now also carries the new cat.`],
+      info: [`The new cat is minted on the sat of Inscription ${shortenIdentifier(OTHER)}. It is not lost: it stays yours and now also carries the new cat.`],
     });
     await expect(o.mint()).rejects.toThrow('signed');
     expect(sign).toHaveBeenCalledTimes(1);

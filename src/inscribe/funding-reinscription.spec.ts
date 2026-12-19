@@ -17,6 +17,7 @@
  *         Among the coins with named assets, one with an inscription or a cat
  *         is recommended only when no other covers.
  */
+import { shortenIdentifier } from '../cat21-fee/coin-card.js';
 import { describe, expect, it, jest } from '@jest/globals';
 import { secp256k1, schnorr } from '@noble/curves/secp256k1';
 import { base64, hex } from '@scure/base';
@@ -122,7 +123,7 @@ describe('readFundingLanding reads what sits on the sat the new inscription or c
     const err = await refusalOf(readFundingLanding(coin, 0, 'mint', readSaying({ assets: [catAt(5), { ...inscriptionAt(0), satpoint: null }] })));
     expect({ code: err.code, requests: consentRequestsOf(err), userMessage: err.userMessage }).toEqual({
       code: 'funding-sat-unconfirmed', requests: [],
-      userMessage: `The coin paying for this mint carries inscription ${OTHER}, which has no position on the coin, so it is not used.`,
+      userMessage: `The coin paying for this mint carries Inscription ${shortenIdentifier(OTHER)}, which has no position on the coin, so it is not used.`,
     });
   });
 });
@@ -165,7 +166,7 @@ describe('inscribe without a sat source: the funding coin\'s sat', () => {
     const sim = await simulateInscribe(params({ recipientAddress: paymentAddress }), ports([inscriptionAt(0)]));
     expect({ status: sim.status, requests: sim.assetConsentRequests, info: sim.landingInfo }).toEqual({
       status: 'asset-notice', requests: [],
-      info: [`The new inscription is inscribed on a sat that already carries Inscription ${OTHER}. Both stay yours.`],
+      info: [`The new inscription is inscribed on a sat that already carries Inscription ${shortenIdentifier(OTHER)}. Both stay yours.`],
     });
   });
 
@@ -284,7 +285,7 @@ describe('mint: the new cat goes onto the funding coin\'s first sat', () => {
     const sim = await simulateMint(params({ recipientAddress: FOREIGN_2, ownAddresses: [FOREIGN_2] }), ports([inscriptionAt(0)]));
     expect({ requests: sim.assetConsentRequests, info: sim.landingInfo }).toEqual({
       requests: [],
-      info: [`The new cat is minted on the sat of Inscription ${OTHER}. Inscription ${OTHER} is not lost: it stays yours and now also carries the new cat.`],
+      info: [`The new cat is minted on the sat of Inscription ${shortenIdentifier(OTHER)}. It is not lost: it stays yours and now also carries the new cat.`],
     });
   });
 

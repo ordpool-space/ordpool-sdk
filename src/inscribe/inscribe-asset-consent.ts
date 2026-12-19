@@ -31,9 +31,9 @@ import {
   type AssetConsent, type AssetConsentItem, type AssetConsentRequest, type AssetConsentRequestInput, type AssetDestination, type FlowStep, type FlowTx, type SatEnd,
 } from '../cat21-core/asset-consent.js';
 import { flowTxOfPsbt, scriptHexOf } from '../cat21-core/asset-consent-psbt.js';
-import { catUtxoAssetLabel, runeLine, satpointOffset, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
+import { catUtxoAssetLabel, runeLine, satpointOffset, type CatUtxoAsset, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import type { ContentScanPort, UtxoAssetDetail } from '../cat21-core/ports.js';
-import { coinAssetLines } from '../cat21-fee/coin-card.js';
+import { coinAssetLines, shortenIdentifier } from '../cat21-fee/coin-card.js';
 import { toScureNetwork, type Network } from '../network.js';
 import { assertActionInput, judgeActionInput, scanActionInputs, type ActionInputExpectation, type ActionInputVerdict } from './action-input-check.js';
 import { InscribeInputError } from './inscribe-errors.js';
@@ -60,8 +60,8 @@ export interface InscribeLeaving {
     text: string;
     offset: bigint;
     onChosenSat: boolean;
-    /** The inscription id or cat id, for what the funding notice leaves out (`inscribeLandingCovered`); absent: nothing is left out for it. */
-    id?: string;
+    /** The inscription id or cat id: what the funding notice leaves out (`inscribeLandingCovered`), and the short name in sentences without a checkbox. */
+    id: string;
   }>;
   /** Rare sats other than the chosen one, with their offset. */
   rareSats: Array<{ text: string; offset: bigint }>;
@@ -306,6 +306,22 @@ function landingDestination(leaving: InscribeLeaving, flow: InscribeFlow, ctx: I
 }
 
 /**
+ * How a sentence without a checkbox names an asset: an inscription by the
+ * short form of its id, as the funding notice shows it; a cat by its number.
+ * A statement with a checkbox names the full id instead (`placed.text`).
+ */
+function shortName(a: { kind: 'inscription' | 'cat'; id: string; text: string }): string {
+  if (a.kind === 'inscription') return `Inscription ${shortenIdentifier(a.id)}`;
+  // `text` starts a statement, so "a cat whose number is not known" is capitalised there.
+  return a.text.startsWith('A ') ? a.text.charAt(0).toLowerCase() + a.text.slice(1) : a.text;
+}
+
+/** `shortName` for an asset as the coin read returns it; a cat known by nothing but its kind stays lower case mid-sentence. */
+function shortAssetName(a: CatUtxoAsset): string {
+  return a.kind === 'inscription' ? `Inscription ${shortenIdentifier(a.inscriptionId)}` : catUtxoAssetLabel(a);
+}
+
+/**
  * The information lines for what the new inscription or cat lands on where
  * that sat stays the wallet's own: a reinscription, an inscription on the
  * sat of a cat, a cat on the sat of an inscription. Nothing leaves, so
@@ -317,7 +333,7 @@ export function inscribeLandingInfo(leavings: ReadonlyArray<InscribeLeaving>, fl
   for (const leaving of leavings) {
     if (landingDestination(leaving, flow, ctx) !== 'home') continue;
     const onChosen = leaving.placed.filter((p) => p.onChosenSat);
-    const names = onChosen.map((p) => p.text).join(' and ');
+    const names = onChosen.map(shortName).join(' and ');
     const many = onChosen.length > 1;
     if (ctx.action === 'inscribe' && onChosen.some((p) => p.kind === 'inscription')) {
       lines.push(`The new inscription is inscribed on a sat that already carries ${names}. ${many ? 'All' : 'Both'} stay yours.`);
@@ -325,7 +341,9 @@ export function inscribeLandingInfo(leavings: ReadonlyArray<InscribeLeaving>, fl
     }
     const made = ctx.action === 'mint' ? 'The new cat is minted' : 'The new inscription is inscribed';
     const what = ctx.action === 'mint' ? 'the new cat' : 'the new inscription';
-    lines.push(`${made} on the sat of ${names}. ${names} ${many ? 'are' : 'is'} not lost: ${many ? 'they stay yours and now also carry' : 'it stays yours and now also carries'} ${what}.`);
+    // An inscription is named once; a cat keeps its number in both sentences.
+    const subject = onChosen.every((p) => p.kind === 'cat') ? `${names} ${many ? 'are' : 'is'} not lost:` : `${many ? 'They are' : 'It is'} not lost:`;
+    lines.push(`${made} on the sat of ${names}. ${subject} ${many ? 'they stay yours and now also carry' : 'it stays yours and now also carries'} ${what}.`);
   }
   return lines;
 }
@@ -353,7 +371,7 @@ export function inscribeLandingCovered(leavings: ReadonlyArray<InscribeLeaving>,
   for (const leaving of leavings) {
     if (leaving.role !== 'funding' || landingDestination(leaving, flow, ctx) !== 'home') continue;
     for (const p of leaving.placed) {
-      if (!p.onChosenSat || p.id === undefined) continue;
+      if (!p.onChosenSat) continue;
       (p.kind === 'cat' ? covered.catIds : covered.inscriptionIds).push(p.id);
     }
   }
@@ -517,7 +535,7 @@ export async function readFundingLanding(
   if (unplaced.length > 0) {
     // An asset without a position may sit on the very sat the new one goes
     // onto, and nothing could say where it goes: no confirmation lifts that.
-    const names = unplaced.map((a) => catUtxoAssetLabel(a)).join(' and ');
+    const names = unplaced.map(shortAssetName).join(' and ');
     // A cat known by nothing but its kind reads as its own clause; a named asset takes a relative one.
     const unnamed = unplaced.length === 1 && unplaced[0].kind === 'cat' && unplaced[0].number === null && unplaced[0].sat === null;
     const noPosition = unplaced.length > 1 ? 'which have no position on the coin' : unnamed ? 'and it has no position on the coin' : 'which has no position on the coin';
@@ -537,7 +555,7 @@ export async function readFundingLanding(
     throw new InscribeInputError(
       'funding-sat-unconfirmed',
       `funding ${outpoint}: ${cats.map((c) => c.text).join(' and ')} on the sat the new cat goes onto, refused`,
-      `The coin paying for this mint carries ${cats.map((c) => c.text).join(' and ')} on the sat the new cat goes onto, so it is not used.`,
+      `The coin paying for this mint carries ${cats.map(shortName).join(' and ')} on the sat the new cat goes onto, so it is not used.`,
       { role: 'funding', outpoint },
     );
   }

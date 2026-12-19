@@ -14,6 +14,7 @@
  *         no derived destination when the reveal etches a rune. A refusal is
  *         lifted only by the token of exactly the built request.
  */
+import { shortenIdentifier } from '../cat21-fee/coin-card.js';
 import { describe, expect, it } from '@jest/globals';
 import { secp256k1, schnorr } from '@noble/curves/secp256k1';
 import { hex } from '@scure/base';
@@ -69,7 +70,7 @@ const leaving = (over: Partial<InscribeLeaving> = {}): InscribeLeaving => ({
   role: 'sat-source', outpoint: OUTPOINT, refusal: refusal(), placed: [], rareSats: [], runes: [], unchecked: false, ...over,
 });
 const ctx = (tipAddress: string | null = null, ownAddresses: string[] = []) => inscribeConsentContext({ action: 'inscribe', network: NETWORK, paymentAddress, ownAddresses, spentCoinScripts: [owner.script], tipAddress });
-const placedAt = (offset: number, text = 'Cat #7') => ({ kind: 'cat' as const, text, offset: BigInt(offset), onChosenSat: false });
+const placedAt = (offset: number, text = 'Cat #7') => ({ kind: 'cat' as const, id: `${'e'.repeat(64)}`, text, offset: BigInt(offset), onChosenSat: false });
 
 describe('an asset on the sat-source coin, followed through commit and reveal', () => {
   const built = build();
@@ -115,9 +116,9 @@ describe('an asset on the sat-source coin, followed through commit and reveal', 
 });
 
 describe('what the new inscription lands on: information when it stays yours, a confirmation when it leaves', () => {
-  const inscription = { kind: 'inscription' as const, text: `Inscription ${INSC}`, offset: BigInt(CHOSEN), onChosenSat: true };
-  const cat0 = { kind: 'cat' as const, text: 'Cat #0', offset: BigInt(CHOSEN), onChosenSat: true };
-  const cat5 = { ...cat0, text: 'Cat #5' };
+  const inscription = { kind: 'inscription' as const, id: INSC, text: `Inscription ${INSC}`, offset: BigInt(CHOSEN), onChosenSat: true };
+  const cat0 = { kind: 'cat' as const, id: 'e'.repeat(64), text: 'Cat #0', offset: BigInt(CHOSEN), onChosenSat: true };
+  const cat5 = { ...cat0, id: 'f'.repeat(64), text: 'Cat #5' };
   const toForeign = inscribeFlowOf(build(), NETWORK);
   const toOwner = inscribeFlowOf(build({ recipientAddress: owner.address! }), NETWORK);
   /** Someone else's address in general, here named as the wallet's own ordinals address. */
@@ -138,14 +139,14 @@ describe('what the new inscription lands on: information when it stays yours, a 
   it('a reinscription back to the wallet: no request, told as information', () => {
     expect(outcome([inscription], toOwner)).toEqual({
       request: null,
-      info: [`The new inscription is inscribed on a sat that already carries Inscription ${INSC}. Both stay yours.`],
+      info: [`The new inscription is inscribed on a sat that already carries Inscription ${shortenIdentifier(INSC)}. Both stay yours.`],
     });
   });
 
   it('the wallet\'s ordinals address is its own: a reinscription sent there is information', () => {
     expect(outcome([inscription], toOrdinals, ctx(null, [TIP]))).toEqual({
       request: null,
-      info: [`The new inscription is inscribed on a sat that already carries Inscription ${INSC}. Both stay yours.`],
+      info: [`The new inscription is inscribed on a sat that already carries Inscription ${shortenIdentifier(INSC)}. Both stay yours.`],
     });
   });
 
@@ -174,7 +175,7 @@ describe('what the new inscription lands on: information when it stays yours, a 
       `I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${INSC} and Cat #0, and all go to the recipient (${FOREIGN}).`,
     ]);
     expect(outcome([inscription, cat0], toOwner).info).toEqual([
-      `The new inscription is inscribed on a sat that already carries Inscription ${INSC} and Cat #0. All stay yours.`,
+      `The new inscription is inscribed on a sat that already carries Inscription ${shortenIdentifier(INSC)} and Cat #0. All stay yours.`,
     ]);
   });
 
