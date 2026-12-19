@@ -980,6 +980,12 @@ export interface CatCoinExtras {
     inscriptionOnCatSat?: boolean;
     /** An ord inscription at this offset of the cat coin (above the dust floor and below `valueSats`), away from the cat. */
     inscriptionAt?: number;
+    /**
+     * The cat at this offset of the coin instead of on its first sat: the cat
+     * is minted on a `valueSats - catOffset` coin, then moved behind
+     * `catOffset` plain sats. Alone, with no other extra.
+     */
+    catOffset?: number;
 }
 /** One asset of a seeded coin with where it sits, read back from its index. */
 export interface SeededAssetPlace {
@@ -996,7 +1002,7 @@ export interface SeededCatCoin {
     /** The cat coin's value, equal to `valueSats`. */
     value: number;
     address: string;
-    /** The cat, on the first sat (`<txid>:0:0`), with its cat number. */
+    /** The cat, on the first sat (`<txid>:0:0`) or at `extras.catOffset`, with its cat number. */
     cat: SeededAssetPlace & {
         catNumber: number;
     };

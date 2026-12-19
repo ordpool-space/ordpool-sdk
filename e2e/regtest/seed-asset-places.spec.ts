@@ -3,7 +3,7 @@
  * where they say, and report its satpoint and sat as the indexes do: an
  * inscription (stock ord), a cat (cat21-ord), a rare sat, a cat coin with a
  * rune, with an ord inscription on the cat's own sat, with one away from it,
- * and a coin no index knows yet. Each case reads the indexes again here, so a
+ * a cat away from the coin's first sat, and a coin no index knows yet. Each case reads the indexes again here, so a
  * seed that stopped checking its own postcondition still fails.
  */
 
@@ -102,6 +102,18 @@ describe('seed helpers report where each asset sits, as the indexes do', () => {
     const [inscription] = c.inscriptions;
     expect({ cat: (await catPlace(c.cat.id)).satpoint, inscription: (await stockPlace(inscription.id)).satpoint, value: c.value })
       .toEqual({ cat: `${c.txid}:0:0`, inscription: `${c.txid}:0:1000`, value: 3_000 });
+  }, 600_000);
+
+  it('seedCatCoin with catOffset: the cat at the offset asked for, cat21-ord agreeing, the only cat on the coin, nothing else on it', async () => {
+    const c = await seedCatCoin({ ordinalsAddress: freshAddress(), valueSats: 3_000, extras: { catOffset: 700 } });
+    const place = await catPlace(c.cat.id);
+    expect({
+      satpoint: place.satpoint, reported: c.cat.satpoint, sat: place.sat === c.cat.sat, value: c.value,
+      cats: await getCat21OrdOutputCats(`${c.txid}:0`), inscriptions: await getStockOrdOutputInscriptions(`${c.txid}:0`),
+    }).toEqual({
+      satpoint: `${c.txid}:0:700`, reported: `${c.txid}:0:700`, sat: true, value: 3_000,
+      cats: [c.cat.id], inscriptions: [],
+    });
   }, 600_000);
 
   it('seedUnindexedCoin: the wallet sees it, and the SDK scan cannot call it clean', async () => {

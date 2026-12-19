@@ -1827,6 +1827,8 @@ async function seedCat(options) {
  */
 async function seedCatCoin(options) {
     const extras = options.extras ?? {};
+    if (extras.catOffset !== undefined)
+        return seedCatAtOffset(options.ordinalsAddress, options.valueSats ?? extras.catOffset + 546, extras);
     const at = extras.inscriptionAt;
     const valueSats = options.valueSats ?? (at === undefined ? 546 : at + 546);
     if (at !== undefined && (!Number.isInteger(at) || at < 546 || at >= valueSats)) {
@@ -1909,6 +1911,73 @@ async function seedCatCoin(options) {
         throw new Error(`seedCatCoin: stock ord reports runes [${runeNames.join(', ')}] on ${outpoint}, expected ${extras.rune ? 'one' : 'none'}`);
     }
     return { txid, vout: 0, value: valueSats, address: options.ordinalsAddress, cat, inscriptions, runeName: runeNames[0] ?? null };
+}
+/**
+ * `seedCatCoin` with `extras.catOffset`: mint the cat on a `valueSats -
+ * catOffset` coin to a key this helper holds, then spend, in this order, a
+ * `catOffset`-sat coin, the cat coin and a fee coin into one `valueSats`
+ * output to `ordinalsAddress`. ord's first-in-first-out assignment puts the
+ * cat at `catOffset`. The move has nLockTime 0: 21 would mint a second cat on
+ * its first sat. Checked through cat21-ord at the exact satpoint.
+ */
+async function seedCatAtOffset(ordinalsAddress, valueSats, extras) {
+    const offset = extras.catOffset;
+    if (extras.rune || extras.inscriptionOnCatSat || extras.inscriptionAt !== undefined) {
+        throw new Error('seedCatCoin: catOffset is seeded alone, with no other extra');
+    }
+    if (!Number.isInteger(offset) || offset < 1 || valueSats - offset < 546) {
+        throw new Error(`seedCatCoin: catOffset must be a whole number from 1 up to valueSats - 546 (${valueSats - 546}); got ${offset}`);
+    }
+    const key = bip32_1.HDKey.fromMasterSeed((0, node_crypto_1.randomBytes)(32), WATCH_ONLY_TESTNET_VERSIONS);
+    if (key.privateKey === null || key.publicKey === null)
+        throw new Error('seedCatCoin: no key material');
+    const payment = btc.p2wpkh(key.publicKey, REGTEST_SCURE_NETWORK);
+    const owner = payment.address;
+    if (owner === undefined)
+        throw new Error('seedCatCoin: no address for the move');
+    const minted = await seedCatCoin({ ordinalsAddress: owner, valueSats: valueSats - offset });
+    const clean = async (sats) => {
+        sendFromWalletChangeFirst(owner, Number((sats / 1e8).toFixed(8)));
+        const tip = mineBlocks(1);
+        await waitForElectrsSync(tip);
+        const u = await waitForUtxoAt(owner, sats);
+        return { txid: u.txid, vout: u.vout, value: u.value };
+    };
+    const lead = await clean(offset);
+    const FEE_COIN = 1_000_000;
+    const fee = await clean(FEE_COIN);
+    const inputs = [lead, { txid: minted.txid, vout: minted.vout, value: minted.value }, fee];
+    const tx = new btc.Transaction({ lockTime: 0 });
+    for (const input of inputs) {
+        tx.addInput({ txid: input.txid, index: input.vout, sequence: 0xfffffffe, witnessUtxo: { script: payment.script, amount: BigInt(input.value) } });
+    }
+    tx.addOutputAddress(ordinalsAddress, BigInt(valueSats), REGTEST_SCURE_NETWORK);
+    tx.addOutputAddress(owner, BigInt(FEE_COIN - 3_000), REGTEST_SCURE_NETWORK);
+    for (let i = 0; i < inputs.length; i++)
+        tx.signIdx(key.privateKey, i, [btc.SigHash.ALL]);
+    tx.finalize();
+    const txid = await postTx(tx.hex);
+    const tip = mineBlocks(1);
+    await waitForElectrsSync(tip);
+    await waitForTxConfirmed(txid);
+    await waitForOrdSync(tip);
+    await waitForOrdStockSync(tip);
+    const outpoint = `${txid}:0`;
+    const placed = await waitForCat21OrdSatpoint(minted.cat.id, `${outpoint}:${offset}`);
+    const cats = await getCat21OrdOutputCats(outpoint);
+    if (cats.length !== 1 || cats[0] !== minted.cat.id)
+        throw new Error(`seedCatCoin: ${outpoint} carries cats [${cats.join(', ')}], expected only ${minted.cat.id}`);
+    if (typeof placed.sat !== 'number')
+        throw new Error(`seedCatCoin: cat21-ord gives no sat for ${minted.cat.id} at ${outpoint}:${offset}`);
+    const stock = await getStockOrdOutput(outpoint);
+    if ((stock.inscriptions ?? []).length !== 0 || Object.keys(stock.runes ?? {}).length !== 0) {
+        throw new Error(`seedCatCoin: stock ord reports more than the cat on ${outpoint}: ${JSON.stringify({ inscriptions: stock.inscriptions, runes: stock.runes })}`);
+    }
+    return {
+        txid, vout: 0, value: valueSats, address: ordinalsAddress,
+        cat: { id: minted.cat.id, catNumber: minted.cat.catNumber, satpoint: `${outpoint}:${offset}`, sat: placed.sat },
+        inscriptions: [], runeName: null,
+    };
 }
 /**
  * A coin whose content no index can know, deterministically: it is sent but
