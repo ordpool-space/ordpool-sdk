@@ -69,8 +69,8 @@ export interface InscribeLeaving {
    * elsewhere on the coin.
    */
   rareSats: Array<{ text: string; offset: bigint; sat: string; onChosenSat: boolean }>;
-  /** One line per rune on the coin; empty when none. */
-  runes: string[];
+  /** Each rune on the coin: its name and the line that names it with its amount; empty when none. */
+  runes: Array<{ name: string; text: string }>;
   /** True when the content could not be checked: the whole coin is named as unchecked. */
   unchecked: boolean;
   /**
@@ -122,7 +122,7 @@ export async function readInscribeLeaving(
     sat: r.sat,
     onChosenSat: false,
   }));
-  const runes = verdictDetail.runeNames.map((name) => runeLine(name, verdictDetail.runeBalances));
+  const runes = verdictDetail.runeNames.map((name) => ({ name, text: runeLine(name, verdictDetail.runeBalances) }));
   return { ...base, placed, rareSats, runes, unchecked: false };
 }
 
@@ -267,7 +267,7 @@ export function inscribeConsentRequest(leaving: InscribeLeaving, flow: InscribeF
     const end = runeEnd(flow, at.step);
     if (end === null) return 'underivable';
     const destination = destinationOfEnd(flow, end, ctx);
-    if (destination !== 'home') for (const line of leaving.runes) items.push({ text: line, destination });
+    if (destination !== 'home') for (const rune of leaving.runes) items.push({ text: rune.text, destination });
   }
   const unchecked = leaving.unchecked
     ? { destinations: distinctDestinations(satEndsOfInput(flow.chain, at.step, at.inputIndex).map((end) => destinationOfEnd(flow, end, ctx))), known: leaving.known }
@@ -418,8 +418,7 @@ export function inscribeLandingCovered(leavings: ReadonlyArray<InscribeLeaving>,
     if (leaving.runes.length > 0) {
       const end = runeEnd(flow, at.step);
       if (end !== null && destinationOfEnd(flow, end, ctx) !== 'home') {
-        // A rune line opens with the rune's name, which holds no space or comma.
-        for (const line of leaving.runes) covered.runeNames.push(line.split(/[ ,]/)[0]);
+        for (const rune of leaving.runes) covered.runeNames.push(rune.name);
       }
     }
   }
@@ -676,7 +675,7 @@ export async function readFundingLanding(
   const rareSats = (funding.assets?.rareSats ?? []).map((r) => ({
     text: rareSatInSentence(r), offset: BigInt(r.offset), sat: r.sat, onChosenSat: r.offset === satOffset,
   }));
-  const runes = content.runeNames.map((name) => runeLine(name, content.runeBalances));
+  const runes = content.runeNames.map((name) => ({ name, text: runeLine(name, content.runeBalances) }));
   if (placed.length === 0 && rareSats.length === 0 && runes.length === 0) return null;
   const onLanding = placed.filter((p) => p.onChosenSat);
   const texts = [...onLanding.map((p) => p.text), ...rareSats.filter((r) => r.onChosenSat).map((r) => r.text)];

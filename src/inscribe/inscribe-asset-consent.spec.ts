@@ -186,7 +186,7 @@ describe('what the new inscription lands on: information when it stays yours, a 
 });
 
 describe('runes on the sat-source coin', () => {
-  const runes = ['UNCOMMON•GOODS 1'];
+  const runes = [{ name: 'UNCOMMON•GOODS', text: 'UNCOMMON•GOODS 1' }];
 
   it('with a padding output first, they go there: home, nothing to confirm', () => {
     expect(inscribeConsentRequest(leaving({ runes }), inscribeFlowOf(build(), NETWORK), ctx())).toBeNull();

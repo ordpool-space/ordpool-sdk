@@ -77,7 +77,7 @@ describe('no statement names a destination twice', () => {
         leaving({ placed: [placed(1_000), placed(5_010), placed(5_000 + 600), placed(19_999)] }),
         leaving({ placed: [placed(5_000, 'inscription', true)] }),
         leaving({ placed: [placed(5_000, 'cat', true)] }),
-        leaving({ runes: ['UNCOMMON•GOODS 1'] }),
+        leaving({ runes: [{ name: 'UNCOMMON•GOODS', text: 'UNCOMMON•GOODS 1' }] }),
         leaving({ unchecked: true }),
         leaving({ unchecked: true, placed: [placed(5_010)] }),
       ]) {
