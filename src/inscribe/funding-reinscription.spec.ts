@@ -33,6 +33,7 @@ import { executeMint, simulateMint, type MintCoreParams } from '../cat21-core/mi
 import { recommendFunding, type AnnotatedFundingUtxo } from '../cat21-fee/funding-safety.js';
 import { consentRequestsOf, readFundingLanding } from './inscribe-asset-consent.js';
 import { InscribeInputError } from './inscribe-errors.js';
+import { keepNumbersOnOneLine as nb } from '../format/mempool-format.js';
 
 const NETWORK = Network.Mainnet;
 const scure = toScureNetwork(NETWORK);
@@ -149,7 +150,7 @@ describe('inscribe without a sat source: the funding coin\'s sat', () => {
     scan: scanNaming({ inscriptionIds: [OTHER] }),
     catUtxoContent: readSaying({ assets }),
   });
-  const SENTENCE = `I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${OTHER}, and both go to the recipient (${FOREIGN}).`;
+  const SENTENCE = nb(`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${OTHER}, and both go to the recipient (${FOREIGN}).`);
 
   it('simulate refuses with the reinscription stated; with its token it is ready and carries the request', async () => {
     const err = await refusalOf(simulateInscribe(params(), ports([inscriptionAt(0)])));
@@ -184,7 +185,7 @@ describe('inscribe without a sat source: the funding coin\'s sat', () => {
     const [request] = consentRequestsOf(err);
     expect({ reason: request.reason, statements: request.statements }).toEqual({
       reason: 'funding-sat-unconfirmed',
-      statements: [`I know that Cat #42 goes to the recipient (${FOREIGN}), together with the new inscription on its sat.`],
+      statements: [nb(`I know that Cat #42 goes to the recipient (${FOREIGN}), together with the new inscription on its sat.`)],
     });
   });
 
@@ -204,7 +205,7 @@ describe('inscribe without a sat source: the funding coin\'s sat', () => {
     expect(consentRequestsOf(err)[0].statements).toEqual([SENTENCE]);
     // The commit output carries sat 1000 into the reveal, whose sats past the postage are its fee.
     const atFirst = await refusalOf(simulateInscribe(params(), ports([inscriptionAt(1_000)])));
-    expect(consentRequestsOf(atFirst)[0].statements).toEqual([`I know that Inscription ${OTHER} goes to the miner as fee and is lost.`]);
+    expect(consentRequestsOf(atFirst)[0].statements).toEqual([nb(`I know that Inscription ${OTHER} goes to the miner as fee and is lost.`)]);
   });
 
   it('execute reaches the wallet only with the token of this request; a token for another recipient does not fit', async () => {
@@ -237,9 +238,9 @@ describe('inscribe without a sat source: the funding coin\'s sat', () => {
     const toOwn = consentRequestsOf(await refusalOf(simulateInscribe(params({ recipientAddress: paymentAddress }), unread)))[0];
     const toForeign = consentRequestsOf(await refusalOf(simulateInscribe(params(), unread)))[0];
     expect({ own: toOwn.statements, ownFees: toOwn.unchecked?.destinations.filter((d) => d.kind === 'fee').length, foreign: toForeign.statements }).toEqual({
-      own: ['I know that the contents of this coin could not be checked, and whatever is on it goes to the miner as fee, where it is lost.'],
+      own: [nb('I know that the contents of this coin could not be checked, and whatever is on it goes to the miner as fee, where it is lost.')],
       ownFees: 1,
-      foreign: [`I know that the contents of this coin could not be checked, and whatever is on it goes to the recipient (${FOREIGN}) and the miner as fee, where it is lost.`],
+      foreign: [nb(`I know that the contents of this coin could not be checked, and whatever is on it goes to the recipient (${FOREIGN}) and the miner as fee, where it is lost.`)],
     });
   });
 });
@@ -278,7 +279,7 @@ describe('mint: the new cat goes onto the funding coin\'s first sat', () => {
     const [request] = consentRequestsOf(err);
     expect({ code: err.code, role: request.role, action: request.action, reason: request.reason, statements: request.statements, userMessage: err.userMessage }).toEqual({
       code: 'funding-sat-unconfirmed', role: 'funding', action: 'mint', reason: 'funding-sat-unconfirmed',
-      statements: [`I know that Inscription ${OTHER} goes to the recipient (${FOREIGN}), together with the new cat on its sat.`],
+      statements: [nb(`I know that Inscription ${OTHER} goes to the recipient (${FOREIGN}), together with the new cat on its sat.`)],
       userMessage: `The coin paying for this mint carries Inscription ${shortenIdentifier(OTHER)}\u00a0on the sat the new cat goes onto. Confirm it below to use this coin.`,
     });
     const sim = await simulateMint(params({ assetConsents: [{ token: request.token }] }), ports([inscriptionAt(0)]));
@@ -296,7 +297,7 @@ describe('mint: the new cat goes onto the funding coin\'s first sat', () => {
   it('an unchecked coin: the one transaction names the recipient and the miner once each', async () => {
     const err = await refusalOf(simulateMint(params(), { ...ports([]), scan: scanNaming({ runeNames: ['UNCOMMONGOODS'] }), catUtxoContent: readSaying(new Error('ord down')) }));
     expect(consentRequestsOf(err)[0].statements).toEqual([
-      `I know that the contents of this coin could not be checked, and whatever is on it goes to the recipient (${FOREIGN}) and the miner as fee, where it is lost.`,
+      nb(`I know that the contents of this coin could not be checked, and whatever is on it goes to the recipient (${FOREIGN}) and the miner as fee, where it is lost.`),
     ]);
   });
 

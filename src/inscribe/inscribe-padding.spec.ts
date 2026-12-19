@@ -27,6 +27,7 @@ import type { UtxoAssetDetail, UtxoClassification } from '../cat21-core/ports.js
 import { parseCatId } from '../cat21-core/cat-id.js';
 import { normalizeInscriptionId } from '../cat21-core/inscription-id.js';
 import { unreadCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
+import { keepNumbersOnOneLine as nb } from '../format/mempool-format.js';
 
 
 const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
@@ -532,7 +533,7 @@ describe('InscribeMintOrchestrator: a coin the inscription spends for its own sa
     expect(s.simulations).toEqual([]);
     expect(s.userMessage).toContain('The coin holding a chosen satpoint also carries Rune UNCOMMON•GOODS');
     expect({ given: s.assetConsentGiven, statements: s.assetConsentRequests.flatMap((r) => r.statements) })
-      .toEqual({ given: false, statements: [`I know that UNCOMMON•GOODS, amount unknown goes to the recipient (${FOREIGN}).`] });
+      .toEqual({ given: false, statements: [nb(`I know that UNCOMMON•GOODS, amount unknown goes to the recipient (${FOREIGN}).`)] });
   });
 
   it('batch: a satpoint coin with a rune on it, inscribed back to its own address, needs no confirmation: the rune stays with the wallet', async () => {
@@ -634,7 +635,7 @@ describe('InscribeMintOrchestrator: a coin the inscription spends for its own sa
       statements: refused.assetConsentRequests.flatMap((r) => r.statements),
     }).toEqual({
       role: 'sat-source', status: null, given: false,
-      statements: [`I know that Inscription ${other} goes to the recipient (${FOREIGN}).`],
+      statements: [nb(`I know that Inscription ${other} goes to the recipient (${FOREIGN}).`)],
     });
     const [request] = refused.assetConsentRequests;
     o.setAssetConsents([{ token: request.token }]);

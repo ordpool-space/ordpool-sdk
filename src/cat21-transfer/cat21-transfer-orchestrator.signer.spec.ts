@@ -22,6 +22,7 @@ import {
 import { Cat21Holding } from './cat21-transfer.types.js';
 import { oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 import { normalizeInscriptionId, parseCatId, type CatUtxoContent } from '../cat21-core/cat-utxo-content.js';
+import { keepNumbersOnOneLine as nb } from '../format/mempool-format.js';
 
 const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
 const ORDINALS_XONLY = '5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37';
@@ -155,7 +156,7 @@ describe('Cat21TransferOrchestrator — what leaves beyond the cat\'s sat is con
     await start(o);
     const s = await waitFor(o, (x) => x.assetConsentRequest !== null);
     expect({ state: s.state, given: s.assetConsentGiven, statements: s.assetConsentRequest?.statements, simulation: s.simulation }).toEqual({
-      state: 'error', given: false, statements: [`I know that Inscription ${INSC} goes to the recipient (${FOREIGN_ADDR}).`], simulation: null,
+      state: 'error', given: false, statements: [nb(`I know that Inscription ${INSC} goes to the recipient (${FOREIGN_ADDR}).`)], simulation: null,
     });
     await expect(o.transfer()).rejects.toThrow();
     expect(mockSignTransfer).not.toHaveBeenCalled();

@@ -31,6 +31,7 @@
 import { sha256 } from '@noble/hashes/sha2';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 
+import { keepNumbersOnOneLine } from '../format/mempool-format.js';
 import type { Network } from '../network.js';
 
 /** The action that would move the coin. */
@@ -328,13 +329,17 @@ function uncheckedStatement(unchecked: NonNullable<AssetConsentRequestInput['unc
     + `so the new ${action === 'mint' ? 'cat' : 'inscription'} may go onto ${many ? 'one of them' : 'it'}, and ${many ? 'they go' : 'it goes'} to ${list}.`;
 }
 
-/** The request with its statements and token. */
+/**
+ * The request with its statements and token. A statement keeps its numbers
+ * on one line with their words, as every sentence the SDK writes does
+ * (`keepNumbersOnOneLine`); the token binds the request, not the wording.
+ */
 export function assetConsentRequest(input: AssetConsentRequestInput): AssetConsentRequest {
   const statements = [
     ...(input.reinscription ? [reinscriptionStatement(input.reinscription)] : []),
     ...input.items.map(itemStatement),
     ...(input.unchecked ? [uncheckedStatement(input.unchecked, input.action)] : []),
-  ];
+  ].map(keepNumbersOnOneLine);
   return { ...input, statements, token: assetConsentToken(input) };
 }
 

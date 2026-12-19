@@ -34,6 +34,7 @@ import {
   waitForOrdStockSync,
   waitForOrdSync,
 } from './regtest-helpers';
+import { keepNumbersOnOneLine as nb } from '../../src/format/mempool-format';
 
 const FEE_RATE = 5;
 const scureRegtest = toScureNetwork(Network.Regtest);
@@ -87,7 +88,7 @@ describe('a reinscription on regtest is refused until confirmed, and confirmed i
     const [request] = consentRequestsOf(refused as InscribeInputError);
     expect({ reason: request.reason, statements: request.statements }).toEqual({
       reason: 'reinscription',
-      statements: [`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${seeded.inscriptionId}, and both go to the recipient (${recipient}).`],
+      statements: [nb(`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${seeded.inscriptionId}, and both go to the recipient (${recipient}).`)],
     });
 
     expect(assertInscribeConsented(leavings, flow, ctx, [{ token: request.token }])).toEqual([request]);

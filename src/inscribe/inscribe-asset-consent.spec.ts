@@ -27,6 +27,7 @@ import {
   type InscribeLeaving,
 } from './inscribe-asset-consent.js';
 import { InscribeInputError } from './inscribe-errors.js';
+import { keepNumbersOnOneLine as nb } from '../format/mempool-format.js';
 
 const NETWORK = Network.Mainnet;
 const scure = toScureNetwork(NETWORK);
@@ -101,8 +102,8 @@ describe('an asset on the sat-source coin, followed through commit and reveal', 
       rareSats: [{ text: 'Uncommon sat from block 1', offset: BigInt(CHOSEN + commitOutput + 5), sat: '5000000000', onChosenSat: false }],
     }), flow, ctx());
     expect(r !== 'underivable' && r?.statements).toEqual([
-      `I know that Cat #2 goes to the recipient (${FOREIGN}).`,
-      'I know that Cat #3 goes to the miner as fee and is lost.',
+      nb(`I know that Cat #2 goes to the recipient (${FOREIGN}).`),
+      nb('I know that Cat #3 goes to the miner as fee and is lost.'),
     ]);
   });
 
@@ -110,7 +111,7 @@ describe('an asset on the sat-source coin, followed through commit and reveal', 
     const r = inscribeConsentRequest(leaving({ unchecked: true, refusal: new InscribeInputError('action-input-unchecked', 'u', 'u', {}) }), flow, ctx());
     expect(r !== 'underivable' && r && { reason: r.reason, statements: r.statements }).toEqual({
       reason: 'action-input-unchecked',
-      statements: [`I know that the contents of this coin could not be checked, and whatever is on it goes to the recipient (${FOREIGN}) and the miner as fee, where it is lost.`],
+      statements: [nb(`I know that the contents of this coin could not be checked, and whatever is on it goes to the recipient (${FOREIGN}) and the miner as fee, where it is lost.`)],
     });
   });
 });
@@ -131,7 +132,7 @@ describe('what the new inscription lands on: information when it stays yours, a 
 
   it('a reinscription to someone else: confirmed, both go to the recipient', () => {
     expect(outcome([inscription], toForeign)).toEqual({
-      request: { reason: 'reinscription', statements: [`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${INSC}, and both go to the recipient (${FOREIGN}).`] },
+      request: { reason: 'reinscription', statements: [nb(`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${INSC}, and both go to the recipient (${FOREIGN}).`)] },
       info: [],
     });
   });
@@ -159,7 +160,7 @@ describe('what the new inscription lands on: information when it stays yours, a 
 
   it('an inscription on the sat of a cat to someone else: confirmed, and not as a reinscription', () => {
     expect(outcome([cat0], toForeign)).toEqual({
-      request: { reason: 'action-input-carries-assets', statements: [`I know that Cat #0 goes to the recipient (${FOREIGN}), together with the new inscription on its sat.`] },
+      request: { reason: 'action-input-carries-assets', statements: [nb(`I know that Cat #0 goes to the recipient (${FOREIGN}), together with the new inscription on its sat.`)] },
       info: [],
     });
   });
@@ -172,7 +173,7 @@ describe('what the new inscription lands on: information when it stays yours, a 
 
   it('an inscription and a cat on that sat: a reinscription, all named', () => {
     expect(outcome([inscription, cat0], toForeign).request?.statements).toEqual([
-      `I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${INSC} and Cat #0, and all go to the recipient (${FOREIGN}).`,
+      nb(`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${INSC} and Cat #0, and all go to the recipient (${FOREIGN}).`),
     ]);
     expect(outcome([inscription, cat0], toOwner).info).toEqual([
       `The new inscription is inscribed on a sat that already carries Inscription ${shortenIdentifier(INSC)} and Cat #0. All stay yours.`,
@@ -194,12 +195,12 @@ describe('runes on the sat-source coin', () => {
 
   it('with the chosen sat at offset 0, through the commit output into the reveal: the recipient', () => {
     const r = inscribeConsentRequest(leaving({ runes }), inscribeFlowOf(build({ satSource: source(0) }), NETWORK), ctx());
-    expect(r !== 'underivable' && r?.statements).toEqual([`I know that UNCOMMON•GOODS 1 goes to the recipient (${FOREIGN}).`]);
+    expect(r !== 'underivable' && r?.statements).toEqual([nb(`I know that UNCOMMON•GOODS 1 goes to the recipient (${FOREIGN}).`)]);
   });
 
   it('a rune commitment in the envelope is no runestone: the reveal still sends them to its first output', () => {
     const r = inscribeConsentRequest(leaving({ runes }), inscribeFlowOf(build({ satSource: source(0), rune: 1_000_000n }), NETWORK), ctx());
-    expect(r !== 'underivable' && r?.statements).toEqual([`I know that UNCOMMON•GOODS 1 goes to the recipient (${FOREIGN}).`]);
+    expect(r !== 'underivable' && r?.statements).toEqual([nb(`I know that UNCOMMON•GOODS 1 goes to the recipient (${FOREIGN}).`)]);
   });
 
   it('a reveal carrying a runestone gives them no derived destination, and the refusal stands', () => {
@@ -223,7 +224,7 @@ describe('the tip', () => {
       const r = inscribeConsentRequest(leaving({ placed: [placedAt(offset)] }), flow, ctx(TIP));
       return r !== 'underivable' && r ? r.statements[0] : null;
     });
-    expect(kinds).toContain(`I know that Cat #7 goes to an address that is not yours (${TIP}).`);
+    expect(kinds).toContain(nb(`I know that Cat #7 goes to an address that is not yours (${TIP}).`));
   });
 });
 

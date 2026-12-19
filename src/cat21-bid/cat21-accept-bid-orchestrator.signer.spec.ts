@@ -24,6 +24,7 @@ import {
 } from './cat21-accept-bid-orchestrator.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 import { normalizeInscriptionId, parseCatId } from '../cat21-core/cat-utxo-content.js';
+import { keepNumbersOnOneLine as nb } from '../format/mempool-format.js';
 
 /**
  * A satpoint for a sat in these fixtures: one satpoint per sat, the same sat the same satpoint (`<txid>:<vout>:<offset>`).
@@ -133,7 +134,7 @@ describe('Cat21AcceptBidOrchestrator — seller sign + broadcast (signer mocked)
     parsed(o);
     await expect(o.acceptBid()).rejects.toMatchObject({
       reason: 'not-named', catIds: [CAT_B], inscriptionIds: [],
-      consentRequest: { statements: [`I know that Cat #2 goes to the buyer (${BUYER_RECEIVE}).`] },
+      consentRequest: { statements: [nb(`I know that Cat #2 goes to the buyer (${BUYER_RECEIVE}).`)] },
     });
     expect(mockSignBidAccept).not.toHaveBeenCalled();
     const s = o.getSnapshot();
@@ -193,7 +194,7 @@ describe('Cat21AcceptBidOrchestrator — seller sign + broadcast (signer mocked)
     for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
     const before = o.getSnapshot();
     expect({ state: before.state, reason: before.acceptRefusal?.reason, statements: before.assetConsentRequest?.statements, given: before.assetConsentGiven }).toEqual({
-      state: 'parsed', reason: 'runes', statements: [`I know that UNCOMMON•GOODS, amount unknown goes to the buyer (${BUYER_RECEIVE}).`], given: false,
+      state: 'parsed', reason: 'runes', statements: [nb(`I know that UNCOMMON•GOODS, amount unknown goes to the buyer (${BUYER_RECEIVE}).`)], given: false,
     });
     await expect(o.acceptBid()).rejects.toMatchObject({ reason: 'runes' });
     expect(mockSignBidAccept).not.toHaveBeenCalled();

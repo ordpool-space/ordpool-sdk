@@ -63,6 +63,7 @@ import {
   waitForTxConfirmed,
 } from '../regtest/regtest-helpers';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
+import { keepNumbersOnOneLine as nb } from '../../src/format/mempool-format';
 
 const net = Network.Regtest;
 const scure = toScureNetwork(net);
@@ -363,7 +364,7 @@ describe('sat unit on regtest: an inscription and its cats move together through
     const request = (err as CatUtxoRefusedError).consentRequest;
     expect(request && { reason: request.reason, statements: request.statements, vout: request.items.map((i) => i.destination.vout) }).toEqual({
       reason: 'additional-inscriptions',
-      statements: [`I know that Inscription ${otherInscription} goes to the recipient (${buyer.ordinals}).`],
+      statements: [nb(`I know that Inscription ${otherInscription} goes to the recipient (${buyer.ordinals}).`)],
       vout: [0],
     });
     const moved = await executeTransfer(

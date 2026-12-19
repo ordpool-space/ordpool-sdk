@@ -17,6 +17,7 @@ import {
   assetConsentRequest, consentGiven, destinationOf, leavingDestinationsOfInput, needsConsent, runeDestinationVout,
   satDestinationVout, satRangesOfInput, type AssetConsentRequestInput, type FlowTx,
 } from './asset-consent.js';
+import { keepNumbersOnOneLine as nb } from '../format/mempool-format.js';
 
 const RECIPIENT = '5120' + '11'.repeat(32);
 const OWN = '5120' + '22'.repeat(32);
@@ -95,10 +96,10 @@ describe('assetConsentRequest: statements', () => {
       unchecked: { destinations: [{ kind: 'recipient', vout: 0, script: RECIPIENT, address: null }, { kind: 'fee', vout: null, script: null, address: null }], known: [] },
     });
     expect(r.statements).toEqual([
-      'I know that Inscription cc…i0 goes to the recipient (output 0).',
-      'I know that Cat #7 goes to the miner as fee and is lost.',
-      'I know that UNCOMMON•GOODS 1 goes to the buyer (output 0).',
-      'I know that the contents of this coin could not be checked, and whatever is on it goes to the recipient (output 0) and the miner as fee, where it is lost.',
+      nb('I know that Inscription cc…i0 goes to the recipient (output 0).'),
+      nb('I know that Cat #7 goes to the miner as fee and is lost.'),
+      nb('I know that UNCOMMON•GOODS 1 goes to the buyer (output 0).'),
+      nb('I know that the contents of this coin could not be checked, and whatever is on it goes to the recipient (output 0) and the miner as fee, where it is lost.'),
     ]);
   });
 
@@ -108,8 +109,8 @@ describe('assetConsentRequest: statements', () => {
       { text: 'Cat #8', destination: { kind: 'other', vout: 3, script: RECIPIENT, address: null } },
     ] });
     expect(r.statements).toEqual([
-      'I know that Cat #7 goes to an address that is not yours (bc1ptip).',
-      'I know that Cat #8 goes to an output that is not yours (output 3).',
+      nb('I know that Cat #7 goes to an address that is not yours (bc1ptip).'),
+      nb('I know that Cat #8 goes to an output that is not yours (output 3).'),
     ]);
   });
 
@@ -172,9 +173,9 @@ describe('assetConsentRequest: every destination that is not yours names its ful
   it('an output without an address is named by its number, for the recipient and the buyer as for any other', () => {
     const r = assetConsentRequest({ ...BASE, items: kinds.map((kind) => ({ text: 'Cat #7', destination: { kind, vout: 3, script: RECIPIENT, address: null } })) });
     expect(r.statements).toEqual([
-      'I know that Cat #7 goes to the recipient (output 3).',
-      'I know that Cat #7 goes to the buyer (output 3).',
-      'I know that Cat #7 goes to an output that is not yours (output 3).',
+      nb('I know that Cat #7 goes to the recipient (output 3).'),
+      nb('I know that Cat #7 goes to the buyer (output 3).'),
+      nb('I know that Cat #7 goes to an output that is not yours (output 3).'),
     ]);
   });
 });

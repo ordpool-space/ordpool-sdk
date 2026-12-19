@@ -22,6 +22,7 @@ import type { BroadcastPort, CoreFundingUtxo, SignPort } from './ports.js';
 import { executeTransfer, simulateTransfer, type TransferCoreParams } from './transfer.core.js';
 import { CatUtxoRefusedError, normalizeInscriptionId, parseCatId, type CatUtxoContent, type CatUtxoContentPort } from './cat-utxo-content.js';
 import type { AssetConsentRequest } from './asset-consent.js';
+import { keepNumbersOnOneLine as nb } from '../format/mempool-format.js';
 
 const PAYMENT_PUB = hex.decode('0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b');
 const ORDINALS_PUB = hex.decode('5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37');
@@ -90,7 +91,7 @@ describe('transfer: what leaves beyond the cat\'s sat needs a confirmation of ex
         role: 'cat-utxo',
         outpoint: `${CAT_UTXO.txid}:${CAT_UTXO.vout}`,
         items: [{ text: `Inscription ${INSC}`, destination: { kind: 'recipient', vout: 0, script: hex.encode(FOREIGN.script), address: FOREIGN.address } }],
-        statements: [`I know that Inscription ${INSC} goes to the recipient (${FOREIGN.address!}).`],
+        statements: [nb(`I know that Inscription ${INSC} goes to the recipient (${FOREIGN.address!}).`)],
       },
     });
   });
@@ -125,12 +126,12 @@ describe('transfer: what leaves beyond the cat\'s sat needs a confirmation of ex
 
   it('runes: the request names them with the recipient', async () => {
     const r = await requestOf(content({ runeNames: ['UNCOMMON•GOODS'], runeBalances: null }));
-    expect({ reason: r.reason, statements: r.statements }).toEqual({ reason: 'runes', statements: [`I know that UNCOMMON•GOODS, amount unknown goes to the recipient (${FOREIGN.address!}).`] });
+    expect({ reason: r.reason, statements: r.statements }).toEqual({ reason: 'runes', statements: [nb(`I know that UNCOMMON•GOODS, amount unknown goes to the recipient (${FOREIGN.address!}).`)] });
   });
 
   it('a cat on another sat: the request names it', async () => {
     const r = await requestOf(content({ assets: [...content().assets, { kind: 'cat', catId: parseCatId('b'.repeat(64)), number: 2, satpoint: SATPOINT(100), sat: 1_000_100 }] }));
-    expect({ reason: r.reason, statements: r.statements }).toEqual({ reason: 'multiple-cats', statements: [`I know that Cat #2 goes to the recipient (${FOREIGN.address!}).`] });
+    expect({ reason: r.reason, statements: r.statements }).toEqual({ reason: 'multiple-cats', statements: [nb(`I know that Cat #2 goes to the recipient (${FOREIGN.address!}).`)] });
   });
 
   it('content the indexes have not read: the request says so and names where the coin goes; confirmed, it builds', async () => {
@@ -138,7 +139,7 @@ describe('transfer: what leaves beyond the cat\'s sat needs a confirmation of ex
     expect({ reason: r.reason, items: r.items, statements: r.statements }).toEqual({
       reason: 'content-unknown',
       items: [],
-      statements: [`I know that the contents of this coin could not be checked, and whatever is on it goes to the recipient (${FOREIGN.address!}).`],
+      statements: [nb(`I know that the contents of this coin could not be checked, and whatever is on it goes to the recipient (${FOREIGN.address!}).`)],
     });
     await expect(sim(content({ indexed: false }), { assetConsents: [{ token: r.token }] })).resolves.toMatchObject({ status: 'ready' });
   });

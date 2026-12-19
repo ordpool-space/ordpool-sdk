@@ -22,6 +22,7 @@ import { previewMint, type MintCoreParams } from '../cat21-core/mint.core.js';
 import { previewInscribe, type InscribeCoreParams } from '../cat21-core/inscribe.core.js';
 import { shortenIdentifier } from './coin-card.js';
 import { fundingNoticeView } from './funding-notice-view.js';
+import { keepNumbersOnOneLine as nb } from '../format/mempool-format.js';
 
 const NETWORK = Network.Mainnet;
 const scure = toScureNetwork(NETWORK);
@@ -122,7 +123,7 @@ describe('a rare sat on the landing sat', () => {
   it('going to someone else: a statement with the full address, no information line', async () => {
     const r = await mint(withRare(uncommonAt(0)), [], { recipientAddress: FOREIGN, ownAddresses: [] });
     expect({ info: r.info, statements: r.statements }).toEqual({
-      info: [], statements: [`I know that the uncommon sat from block\u00a09 goes to the recipient (${FOREIGN}), together with the new cat on its sat.`],
+      info: [], statements: [nb(`I know that the uncommon sat from block\u00a09 goes to the recipient (${FOREIGN}), together with the new cat on its sat.`)],
     });
   });
 

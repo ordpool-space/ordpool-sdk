@@ -51,6 +51,7 @@ import {
   waitForOrdStockSync,
   waitForOrdSync,
 } from './regtest-helpers';
+import { keepNumbersOnOneLine as nb } from '../../src/format/mempool-format';
 
 const net = Network.Regtest;
 const scure = toScureNetwork(net);
@@ -128,8 +129,8 @@ describe('the funding coin\'s first sat already carries something', () => {
     expect({ code: err.code, statements: request.statements }).toEqual({
       code: 'funding-sat-unconfirmed',
       statements: [
-        `I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${seeded.inscriptionId}, and both go to the recipient (${p.recipient}).`,
-        ...(rare ? [`I know that ${rare} goes to the recipient (${p.recipient}), together with the new inscription on its sat.`] : []),
+        nb(`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${seeded.inscriptionId}, and both go to the recipient (${p.recipient}).`),
+        ...(rare ? [nb(`I know that ${rare} goes to the recipient (${p.recipient}), together with the new inscription on its sat.`)] : []),
       ],
     });
 
@@ -184,8 +185,8 @@ describe('the funding coin\'s first sat already carries something', () => {
     expect({ code: err.code, statements: request.statements }).toEqual({
       code: 'funding-sat-unconfirmed',
       statements: [
-        `I know that Inscription ${seeded.inscriptionId} goes to the recipient (${p.recipient}), together with the new cat on its sat.`,
-        ...(rare ? [`I know that ${rare} goes to the recipient (${p.recipient}), together with the new cat on its sat.`] : []),
+        nb(`I know that Inscription ${seeded.inscriptionId} goes to the recipient (${p.recipient}), together with the new cat on its sat.`),
+        ...(rare ? [nb(`I know that ${rare} goes to the recipient (${p.recipient}), together with the new cat on its sat.`)] : []),
       ],
     });
 
@@ -276,7 +277,7 @@ describe('the funding coin\'s first sat already carries something', () => {
     const [request] = consentRequestsOf(err);
     expect({ code: err.code, statements: request.statements }).toEqual({
       code: 'funding-sat-unconfirmed',
-      statements: [`I know that Cat #${seeded.cat.catNumber} goes to the miner as fee and is lost.`],
+      statements: [nb(`I know that Cat #${seeded.cat.catNumber} goes to the miner as fee and is lost.`)],
     });
     await expect(executeMint(params(), { ...ports, sign, broadcast }, { assetSpend: 'after-notice' })).rejects.toMatchObject({ code: 'funding-sat-unconfirmed' });
 

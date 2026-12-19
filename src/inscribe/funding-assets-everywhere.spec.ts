@@ -22,6 +22,7 @@ import { previewMint, type MintCoreParams } from '../cat21-core/mint.core.js';
 import { previewInscribe, type InscribeCoreParams } from '../cat21-core/inscribe.core.js';
 import { shortenIdentifier } from '../cat21-fee/coin-card.js';
 import { fundingNoticeView } from '../cat21-fee/funding-notice-view.js';
+import { keepNumbersOnOneLine as nb } from '../format/mempool-format.js';
 
 const NETWORK = Network.Mainnet;
 const scure = toScureNetwork(NETWORK);
@@ -78,7 +79,7 @@ describe('every asset on a funding coin goes where the build takes it', () => {
     }).toEqual({
       code: 'funding-sat-unconfirmed',
       userMessage: 'The coin paying for this mint carries Cat #7, which leaves your wallet with this transaction. Confirm it below to use this coin.',
-      statements: ['I know that Cat #7 goes to the miner as fee and is lost.'],
+      statements: [nb('I know that Cat #7 goes to the miner as fee and is lost.')],
       afterToken: { refusal: null, places: 1 },
     });
   });
@@ -94,7 +95,7 @@ describe('every asset on a funding coin goes where the build takes it', () => {
   it('an inscription inside the new cat\'s output, to someone else: a box with the full address', async () => {
     const ports = { utxos: coinsOf([X, 60_000]), scan: scanOf({ [`${X}:0`]: { inscriptionIds: [INSC] } }), catUtxoContent: reading({ [`${X}:0`]: [inscriptionAt(X, 330)] }) };
     const { simulation } = await previewMint(mintParams({ recipientAddress: FOREIGN, ownAddresses: [] }), ports);
-    expect(simulation.assetConsentRequests[0]?.statements).toEqual([`I know that Inscription ${INSC} goes to the recipient (${FOREIGN}).`]);
+    expect(simulation.assetConsentRequests[0]?.statements).toEqual([nb(`I know that Inscription ${INSC} goes to the recipient (${FOREIGN}).`)]);
   });
 
   it('on the landing sat and in the fee at once: one sentence above the boxes for both', async () => {
@@ -107,8 +108,8 @@ describe('every asset on a funding coin goes where the build takes it', () => {
     expect({ userMessage: refusal?.userMessage.replace(/\u00a0/g, ' '), statements: simulation.assetConsentRequests[0]?.statements }).toEqual({
       userMessage: `The coin paying for this mint carries Inscription ${shortenIdentifier(INSC)} on the sat the new cat goes onto, and Cat #7, which leaves your wallet with this transaction. Confirm them below to use this coin.`,
       statements: [
-        `I know that Inscription ${INSC} goes to the recipient (${FOREIGN}), together with the new cat on its sat.`,
-        'I know that Cat #7 goes to the miner as fee and is lost.',
+        nb(`I know that Inscription ${INSC} goes to the recipient (${FOREIGN}), together with the new cat on its sat.`),
+        nb('I know that Cat #7 goes to the miner as fee and is lost.'),
       ],
     });
   });
@@ -127,7 +128,7 @@ describe('every asset on a funding coin goes where the build takes it', () => {
     const rare: RareSatOnCoin = { sat: '45000014454', offset: 14_454, block: 9, kind: 'uncommon' };
     const ports = { utxos: coinsOf([X, 15_000]), scan: scanOf({ [`${X}:0`]: { rareSats: [rare], rareSat: { sat: rare.sat, block: 9, rarity: 'uncommon' } } }), catUtxoContent: reading({}) };
     const { simulation } = await previewMint(mintParams(), ports);
-    expect(simulation.assetConsentRequests[0]?.statements.map((st) => st.replace(/ /g, ' '))).toEqual(['I know that the uncommon sat from block 9 goes to the miner as fee and is lost.']);
+    expect(simulation.assetConsentRequests[0]?.statements).toEqual([nb('I know that the uncommon sat from block 9 goes to the miner as fee and is lost.')]);
   });
 
   it('runes on the funding coin go with the new cat: to someone else they need a box, and the notice does not name them once confirmed', async () => {
@@ -137,7 +138,7 @@ describe('every asset on a funding coin goes where the build takes it', () => {
     const request = refused.simulation.assetConsentRequests[0];
     const given = await previewMint({ ...foreign, assetConsents: [{ token: request.token }] }, ports);
     expect({ statements: request.statements, covered: given.simulation.fundingUtxo?.landingCovered?.runeNames }).toEqual({
-      statements: [`I know that UNCOMMON•GOODS, amount unknown goes to the recipient (${FOREIGN}).`],
+      statements: [nb(`I know that UNCOMMON•GOODS, amount unknown goes to the recipient (${FOREIGN}).`)],
       covered: ['UNCOMMON•GOODS'],
     });
   });
@@ -145,7 +146,7 @@ describe('every asset on a funding coin goes where the build takes it', () => {
   it('inscribe: an inscription past the commit output lands in the reveal fee, a box', async () => {
     const ports = { utxos: coinsOf([X, 60_000]), scan: scanOf({ [`${X}:0`]: { inscriptionIds: [INSC] } }), catUtxoContent: reading({ [`${X}:0`]: [inscriptionAt(X, 1_000)] }) };
     const { simulation } = await previewInscribe(inscribeParams(), ports);
-    expect(simulation.assetConsentRequests[0]?.statements).toEqual([`I know that Inscription ${INSC} goes to the miner as fee and is lost.`]);
+    expect(simulation.assetConsentRequests[0]?.statements).toEqual([nb(`I know that Inscription ${INSC} goes to the miner as fee and is lost.`)]);
   });
 
   it('the automatic pick passes over a coin with a cat in the fee while another covers', async () => {
