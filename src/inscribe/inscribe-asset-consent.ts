@@ -561,6 +561,18 @@ export async function readFundingLanding(
   }
   if (!content.indexed) return unchecked();
   const unplaced = content.assets.filter((a) => a.satpoint === null);
+  // Inscriptions /output lists that the index cannot find by id: the index
+  // contradicts itself for now, which is said as such.
+  if (unplaced.length > 0 && unplaced.every((a) => a.kind === 'inscription' && a.notFound)) {
+    const ids = unplaced.map((a) => (a.kind === 'inscription' ? a.inscriptionId : '')).join(', ');
+    const names = unplaced.map(shortAssetName).join(' and ');
+    throw new InscribeInputError(
+      'funding-inscription-not-found',
+      `funding ${outpoint}: inscription ${ids} listed on the output, not found by id, refused`,
+      `The coin paying for ${paying} carries ${names}, but the index cannot find ${unplaced.length > 1 ? 'them' : 'it'} right now, so the coin is not used. Try again in a moment.`,
+      { role: 'funding', outpoint },
+    );
+  }
   if (unplaced.length > 0) {
     // An asset without a position may sit on the very sat the new one goes
     // onto, and nothing could say where it goes: no confirmation lifts that.
@@ -570,7 +582,7 @@ export async function readFundingLanding(
     const noPosition = unplaced.length > 1 ? 'which have no position on the coin' : unnamed ? 'and it has no position on the coin' : 'which has no position on the coin';
     throw new InscribeInputError(
       'funding-sat-unconfirmed',
-      `funding ${outpoint}: ${names} has no position on it, refused`,
+      `funding ${outpoint}: ${unplaced.map(catUtxoAssetLabel).join(' and ')} has no position on it, refused`,
       `The coin paying for ${paying} carries ${names}, ${noPosition}, so it is not used.`,
       { role: 'funding', outpoint },
     );

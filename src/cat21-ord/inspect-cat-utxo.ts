@@ -35,7 +35,8 @@ export async function inspectCatUtxoViaOrd(
     const satpoint = cut > 0 && raw.slice(0, cut) === outpoint && Number.isSafeInteger(offset) && offset >= 0 ? raw : null;
     const sat = typeof body?.sat === 'number' && Number.isSafeInteger(body.sat) ? body.sat : null;
     const number = typeof body?.number === 'number' && Number.isSafeInteger(body.number) ? body.number : null;
-    return { number, satpoint, sat };
+    // No record at all (404) is told apart from a record without a satpoint here.
+    return body === null ? { number, satpoint, sat, notFound: true } : { number, satpoint, sat };
   };
   const assets: CatUtxoAsset[] = [];
   for (const catId of c.catIds) {

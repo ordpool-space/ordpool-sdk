@@ -95,6 +95,13 @@ export interface CatUtxoAssetPlacement {
   satpoint: string | null;
   /** The sat number (the index's `sat`), null when the index runs without `--index-sats`. Display only. */
   sat: number | null;
+  /**
+   * True when the index has no record of the asset at all (404 on
+   * `/inscription/<id>`) although `/output` lists it: the index contradicts
+   * itself for now. `satpoint` is null then. Absent otherwise; the asset is
+   * refused as unplaced either way, this only picks the sentence.
+   */
+  notFound?: true;
 }
 
 /**

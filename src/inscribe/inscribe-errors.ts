@@ -49,6 +49,8 @@ export type InscribeErrorCode =
   | 'funding-sat-unconfirmed'
   /** The scan named what the funding coin carries, but the read could not say on which sat; no confirmation of that was given. */
   | 'funding-sat-position-unknown'
+  /** An inscription the output lists is not found by id: the index contradicts itself for now; refused outright. */
+  | 'funding-inscription-not-found'
   /** A confirmation was given, but for a request that has since changed: what goes along is not what was confirmed. */
   | 'asset-consent-stale'
   | 'reveal-too-heavy'
@@ -157,12 +159,12 @@ export function inscribeUserMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-/** The codes a refusal of the funding coin's landing sat comes with: both offer another coin or a confirmation, never a failure. */
-export function isFundingLandingCode(code: InscribeErrorCode): code is 'funding-sat-unconfirmed' | 'funding-sat-position-unknown' {
-  return code === 'funding-sat-unconfirmed' || code === 'funding-sat-position-unknown';
+/** The codes a refusal of the funding coin's landing sat comes with: each offers another coin or a confirmation, never a failure. */
+export function isFundingLandingCode(code: InscribeErrorCode): code is 'funding-sat-unconfirmed' | 'funding-sat-position-unknown' | 'funding-inscription-not-found' {
+  return code === 'funding-sat-unconfirmed' || code === 'funding-sat-position-unknown' || code === 'funding-inscription-not-found';
 }
 
 /** The codes a refusal that asks for a confirmation comes with: the landing codes, and a confirmation given for a request that has changed. */
-export function isConsentRefusalCode(code: InscribeErrorCode): code is 'funding-sat-unconfirmed' | 'funding-sat-position-unknown' | 'asset-consent-stale' {
+export function isConsentRefusalCode(code: InscribeErrorCode): code is 'funding-sat-unconfirmed' | 'funding-sat-position-unknown' | 'funding-inscription-not-found' | 'asset-consent-stale' {
   return isFundingLandingCode(code) || code === 'asset-consent-stale';
 }
