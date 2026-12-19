@@ -416,6 +416,17 @@ export function assertInscribeConsented(
   }
   if (firstUnconfirmed) {
     const r = firstUnconfirmed.refusal;
+    // A confirmation that matches none of the requests was given for one that
+    // has since changed: said as such, with no cause guessed.
+    const stale = (consents ?? []).some((c) => !requests.some((q) => q.token === c.token));
+    if (stale) {
+      throw new InscribeInputError(
+        'asset-consent-stale',
+        `${r.message}; a confirmation given matches no current request`,
+        'What goes along with this transaction changed after you confirmed it. Read the list below again and confirm what goes along.',
+        { ...r.details, consentRequests: requests, refusedCode: r.code },
+      );
+    }
     throw new InscribeInputError(r.code, r.message, r.userMessage, { ...r.details, consentRequests: requests });
   }
   return requests;

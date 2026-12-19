@@ -217,7 +217,8 @@ describe('inscribe without a sat source: the funding coin\'s sat', () => {
       executeInscribe(params(over), { ...ports([inscriptionAt(0)]), transport: recordingInscribeTransport(), promptForSignedPsbt: prompt }, { assetSpend: 'after-notice' });
 
     expect((await refusalOf(run({}))).code).toBe('funding-sat-unconfirmed');
-    expect((await refusalOf(run({ recipientAddress: FOREIGN_2, assetConsents: [{ token: request.token }] }))).code).toBe('funding-sat-unconfirmed');
+    // The token was given for the request to FOREIGN: for FOREIGN_2 it matches no request, which is said as such.
+    expect((await refusalOf(run({ recipientAddress: FOREIGN_2, assetConsents: [{ token: request.token }] }))).code).toBe('asset-consent-stale');
     expect(prompt).not.toHaveBeenCalled();
     await run({ assetConsents: [{ token: request.token }] });
     expect(prompt).toHaveBeenCalledTimes(1);
