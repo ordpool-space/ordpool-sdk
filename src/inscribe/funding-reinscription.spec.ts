@@ -92,7 +92,8 @@ describe('readFundingLanding reads what sits on the sat the new inscription or c
   it('the offset is the one asked for: an inscription at 1000 counts for satOffset 1000, not for 0', async () => {
     const port = readSaying({ assets: [inscriptionAt(1_000)] });
     expect((await readFundingLanding(coin, 1_000, 'inscribe', port))?.placed).toEqual([{ kind: 'inscription', id: OTHER, text: `Inscription ${OTHER}`, offset: 1_000n, onChosenSat: true }]);
-    expect(await readFundingLanding(coin, 0, 'inscribe', port)).toBeNull();
+    // For the first sat the inscription is read too, as away from the landing sat.
+    expect((await readFundingLanding(coin, 0, 'inscribe', port))?.placed.map((p) => p.onChosenSat)).toEqual([false]);
   });
 
   it('a mint names an ord inscription on its first sat', async () => {
@@ -198,11 +199,12 @@ describe('inscribe without a sat source: the funding coin\'s sat', () => {
     expect(prompt).toHaveBeenCalledTimes(1);
   });
 
-  it('satOffset moves the sat: an inscription at 1000 is a reinscription for satOffset 1000 and none for the first sat', async () => {
+  it('satOffset moves the sat: an inscription at 1000 is a reinscription for satOffset 1000; for the first sat it is no reinscription, and it lands in the reveal fee, so it needs a box', async () => {
     const err = await refusalOf(simulateInscribe(params({ satOffset: 1_000 }), ports([inscriptionAt(1_000)])));
     expect(consentRequestsOf(err)[0].statements).toEqual([SENTENCE]);
-    const sim = await simulateInscribe(params(), ports([inscriptionAt(1_000)]));
-    expect(sim.assetConsentRequests).toEqual([]);
+    // The commit output carries sat 1000 into the reveal, whose sats past the postage are its fee.
+    const atFirst = await refusalOf(simulateInscribe(params(), ports([inscriptionAt(1_000)])));
+    expect(consentRequestsOf(atFirst)[0].statements).toEqual([`I know that Inscription ${OTHER} goes to the miner as fee and is lost.`]);
   });
 
   it('execute reaches the wallet only with the token of this request; a token for another recipient does not fit', async () => {

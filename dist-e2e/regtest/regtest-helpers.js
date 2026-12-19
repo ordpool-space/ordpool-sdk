@@ -1186,6 +1186,8 @@ async function firstSatOf(seed, outpoint, assetId, answer) {
  *                appear in that wallet's scan.
  */
 async function seedRareSatCoin(options = {}) {
+    if (options.rareAt !== undefined)
+        return seedRareSatAtOffset(options);
     const address = options.address ?? rpc(RPC_WALLET_ARG, 'getnewaddress').trim();
     // The notable sat is the FIRST sat of vout 0, and FIFO puts it there whatever
     // that output is worth, so the value is free to be whatever the caller needs.
@@ -1934,6 +1936,23 @@ async function seedCatCoin(options) {
         throw new Error(`seedCatCoin: stock ord reports runes [${runeNames.join(', ')}] on ${outpoint}, expected ${extras.rune ? 'one' : 'none'}`);
     }
     return { txid, vout: 0, value: valueSats, address: options.ordinalsAddress, cat, inscriptions, runeName: runeNames[0] ?? null };
+}
+/** `seedRareSatCoin` with `rareAt`. */
+async function seedRareSatAtOffset(options) {
+    const valueSats = options.valueSats ?? 50_000;
+    const offset = options.rareAt;
+    if (!Number.isInteger(offset) || offset < 1 || offset >= valueSats) {
+        throw new Error(`seedRareSatCoin: rareAt must be a whole number from 1 up to below valueSats ${valueSats}; got ${offset}`);
+    }
+    const address = options.address ?? rpc(RPC_WALLET_ARG, 'getnewaddress').trim();
+    const mover = moveKey('seedRareSatCoin');
+    const seeded = await seedRareSatCoin({ address: mover.address, valueSats: 546 });
+    const txid = await mover.moveBehind({ txid: seeded.txid, vout: seeded.vout, value: seeded.value }, offset, address, valueSats);
+    const place = await getStockOrdSatPlace(seeded.sat);
+    if (place.satpoint !== `${txid}:0:${offset}`) {
+        throw new Error(`seedRareSatCoin: sat ${seeded.sat} sits at ${String(place.satpoint)}, expected ${txid}:0:${offset}`);
+    }
+    return { txid, vout: 0, value: valueSats, sat: seeded.sat, rarity: seeded.rarity, address };
 }
 /**
  * A throwaway key for moving a seeded coin behind plain sats: seed the coin

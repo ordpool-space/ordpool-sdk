@@ -34,6 +34,7 @@ import {
   ORD_URL,
   getCat21OrdOutputCats,
   getOrdInscription,
+  rpc,
   getStockOrdInscription,
   getTx,
   getStockOrdOutputInscriptions,
@@ -42,6 +43,7 @@ import {
   postTx,
   seedInscribedCoin,
   seedListedCat,
+  seedCatCoin,
   seedRareSatCoin,
   waitForElectrsSync,
   waitForOrdReady,
@@ -209,6 +211,42 @@ describe('the funding coin\'s first sat already carries something', () => {
       notice: null,
     });
   }, 600_000);
+
+  it('mint: a cat away from the landing sat, in the last sats of the coin, would go to the miner: a box; only after it the mint goes through, and the cat sits in the coinbase of the next block', async () => {
+    const p = payer();
+    // 15 000 sats, the cat at 14 454: at 10 sat/vB the fee takes the coin's last sats.
+    const seeded = await seedCatCoin({ ordinalsAddress: p.address, valueSats: 15_000, extras: { catOffset: 14_454 } });
+    await settle();
+    const params = (over: Partial<MintCoreParams> = {}): MintCoreParams => ({
+      walletType: KnownOrdinalWalletType.cat21wallet, network: net, paymentPublicKey: p.pub, paymentAddress: p.address,
+      recipientAddress: p.recipient, ownAddresses: [p.recipient], feeRatePerVbyte: 10, fundingTopology: 'separate-payment-address', ...over,
+    });
+    const sign: SignPort = {
+      sign: async (psbt, indexes) => {
+        const tx = btc.Transaction.fromPSBT(psbt);
+        const idxs = indexes === 'all' ? Array.from({ length: tx.inputsLength }, (_, i) => i) : indexes;
+        for (const i of idxs) tx.signIdx(p.priv, i, [btc.SigHash.DEFAULT, btc.SigHash.ALL]);
+        tx.finalize();
+        return { hex: tx.hex, weight: tx.weight };
+      },
+    };
+    const broadcast: BroadcastPort = { broadcast: async (hex) => ({ txid: await postTx(hex), channel: 'mempool' }) };
+    const ports = { utxos: p.utxos, scan: scanner, catUtxoContent: scanner };
+
+    const err = await refusalOf(simulateMint(params(), ports));
+    const [request] = consentRequestsOf(err);
+    expect({ code: err.code, statements: request.statements }).toEqual({
+      code: 'funding-sat-unconfirmed',
+      statements: [`I know that Cat #${seeded.cat.catNumber} goes to the miner as fee and is lost.`],
+    });
+    await expect(executeMint(params(), { ...ports, sign, broadcast }, { assetSpend: 'after-notice' })).rejects.toMatchObject({ code: 'funding-sat-unconfirmed' });
+
+    const out = await executeMint(params({ assetConsents: [{ token: request.token }] }), { ...ports, sign, broadcast }, { assetSpend: 'after-notice' });
+    await settle();
+    const block = JSON.parse(rpc('getblock', rpc('getbestblockhash').trim())) as { tx: string[] };
+    const cat = await getOrdInscription(seeded.cat.id);
+    expect({ mined: (JSON.parse(rpc('getrawtransaction', out.txid, '1')) as { confirmations?: number }).confirmations, catIn: cat.satpoint?.split(':')[0] }).toEqual({ mined: 1, catIn: block.tx[0] });
+  }, 900_000);
 
   it('inscribe onto the sat of a cat, to the ordinals address of the wallet: no confirmation, told as information; afterwards the cat and the inscription share the first sat of output 0', async () => {
     const p = payer();

@@ -72,6 +72,8 @@ export interface LandingCovered {
   catIds: string[];
   /** Rare sats on the landing sat, by sat number. */
   rareSats: string[];
+  /** Runes a statement names because they leave the wallet, by name. */
+  runeNames: string[];
 }
 
 /**

@@ -1,4 +1,5 @@
 import { computePsbtVsize } from '../cat21-fee/compute-psbt-vsize.helper.js';
+import { previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { resolveCatTxFee } from '../cat21-fee/resolve-cat-tx-fee.helper.js';
 import { AnnotatedFundingUtxo, ExpertRequiredCause, FundingRecommendation, LandingCovered, recommendFunding, WalletAddressTopology } from '../cat21-fee/funding-safety.js';
 import { FundingBlockedError } from '../cat21-fee/funding-blocked-error.js';
@@ -292,8 +293,23 @@ async function planMint(
     scanned, target, preferredTarget, params.fundingTopology,
     async (coin) => {
       try {
-        const built = buildMint(params, coin, coin.value - fixedOutputs, true);
-        await consentedMint({ ...params, assetConsents: [] }, coin, built.psbt, ports.catUtxoContent);
+        // The build this coin would really be spent with, change included:
+        // where each asset on it goes depends on it.
+        const resolved = resolveCatTxFee({
+          simulate: (feeSats) => {
+            const built = buildMint(params, coin, feeSats, true);
+            return { built, vsize: measureVsize(built), finalFeeSats: built.finalFeeSats };
+          },
+          feeRatePerVbyte: params.feeRatePerVbyte,
+          feeBudgetSats: coin.value - fixedOutputs,
+        });
+        // No fee resolves for a coin the selection says covers: nothing was
+        // checked on it, so it is refused rather than let through. Every
+        // candidate pays from the same payment address, so its no-change
+        // build has the size the target was measured with and this does not
+        // occur; it is closed here all the same.
+        if (!resolved) return { code: 'preview-failed', userMessage: previewFailure('no fee resolves for this funding coin').userMessage, kind: 'hard' };
+        await consentedMint({ ...params, assetConsents: [] }, coin, resolved.built.psbt, ports.catUtxoContent);
         return null;
       } catch (err) {
         return landingRefusalOf(err);
@@ -484,7 +500,7 @@ export async function consentedMint(
   psbt: Uint8Array | null,
   port: CatUtxoContentPort,
 ): Promise<{ requests: AssetConsentRequest[]; landingInfo: string[]; landingCovered: LandingCovered }> {
-  const none = { requests: [], landingInfo: [], landingCovered: { inscriptionIds: [], catIds: [], rareSats: [] } };
+  const none = { requests: [], landingInfo: [], landingCovered: { inscriptionIds: [], catIds: [], rareSats: [], runeNames: [] } };
   if (!pick) return none;
   const leaving = await readFundingLanding(pick, 0, 'mint', port);
   if (!leaving) return none;

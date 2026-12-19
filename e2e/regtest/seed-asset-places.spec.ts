@@ -30,6 +30,7 @@ import {
   seedDirtyCoin,
   seedInscribedCoin,
   seedListedCat,
+  seedRareSatCoin,
   seedUnindexedCoin,
   waitForOrdReady,
   waitForOrdStockReady,
@@ -114,6 +115,14 @@ describe('seed helpers report where each asset sits, as the indexes do', () => {
       place: { satpoint: `${c.txid}:0:5000`, sat: c.sat }, reported: `${c.txid}:0:5000`, value: 20_000, address,
       inscriptions: [c.inscriptionId], cats: [],
     });
+  }, 600_000);
+
+  it('seedRareSatCoin with rareAt: the notable sat at the offset asked for on a plain coin at the address, stock ord agreeing', async () => {
+    const address = freshAddress();
+    const c = await seedRareSatCoin({ address, valueSats: 20_000, rareAt: 7_000 });
+    const place = await getStockOrdSatPlace(c.sat);
+    expect({ satpoint: place.satpoint, rarity: place.rarity, address: place.address, value: c.value, inscriptions: await getStockOrdOutputInscriptions(`${c.txid}:0`) })
+      .toEqual({ satpoint: `${c.txid}:0:7000`, rarity: 'uncommon', address, value: 20_000, inscriptions: [] });
   }, 600_000);
 
   it('seedCatCoin with catOffset: the cat at the offset asked for, cat21-ord agreeing, the only cat on the coin, nothing else on it', async () => {

@@ -679,6 +679,13 @@ export interface SeededRareSatCoin {
 export declare function seedRareSatCoin(options?: {
     address?: string;
     valueSats?: number;
+    /**
+     * The notable sat at this offset instead of the first: it is seeded on a
+     * 546-sat coin and moved behind `rareAt` plain sats into one `valueSats`
+     * coin at `address`, checked through stock ord at the exact satpoint.
+     * From 1 up to below `valueSats`.
+     */
+    rareAt?: number;
 }): Promise<SeededRareSatCoin>;
 /**
  * Whether `sat` is a rare palindrome sat of the 1D, 2D or 3D form: its decimal

@@ -38,12 +38,14 @@ function withoutCovered(assets: UtxoAssetDetail, covered: LandingCovered | undef
   const inscriptions = new Set(covered.inscriptionIds);
   const cats = new Set(covered.catIds);
   const rare = new Set(covered.rareSats);
+  const runes = new Set(covered.runeNames);
   return {
     ...assets,
     inscriptionIds: assets.inscriptionIds.filter((id) => !inscriptions.has(id)),
     catIds: assets.catIds.filter((id) => !cats.has(id)),
     cats: assets.cats.filter((c) => !cats.has(c.catId)),
     rareSats: assets.rareSats.filter((r) => !rare.has(r.sat)),
+    runeNames: assets.runeNames.filter((n) => !runes.has(n)),
     // The card falls back to the headline rare sat when the list is empty.
     rareSat: assets.rareSat && rare.has(assets.rareSat.sat) ? null : assets.rareSat,
   };

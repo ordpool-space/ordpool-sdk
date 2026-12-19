@@ -69,7 +69,8 @@ const inscribeParams = (over: Partial<InscribeCoreParams> = {}): InscribeCorePar
   body: new TextEncoder().encode('x'), contentType: 'text/plain', postageSats: 600, feeRatePerVbyte: 3, network: NETWORK,
   fundingTopology: 'separate-payment-address', ...over,
 });
-const yElsewhere = { [`${Y}:0`]: [inscription(Y, INSC_Y, 500)] };
+/** Y's inscription where it returns home as change: past a mint's 546-sat output and an inscribe's commit output. */
+const yElsewhere = { [`${Y}:0`]: [inscription(Y, INSC_Y, 5_000)] };
 
 describe('the automatic pick never takes a coin that would need a checkbox or be refused', () => {
   it.each([

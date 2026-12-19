@@ -400,14 +400,28 @@ export function landingRefusalOf(err: unknown): LandingRefusal {
  * wallet's own. Empty lists otherwise (nothing on it, or it leaves).
  */
 export function inscribeLandingCovered(leavings: ReadonlyArray<InscribeLeaving>, flow: InscribeFlow, ctx: InscribeConsentContext): LandingCovered {
-  const covered: LandingCovered = { inscriptionIds: [], catIds: [], rareSats: [] };
+  const covered: LandingCovered = { inscriptionIds: [], catIds: [], rareSats: [], runeNames: [] };
   for (const leaving of leavings) {
-    if (leaving.role !== 'funding' || landingDestination(leaving, flow, ctx) !== 'home') continue;
+    if (leaving.role !== 'funding' || leaving.unchecked) continue;
+    const at = flow.inputAt(leaving.outpoint);
+    if (!at) continue;
+    const endOf = (offset: bigint) => destinationOfEnd(flow, traceSat(flow.chain, at.step, at.inputIndex, offset), ctx);
+    const landing = landingDestination(leaving, flow, ctx);
+    // Named by an information line (the landing sat at home) or a statement
+    // (the landing sat leaving, anything else leaving the wallet): out of the
+    // notice. What returns home as change stays in it.
+    const named = (onLanding: boolean, offset: bigint) => onLanding || endOf(offset) !== 'home';
     for (const p of leaving.placed) {
-      if (!p.onChosenSat) continue;
-      (p.kind === 'cat' ? covered.catIds : covered.inscriptionIds).push(p.id);
+      if (named(p.onChosenSat && landing !== null, p.offset)) (p.kind === 'cat' ? covered.catIds : covered.inscriptionIds).push(p.id);
     }
-    for (const r of leaving.rareSats) if (r.onChosenSat) covered.rareSats.push(r.sat);
+    for (const r of leaving.rareSats) if (named(r.onChosenSat && landing !== null, r.offset)) covered.rareSats.push(r.sat);
+    if (leaving.runes.length > 0) {
+      const end = runeEnd(flow, at.step);
+      if (end !== null && destinationOfEnd(flow, end, ctx) !== 'home') {
+        // A rune line opens with the rune's name, which holds no space or comma.
+        for (const line of leaving.runes) covered.runeNames.push(line.split(/[ ,]/)[0]);
+      }
+    }
   }
   return covered;
 }
@@ -435,12 +449,16 @@ export function assertInscribeConsented(
 ): AssetConsentRequest[] {
   const requests: AssetConsentRequest[] = [];
   let firstUnconfirmed: InscribeLeaving | null = null;
+  let unconfirmedRequest: AssetConsentRequest | null = null;
   for (const leaving of leavings) {
     const request = inscribeConsentRequest(leaving, flow, ctx);
     if (request === 'underivable') throw leaving.refusal;
     if (request === null) continue;
     requests.push(request);
-    if (!firstUnconfirmed && !consentGiven(request, consents)) firstUnconfirmed = leaving;
+    if (!firstUnconfirmed && !consentGiven(request, consents)) {
+      firstUnconfirmed = leaving;
+      unconfirmedRequest = request;
+    }
   }
   if (firstUnconfirmed) {
     const r = firstUnconfirmed.refusal;
@@ -455,9 +473,40 @@ export function assertInscribeConsented(
         { ...r.details, consentRequests: requests, refusedCode: r.code },
       );
     }
-    throw new InscribeInputError(r.code, r.message, r.userMessage, { ...r.details, consentRequests: requests });
+    const userMessage = firstUnconfirmed.role === 'funding' && !firstUnconfirmed.unchecked && unconfirmedRequest
+      ? fundingRefusalSentence(firstUnconfirmed, unconfirmedRequest, ctx)
+      : r.userMessage;
+    throw new InscribeInputError(r.code, r.message, userMessage, { ...r.details, consentRequests: requests });
   }
   return requests;
+}
+
+/**
+ * The sentence above the boxes for the funding coin, from what its request
+ * names: what sits on the landing sat and leaves with the new inscription or
+ * cat, and what leaves the wallet from elsewhere on the coin. Where each goes
+ * is said by the statements below it.
+ */
+function fundingRefusalSentence(leaving: InscribeLeaving, request: AssetConsentRequest, ctx: InscribeConsentContext): string {
+  const paying = ctx.action === 'mint' ? 'this mint' : 'this inscription';
+  const subject = ctx.action === 'mint' ? 'cat' : 'inscription';
+  const shortOf = (text: string) => {
+    const p = leaving.placed.find((x) => x.text === text);
+    return p ? shortName(p) : text;
+  };
+  const landingLeaves = request.reinscription !== null || request.items.some((i) => i.carrying !== undefined);
+  const landing = landingLeaves
+    ? [...leaving.placed.filter((p) => p.onChosenSat).map(shortName), ...leaving.rareSats.filter((r) => r.onChosenSat).map((r) => r.text)]
+    : [];
+  const away = request.items.filter((i) => i.carrying === undefined).map((i) => shortOf(i.text));
+  const awayClause = (names: string[]) => `${names.join(' and ')}, which ${names.length > 1 ? 'leave' : 'leaves'} your wallet with this transaction`;
+  if (landing.length > 0 && away.length > 0) {
+    return `The coin paying for ${paying} carries ${landing.join(' and ')} on the sat the new ${subject} goes onto, and ${awayClause(away)}. Confirm them below to use this coin.`;
+  }
+  if (away.length > 0) {
+    return `The coin paying for ${paying} carries ${awayClause(away)}. Confirm ${away.length > 1 ? 'them' : 'it'} below to use this coin.`;
+  }
+  return leaving.refusal.userMessage;
 }
 
 /** The requests an inscribe refusal carries (every one of the action), or an empty list. */
@@ -616,15 +665,22 @@ export async function readFundingLanding(
       { role: 'funding', outpoint },
     );
   }
-  const onSat = content.assets.filter((a) => BigInt(satpointOffset(a.satpoint)) === BigInt(satOffset));
-  // A rare sat the scan names at the landing offset is that sat itself.
-  const landingRare = (funding.assets?.rareSats ?? []).filter((r) => r.offset === satOffset).map((r) => ({
-    text: rareSatInSentence(r), offset: BigInt(satOffset), sat: r.sat, onChosenSat: true,
+  // Every asset on the coin, each where it sits: the build decides where each
+  // one goes (`inscribeConsentRequest`), the landing sat is marked.
+  const placed = content.assets.map((a) => {
+    const l = catUtxoAssetLabel(a);
+    const offset = BigInt(satpointOffset(a.satpoint));
+    return { kind: a.kind, id: a.kind === 'cat' ? a.catId : a.inscriptionId, text: l.charAt(0).toUpperCase() + l.slice(1), offset, onChosenSat: offset === BigInt(satOffset) };
+  });
+  // Every rare sat the scan names, the one at the landing offset being that sat itself.
+  const rareSats = (funding.assets?.rareSats ?? []).map((r) => ({
+    text: rareSatInSentence(r), offset: BigInt(r.offset), sat: r.sat, onChosenSat: r.offset === satOffset,
   }));
-  if (onSat.length === 0 && landingRare.length === 0) return null;
-  const placed = onSat.map((a) => { const l = catUtxoAssetLabel(a); return { kind: a.kind, id: a.kind === 'cat' ? a.catId : a.inscriptionId, text: l.charAt(0).toUpperCase() + l.slice(1), offset: BigInt(satOffset), onChosenSat: true }; });
-  const texts = placed.map((p) => p.text);
-  const cats = placed.filter((p) => p.kind === 'cat');
+  const runes = content.runeNames.map((name) => runeLine(name, content.runeBalances));
+  if (placed.length === 0 && rareSats.length === 0 && runes.length === 0) return null;
+  const onLanding = placed.filter((p) => p.onChosenSat);
+  const texts = [...onLanding.map((p) => p.text), ...rareSats.filter((r) => r.onChosenSat).map((r) => r.text)];
+  const cats = onLanding.filter((p) => p.kind === 'cat');
   if (action === 'mint' && cats.length > 0) {
     throw new InscribeInputError(
       'funding-sat-unconfirmed',
@@ -636,13 +692,15 @@ export async function readFundingLanding(
   return {
     role: 'funding',
     outpoint,
+    // The sentence for the person is told from the request once the build is
+    // known (`fundingRefusalSentence`); this one names the landing sat.
     refusal: refusal(
-      `carries ${[...texts, ...landingRare.map((r) => r.text)].join(' and ')}`,
-      `carries ${[...placed.map(shortName), ...landingRare.map((r) => r.text)].join(' and ')}`,
+      `carries ${texts.join(' and ') || 'assets'}`,
+      `carries ${[...onLanding.map(shortName), ...rareSats.filter((r) => r.onChosenSat).map((r) => r.text)].join(' and ')}`,
     ),
     placed,
-    rareSats: landingRare,
-    runes: [],
+    rareSats,
+    runes,
     unchecked: false,
     known: [],
   };

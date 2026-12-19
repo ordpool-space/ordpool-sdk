@@ -75,9 +75,9 @@ const lone = { spendableUtxos: async () => [{ txid: X, vout: 0, value: 60_000 }]
 describe('the funding notice leaves out what the landing information covers', () => {
   it('fundingNoticeView: a coin whose only named asset is covered gets no notice; another asset on it stays', () => {
     const assets = { ...NOTHING, inscriptionIds: [INSC], catIds: [CAT], cats: [{ catId: CAT, number: 9 }] };
-    const onlyCovered = fundingNoticeView({ bucket: 'assets', assets: { ...NOTHING, inscriptionIds: [INSC] }, landingCovered: { inscriptionIds: [INSC], catIds: [], rareSats: [] } });
-    const withCat = fundingNoticeView({ bucket: 'assets', assets, landingCovered: { inscriptionIds: [INSC], catIds: [], rareSats: [] } });
-    const catCovered = fundingNoticeView({ bucket: 'assets', assets, landingCovered: { inscriptionIds: [], catIds: [CAT], rareSats: [] } });
+    const onlyCovered = fundingNoticeView({ bucket: 'assets', assets: { ...NOTHING, inscriptionIds: [INSC] }, landingCovered: { inscriptionIds: [INSC], catIds: [], rareSats: [], runeNames: [] } });
+    const withCat = fundingNoticeView({ bucket: 'assets', assets, landingCovered: { inscriptionIds: [INSC], catIds: [], rareSats: [], runeNames: [] } });
+    const catCovered = fundingNoticeView({ bucket: 'assets', assets, landingCovered: { inscriptionIds: [], catIds: [CAT], rareSats: [], runeNames: [] } });
     expect({
       onlyCovered,
       withCat: noticeTextOf(withCat).includes(INSC),
@@ -90,22 +90,22 @@ describe('the funding notice leaves out what the landing information covers', ()
     });
   });
 
-  it('mint onto the sat of an inscription that stays yours: the information line, no notice; to someone else: the notice names it', async () => {
+  it('mint onto the sat of an inscription that stays yours: the information line, no notice; to someone else: the statement names it, the notice does not', async () => {
     const scan = scanOf({ [`${X}:0`]: { inscriptionIds: [INSC] } });
     const home = await previewMint(mintParams(), { utxos: lone, scan, catUtxoContent: reading({ [`${X}:0`]: [inscriptionAt(X, 0)] }) });
     const homeNotice = fundingNoticeView(home.simulation.fundingUtxo);
     expect({ info: home.simulation.landingInfo.length, notice: homeNotice, both: namedInBoth(home.simulation.landingInfo, homeNotice, home.simulation.fundingUtxo!.assets!) })
       .toEqual({ info: 1, notice: null, both: [] });
 
-    // To someone else, confirmed: no information line, and the notice names the inscription.
+    // To someone else, confirmed: no information line; the statement names the inscription, so the notice does not.
     const port = reading({ [`${X}:0`]: [inscriptionAt(X, 0)] });
     const foreign = mintParams({ recipientAddress: FOREIGN, ownAddresses: [] });
     const refused = await previewMint(foreign, { utxos: lone, scan, catUtxoContent: port });
     const token = refused.simulation.assetConsentRequests[0].token;
     const away = await previewMint({ ...foreign, assetConsents: [{ token }] }, { utxos: lone, scan, catUtxoContent: port });
     const awayNotice = fundingNoticeView(away.simulation.fundingUtxo);
-    expect({ info: away.simulation.landingInfo, named: noticeTextOf(awayNotice).includes(INSC) })
-      .toEqual({ info: [], named: true });
+    expect({ info: away.simulation.landingInfo, inNotice: noticeTextOf(awayNotice).includes(INSC), inStatement: away.simulation.assetConsentRequests.some((r) => r.statements.some((st) => st.includes(INSC))) })
+      .toEqual({ info: [], inNotice: false, inStatement: true });
   });
 
   it('inscribe onto the sat of a cat that stays yours, with an inscription elsewhere on the coin: the cat in the information line only, the inscription in the notice only', async () => {
@@ -166,7 +166,7 @@ describe('each coin the landing check read says what it found; a coin refused ou
 
   it('X refused outright (hard), Y clean on its landing sat (null), Z never read (no field); the pick is Y, usable', async () => {
     const { simulation } = await previewMint(mintParams({ recipientAddress: FOREIGN, ownAddresses: [] }), {
-      utxos: three, scan, catUtxoContent: reading({ [`${X}:0`]: [catAt(X, 0)], [`${Y}:0`]: [inscriptionAt(Y, 500)], [`${Z}:0`]: [inscriptionAt(Z, 0)] }),
+      utxos: three, scan, catUtxoContent: reading({ [`${X}:0`]: [catAt(X, 0)], [`${Y}:0`]: [inscriptionAt(Y, 5_000)], [`${Z}:0`]: [inscriptionAt(Z, 0)] }),
     });
     const of = (txid: string) => simulation.recommendation.candidates.find((c) => c.txid === txid);
     expect({

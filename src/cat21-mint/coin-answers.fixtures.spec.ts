@@ -60,8 +60,10 @@ describe('captured coin answers read back through the SDK\'s coin read', () => {
     serve(catCoin);
     const [ctxid, cvout] = catCoin.outpoint.split(':');
     const at1000 = await readFundingLanding({ txid: ctxid, vout: Number(cvout), bucket: 'assets' }, 1_000, 'inscribe', { inspectCatUtxo: (o) => inspectCatUtxoViaOrd(o, { ...urls, contentScan: SCAN }) });
-    expect([zero?.placed.map((p) => p.kind), zero?.unchecked, at1000?.placed.map((p) => p.kind), at1000?.unchecked])
-      .toEqual([['inscription'], false, ['inscription'], false]);
+    // What sits on the landing sat; the read also names what sits elsewhere (the cat at 0 for offset 1000).
+    const onLanding = (l: typeof zero) => l?.placed.filter((p) => p.onChosenSat).map((p) => p.kind);
+    expect([onLanding(zero), zero?.unchecked, onLanding(at1000), at1000?.unchecked, at1000?.placed.filter((p) => !p.onChosenSat).map((p) => p.kind)])
+      .toEqual([['inscription'], false, ['inscription'], false, ['cat']]);
   });
 
   it('a copy per call: changing one answer leaves the next untouched', () => {

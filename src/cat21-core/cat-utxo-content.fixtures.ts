@@ -40,14 +40,15 @@ export const unreadCatUtxoPort: CatUtxoContentPort = {
 /**
  * Test port for specs about which funding coin is picked, not about where
  * its assets sit: every coin is indexed and carries one inscription at
- * offset 330, away from the first sat a mint or an inscribe without a sat
- * source uses, so no reinscription is stated. The shape is
+ * offset 10 000, past a mint's 546-sat output and an inscribe's commit
+ * output, so on a funding coin of 13 689 sats or more it returns home as
+ * change and nothing is stated about it. The shape is
  * `inspectCatUtxoViaOrd`'s answer for such a coin.
  */
 export const inscriptionOffFirstSatPort: CatUtxoContentPort = {
   inspectCatUtxo: async (outpoint: string): Promise<CatUtxoContent> => ({
     indexed: true,
-    assets: [{ kind: 'inscription', inscriptionId: normalizeInscriptionId('eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeei0'), number: 7, satpoint: `${outpoint}:330`, sat: null }],
+    assets: [{ kind: 'inscription', inscriptionId: normalizeInscriptionId('eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeei0'), number: 7, satpoint: `${outpoint}:10000`, sat: null }],
     runeNames: [], runeBalances: null,
   }),
 };
