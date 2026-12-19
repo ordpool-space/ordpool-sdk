@@ -18,9 +18,15 @@
  * Local means a loopback address, an IP literal in `hosts`, or an address the
  * log shows a host in `hosts` resolving to.
  *
- * Two kinds of entries are listed but are not leaks:
- * - `blocked`: a URL request to a host that is not local. It was made and
- *   failed inside the browser (dead proxy, unresolvable name); nothing was sent.
+ * Three kinds of entries are listed but are not leaks:
+ * - `attempts`: every URL request to a host that is not local, one per
+ *   request: one that failed inside the browser, and one a Playwright route
+ *   fulfilled or aborted. A routed request shows only as `CORS_REQUEST` on its
+ *   URL request (it never starts a network job), so it is counted from there.
+ *   What a wallet tries to reach, whether or not anything was sent.
+ * - `blocked`: a URL request to a host that is not local that started a
+ *   network job and failed inside the browser (dead proxy, unresolvable name);
+ *   nothing was sent.
  * - `probes`: a UDP connect to a non-local address with no datagram after it.
  *   Chromium's resolver connects a UDP socket to `2001:4860:4860::8888` to ask
  *   the kernel whether IPv6 is routable; a UDP connect sends nothing.
@@ -88,6 +94,9 @@ function checkNetLog(log, hosts) {
     const isLocalIp = (ip) => isLoopbackIp(bare(ip)) || allowedHosts.has(bare(ip)) || allowedAddresses.has(bare(ip));
     const leaks = [];
     const blocked = [];
+    // One attempt per URL request source.
+    const attemptBySource = new Map();
+    const isExternalUrl = (url) => /^(https?|wss?):$/.test(url.protocol) && !allowedHosts.has(bare(url.hostname)) && !isLoopbackIp(bare(url.hostname));
     const udpConnects = new Map();
     const udpSendSources = new Set();
     for (const e of log.events) {
@@ -118,9 +127,15 @@ function checkNetLog(log, hosts) {
         }
         else if (name === 'URL_REQUEST_START_JOB' && e.phase === BEGIN && typeof p.url === 'string') {
             const url = new URL(p.url);
-            if (/^(https?|wss?):$/.test(url.protocol) && !allowedHosts.has(bare(url.hostname)) && !isLoopbackIp(bare(url.hostname))) {
+            if (isExternalUrl(url)) {
                 blocked.push(`${String(p.method ?? 'GET')} ${url.origin}${url.pathname}`);
+                attemptBySource.set(e.source.id, `${url.origin}${url.pathname}`);
             }
+        }
+        else if (name === 'CORS_REQUEST' && e.phase === BEGIN && typeof p.url === 'string') {
+            const url = new URL(p.url);
+            if (isExternalUrl(url))
+                attemptBySource.set(e.source.id, `${url.origin}${url.pathname}`);
         }
     }
     const probes = [];
@@ -133,6 +148,6 @@ function checkNetLog(log, hosts) {
         else
             probes.push(`udp-connect ${address}`);
     }
-    return { leaks, blocked, probes };
+    return { leaks, attempts: [...attemptBySource.values()], blocked, probes };
 }
 //# sourceMappingURL=net-log.js.map

@@ -104,6 +104,7 @@ describe('checkNetLog rules', () => {
     };
     expect(checkNetLog(log, LOOPBACK)).toEqual({
       leaks: ['udp-send 8.8.8.8:53'],
+      attempts: [],
       blocked: [],
       probes: ['udp-connect [2001:4860:4860::8888]:443'],
     });
@@ -131,5 +132,30 @@ describe('net-log parsing helpers', () => {
     expect(resolverJobHost('https://www.google.com')).toBe('www.google.com');
     expect(resolverJobHost('mtalk.google.com:5228')).toBe('mtalk.google.com');
     expect(resolverJobHost('http://[::1]:4500')).toBe('::1');
+  });
+});
+
+describe('checkNetLog: what a wallet tries to reach', () => {
+  // Cut from a Chrome net log of an ordpool CI run (50505595992, Chromium 159, Linux, Xverse under
+  // installXverseOfflineRoutes and launchWalletContext): one request the route answered (CORS_REQUEST only,
+  // no network job), one that failed in the browser (CORS_REQUEST and a network job), one to localhost.
+  // Only url (query removed) and method are kept.
+  const report = checkNetLog(parseNetLog(fixture('chromium-159-routed.json')), LOOPBACK);
+
+  it('a request a route fulfilled counts as an attempt, once; one blocked in the browser too; localhost not', () => {
+    expect({ attempts: distinct(report.attempts), count: report.attempts.length, blocked: report.blocked, leaks: report.leaks }).toEqual({
+      attempts: [
+        'https://api-js.mixpanel.com/track/',
+        'https://api-signet.xverse.app/v1/ordinals/token/balances/bcrt1p8wpt9v4frpf3tkn0srd97pksgsxc5hs52lafxwru9kgeephvs7rqjeprhg',
+      ],
+      count: 2,
+      blocked: ['POST https://api-js.mixpanel.com/track/'],
+      leaks: [],
+    });
+  });
+
+  it('a host the launch let through is no attempt', () => {
+    const allowed = checkNetLog(parseNetLog(fixture('chromium-159-routed.json')), [...LOOPBACK, 'api-signet.xverse.app']);
+    expect(allowed.attempts).toEqual(['https://api-js.mixpanel.com/track/']);
   });
 });

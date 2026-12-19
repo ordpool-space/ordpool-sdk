@@ -17,9 +17,15 @@
  * Local means a loopback address, an IP literal in `hosts`, or an address the
  * log shows a host in `hosts` resolving to.
  *
- * Two kinds of entries are listed but are not leaks:
- * - `blocked`: a URL request to a host that is not local. It was made and
- *   failed inside the browser (dead proxy, unresolvable name); nothing was sent.
+ * Three kinds of entries are listed but are not leaks:
+ * - `attempts`: every URL request to a host that is not local, one per
+ *   request: one that failed inside the browser, and one a Playwright route
+ *   fulfilled or aborted. A routed request shows only as `CORS_REQUEST` on its
+ *   URL request (it never starts a network job), so it is counted from there.
+ *   What a wallet tries to reach, whether or not anything was sent.
+ * - `blocked`: a URL request to a host that is not local that started a
+ *   network job and failed inside the browser (dead proxy, unresolvable name);
+ *   nothing was sent.
  * - `probes`: a UDP connect to a non-local address with no datagram after it.
  *   Chromium's resolver connects a UDP socket to `2001:4860:4860::8888` to ask
  *   the kernel whether IPv6 is routable; a UDP connect sends nothing.
@@ -43,6 +49,8 @@ export interface NetLog {
 export interface NetLogReport {
     /** Traffic that left the machine, one line each: `<kind> <target>`. */
     leaks: string[];
+    /** Every URL request to a non-local host, routed ones included, one per request: `<origin><path>` (a routed request's log carries no method). */
+    attempts: string[];
     /** URL requests to a non-local host that failed inside the browser: `<METHOD> <origin><path>`. */
     blocked: string[];
     /** UDP connects to a non-local address without a datagram sent. */

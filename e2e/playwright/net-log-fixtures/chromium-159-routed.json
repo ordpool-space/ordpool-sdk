@@ -1,0 +1,125 @@
+{
+ "constants": {
+  "logEventTypes": {
+   "CORS_REQUEST": 610,
+   "URL_REQUEST_START_JOB": 137
+  },
+  "logEventPhase": {
+   "PHASE_BEGIN": 1,
+   "PHASE_END": 2,
+   "PHASE_NONE": 0
+  },
+  "logSourceType": {
+   "URL_REQUEST": 1
+  }
+ },
+ "events": [
+  {
+   "type": 610,
+   "phase": 1,
+   "source": {
+    "id": 14,
+    "start_time": "986093",
+    "type": 1
+   },
+   "params": {
+    "url": "https://api-signet.xverse.app/v1/ordinals/token/balances/bcrt1p8wpt9v4frpf3tkn0srd97pksgsxc5hs52lafxwru9kgeephvs7rqjeprhg"
+   }
+  },
+  {
+   "type": 610,
+   "phase": 2,
+   "source": {
+    "id": 14,
+    "start_time": "986093",
+    "type": 1
+   }
+  },
+  {
+   "type": 610,
+   "phase": 1,
+   "source": {
+    "id": 80,
+    "start_time": "987392",
+    "type": 1
+   },
+   "params": {
+    "url": "http://localhost:4200/cat21-mint"
+   }
+  },
+  {
+   "type": 137,
+   "phase": 1,
+   "source": {
+    "id": 80,
+    "start_time": "987392",
+    "type": 1
+   },
+   "params": {
+    "method": "GET",
+    "url": "http://localhost:4200/cat21-mint"
+   }
+  },
+  {
+   "type": 137,
+   "phase": 2,
+   "source": {
+    "id": 80,
+    "start_time": "987392",
+    "type": 1
+   }
+  },
+  {
+   "type": 610,
+   "phase": 2,
+   "source": {
+    "id": 80,
+    "start_time": "987392",
+    "type": 1
+   }
+  },
+  {
+   "type": 610,
+   "phase": 1,
+   "source": {
+    "id": 143,
+    "start_time": "987606",
+    "type": 1
+   },
+   "params": {
+    "url": "https://api-js.mixpanel.com/track/"
+   }
+  },
+  {
+   "type": 137,
+   "phase": 1,
+   "source": {
+    "id": 143,
+    "start_time": "987606",
+    "type": 1
+   },
+   "params": {
+    "method": "POST",
+    "url": "https://api-js.mixpanel.com/track/"
+   }
+  },
+  {
+   "type": 137,
+   "phase": 2,
+   "source": {
+    "id": 143,
+    "start_time": "987606",
+    "type": 1
+   }
+  },
+  {
+   "type": 610,
+   "phase": 2,
+   "source": {
+    "id": 143,
+    "start_time": "987606",
+    "type": 1
+   }
+  }
+ ]
+}
