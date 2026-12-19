@@ -58,7 +58,7 @@ import { OrdHttpStatusError } from '../cat21-ord/ord-http-status-error.js';
 import { canonicalCatIds, parseCatId, type CatId } from './cat-id.js';
 import { canonicalInscriptionIds, normalizeInscriptionId, type InscriptionId } from './inscription-id.js';
 import { errorMessage } from '../wallet/wallet-error.js';
-import type { AssetConsentRequest } from './asset-consent.js';
+import type { AssetConsentRequest, ConsentStale } from './asset-consent.js';
 
 export { canonicalCatIds, isCatId, parseCatId, type CatId } from './cat-id.js';
 export { canonicalInscriptionIds, compareInscriptionIds, normalizeInscriptionId, type InscriptionId } from './inscription-id.js';
@@ -364,9 +364,14 @@ export class CatUtxoRefusedError extends Error {
    * whose sentence names the cats by number.
    */
   readonly userMessage: string;
+  /**
+   * 'asset-consent-stale' when a confirmation was given for a request that
+   * has since changed: `userMessage` then says so. Null otherwise.
+   */
+  readonly code: ConsentStale['code'] | null;
 
-  constructor(outpoint: string, refusal: CatUtxoRefusal, consentRequest: AssetConsentRequest | null = null) {
-    super(catUtxoRefusalMessage(refusal, outpoint));
+  constructor(outpoint: string, refusal: CatUtxoRefusal, consentRequest: AssetConsentRequest | null = null, stale: ConsentStale | null = null) {
+    super(stale ? `${catUtxoRefusalMessage(refusal, outpoint)}; a confirmation given matches no current request` : catUtxoRefusalMessage(refusal, outpoint));
     this.consentRequest = consentRequest;
     this.name = 'CatUtxoRefusedError';
     this.reason = refusal.reason;
@@ -375,7 +380,8 @@ export class CatUtxoRefusedError extends Error {
     this.unknownCause = refusal.unknownCause;
     this.catIds = refusal.catIds;
     this.inscriptionIds = refusal.inscriptionIds;
-    this.userMessage = catUtxoRefusalSentence(refusal) ?? this.message;
+    this.code = stale?.code ?? null;
+    this.userMessage = stale?.userMessage ?? catUtxoRefusalSentence(refusal) ?? this.message;
   }
 }
 

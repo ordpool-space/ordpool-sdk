@@ -7,7 +7,7 @@
  */
 import type { Network } from '../network.js';
 import {
-  assetConsentRequest, consentGiven, destinationOf, leavingDestinationsOfInput, needsConsent, runeDestinationVout, satDestinationVout,
+  assetConsentRequest, consentGiven, consentStaleOf, destinationOf, leavingDestinationsOfInput, needsConsent, runeDestinationVout, satDestinationVout,
   type AssetConsent, type AssetConsentAction, type AssetConsentItem, type AssetConsentRequest, type AssetConsentRole, type FlowTx,
 } from './asset-consent.js';
 import {
@@ -76,6 +76,6 @@ export function assertCatUtxoConsented(
   if (!read.leaving) return null;
   const request = catUtxoConsentRequest(read.leaving, read.content, ctx);
   if (request === 'underivable') throw new CatUtxoRefusedError(ctx.outpoint, read.leaving.refusal);
-  if (request && !consentGiven(request, consents)) throw new CatUtxoRefusedError(ctx.outpoint, read.leaving.refusal, request);
+  if (request && !consentGiven(request, consents)) throw new CatUtxoRefusedError(ctx.outpoint, read.leaving.refusal, request, consentStaleOf([request], consents));
   return request;
 }

@@ -27,7 +27,7 @@ import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
 import {
-  assetConsentRequest, consentGiven, needsConsent, runeDestinationVout, satEndsOfInput, traceSat,
+  assetConsentRequest, consentGiven, consentStaleOf, needsConsent, runeDestinationVout, satEndsOfInput, traceSat,
   type AssetConsent, type AssetConsentItem, type AssetConsentRequest, type AssetConsentRequestInput, type AssetDestination, type FlowStep, type FlowTx, type SatEnd,
 } from '../cat21-core/asset-consent.js';
 import { flowTxOfPsbt, scriptHexOf } from '../cat21-core/asset-consent-psbt.js';
@@ -418,12 +418,12 @@ export function assertInscribeConsented(
     const r = firstUnconfirmed.refusal;
     // A confirmation that matches none of the requests was given for one that
     // has since changed: said as such, with no cause guessed.
-    const stale = (consents ?? []).some((c) => !requests.some((q) => q.token === c.token));
+    const stale = consentStaleOf(requests, consents);
     if (stale) {
       throw new InscribeInputError(
-        'asset-consent-stale',
+        stale.code,
         `${r.message}; a confirmation given matches no current request`,
-        'What goes along with this transaction changed after you confirmed it. Read the list below again and confirm what goes along.',
+        stale.userMessage,
         { ...r.details, consentRequests: requests, refusedCode: r.code },
       );
     }
