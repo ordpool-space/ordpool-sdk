@@ -1,5 +1,5 @@
 import type { BrowserContext, Locator, Page } from '@playwright/test';
-import { approvalGate, clickApprovalAndRequireClose, waitForApprovalPopup, waitForStyleClickable } from './approval-popup';
+import { approvalGate, clickApprovalAndRequireClose, clickApprovalPastWarning, waitForApprovalPopup, waitForStyleClickable } from './approval-popup';
 import { PASSWORD_BY_WALLET } from './wallet-test-vectors';
 
 /** The consent button of Xverse 2.3.2's connect popup (sats-connect `getAddress`). */
@@ -125,6 +125,12 @@ export async function approveXverseConnect<T>(
  * Confirm, so the click requires the close (`clickApprovalAndRequireClose`)
  * and fails at the click, with a diagnosis, when it does not.
  *
+ * Xverse can lay a feature promo over the page that holds the request (its
+ * full-screen page shows "From Your Bank to Earning Yield"), closed by "Not
+ * now". The click goes past it (`clickApprovalPastWarning`): it is held while
+ * the promo covers Confirm and lands once "Not now" is clicked; without a
+ * promo it lands at once.
+ *
  * Pass `onScreenshot` to capture the popup before the click.
  */
 export async function approveXverseSignPopup(opts: {
@@ -143,6 +149,6 @@ export async function approveXverseSignPopup(opts: {
   await opts.onScreenshot?.(popup);
   const button = confirm(popup);
   await waitForStyleClickable(button, { label: `${label}: the Confirm button` });
-  await clickApprovalAndRequireClose(button, popup, { label });
+  await clickApprovalPastWarning(button, popup.getByText('Not now', { exact: true }).first(), popup, { label });
   return popup;
 }

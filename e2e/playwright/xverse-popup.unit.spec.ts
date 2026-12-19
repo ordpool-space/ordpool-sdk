@@ -167,13 +167,30 @@ describe('approveXverseConnect', () => {
 /**
  * A fake Xverse sign popup: an extension page whose Confirm button reports
  * `pointer-events: none` for its first `busyReads` style reads, the way Xverse
- * styles it while it resolves the fee.
+ * styles it while it resolves the fee. With `promo`, a feature promo covers
+ * it: a click on Confirm is held, as Playwright holds a click a modal
+ * intercepts, until "Not now" is clicked. "Not now" waits like Playwright's
+ * `waitFor`: shown at once with a promo; otherwise it rejects when the page
+ * closes, or after the e2e timeout.
  */
-function fakeSignPopup(name: string, opts: { busyReads: number; closesOnClick: boolean; url?: string }) {
+function fakeSignPopup(name: string, opts: { busyReads: number; closesOnClick: boolean; url?: string; promo?: boolean }) {
   let closed = false;
   let styleReads = 0;
   const events: string[] = [];
   const names: unknown[] = [];
+  let dismiss: () => void = () => undefined;
+  const promoGone = opts.promo ? new Promise<void>((r) => { dismiss = r; }) : Promise.resolve();
+  let onClose: () => void = () => undefined;
+  const pageClosed = new Promise<void>((r) => { onClose = r; });
+  const notNow = {
+    waitFor: () => (opts.promo
+      ? Promise.resolve()
+      : Promise.race([
+        pageClosed.then(() => { throw new Error('Target page, context or browser has been closed'); }),
+        new Promise<void>((_, reject) => { setTimeout(() => reject(new Error('Timeout waiting for "Not now"')), e2eTimeoutMs()); }),
+      ])),
+    click: async () => { events.push('not now'); dismiss(); },
+  };
   const confirm = {
     waitFor: async () => { events.push('visible'); },
     evaluate: async () => {
@@ -181,8 +198,9 @@ function fakeSignPopup(name: string, opts: { busyReads: number; closesOnClick: b
       return { pointerEvents: styleReads <= opts.busyReads ? 'none' : 'auto', opacity: 1 };
     },
     click: async () => {
+      await promoGone;
       events.push(`click after ${styleReads} style reads`);
-      if (opts.closesOnClick) closed = true;
+      if (opts.closesOnClick) { closed = true; onClose(); }
     },
     isVisible: async () => !closed,
     isEnabled: async () => !closed,
@@ -200,6 +218,10 @@ function fakeSignPopup(name: string, opts: { busyReads: number; closesOnClick: b
     getByRole: (_role: string, o: { name: unknown }) => {
       names.push(o.name);
       return { first: () => confirm };
+    },
+    getByText: (text: string) => {
+      names.push(text);
+      return { first: () => notNow };
     },
   };
 }
@@ -228,6 +250,15 @@ describe('approveXverseSignPopup', () => {
     expect(sign.names).toContain(XVERSE_SIGN_BUTTON);
     expect(earlier.events).toEqual([]);
     expect(harness.events).toEqual([]);
+  });
+
+  it('a promo over the popup ("Not now"): it is closed, then Confirm lands and the popup closes', async () => {
+    const sign = fakeSignPopup('sign', { busyReads: 0, closesOnClick: true, promo: true });
+    const ctx = fakeContext([]);
+    const run = approveXverseSignPopup({ context: ctx as never, knownPages: new Set() });
+    ctx.open(sign as never);
+    expect({ popup: await run, events: sign.events, notNowAsked: sign.names.includes('Not now') })
+      .toEqual({ popup: sign, events: ['visible', 'not now', 'click after 1 style reads'], notNowAsked: true });
   });
 
   it('fails at the click when the popup stays open after Confirm', async () => {

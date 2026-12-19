@@ -106,6 +106,12 @@ async function approveXverseConnect(context, request) {
  * Confirm, so the click requires the close (`clickApprovalAndRequireClose`)
  * and fails at the click, with a diagnosis, when it does not.
  *
+ * Xverse can lay a feature promo over the page that holds the request (its
+ * full-screen page shows "From Your Bank to Earning Yield"), closed by "Not
+ * now". The click goes past it (`clickApprovalPastWarning`): it is held while
+ * the promo covers Confirm and lands once "Not now" is clicked; without a
+ * promo it lands at once.
+ *
  * Pass `onScreenshot` to capture the popup before the click.
  */
 async function approveXverseSignPopup(opts) {
@@ -119,7 +125,7 @@ async function approveXverseSignPopup(opts) {
     await opts.onScreenshot?.(popup);
     const button = confirm(popup);
     await (0, approval_popup_1.waitForStyleClickable)(button, { label: `${label}: the Confirm button` });
-    await (0, approval_popup_1.clickApprovalAndRequireClose)(button, popup, { label });
+    await (0, approval_popup_1.clickApprovalPastWarning)(button, popup.getByText('Not now', { exact: true }).first(), popup, { label });
     return popup;
 }
 //# sourceMappingURL=xverse-popup.js.map
