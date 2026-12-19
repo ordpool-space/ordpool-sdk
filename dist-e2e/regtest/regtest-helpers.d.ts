@@ -688,19 +688,23 @@ export interface SeededPalindromeCoin {
     vout: number;
     value: number;
     sat: number;
+    /** The height of the block whose coinbase the coin's sats come from. */
+    coinbaseHeight: number;
 }
 /**
  * Seeds `address` with one coin of `valueSats` that holds a rare palindrome sat
  * and no block start, and returns the coin with the first such sat in it.
  *
  * A coinbase output carries its block's sats from the block's first one, so a
- * transaction spending it gives vout 0 the first `SKIP` sats (the block start,
- * an uncommon sat, goes there, back to the regtest wallet) and vout 1, the
- * seeded coin, the next `valueSats`; change follows at vout 2. The earliest
+ * transaction spending it gives vout 0 the sats up to the first few-digit
+ * palindrome at least 1,000 sats in (the block start, an uncommon sat, goes
+ * there, back to the regtest wallet) and vout 1, the seeded coin, the next
+ * `valueSats` from that palindrome on; change follows at vout 2. The earliest
  * unspent coinbase is taken because its block's sat numbers are the shortest,
- * where palindromes sit closest together. Which palindrome the coin holds is
- * found by searching its ranges with `isFewDigitPalindrome`, and the seed
- * throws when there is none rather than handing a spec a coin without one.
+ * where palindromes sit closest together; which block that is depends on what
+ * ran before, and the palindrome is found in whichever it is. The seed throws,
+ * naming the block and its sats, when that coinbase holds none, rather than
+ * taking another coin or handing a spec a coin without one.
  * Electrs and stock ord are waited on, so the coin is scannable when this
  * returns.
  */

@@ -1231,19 +1231,20 @@ function isFewDigitPalindrome(sat) {
  * and no block start, and returns the coin with the first such sat in it.
  *
  * A coinbase output carries its block's sats from the block's first one, so a
- * transaction spending it gives vout 0 the first `SKIP` sats (the block start,
- * an uncommon sat, goes there, back to the regtest wallet) and vout 1, the
- * seeded coin, the next `valueSats`; change follows at vout 2. The earliest
+ * transaction spending it gives vout 0 the sats up to the first few-digit
+ * palindrome at least 1,000 sats in (the block start, an uncommon sat, goes
+ * there, back to the regtest wallet) and vout 1, the seeded coin, the next
+ * `valueSats` from that palindrome on; change follows at vout 2. The earliest
  * unspent coinbase is taken because its block's sat numbers are the shortest,
- * where palindromes sit closest together. Which palindrome the coin holds is
- * found by searching its ranges with `isFewDigitPalindrome`, and the seed
- * throws when there is none rather than handing a spec a coin without one.
+ * where palindromes sit closest together; which block that is depends on what
+ * ran before, and the palindrome is found in whichever it is. The seed throws,
+ * naming the block and its sats, when that coinbase holds none, rather than
+ * taking another coin or handing a spec a coin without one.
  * Electrs and stock ord are waited on, so the coin is scannable when this
  * returns.
  */
 async function seedPalindromeCoin(options) {
     const { address, valueSats } = options;
-    const SKIP = 50_000;
     const unspent = JSON.parse(rpc(RPC_WALLET_ARG, 'listunspent', '100'));
     let coinbase;
     for (const candidate of unspent) {
@@ -1258,8 +1259,23 @@ async function seedPalindromeCoin(options) {
     }
     if (!coinbase)
         throw new Error('seedPalindromeCoin: no unspent mature coinbase output to seed from');
+    // The coinbase's sats start at its block's first sat. The first palindrome
+    // behind a dust-safe lead decides how many sats go back to the wallet
+    // first, so the seeded coin starts on it whichever block is the oldest.
+    const LEAD = 1_000;
+    const [[first, end]] = (await getStockOrdOutput(`${coinbase.txid}:${coinbase.vout}`)).sat_ranges;
+    let skip = null;
+    for (let sat = first + LEAD; sat + valueSats <= end; sat++) {
+        if (isFewDigitPalindrome(sat)) {
+            skip = sat - first;
+            break;
+        }
+    }
+    if (skip === null) {
+        throw new Error(`seedPalindromeCoin: the coinbase of block ${coinbase.height} (sats ${first}..${end}) holds no palindrome of at most three distinct digits`);
+    }
     const back = rpc(RPC_WALLET_ARG, 'getnewaddress').trim();
-    const raw = rpc('createrawtransaction', JSON.stringify([{ txid: coinbase.txid, vout: coinbase.vout }]), JSON.stringify([{ [back]: SKIP / 1e8 }, { [address]: Number((valueSats / 1e8).toFixed(8)) }]));
+    const raw = rpc('createrawtransaction', JSON.stringify([{ txid: coinbase.txid, vout: coinbase.vout }]), JSON.stringify([{ [back]: Number((skip / 1e8).toFixed(8)) }, { [address]: Number((valueSats / 1e8).toFixed(8)) }]));
     // changePosition 2 keeps vout 0 and vout 1 first in line for the input's sats.
     const funded = JSON.parse(rpc(RPC_WALLET_ARG, 'fundrawtransaction', raw, JSON.stringify({ changePosition: 2 })));
     const signed = JSON.parse(rpc(RPC_WALLET_ARG, 'signrawtransactionwithwallet', funded.hex));
@@ -1274,7 +1290,7 @@ async function seedPalindromeCoin(options) {
     for (const [start, end] of output.sat_ranges) {
         for (let sat = start; sat < end; sat++) {
             if (isFewDigitPalindrome(sat))
-                return { txid, vout: 1, value: output.value, sat };
+                return { txid, vout: 1, value: output.value, sat, coinbaseHeight: coinbase.height };
         }
     }
     throw new Error(`seedPalindromeCoin: ${txid}:1 (sats ${JSON.stringify(output.sat_ranges)}, from the coinbase of block ${coinbase.height}) ` +
