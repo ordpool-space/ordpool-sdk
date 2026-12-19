@@ -1631,7 +1631,7 @@ export async function seedPalindromeCoin(options: { address: string; valueSats: 
   const [[first, end]] = (await getStockOrdOutput(`${coinbase.txid}:${coinbase.vout}`)).sat_ranges;
   let skip: number | null = null;
   for (let sat = first + LEAD; sat + valueSats <= end; sat++) {
-    if (isFewDigitPalindrome(sat)) { skip = sat - first; break; }
+    if (isFewDigitPalindrome(sat)) { skip = LEAD; break; }
   }
   if (skip === null) {
     throw new Error(`seedPalindromeCoin: the coinbase of block ${coinbase.height} (sats ${first}..${end}) holds no palindrome of at most three distinct digits`);
