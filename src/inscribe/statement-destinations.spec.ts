@@ -66,7 +66,7 @@ const ctx = (tip: string | null = null) => inscribeConsentContext({ action: 'ins
 const leaving = (over: Partial<InscribeLeaving>): InscribeLeaving => ({
   role: 'sat-source', outpoint: SOURCE, refusal: new InscribeInputError('action-input-carries-assets', 'm', 'u', {}), placed: [], rareSats: [], runes: [], unchecked: false, ...over,
 });
-const placed = (offset: number, kind: 'inscription' | 'cat' = 'cat', onChosenSat = false) => ({ kind, text: kind === 'cat' ? 'Cat #7' : `Inscription ${INSC}`, offset: BigInt(offset), onChosenSat });
+const placed = (offset: number, kind: 'inscription' | 'cat' = 'cat', onChosenSat = false) => ({ kind, id: kind === 'cat' ? 'e'.repeat(64) : INSC, text: kind === 'cat' ? 'Cat #7' : `Inscription ${INSC}`, offset: BigInt(offset), onChosenSat });
 
 describe('no statement names a destination twice', () => {
   it('a sat source: items at every destination, a reinscription, a cat carried, runes, unchecked content, with and without a tip', () => {

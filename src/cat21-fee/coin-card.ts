@@ -406,7 +406,11 @@ export function expertRequiredListLine(rec: {
   }
 }
 
-/** The line above the coin list when the person's pick was replaced, or null when it was not. */
+/**
+ * The line above the coin list when the person's pick was set aside, or null
+ * when it was not. A pick set aside for its changed contents may come back as
+ * the recommendation, so that sentence never says the coin was replaced.
+ */
 export function droppedPickLine(dropped: Pick<DroppedSelection, 'reason'> | null): string | null {
   switch (dropped?.reason) {
     case 'gone':
@@ -414,7 +418,7 @@ export function droppedPickLine(dropped: Pick<DroppedSelection, 'reason'> | null
     case 'below-requirement':
       return 'The coin you picked no longer covers this action at this fee rate, so it was replaced.';
     case 'contents-changed':
-      return 'The coin you picked now carries something it did not when you picked it, so it was replaced.';
+      return 'What the coin you picked carries has changed since you picked it, so your pick was set aside. Pick it again to pay with it as it is now.';
     case 'not-scanned':
       return 'What the coin you picked holds has not been checked yet, so it was replaced.';
     default:

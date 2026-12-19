@@ -10,6 +10,7 @@
  *         (`landingRefusal`: null, confirm or hard), a coin it did not read carries no claim; a recommendation
  *         left on a coin refused outright is marked not usable as the best fit.
  */
+import { shortenIdentifier } from './coin-card.js';
 import { describe, expect, it } from '@jest/globals';
 import { secp256k1, schnorr } from '@noble/curves/secp256k1';
 import { hex } from '@scure/base';
@@ -50,8 +51,8 @@ const scanOf = (details: Record<string, Partial<UtxoAssetDetail>>): ContentScanP
   classify: async (o) => (details[o] ? { verdict: 'has-assets', assets: { ...NOTHING, ...details[o] } } : 'clean'),
 });
 
-/** Every asset name a coin's scan gives, as the lines show them. */
-const namesOf = (assets: UtxoAssetDetail) => [...assets.inscriptionIds, ...assets.cats.map((c) => `Cat #${c.number}`)];
+/** Every asset name a coin's scan gives, as the information lines and the notice both write it. */
+const namesOf = (assets: UtxoAssetDetail) => [...assets.inscriptionIds.map((id) => `Inscription ${shortenIdentifier(id)}`), ...assets.cats.map((c) => `Cat #${c.number}`)];
 /** The rule: an asset is named in the information lines or in the notice, never in both. */
 /** The notice's asset lines as one text; the lines keep a number on one line with a non-breaking space, read here as a space. */
 const noticeTextOf = (notice: ReturnType<typeof fundingNoticeView>) => (notice?.assetLines ?? []).map((l) => JSON.stringify(l)).join(' ').replace(/\u00a0/g, ' ');
@@ -219,7 +220,7 @@ describe('the refusal for an asset without a position reads as a sentence', () =
     }).toEqual({
       named: 'The coin paying for this mint carries Cat #9, which has no position on the coin, so it is not used.',
       unnamed: 'The coin paying for this mint carries a cat whose number is not known, and it has no position on the coin, so it is not used.',
-      two: `The coin paying for this mint carries Cat #9 and inscription ${INSC}, which have no position on the coin, so it is not used.`,
+      two: `The coin paying for this mint carries Cat #9 and Inscription ${shortenIdentifier(INSC)}, which have no position on the coin, so it is not used.`,
     });
   });
 });
