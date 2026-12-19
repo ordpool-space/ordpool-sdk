@@ -2,7 +2,7 @@ import { firstValueFrom, from } from 'rxjs';
 import { hex } from '@scure/base';
 
 import { classificationVerdict, ContentScanPort } from '../cat21-core/ports.js';
-import { DroppedSelection, describeFundingPick, FundingPinContent, pickedFundingStatus, readOncePerOutpoint, recommendAvoidingConfirmation, recommendedUsable, resolveFundingPick, selectFunding, unpickedFundingStatus, withoutActionInputs } from '../cat21-core/select-funding.js';
+import { DroppedSelection, describeFundingPick, FundingPinContent, pickedFundingStatus, readOncePerOutpoint, recommendAvoidingConfirmation, recommendedUsable, resolveFundingPick, selectFunding, unpickedFundingStatus, withoutActionInputs, type FundingStatus } from '../cat21-core/select-funding.js';
 import { changeDustFloor } from '../cat21-script/address-format.js';
 import {
   AnnotatedFundingUtxo,
@@ -346,7 +346,7 @@ export interface InscribeOrchestratorDeps {
 
 /** Everything a consumer template needs, emitted on every state change. */
 /** Mirrors mint.core's three outcomes for the resolved funding answer. */
-export type InscribeFundingStatus = 'ready' | 'asset-notice' | 'expert-required' | 'scanning' | 'insufficient';
+export type InscribeFundingStatus = FundingStatus;
 
 export interface InscribeSnapshot extends PreviewSnapshotFields {
   state: InscribeMintState;

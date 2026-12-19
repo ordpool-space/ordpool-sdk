@@ -16,7 +16,7 @@ import { prepareInscribeFundingInput } from '../inscribe/inscription-input-adapt
 import { changeDustFloor } from '../cat21-script/address-format.js';
 import { ContentScanPort, CoreFundingUtxo, UtxosPort } from './ports.js';
 import type { InscribeBroadcastTransport } from '../inscribe/inscribe-package-broadcast.js';
-import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, readOncePerOutpoint, recommendAvoidingConfirmation, recommendedUsable, selectFunding, unpickedFundingStatus, withoutActionInputs } from './select-funding.js';
+import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, readOncePerOutpoint, recommendAvoidingConfirmation, recommendedUsable, selectFunding, unpickedFundingStatus, withoutActionInputs, type FundingStatus } from './select-funding.js';
 import { InscribeInputError } from '../inscribe/inscribe-errors.js';
 import { assertInscribeConsented, consentRequestsOf, inscribeConsentContext, inscribeFlowOf, inscribeLandingCovered, inscribeLandingInfo, landingRefusalOf, readActionInputs, readFundingLanding, type InscribeLeaving } from '../inscribe/inscribe-asset-consent.js';
 import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
@@ -83,7 +83,7 @@ export interface InscribeCoreParams
  * consumer renders the status instead of re-deriving the distinction from the
  * recommendation, which is how two surfaces drift apart.
  */
-export type InscribeStatus = 'ready' | 'asset-notice' | 'expert-required' | 'scanning' | 'insufficient';
+export type InscribeStatus = FundingStatus;
 
 export interface InscribeSimulation {
   /**

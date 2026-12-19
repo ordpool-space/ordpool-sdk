@@ -28,7 +28,7 @@ import { CatUtxoRefusedError, readCatUtxoForTransfer, type CatUtxoContent, type 
 import { assertCatUtxoConsented, type CatUtxoConsentContext } from './cat-utxo-consent.js';
 import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
 import { flowTxOfPsbt, scriptHexOf } from './asset-consent-psbt.js';
-import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, selectFunding, unpickedFundingStatus, withoutActionInputs } from './select-funding.js';
+import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, selectFunding, unpickedFundingStatus, withoutActionInputs, type FundingStatus } from './select-funding.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 import { broadcastSigned, spendOfSignedTx } from './broadcast-spend.js';
 
@@ -91,7 +91,7 @@ export interface TransferCoreParams {
  * consumer renders the status instead of re-deriving the distinction from the
  * recommendation, which is how two surfaces drift apart.
  */
-export type TransferStatus = 'ready' | 'asset-notice' | 'expert-required' | 'scanning' | 'insufficient';
+export type TransferStatus = FundingStatus;
 
 export interface TransferSimulationResult {
   /**

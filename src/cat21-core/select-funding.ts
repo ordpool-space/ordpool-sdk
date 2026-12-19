@@ -251,6 +251,16 @@ export function describeFundingPick<T extends AnnotatedFundingUtxo>(
 const isPendingBucket = (bucket: UtxoScanBucket): boolean => bucket === 'unscanned' || bucket === 'scanning';
 
 /**
+ * Every status an action's funding answer takes, the same for mint, inscribe,
+ * transfer and create-bid. A consumer renders exactly these; nothing else
+ * reaches it (`pickedFundingStatus`, `unpickedFundingStatus`).
+ */
+export const FUNDING_STATUSES = ['ready', 'asset-notice', 'expert-required', 'scanning', 'insufficient'] as const;
+
+/** One of `FUNDING_STATUSES`. */
+export type FundingStatus = (typeof FUNDING_STATUSES)[number];
+
+/**
  * The status when no coin resolves: `insufficient` and `scanning` say so,
  * every other answer (a coin that needs an explicit pick) is
  * `expert-required`. Shared so a CTA disabled while a scan runs says that,

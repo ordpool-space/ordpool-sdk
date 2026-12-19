@@ -23,7 +23,7 @@ import {
   SignPort,
   UtxosPort,
 } from './ports.js';
-import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, readOncePerOutpoint, recommendAvoidingConfirmation, recommendedUsable, selectFunding, unpickedFundingStatus } from './select-funding.js';
+import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, readOncePerOutpoint, recommendAvoidingConfirmation, recommendedUsable, selectFunding, unpickedFundingStatus, type FundingStatus } from './select-funding.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 import { broadcastSigned, spendOfSignedTx } from './broadcast-spend.js';
 import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
@@ -100,7 +100,7 @@ export interface MintCoreParams {
  * consumer renders the status instead of re-deriving the distinction from the
  * recommendation, which is how two surfaces drift apart.
  */
-export type MintStatus = 'ready' | 'asset-notice' | 'expert-required' | 'scanning' | 'insufficient';
+export type MintStatus = FundingStatus;
 
 export interface MintSimulationResult {
   /**

@@ -27,7 +27,7 @@ import {
   type CatUtxoContentPort,
 } from './cat-utxo-content.js';
 import type { InscriptionId } from './inscription-id.js';
-import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, selectFunding, unpickedFundingStatus, withoutActionInputs } from './select-funding.js';
+import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, selectFunding, unpickedFundingStatus, withoutActionInputs, type FundingStatus } from './select-funding.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 
 
@@ -94,7 +94,7 @@ export interface CreateBidCoreParams {
  * consumer renders the status instead of re-deriving the distinction from the
  * recommendation, which is how two surfaces drift apart.
  */
-export type CreateBidStatus = 'ready' | 'asset-notice' | 'expert-required' | 'scanning' | 'insufficient';
+export type CreateBidStatus = FundingStatus;
 
 export interface CreateBidSimulationResult {
   /**
