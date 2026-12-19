@@ -263,12 +263,27 @@ export function coinAssetParts(
  */
 /**
  * A rare sat as a sentence names it after "on": "the uncommon sat from block
- * 9", "the rare sat 1234321 (3-digit palindrome)". The same sat as the notice's
+ * 9", "the rare sat 1234321 (3D palindrome)". The same sat as the notice's
  * line, so one asset is never named two ways.
  */
 export function rareSatInSentence(r: { sat: string; block: number; kind: string }): string {
-  const form = PALINDROME_KINDS.find((k) => k.kind === r.kind);
-  return form ? `the rare sat ${r.sat} (${form.label})` : `the ${r.kind} sat from block${NBSP}${r.block}`;
+  return rareSatGroupInSentence([r]);
+}
+
+/**
+ * One sat that is rare in several ways, named once with every kind, in the
+ * order the scan lists them: "the rare sat 5000110005 (Paliblock palindrome,
+ * 3D palindrome)", or with a block rarity "the uncommon sat from block 1,
+ * also a 2D palindrome" ("..., also a 2D palindrome and a Paliblock
+ * palindrome"). `entries` are the scan's entries for that one sat.
+ */
+export function rareSatGroupInSentence(entries: ReadonlyArray<{ sat: string; block: number; kind: string }>): string {
+  const palindromes = entries.flatMap((r) => PALINDROME_KINDS.filter((k) => k.kind === r.kind).map((k) => k.label));
+  const block = entries.find((r) => !PALINDROME_KINDS.some((k) => k.kind === r.kind));
+  if (block) {
+    return `the ${block.kind} sat from block${NBSP}${block.block}${palindromes.length > 0 ? `, also a ${palindromes.join(' and a ')}` : ''}`;
+  }
+  return `the rare sat ${entries[0].sat} (${palindromes.join(', ')})`;
 }
 
 function rareSatPart(r: { sat: string; block: number; kind: string }, link: CoinLinkFor): CoinAssetPart {

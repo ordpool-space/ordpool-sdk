@@ -126,6 +126,22 @@ describe('a rare sat on the landing sat', () => {
     });
   });
 
+  // The scan lists a sat once per kind it has; the sentences name it once.
+  const twoKindsAt = (offset: number): Partial<UtxoAssetDetail> => ({
+    rareSats: [{ sat: '5000110005', offset, block: 1, kind: 'paliblock' }, { sat: '5000110005', offset, block: 1, kind: 'palindrome-3d' }],
+  });
+  const satMentions = (r: { info: string[]; statements: string[] }) => [...r.info, ...r.statements].join(' | ').split('5000110005').length - 1;
+  it.each([
+    ['on the landing sat, at home: the information line', () => mint(twoKindsAt(0), [])],
+    ['on the landing sat, to someone else: the statement', () => mint(twoKindsAt(0), [], { recipientAddress: FOREIGN, ownAddresses: [] })],
+    ['in the fee: the statement', async () => {
+      const { simulation } = await previewMint(mintParams(), { utxos: { spendableUtxos: async () => [{ txid: X, vout: 0, value: 15_000 }] }, scan: scanOf(twoKindsAt(14_454)), catUtxoContent: reading([]) });
+      return { info: simulation.landingInfo, statements: simulation.assetConsentRequests.flatMap((q) => q.statements) };
+    }],
+  ])('a sat with two kinds, %s names its sat number once', async (_name, run) => {
+    expect(satMentions(await run())).toBe(1);
+  });
+
   it('a rare sat elsewhere on the coin stays in the notice, and no information line names it', async () => {
     const r = await mint(withRare(uncommonAt(500)), []);
     expect({ info: r.info, inNotice: r.places['uncommon sat from block 9'] }).toEqual({ info: [], inNotice: 1 });
