@@ -37,6 +37,7 @@ import { coinAssetLines } from '../cat21-fee/coin-card.js';
 import { toScureNetwork, type Network } from '../network.js';
 import { assertActionInput, judgeActionInput, scanActionInputs, type ActionInputExpectation, type ActionInputVerdict } from './action-input-check.js';
 import { InscribeInputError } from './inscribe-errors.js';
+import type { LandingCovered, LandingRefusal } from '../cat21-fee/funding-safety.js';
 
 /** The roles whose refusal a confirmation can lift. */
 export type ConsentableActionInputRole = 'sat-source' | 'satpoint' | 'padding';
@@ -54,7 +55,14 @@ export interface InscribeLeaving {
    * Named inscriptions and cats with their offset in the coin; `onChosenSat`
    * for one on the sat the new inscription or cat lands on (the landing sat).
    */
-  placed: Array<{ kind: 'inscription' | 'cat'; text: string; offset: bigint; onChosenSat: boolean }>;
+  placed: Array<{
+    kind: 'inscription' | 'cat';
+    text: string;
+    offset: bigint;
+    onChosenSat: boolean;
+    /** The inscription id or cat id, for what the funding notice leaves out (`inscribeLandingCovered`); absent: nothing is left out for it. */
+    id?: string;
+  }>;
   /** Rare sats other than the chosen one, with their offset. */
   rareSats: Array<{ text: string; offset: bigint }>;
   /** One line per rune on the coin; empty when none. */
@@ -96,7 +104,7 @@ export async function readInscribeLeaving(
   const placed = content.assets.map((a) => {
     const offset = BigInt(satpointOffset(a.satpoint));
     const label = catUtxoAssetLabel(a);
-    return { kind: a.kind, text: label.charAt(0).toUpperCase() + label.slice(1), offset, onChosenSat: expected.role !== 'padding' && offset === chosen };
+    return { kind: a.kind, id: a.kind === 'cat' ? a.catId : a.inscriptionId, text: label.charAt(0).toUpperCase() + label.slice(1), offset, onChosenSat: expected.role !== 'padding' && offset === chosen };
   });
   const rareSats = verdictDetail.rareSats.map((r) => ({
     text: coinAssetLines({ ...verdictDetail, inscriptionIds: [], runeNames: [], catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [r], incomplete: false })[0]?.text ?? `Rare sat ${r.sat}`,
@@ -322,6 +330,36 @@ export function inscribeLandingInfo(leavings: ReadonlyArray<InscribeLeaving>, fl
   return lines;
 }
 
+/**
+ * The landing check's answer for one coin, from the refusal it threw: a
+ * checkbox lifts it when it carries requests (`confirm`), nothing does
+ * otherwise (`hard`). Any other failure of the check is `hard` too: the coin
+ * is never taken on an answer nobody got.
+ */
+export function landingRefusalOf(err: unknown): LandingRefusal {
+  if (err instanceof InscribeInputError) {
+    return { code: err.code, userMessage: err.userMessage, kind: consentRequestsOf(err).length > 0 ? 'confirm' : 'hard' };
+  }
+  return { code: 'landing-check-failed', userMessage: err instanceof Error ? err.message : String(err), kind: 'hard' };
+}
+
+/**
+ * What `inscribeLandingInfo` tells about the funding coin, as ids: the
+ * inscriptions and cats on its landing sat when that sat stays the
+ * wallet's own. Empty lists otherwise (nothing on it, or it leaves).
+ */
+export function inscribeLandingCovered(leavings: ReadonlyArray<InscribeLeaving>, flow: InscribeFlow, ctx: InscribeConsentContext): LandingCovered {
+  const covered: LandingCovered = { inscriptionIds: [], catIds: [] };
+  for (const leaving of leavings) {
+    if (leaving.role !== 'funding' || landingDestination(leaving, flow, ctx) !== 'home') continue;
+    for (const p of leaving.placed) {
+      if (!p.onChosenSat || p.id === undefined) continue;
+      (p.kind === 'cat' ? covered.catIds : covered.inscriptionIds).push(p.id);
+    }
+  }
+  return covered;
+}
+
 /** Runes on an input of `step` go to its first non-OP_RETURN output, and on through the commit output into the reveal. */
 function runeEnd(flow: InscribeFlow, step: number): SatEnd | null {
   const vout = runeDestinationVout(flow.chain[step].tx);
@@ -480,16 +518,19 @@ export async function readFundingLanding(
     // An asset without a position may sit on the very sat the new one goes
     // onto, and nothing could say where it goes: no confirmation lifts that.
     const names = unplaced.map((a) => catUtxoAssetLabel(a)).join(' and ');
+    // A cat known by nothing but its kind reads as its own clause; a named asset takes a relative one.
+    const unnamed = unplaced.length === 1 && unplaced[0].kind === 'cat' && unplaced[0].number === null && unplaced[0].sat === null;
+    const noPosition = unplaced.length > 1 ? 'which have no position on the coin' : unnamed ? 'and it has no position on the coin' : 'which has no position on the coin';
     throw new InscribeInputError(
       'funding-sat-unconfirmed',
       `funding ${outpoint}: ${names} has no position on it, refused`,
-      `The coin paying for ${paying} carries ${names} without a position on it, so it is not used.`,
+      `The coin paying for ${paying} carries ${names}, ${noPosition}, so it is not used.`,
       { role: 'funding', outpoint },
     );
   }
   const onSat = content.assets.filter((a) => BigInt(satpointOffset(a.satpoint)) === BigInt(satOffset));
   if (onSat.length === 0) return null;
-  const placed = onSat.map((a) => { const l = catUtxoAssetLabel(a); return { kind: a.kind, text: l.charAt(0).toUpperCase() + l.slice(1), offset: BigInt(satOffset), onChosenSat: true }; });
+  const placed = onSat.map((a) => { const l = catUtxoAssetLabel(a); return { kind: a.kind, id: a.kind === 'cat' ? a.catId : a.inscriptionId, text: l.charAt(0).toUpperCase() + l.slice(1), offset: BigInt(satOffset), onChosenSat: true }; });
   const texts = placed.map((p) => p.text);
   const cats = placed.filter((p) => p.kind === 'cat');
   if (action === 'mint' && cats.length > 0) {

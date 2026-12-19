@@ -36,6 +36,7 @@ import { InscribeInputError } from './inscribe-errors.js';
 import { inscribeChildAndBroadcast } from './inscribe-child-orchestrator.js';
 import { inscribeBatchAndBroadcast } from './inscribe-orchestrator.js';
 import { readFundingLanding } from './inscribe-asset-consent.js';
+import { fundingNoticeView } from '../cat21-fee/funding-notice-view.js';
 
 // Only the signer registry is faked: every surface runs its real build and
 // check, and the fake signer records whether a wallet was asked at all.
@@ -233,6 +234,29 @@ describe('Cat21MintOrchestrator: the new cat goes onto the funding coin\'s first
     });
     await expect(o.mint()).rejects.toThrow('signed');
     expect(sign).toHaveBeenCalledTimes(1);
+  });
+
+  it('an inscription on the first sat that stays yours: the resolved coin needs no funding notice, the recommendation is usable', async () => {
+    signer();
+    const o = orchestrator(reading([inscriptionAt(0)]));
+    await o.setWallet(wallet);
+    o.setFeeRate(10);
+    const s = await waitMint(o, mintDecided);
+    expect({
+      covered: s.resolvedFundingUtxo?.landingCovered, notice: fundingNoticeView(s.resolvedFundingUtxo),
+      usable: s.recommendedUsable, landing: s.fundingRecommendation.recommended?.landingRefusal,
+    }).toEqual({ covered: { inscriptionIds: [OTHER], catIds: [] }, notice: null, usable: true, landing: null });
+  });
+
+  it('a cat on the first sat of the only coin: the coin says it is refused outright, the recommendation is not usable as the best fit', async () => {
+    signer();
+    const o = orchestrator(reading([cat]));
+    await o.setWallet(wallet);
+    o.setFeeRate(10);
+    const s = await waitMint(o, (x) => x.resolvedFundingStatus !== 'scanning');
+    const r = s.fundingRecommendation.recommended?.landingRefusal;
+    expect({ recommended: s.fundingRecommendation.recommended?.txid, kind: r?.kind, code: r?.code, usable: s.recommendedUsable })
+      .toEqual({ recommended: funding.txid, kind: 'hard', code: 'funding-sat-unconfirmed', usable: false });
   });
 
   it('a cat on the first sat: refused, the CTA off, mint asks no wallet', async () => {

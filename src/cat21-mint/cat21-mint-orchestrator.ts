@@ -9,7 +9,7 @@ import type { AssetConsent, AssetConsentRequest } from '../cat21-core/asset-cons
 import type { CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import { consentRequestsOf } from '../inscribe/inscribe-asset-consent.js';
 import { InscribeInputError } from '../inscribe/inscribe-errors.js';
-import { DroppedSelection, FundingPinContent, resolveFundingPick } from '../cat21-core/select-funding.js';
+import { DroppedSelection, FundingPinContent, recommendedUsable, resolveFundingPick } from '../cat21-core/select-funding.js';
 import {
   AnnotatedFundingUtxo,
   emptyRecommendation,
@@ -123,6 +123,12 @@ export interface MintSnapshot extends TxFailureSnapshotFields, PreviewSnapshotFi
    */
   selectedUtxo: (TxnOutput & FundingPinContent) | null;
   fundingRecommendation: FundingRecommendation<TxnOutput & AnnotatedFundingUtxo>;
+  /**
+   * False when the recommended coin is refused outright by the landing check
+   * (its `landingRefusal.kind` is 'hard'): it stays the recommendation for
+   * want of another, but a page never shows it as the best fit. True otherwise.
+   */
+  recommendedUsable: boolean;
   simulations: UtxoSimulationRow[];
   /**
    * What each candidate coin would cost as the funding input, on the same
@@ -237,6 +243,7 @@ export class Cat21MintOrchestrator {
     feeRate: null,
     selectedUtxo: null,
     fundingRecommendation: EMPTY_RECOMMENDATION,
+    recommendedUsable: true,
     simulations: [],
     candidateFees: [],
     fundingRequirementSats: 0,
@@ -732,6 +739,9 @@ export class Cat21MintOrchestrator {
    * a bare `errorMessage`.
    */
   private patch(next: Omit<Partial<MintSnapshot>, keyof TxFailureSnapshotFields> & TxFailurePatch): void {
+    // Whether the recommendation may be shown as the best fit follows from it,
+    // so it is derived with every write of it.
+    if (next.fundingRecommendation) next = { ...next, recommendedUsable: recommendedUsable(next.fundingRecommendation) };
     this.store.patch(next);
   }
 }

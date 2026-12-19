@@ -43,6 +43,33 @@ export interface AnnotatedFundingUtxo extends FundingUtxo {
    * something is there and cannot say what, so it is never behind a notice.
    */
   assets?: UtxoAssetDetail;
+  /**
+   * What the landing check found on this coin's landing sat (the sat a new
+   * inscription or cat would go onto), for a coin it read in this call:
+   * null when nothing there needs a word, a refusal when spending it would
+   * need a checkbox (`confirm`) or is refused outright (`hard`). Absent for
+   * a coin the check did not read: no claim either way.
+   */
+  landingRefusal?: LandingRefusal | null;
+  /**
+   * On the coin the action spends: the inscriptions and cats on its landing
+   * sat that stay the wallet's own and are told as information
+   * (`landingInfo`). The funding notice leaves them out (`fundingNoticeView`).
+   */
+  landingCovered?: LandingCovered;
+}
+
+/** Why the landing check refuses a coin: its code and sentence, and whether a checkbox lifts it. */
+export interface LandingRefusal {
+  code: string;
+  userMessage: string;
+  kind: 'hard' | 'confirm';
+}
+
+/** The assets on a coin's landing sat that stay the wallet's own (`AnnotatedFundingUtxo.landingCovered`). */
+export interface LandingCovered {
+  inscriptionIds: string[];
+  catIds: string[];
 }
 
 /**

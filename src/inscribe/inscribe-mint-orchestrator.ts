@@ -2,7 +2,7 @@ import { firstValueFrom, from } from 'rxjs';
 import { hex } from '@scure/base';
 
 import { classificationVerdict, ContentScanPort } from '../cat21-core/ports.js';
-import { DroppedSelection, describeFundingPick, FundingPinContent, pickedFundingStatus, resolveFundingPick, selectFunding, unpickedFundingStatus, withoutActionInputs } from '../cat21-core/select-funding.js';
+import { DroppedSelection, describeFundingPick, FundingPinContent, pickedFundingStatus, readOncePerOutpoint, recommendAvoidingConfirmation, recommendedUsable, resolveFundingPick, selectFunding, unpickedFundingStatus, withoutActionInputs } from '../cat21-core/select-funding.js';
 import { changeDustFloor } from '../cat21-script/address-format.js';
 import {
   AnnotatedFundingUtxo,
@@ -12,6 +12,7 @@ import {
   insufficientRecommendation,
   FundingTopologySetting,
   resolveFundingTopology,
+  type LandingCovered,
 } from '../cat21-fee/funding-safety.js';
 import { FundingBlockedError } from '../cat21-fee/funding-blocked-error.js';
 import type { CandidateFeeRow } from '../cat21-fee/candidate-fees.js';
@@ -94,7 +95,7 @@ import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { PreviewSnapshotFields, refuseStalePreview, sameInput } from '../cat21-core/orchestrator-support.js';
 import { ActionInputExpectation, ActionInputRefusal, actionInputRefusalOf } from './action-input-check.js';
-import { assertInscribeConsented, consentRequestsOf, inscribeConsentContext, inscribeFlowOf, inscribeLandingInfo, readActionInputs, readFundingLanding, type InscribeConsentContext, type InscribeFlow, type InscribeLeaving } from './inscribe-asset-consent.js';
+import { assertInscribeConsented, consentRequestsOf, inscribeConsentContext, inscribeFlowOf, inscribeLandingCovered, inscribeLandingInfo, landingRefusalOf, readActionInputs, readFundingLanding, type InscribeConsentContext, type InscribeFlow, type InscribeLeaving } from './inscribe-asset-consent.js';
 import type { AssetConsent, AssetConsentRequest } from '../cat21-core/asset-consent.js';
 import type { CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 
@@ -370,6 +371,12 @@ export interface InscribeSnapshot extends PreviewSnapshotFields {
   candidateFees: CandidateFeeRow[];
   fundingRecommendation: FundingRecommendation<TxnOutput & AnnotatedFundingUtxo>;
   /**
+   * False when the recommended coin is refused outright by the landing check
+   * (its `landingRefusal.kind` is 'hard'): it stays the recommendation for
+   * want of another, but a page never shows it as the best fit. True otherwise.
+   */
+  recommendedUsable: boolean;
+  /**
    * What the inscribe WOULD actually spend, after the explicit pick is
    * honoured, and the verdict that goes with it. `fundingRecommendation`
    * answers "what would we choose"; these answer "what happens if you press
@@ -611,12 +618,12 @@ function keptOnRefusal(
 }
 
 /** The confirmed requests of a build and its information lines. */
-interface ConsentedBuild { requests: AssetConsentRequest[]; landingInfo: string[] }
-const NOTHING_LANDS: ConsentedBuild = { requests: [], landingInfo: [] };
+interface ConsentedBuild { requests: AssetConsentRequest[]; landingInfo: string[]; landingCovered: LandingCovered }
+const NOTHING_LANDS: ConsentedBuild = { requests: [], landingInfo: [], landingCovered: { inscriptionIds: [], catIds: [] } };
 
 /** `assertInscribeConsented` on the built flow, with what stays the wallet's own told as information. */
 function consentedBuild(leavings: InscribeLeaving[], flow: InscribeFlow, ctx: InscribeConsentContext, consents: ReadonlyArray<AssetConsent>): ConsentedBuild {
-  return { requests: assertInscribeConsented(leavings, flow, ctx, consents), landingInfo: inscribeLandingInfo(leavings, flow, ctx) };
+  return { requests: assertInscribeConsented(leavings, flow, ctx, consents), landingInfo: inscribeLandingInfo(leavings, flow, ctx), landingCovered: inscribeLandingCovered(leavings, flow, ctx) };
 }
 
 /** The confirmation state a refusal leaves in the snapshot: its requests, not yet confirmed. */
@@ -709,6 +716,7 @@ export class InscribeMintOrchestrator {
     simulations: [],
     candidateFees: [],
     fundingRecommendation: EMPTY_RECOMMENDATION,
+    recommendedUsable: true,
     resolvedFundingUtxo: null,
     resolvedAbsorbedSubDustSats: null,
     previewUpToDate: false,
@@ -1049,17 +1057,17 @@ export class InscribeMintOrchestrator {
    * sat the inscription goes onto: its first, or the chosen one inside it. A
    * sat source carries the inscription instead, so then nothing is added.
    */
-  private async withFundingSingle(leavings: InscribeLeaving[], ready: InscribeContent, coin: (TxnOutput & { bucket?: string }) | null): Promise<InscribeLeaving[]> {
+  private async withFundingSingle(leavings: InscribeLeaving[], ready: InscribeContent, coin: (TxnOutput & { bucket?: string }) | null, port: CatUtxoContentPort = this.deps.catUtxoContent): Promise<InscribeLeaving[]> {
     const inputs = contentInputs(ready);
     if (!coin || inputs.satSource) return leavings;
-    const funding = await readFundingLanding(coin, inputs.satOffset ?? 0, 'inscribe', this.deps.catUtxoContent);
+    const funding = await readFundingLanding(coin, inputs.satOffset ?? 0, 'inscribe', port);
     return funding ? [...leavings, funding] : leavings;
   }
 
   /** The same for a batch: the funding coin's first sat carries the first inscription, except in satpoints mode. */
-  private async withFundingBatch(leavings: InscribeLeaving[], ready: InscribeBatchContent, coin: (TxnOutput & { bucket?: string }) | null): Promise<InscribeLeaving[]> {
+  private async withFundingBatch(leavings: InscribeLeaving[], ready: InscribeBatchContent, coin: (TxnOutput & { bucket?: string }) | null, port: CatUtxoContentPort = this.deps.catUtxoContent): Promise<InscribeLeaving[]> {
     if (!coin || ready.mode === 'satpoints') return leavings;
-    const funding = await readFundingLanding(coin, 0, 'inscribe', this.deps.catUtxoContent);
+    const funding = await readFundingLanding(coin, 0, 'inscribe', port);
     return funding ? [...leavings, funding] : leavings;
   }
 
@@ -1372,6 +1380,24 @@ export class InscribeMintOrchestrator {
         fundingRecommendation = EMPTY_RECOMMENDATION;
       }
     }
+    // One read per coin for this recompute: the pick and its check below.
+    const landingPort = readOncePerOutpoint(this.deps.catUtxoContent);
+    // Without an explicit pick, a coin whose landing sat would need a
+    // checkbox or be refused is never taken automatically while another
+    // covers (as in the core, `recommendAvoidingConfirmation`).
+    if (target !== null && !this.snap.selectedUtxo) {
+      fundingRecommendation = await recommendAvoidingConfirmation(
+        fundingRecommendation, target, target + changeDustFloor(wallet.paymentAddress), resolveFundingTopology(this.deps.fundingTopology, wallet),
+        async (coin) => {
+          try {
+            this.consentedSingle(await this.withFundingSingle([], ready, coin, landingPort), ready, wallet, feeRate, coin);
+            return null;
+          } catch (err) {
+            return landingRefusalOf(err);
+          }
+        },
+      );
+    }
     if (seq !== this.recomputeSeq) return; // a newer input superseded this run
     // What the button WOULD spend, after the explicit pick is honoured, and the
     // verdict that goes with it. `fundingRecommendation.recommended` answers
@@ -1391,14 +1417,15 @@ export class InscribeMintOrchestrator {
     const resolvedFundingCause = picked ? picked.pickCause : null;
     let assetConsentRequests: AssetConsentRequest[] = [];
     let landingInfo: string[] = [];
+    let landingCovered: LandingCovered = { inscriptionIds: [], catIds: [] };
     try {
-      ({ requests: assetConsentRequests, landingInfo } = this.consentedSingle(await this.withFundingSingle(leavings, ready, resolvedFundingUtxo), ready, wallet, feeRate, resolvedFundingUtxo));
+      ({ requests: assetConsentRequests, landingInfo, landingCovered } = this.consentedSingle(await this.withFundingSingle(leavings, ready, resolvedFundingUtxo, landingPort), ready, wallet, feeRate, resolvedFundingUtxo));
     } catch (err) {
       this.reportRecomputeFailure(seq, err, revealWeight, keptOnRefusal(err, simulations, fundingRecommendation));
       return;
     }
     this.fundingTarget = target;
-    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo, resolvedFundingStatus, resolvedFundingCause, actionInputRefusal: null, assetConsentRequests, assetConsentGiven: true, landingInfo, droppedSelection, revealWeight, ...this.settle(seq) });
+    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo: resolvedFundingUtxo ? { ...resolvedFundingUtxo, landingCovered } : null, resolvedFundingStatus, resolvedFundingCause, actionInputRefusal: null, assetConsentRequests, assetConsentGiven: true, landingInfo, droppedSelection, revealWeight, ...this.settle(seq) });
   }
 
   /** The same grid and funding pick as a single inscription, for a batch. */
@@ -1476,7 +1503,7 @@ export class InscribeMintOrchestrator {
     } catch {
       target = null;
     }
-    const fundingRecommendation = target === null
+    let fundingRecommendation = target === null
       ? EMPTY_RECOMMENDATION
       : await selectFunding<TxnOutput>(
         fundingCandidates,
@@ -1485,6 +1512,20 @@ export class InscribeMintOrchestrator {
         target + changeDustFloor(wallet.paymentAddress),
         resolveFundingTopology(this.deps.fundingTopology, wallet),
       ).catch(() => EMPTY_RECOMMENDATION);
+    const landingPort = readOncePerOutpoint(this.deps.catUtxoContent);
+    if (target !== null && !this.snap.selectedUtxo) {
+      fundingRecommendation = await recommendAvoidingConfirmation(
+        fundingRecommendation, target, target + changeDustFloor(wallet.paymentAddress), resolveFundingTopology(this.deps.fundingTopology, wallet),
+        async (coin) => {
+          try {
+            this.consentedBatch(await this.withFundingBatch([], ready, coin, landingPort), ready, wallet, feeRate, coin);
+            return null;
+          } catch (err) {
+            return landingRefusalOf(err);
+          }
+        },
+      );
+    }
     if (seq !== this.recomputeSeq) return;
     // What the button WOULD spend, after the explicit pick is honoured, and the
     // verdict that goes with it. `fundingRecommendation.recommended` answers
@@ -1504,14 +1545,15 @@ export class InscribeMintOrchestrator {
     const resolvedFundingCause = picked ? picked.pickCause : null;
     let assetConsentRequests: AssetConsentRequest[] = [];
     let landingInfo: string[] = [];
+    let landingCovered: LandingCovered = { inscriptionIds: [], catIds: [] };
     try {
-      ({ requests: assetConsentRequests, landingInfo } = this.consentedBatch(await this.withFundingBatch(leavings, ready, resolvedFundingUtxo), ready, wallet, feeRate, resolvedFundingUtxo));
+      ({ requests: assetConsentRequests, landingInfo, landingCovered } = this.consentedBatch(await this.withFundingBatch(leavings, ready, resolvedFundingUtxo, landingPort), ready, wallet, feeRate, resolvedFundingUtxo));
     } catch (err) {
       this.reportRecomputeFailure(seq, err, revealWeight, keptOnRefusal(err, simulations, fundingRecommendation));
       return;
     }
     this.fundingTarget = target;
-    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo, resolvedFundingStatus, resolvedFundingCause, actionInputRefusal: null, assetConsentRequests, assetConsentGiven: true, landingInfo, droppedSelection, revealWeight, ...this.settle(seq) });
+    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo: resolvedFundingUtxo ? { ...resolvedFundingUtxo, landingCovered } : null, resolvedFundingStatus, resolvedFundingCause, actionInputRefusal: null, assetConsentRequests, assetConsentGiven: true, landingInfo, droppedSelection, revealWeight, ...this.settle(seq) });
   }
 
   /**
@@ -1911,6 +1953,9 @@ export class InscribeMintOrchestrator {
    * the previous one, and new `simulations` bring their `candidateFees`.
    */
   private patch(next: Partial<InscribeSnapshot>): void {
+    // Whether the recommendation may be shown as the best fit follows from it,
+    // so it is derived with every write of it.
+    if (next.fundingRecommendation) next = { ...next, recommendedUsable: recommendedUsable(next.fundingRecommendation) };
     const withFees = next.simulations ? { ...next, candidateFees: candidateFeesOf(next.simulations) } : next;
     // The resolved coin's figure follows from the coin and its row, so it is
     // derived with every write of the coin. A coin is written together with
