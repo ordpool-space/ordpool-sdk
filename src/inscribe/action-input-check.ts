@@ -37,7 +37,7 @@ import {
   UtxoClassification,
 } from '../cat21-core/ports.js';
 import { coinAssetLines } from '../cat21-fee/coin-card.js';
-import { failInscribe, InscribeInputError, isFundingLandingCode } from './inscribe-errors.js';
+import { failInscribe, InscribeInputError, isConsentRefusalCode } from './inscribe-errors.js';
 
 export type ActionInputRole = 'sat-source' | 'satpoint' | 'parent' | 'padding';
 
@@ -158,7 +158,7 @@ export function scanActionInputs(scan: ContentScanPort, expected: ReadonlyArray<
 export interface ActionInputRefusal {
   role: ActionInputRole | 'funding';
   outpoint: string;
-  code: 'action-input-carries-assets' | 'action-input-unchecked' | 'parent-not-found' | 'funding-sat-unconfirmed' | 'funding-sat-position-unknown';
+  code: 'action-input-carries-assets' | 'action-input-unchecked' | 'parent-not-found' | 'funding-sat-unconfirmed' | 'funding-sat-position-unknown' | 'asset-consent-stale';
   userMessage: string;
   /** What else is on the coin, for `action-input-carries-assets`. */
   assets: UtxoAssetDetail | null;
@@ -169,6 +169,6 @@ export function actionInputRefusalOf(err: InscribeInputError): ActionInputRefusa
   const { role, outpoint, assets } = err.details as { role?: ActionInputRefusal['role']; outpoint?: string; assets?: UtxoAssetDetail };
   if (role === undefined || outpoint === undefined) return null;
   if (err.code !== 'action-input-carries-assets' && err.code !== 'action-input-unchecked' && err.code !== 'parent-not-found'
-    && !isFundingLandingCode(err.code)) return null;
+    && !isConsentRefusalCode(err.code)) return null;
   return { role, outpoint, code: err.code, userMessage: err.userMessage, assets: assets ?? null };
 }
