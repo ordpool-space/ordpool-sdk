@@ -1,5 +1,5 @@
 import { acceptBid as acceptBidCore, AcceptBidCoreParams, acceptConsentContext, readBidCatUtxo } from '../cat21-core/accept-bid.core.js';
-import { consentGiven, type AssetConsent, type AssetConsentRequest } from '../cat21-core/asset-consent.js';
+import { consentGiven, withConsentStale, type AssetConsent, type AssetConsentRequest, type ConsentStale } from '../cat21-core/asset-consent.js';
 import { catUtxoConsentRequest } from '../cat21-core/cat-utxo-consent.js';
 import {
   acceptCheck,
@@ -124,6 +124,12 @@ export interface AcceptBidSnapshot extends TxFailureSnapshotFields {
   assetConsentRequest: AssetConsentRequest | null;
   /** True when `assetConsentRequest` is null or confirmed by `setAssetConsents`. The CTA needs it true. */
   assetConsentGiven: boolean;
+  /**
+   * Set when a confirmation was given for a request that has since changed
+   * (`consentStaleOf`): its code and the sentence to show above the
+   * checkbox. Null otherwise.
+   */
+  consentStale: ConsentStale | null;
   successTxId: string | null;
   channel: BroadcastOutcome['channel'] | null;
 }
@@ -156,7 +162,7 @@ export class Cat21AcceptBidOrchestrator {
     unverifiedPreview: null,
     validationResult: null,
     catUtxoContent: null,
-    acceptRefusal: null, assetConsentRequest: null, assetConsentGiven: true,
+    acceptRefusal: null, assetConsentRequest: null, assetConsentGiven: true, consentStale: null,
     errorMessage: null,
     userMessage: null,
     failureCode: null,
@@ -482,6 +488,7 @@ export class Cat21AcceptBidOrchestrator {
    * signature or broadcast is read by `sendFailure`.
    */
   private patch(next: Omit<Partial<AcceptBidSnapshot>, keyof TxFailureSnapshotFields> & TxFailurePatch): void {
+    next = withConsentStale(next, this.assetConsents);
     this.snap = { ...this.snap, ...next };
     for (const l of this.listeners) l(this.snap);
   }

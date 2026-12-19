@@ -101,6 +101,19 @@ describe('transfer: what leaves beyond the cat\'s sat needs a confirmation of ex
     expect({ status: result.status, request: result.assetConsentRequest }).toEqual({ status: 'ready', request });
   });
 
+  it('a token given for content that has since changed: the refusal says so; never confirmed, it keeps its own sentence', async () => {
+    const request = await requestOf(withInscriptionAt(400));
+    const stale = await sim(withInscriptionAt(400, OTHER_INSC), { assetConsents: [{ token: request.token }] }).then(() => null, (e: unknown) => e);
+    const fresh = await sim(withInscriptionAt(400)).then(() => null, (e: unknown) => e);
+    expect({
+      stale: stale instanceof CatUtxoRefusedError && { code: stale.code, reason: stale.reason, userMessage: stale.userMessage, newRequest: stale.consentRequest?.token !== request.token },
+      fresh: fresh instanceof CatUtxoRefusedError && { code: fresh.code, staleSentence: fresh.userMessage === 'What goes along with this transaction changed after you confirmed it. Read the list below again and confirm what goes along.' },
+    }).toEqual({
+      stale: { code: 'asset-consent-stale', reason: 'additional-inscriptions', userMessage: 'What goes along with this transaction changed after you confirmed it. Read the list below again and confirm what goes along.', newRequest: true },
+      fresh: { code: null, staleSentence: false },
+    });
+  });
+
   it('a token for other content, another coin or another recipient is refused', async () => {
     const request = await requestOf(withInscriptionAt(400));
     const consents = [{ token: request.token }];

@@ -366,6 +366,48 @@ export function assetConsentToken(input: AssetConsentRequestInput): string {
   return bytesToHex(sha256(utf8ToBytes(canonical)));
 }
 
+/**
+ * A confirmation given for a request that has since changed: what goes along
+ * is not what was confirmed. Said as such, with no cause named.
+ */
+export interface ConsentStale {
+  code: 'asset-consent-stale';
+  userMessage: string;
+}
+
+/** The one sentence for a stale confirmation, on every action. */
+export const CONSENT_STALE: ConsentStale = {
+  code: 'asset-consent-stale',
+  userMessage: 'What goes along with this transaction changed after you confirmed it. Read the list below again and confirm what goes along.',
+};
+
+/**
+ * `CONSENT_STALE` when a confirmation was given that matches none of the
+ * action's current requests and one of them is not confirmed; null
+ * otherwise (nothing given, or every request confirmed).
+ */
+export function consentStaleOf(
+  requests: ReadonlyArray<Pick<AssetConsentRequest, 'token'>>,
+  consents: ReadonlyArray<AssetConsent> | undefined,
+): ConsentStale | null {
+  const given = consents ?? [];
+  if (requests.every((r) => consentGiven(r, given))) return null;
+  return given.some((c) => !requests.some((r) => r.token === c.token)) ? CONSENT_STALE : null;
+}
+
+/**
+ * A snapshot write with `consentStale` derived: whenever it writes
+ * `assetConsentGiven` (always together with `assetConsentRequest`), the
+ * stale answer follows from the request and the confirmations given.
+ */
+export function withConsentStale<T extends { assetConsentGiven?: boolean; assetConsentRequest?: AssetConsentRequest | null; consentStale?: ConsentStale | null }>(
+  next: T,
+  consents: ReadonlyArray<AssetConsent>,
+): T {
+  if (!('assetConsentGiven' in next)) return next;
+  return { ...next, consentStale: next.assetConsentGiven || !next.assetConsentRequest ? null : consentStaleOf([next.assetConsentRequest], consents) };
+}
+
 /** True when `consents` holds this request's token. */
 export function consentGiven(request: Pick<AssetConsentRequest, 'token'>, consents: ReadonlyArray<AssetConsent> | undefined): boolean {
   return (consents ?? []).some((c) => c.token === request.token);

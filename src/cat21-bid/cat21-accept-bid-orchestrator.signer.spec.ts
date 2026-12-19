@@ -212,6 +212,20 @@ describe('Cat21AcceptBidOrchestrator — seller sign + broadcast (signer mocked)
     expect(mockSignBidAccept).toHaveBeenCalledTimes(1);
   });
 
+  it('a confirmation for a request that has since changed: the snapshot names it as stale, with its sentence; unconfirmed it is null', async () => {
+    const withRunes = { ...SAME_SAT_SET, runeNames: ['UNCOMMON•GOODS'], runeBalances: null };
+    const o = new Cat21AcceptBidOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => withRunes } }));
+    parsed(o);
+    o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [INSC_C] });
+    for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+    const fresh = o.getSnapshot().consentStale;
+    o.setAssetConsents([{ token: 'f'.repeat(64) }]);
+    const s = o.getSnapshot();
+    expect({ fresh, stale: s.consentStale, given: s.assetConsentGiven }).toEqual({
+      fresh: null, stale: { code: 'asset-consent-stale', userMessage: 'What goes along with this transaction changed after you confirmed it. Read the list below again and confirm what goes along.' }, given: false,
+    });
+  });
+
   it('acceptBid() failure: the seller signer rejects -> state error', async () => {
     mockSignBidAccept.mockReturnValue(throwError(() => new Error('seller rejected')));
     const o = new Cat21AcceptBidOrchestrator(deps());
