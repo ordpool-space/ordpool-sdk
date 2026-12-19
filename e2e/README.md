@@ -209,6 +209,19 @@ it), empty cat21-indexer bodies (`/api/status`,
 `/api/cats/numbers/:ipp/:p`, `/api/cats/:ipp/:p`), and proxies every other
 path to electrs. It also answers `GET /output/<txid>:<vout>`:
 
+- with `ORDPOOL_BACKEND_URL` set to the real ordpool backend (only a local
+  address: localhost or the compose service; anything else stops the stub at
+  start), `GET /api/v1/blocks[/<height>]` is that backend's answer and the
+  WebSocket frame carries the `blocks` the backend's own WebSocket sends; a
+  configured backend that does not answer makes `/api/v1/blocks` a 502 and
+  closes the WebSocket with 1011. Without it, `/api/v1/blocks` is a 404.
+  `GET /api/v1/statistics/<range>` answers `[]`, and
+  `{"track-mempool-block": n}` an empty `projected-block-transactions`. The
+  shapes are pinned against captures of api.ordpool.space
+  (`regtest/fixtures/*.capture.json`, `ordpoolBlocksCapture`,
+  `ordpoolWsCapture`, `sameJsonShape`). Start the backend with
+  `consumer-environment-bootstrap.sh --with-ordpool-backend`; its URL is
+  `ordpoolBackend.url` in the printed stack.
 - an outpoint registered through `POST /admin/output` answers its registered
   `cats` and `value`;
 - every other outpoint answers

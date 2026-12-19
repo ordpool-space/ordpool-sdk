@@ -158,7 +158,7 @@ export function stackServices(kind: StackKind): StackService[] {
   const all = Object.keys(SLOT_PORT_BASES) as StackService[];
   const notPublished: StackService[] = kind === 'regtest'
     ? ['zmqRawBlock', 'zmqRawTx', 'mariadb', 'redis']
-    : ['ordpoolBackend'];
+    : [];
   return all.filter((s) => !notPublished.includes(s));
 }
 

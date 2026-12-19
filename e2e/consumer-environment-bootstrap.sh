@@ -51,6 +51,7 @@ PROFILES=()
 EXTRA_FILES=()
 BUILDX_CACHE=0
 WITH_REDIS=0
+WITH_ORDPOOL_BACKEND=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -75,6 +76,14 @@ while [ $# -gt 0 ]; do
       # disables the guard. Built from ORD_SRC (defaults to the cat21-ord
       # checkout, which is the same binary). Poll its /status for readiness.
       PROFILES+=( --profile ord-stock )
+      shift
+      ;;
+    --with-ordpool-backend)
+      # The real ordpool backend from the consumer's checkout (ORDPOOL_SRC),
+      # on E2E_ORDPOOL_BACKEND_HOST_PORT. Waited on until it serves the block
+      # list at the chain tip; its URL is printed as ordpoolBackend.url.
+      PROFILES+=( --profile ordpool-backend )
+      WITH_ORDPOOL_BACKEND=1
       shift
       ;;
     --extra-file)
@@ -178,6 +187,26 @@ TIP=$($RPC getblockcount)
 . "$HERE/electrs-tip.sh"
 wait_for_electrs_tip "${ELECTRS_HTTP_URL}" "$TIP" "$($RPC getblockhash "$TIP")"
 
+ORDPOOL_BACKEND_BLOCK='null'
+if [ "$WITH_ORDPOOL_BACKEND" = 1 ]; then
+  ORDPOOL_BACKEND_URL_HOST="http://localhost:${E2E_ORDPOOL_BACKEND_HOST_PORT}"
+  # Ready when its block list starts at the chain tip: the backend has read
+  # every block the bootstrap mined, so the start page sees the real chain.
+  backend_tip() {
+    curl -fsS "${ORDPOOL_BACKEND_URL_HOST}/api/v1/blocks/${TIP}" 2>/dev/null \
+      | node -e 'let s="";process.stdin.on("data",(c)=>s+=c).on("end",()=>{try{process.stdout.write(String(JSON.parse(s)[0].height))}catch{}})'
+  }
+  for _ in $(seq 1 180); do
+    if [ "$(backend_tip)" = "$TIP" ]; then break; fi
+    sleep 2
+  done
+  if [ "$(backend_tip)" != "$TIP" ]; then
+    echo "consumer-environment-bootstrap: the ordpool backend at ${ORDPOOL_BACKEND_URL_HOST} does not serve /api/v1/blocks/${TIP} at the tip" >&2
+    exit 1
+  fi
+  ORDPOOL_BACKEND_BLOCK="{\"url\": \"${ORDPOOL_BACKEND_URL_HOST}\", \"container\": \"${E2E_PREFIX}-consumer-ordpool-backend\"}"
+fi
+
 # --- wait for mariadb to serve both consumer users over TCP ---
 # Logging in as each consumer user over 127.0.0.1 proves the init scripts ran
 # (they create the users) and the real server is up: the entrypoint runs the
@@ -241,6 +270,7 @@ cat <<EOF
     "cat21":   {"database": "cat21",   "user": "cat21",   "password": "cat21"}
   },
   "redis": ${REDIS_BLOCK},
+  "ordpoolBackend": ${ORDPOOL_BACKEND_BLOCK},
   "fundedAddress": "${ADDR}",
   "fundedWif": "${WIF}"
 }

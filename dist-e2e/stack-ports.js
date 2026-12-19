@@ -141,7 +141,7 @@ function stackServices(kind) {
     const all = Object.keys(exports.SLOT_PORT_BASES);
     const notPublished = kind === 'regtest'
         ? ['zmqRawBlock', 'zmqRawTx', 'mariadb', 'redis']
-        : ['ordpoolBackend'];
+        : [];
     return all.filter((s) => !notPublished.includes(s));
 }
 /**

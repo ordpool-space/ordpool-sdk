@@ -109,6 +109,32 @@ const CORS_BASE = {
 
 const electrs = new URL(ELECTRS_URL);
 
+// Optional: the real ordpool backend of the regtest compose (profile
+// `ordpool-backend`). When set, the start page's block list (/api/v1/blocks)
+// and the WebSocket's `blocks` come from it, built by the backend's own code
+// from the regtest chain. Only a local address is accepted, so a lane can
+// never read from a production backend: anything else stops the stub here.
+const LOCAL_BACKEND_HOST = /^(localhost|127\.0\.0\.1|\[::1\]|::1|ordpool-backend|[a-z0-9][a-z0-9-]*-ordpool-backend)$/;
+let backend = null;
+if (process.env.ORDPOOL_BACKEND_URL) {
+  const candidate = new URL(process.env.ORDPOOL_BACKEND_URL);
+  if (!LOCAL_BACKEND_HOST.test(candidate.hostname)) {
+    console.error(`ORDPOOL_BACKEND_URL must be a local address (localhost or the compose service), not ${candidate.hostname}`);
+    process.exit(1);
+  }
+  backend = candidate;
+}
+
+/**
+ * GET `path` on the local backend, parsed. Rejects when the backend does not
+ * answer it, so a dead backend fails the lane instead of reading as empty.
+ */
+async function backendJson(path) {
+  const res = await fetch(new URL(path, backend), { headers: { accept: 'application/json' } });
+  if (!res.ok) throw new Error(`ordpool backend answered ${res.status} for ${path}`);
+  return res.json();
+}
+
 function jsonResponse(res, body) {
   res.writeHead(200, {
     'content-type': 'application/json',
@@ -251,6 +277,29 @@ const server = http.createServer((req, res) => {
     res.end();
     return;
   }
+  // The start page's block list: from the real backend when one is set, a
+  // 404 otherwise (as the electrs proxy would answer it).
+  if (req.method === 'GET' && /^\/api\/v1\/blocks(\/\d+)?\/?$/.test(pathname)) {
+    if (!backend) {
+      res.writeHead(404, { 'content-type': 'text/plain', ...CORS_BASE });
+      res.end('no ordpool backend for /api/v1/blocks');
+      return;
+    }
+    backendJson(pathname).then(
+      (blocks) => jsonResponse(res, JSON.stringify(blocks)),
+      (err) => {
+        res.writeHead(502, { 'content-type': 'text/plain', ...CORS_BASE });
+        res.end(`ordpool backend unreachable: ${err.message}`);
+      },
+    );
+    return;
+  }
+  // Mempool statistics: the regtest backend runs without them
+  // (STATISTICS_ENABLED=false), so the chart has no rows.
+  if (req.method === 'GET' && /^\/api\/v1\/statistics\/[0-9a-z]+\/?$/.test(pathname)) {
+    jsonResponse(res, '[]');
+    return;
+  }
   if (req.method === 'GET' && pathname === '/api/v1/prices') {
     jsonResponse(res, JSON.stringify(currentPrices));
     return;
@@ -387,7 +436,7 @@ if (WS_ENABLED) {
   const wsDir = process.env.WS_PACKAGE_DIR
     ?? nodePath.resolve(process.cwd(), 'node_modules/ws');
   const wsEntry = pathToFileURL(nodePath.join(wsDir, 'wrapper.mjs')).href;
-  const { WebSocketServer } = await import(wsEntry);
+  const { WebSocketServer, WebSocket } = await import(wsEntry);
   wss = new WebSocketServer({ server, path: '/api/v1/ws' });
   // Mempool's frontend sends a JSON command to subscribe to channels
   // (`{"action":"want","data":[...]}`). The state-service consumes
@@ -437,14 +486,56 @@ if (WS_ENABLED) {
       if (client.readyState === 1 /* OPEN */) client.send(frame);
     }
   };
+  // The latest blocks for the frame, as the backend's own WebSocket sends
+  // them (a lighter form than /api/v1/blocks), or none without a backend:
+  // one connection to it, `init` and `want blocks`, its first `blocks`.
+  const backendWsBlocks = () => new Promise((resolve) => {
+    if (!backend) { resolve(null); return; }
+    const url = new URL('/api/v1/ws', backend);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    const client = new WebSocket(url.href);
+    const finish = (blocks) => { clearTimeout(timer); try { client.close(); } catch { /* closing */ } resolve(blocks); };
+    const timer = setTimeout(() => finish(null), 10_000);
+    client.on('open', () => {
+      client.send(JSON.stringify({ action: 'init' }));
+      client.send(JSON.stringify({ action: 'want', data: ['blocks'] }));
+    });
+    client.on('message', (raw) => {
+      let msg = null;
+      try { msg = JSON.parse(raw.toString()); } catch { msg = null; }
+      if (msg && Array.isArray(msg.blocks)) finish(msg.blocks);
+    });
+    client.on('error', () => finish(null));
+  });
+  const sendSnapshot = async (ws) => {
+    const blocks = await backendWsBlocks();
+    if (ws.readyState !== 1) return;
+    // A configured backend that sent no blocks is dead: the client's
+    // connection fails, so the lane does too, rather than rendering a page
+    // with no blocks.
+    if (backend && !Array.isArray(blocks)) {
+      ws.close(1011, 'ordpool backend unreachable');
+      return;
+    }
+    const frame = JSON.parse(buildFrame());
+    if (Array.isArray(blocks)) frame.blocks = blocks;
+    ws.send(JSON.stringify(frame));
+  };
   wss.on('connection', (ws) => {
     console.log('[ws] client connected');
-    ws.send(buildFrame());
+    void sendSnapshot(ws);
     ws.on('message', (raw) => {
       // mempool's client kicks off `{"action":"init"}` then `want` —
       // re-send the snapshot on every command so any state pivot lands.
       console.log(`[ws] ← ${raw.toString().slice(0, 200)}`);
-      ws.send(buildFrame());
+      let command = null;
+      try { command = JSON.parse(raw.toString()); } catch { command = null; }
+      // A tracked projected block: an empty one, in the backend's shape.
+      if (command && typeof command['track-mempool-block'] === 'number') {
+        ws.send(JSON.stringify({ 'projected-block-transactions': { index: command['track-mempool-block'], sequence: 0, blockTransactions: [] } }));
+        return;
+      }
+      void sendSnapshot(ws);
     });
     ws.on('close', () => console.log('[ws] client disconnected'));
   });

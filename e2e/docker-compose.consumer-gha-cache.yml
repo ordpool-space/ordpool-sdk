@@ -24,3 +24,9 @@ services:
         - type=gha,scope=cat21-ord
       cache_to:
         - type=gha,scope=cat21-ord,mode=max
+  ordpool-backend:
+    build:
+      cache_from:
+        - type=gha,scope=consumer-ordpool-backend
+      cache_to:
+        - type=gha,scope=consumer-ordpool-backend,mode=max
