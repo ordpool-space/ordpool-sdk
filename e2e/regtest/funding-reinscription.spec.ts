@@ -197,7 +197,7 @@ describe('the funding coin\'s first sat already carries something', () => {
     const sim = await simulateInscribe(params, ports);
     expect({ requests: sim.assetConsentRequests, info: sim.landingInfo }).toEqual({
       requests: [],
-      info: [`The new inscription is inscribed on the sat of Cat #${seeded.catNumber}. Cat #${seeded.catNumber} is not lost: it stays yours and now also carries the new inscription.`],
+      info: [`The new inscription is inscribed on the sat of Cat #${seeded.catNumber}. It is not lost: it stays yours and now also carries the new inscription.`],
     });
 
     const result = await executeInscribe(params, {

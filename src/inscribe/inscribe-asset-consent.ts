@@ -347,9 +347,7 @@ export function inscribeLandingInfo(leavings: ReadonlyArray<InscribeLeaving>, fl
     }
     const made = ctx.action === 'mint' ? 'The new cat is minted' : 'The new inscription is inscribed';
     const what = ctx.action === 'mint' ? 'the new cat' : 'the new inscription';
-    // An inscription is named once; a cat keeps its number in both sentences.
-    const subject = onChosen.every((p) => p.kind === 'cat') ? `${names} ${many ? 'are' : 'is'} not lost:` : `${many ? 'They are' : 'It is'} not lost:`;
-    lines.push(`${made} on the sat of ${names}. ${subject} ${many ? 'they stay yours and now also carry' : 'it stays yours and now also carries'} ${what}.`);
+    lines.push(`${made} on the sat of ${names}. ${many ? 'They are not lost: they stay yours and now also carry' : 'It is not lost: it stays yours and now also carries'} ${what}.`);
   }
   return lines;
 }

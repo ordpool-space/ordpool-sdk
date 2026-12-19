@@ -174,7 +174,7 @@ describe('inscribe without a sat source: the funding coin\'s sat', () => {
     const sim = await simulateInscribe(params({ recipientAddress: FOREIGN_2, ownAddresses: [FOREIGN_2] }), ports([catAt(0)]));
     expect({ status: sim.status, requests: sim.assetConsentRequests, info: sim.landingInfo }).toEqual({
       status: 'asset-notice', requests: [],
-      info: ['The new inscription is inscribed on the sat of Cat #42. Cat #42 is not lost: it stays yours and now also carries the new inscription.'],
+      info: ['The new inscription is inscribed on the sat of Cat #42. It is not lost: it stays yours and now also carries the new inscription.'],
     });
   });
 

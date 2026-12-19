@@ -153,7 +153,7 @@ describe('what the new inscription lands on: information when it stays yours, a 
   it('an inscription on the sat of a cat back to the wallet: no request, the cat is not lost', () => {
     expect(outcome([cat0], toOwner)).toEqual({
       request: null,
-      info: ['The new inscription is inscribed on the sat of Cat #0. Cat #0 is not lost: it stays yours and now also carries the new inscription.'],
+      info: ['The new inscription is inscribed on the sat of Cat #0. It is not lost: it stays yours and now also carries the new inscription.'],
     });
   });
 
@@ -166,7 +166,7 @@ describe('what the new inscription lands on: information when it stays yours, a 
 
   it('two cats on that sat back to the wallet: both named, in the plural', () => {
     expect(outcome([cat0, cat5], toOwner).info).toEqual([
-      'The new inscription is inscribed on the sat of Cat #0 and Cat #5. Cat #0 and Cat #5 are not lost: they stay yours and now also carry the new inscription.',
+      'The new inscription is inscribed on the sat of Cat #0 and Cat #5. They are not lost: they stay yours and now also carry the new inscription.',
     ]);
   });
 

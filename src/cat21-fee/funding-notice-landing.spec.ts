@@ -117,7 +117,7 @@ describe('the funding notice leaves out what the landing information covers', ()
       info: simulation.landingInfo, inscriptionInNotice: noticeText.includes(INSC), catInNotice: noticeText.includes('Cat #9'),
       both: namedInBoth(simulation.landingInfo, notice, simulation.fundingUtxo!.assets!),
     }).toEqual({
-      info: ['The new inscription is inscribed on the sat of Cat #9. Cat #9 is not lost: it stays yours and now also carries the new inscription.'],
+      info: ['The new inscription is inscribed on the sat of Cat #9. It is not lost: it stays yours and now also carries the new inscription.'],
       inscriptionInNotice: true, catInNotice: false, both: [],
     });
   });
