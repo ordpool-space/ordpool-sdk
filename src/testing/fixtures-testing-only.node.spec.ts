@@ -18,6 +18,7 @@ import * as coinAnswers from '../cat21-mint/coin-answers.fixtures.js';
 import * as electrsUtxo from '../cat21-mint/electrs-utxo.fixtures.js';
 import * as preciseFees from '../cat21-mint/precise-fees.fixtures.js';
 import * as recommendedFees from '../cat21-mint/recommended-fees.fixtures.js';
+import * as runeAnswers from '../cat21-mint/rune-answers.fixtures.js';
 import * as utxoContent from '../cat21-mint/utxo-content.fixtures.js';
 import * as catsAtOutput from '../cat21-ord/cats-at-output.fixtures.js';
 
@@ -30,6 +31,7 @@ const FIXTURES: Record<string, { where: 'testing' | 'internal'; module: Record<s
   'cat21-mint/electrs-utxo.fixtures.ts': { where: 'testing', module: electrsUtxo },
   'cat21-mint/precise-fees.fixtures.ts': { where: 'testing', module: preciseFees },
   'cat21-mint/recommended-fees.fixtures.ts': { where: 'testing', module: recommendedFees },
+  'cat21-mint/rune-answers.fixtures.ts': { where: 'testing', module: runeAnswers },
   'cat21-mint/utxo-content.fixtures.ts': { where: 'testing', module: utxoContent },
   'cat21-ord/cats-at-output.fixtures.ts': { where: 'testing', module: catsAtOutput },
 };

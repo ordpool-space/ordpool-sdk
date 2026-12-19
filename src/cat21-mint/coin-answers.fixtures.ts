@@ -19,6 +19,9 @@
  *     `seedCatCoin` (`extras.inscriptionAt: 1000`, `extras.inscriptionOnCatSat`).
  *   - `/status` at capture: stock ord `"inscriptions"` 1, 2, 3 at heights 103,
  *     108, 112, one per coin in that order.
+ *   - `catAtOffset700CoinAnswers`: the same stack at ordpool-sdk bcd852d5,
+ *     E2E (regtest) run 50449968964, 2026-12-19 05:44:59 UTC, coin seeded by
+ *     `seedCatCoin` with `extras.catOffset: 700`.
  */
 
 /** The answers for one coin: both `/output`s and every asset's `/inscription`. */
@@ -371,6 +374,92 @@ const CAT_WITH_INSCRIPTION_ON_CAT_SAT: CapturedCoinAnswers = {
   }
 },
 };
+/** `cat-at-offset-700`, captured 2026-12-19T05:44:59.897Z (run 50449968964): a cat moved behind 700 plain sats, nothing else on the coin. */
+const CAT_AT_OFFSET_700: CapturedCoinAnswers = {
+  outpoint: '482182497ea8ff36fb6003003b72afb9bada6db3cc044acc1dd85ebafba3ac9c:0',
+  ord: {
+  "address": "bcrt1pfkzw0y39vnr274mskl80gqhn9dhkapr4fnr6rpn8z9m87y76mk7qzv7lkc",
+  "confirmations": 1,
+  "indexed": true,
+  "inscriptions": [],
+  "outpoint": "482182497ea8ff36fb6003003b72afb9bada6db3cc044acc1dd85ebafba3ac9c:0",
+  "runes": {},
+  "sat_ranges": [
+    [
+      54999996480,
+      54999997180
+    ],
+    [
+      19999994880,
+      19999997180
+    ]
+  ],
+  "script_pubkey": "51204d84e7922564c6af5770b7cef402f32b6f6e84754cc7a1866711767f13daddbc",
+  "spent": false,
+  "transaction": "482182497ea8ff36fb6003003b72afb9bada6db3cc044acc1dd85ebafba3ac9c",
+  "value": 3000
+},
+  cat21Ord: {
+  "address": "bcrt1pfkzw0y39vnr274mskl80gqhn9dhkapr4fnr6rpn8z9m87y76mk7qzv7lkc",
+  "confirmations": 1,
+  "indexed": true,
+  "cats": [
+    "ff788dc387edd81b118ff6381db9249940419361766257dbf3422a56d9086606i0"
+  ],
+  "outpoint": "482182497ea8ff36fb6003003b72afb9bada6db3cc044acc1dd85ebafba3ac9c:0",
+  "runes": null,
+  "sat_ranges": [
+    [
+      54999996480,
+      54999997180
+    ],
+    [
+      19999994880,
+      19999997180
+    ]
+  ],
+  "script_pubkey": "51204d84e7922564c6af5770b7cef402f32b6f6e84754cc7a1866711767f13daddbc",
+  "spent": false,
+  "transaction": "482182497ea8ff36fb6003003b72afb9bada6db3cc044acc1dd85ebafba3ac9c",
+  "value": 3000
+},
+  ordInscriptions: {},
+  cat21OrdInscriptions: {
+    'ff788dc387edd81b118ff6381db9249940419361766257dbf3422a56d9086606i0': {
+  "address": "bcrt1pfkzw0y39vnr274mskl80gqhn9dhkapr4fnr6rpn8z9m87y76mk7qzv7lkc",
+  "charms": [],
+  "child_count": 0,
+  "children": [],
+  "content_length": null,
+  "content_type": null,
+  "effective_content_type": null,
+  "fee": 3000,
+  "height": 113,
+  "id": "ff788dc387edd81b118ff6381db9249940419361766257dbf3422a56d9086606i0",
+  "metaprotocol": null,
+  "next": null,
+  "number": 0,
+  "parents": [],
+  "previous": null,
+  "properties": {
+    "gallery": [],
+    "attributes": {
+      "title": null,
+      "traits": {}
+    }
+  },
+  "rune": null,
+  "sat": 19999994880,
+  "satpoint": "482182497ea8ff36fb6003003b72afb9bada6db3cc044acc1dd85ebafba3ac9c:0:700",
+  "timestamp": 1797659091,
+  "value": 3000,
+  "weight": 832,
+  "size": 370,
+  "minted_by": "bcrt1q7gz8vfsqc9t299sqey0dlxkcd34qnn39nh2adv",
+  "block_hash": "65fb7cd07b250083d59212f76f96bb3168daff7c88da31d64cd6a1dce6a1d395"
+},
+  },
+};
 /* jscpd:ignore-end */
 
 /** Copy of a captured answer, so a caller mutating it cannot change the next one. */
@@ -391,6 +480,11 @@ export function catWithInscriptionAt1000CoinAnswers(): CapturedCoinAnswers {
 /** A cat coin (600 sats) whose first sat carries the cat and an ord inscription; that sat is uncommon (a block's first). Captured. */
 export function catWithInscriptionOnCatSatCoinAnswers(): CapturedCoinAnswers {
   return copyOf(CAT_WITH_INSCRIPTION_ON_CAT_SAT);
+}
+
+/** A cat coin whose cat sits at offset 700, not on the first sat; nothing else on it (`seedCatCoin` with `catOffset: 700`). */
+export function catAtOffset700CoinAnswers(): CapturedCoinAnswers {
+  return JSON.parse(JSON.stringify(CAT_AT_OFFSET_700)) as CapturedCoinAnswers;
 }
 
 /**

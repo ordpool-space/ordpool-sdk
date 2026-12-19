@@ -12,6 +12,7 @@
 // only, so they run in Node and in a browser.
 export * from './cat21-mint/utxo-content.fixtures.js';
 export * from './cat21-mint/coin-answers.fixtures.js';
+export * from './cat21-mint/rune-answers.fixtures.js';
 export * from './cat21-mint/recommended-fees.fixtures.js';
 export * from './cat21-mint/precise-fees.fixtures.js';
 export * from './cat21-mint/electrs-utxo.fixtures.js';
