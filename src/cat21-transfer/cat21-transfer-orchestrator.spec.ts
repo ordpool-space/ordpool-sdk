@@ -224,8 +224,8 @@ describe('Cat21TransferOrchestrator (framework-agnostic)', () => {
     const s = o.getSnapshot();
     // Pricing failed before anything was signed: its own sentence, never "not sent".
     expect({ failureCode: s.failureCode, userMessage: s.userMessage }).toEqual({
-      failureCode: 'pricing-failed',
-      userMessage: 'The fee for your coins could not be worked out. Reload the page to try again.',
+      failureCode: 'preview-failed',
+      userMessage: 'This could not be prepared right now, so nothing is spent. Try again in a moment.',
     });
     expect(s.errorMessage).toMatch(/Could not price the funding coins/);
     // The builder's own words travel, not a generic placeholder.

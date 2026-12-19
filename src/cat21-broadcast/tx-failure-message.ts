@@ -44,7 +44,7 @@ export type TxFailureCode =
   | 'broadcast-outcome-unknown'
   | 'unknown'
   | 'coins-unavailable'
-  | 'pricing-failed'
+  | 'preview-failed'
   | 'bid-unreadable'
   | 'preview-stale'
   | 'cat-utxo-refused';
@@ -81,8 +81,8 @@ const MESSAGES: Record<TxFailureCode, string> = {
     'Something went wrong. Check your wallet activity before you try again.',
   'coins-unavailable':
     'The coins in your wallet could not be loaded. Check your connection and reload the page.',
-  'pricing-failed':
-    'The fee for your coins could not be worked out. Reload the page to try again.',
+  'preview-failed':
+    'This could not be prepared right now, so nothing is spent. Try again in a moment.',
   'bid-unreadable':
     'This is not a valid bid. Check that you pasted the whole bid, then try again.',
   'preview-stale':
@@ -155,7 +155,7 @@ export const catUtxoRefusedFailure = (raw: string, sentence: string): TxFailureF
 export const coinsUnavailableFailure = (raw: string): TxFailureFieldsSet => failureOf('coins-unavailable', raw);
 
 /** The fee for the coins could not be worked out. Nothing was signed; the text is not read. */
-export const pricingFailure = (raw: string): TxFailureFieldsSet => failureOf('pricing-failed', raw);
+export const previewFailure = (raw: string): TxFailureFieldsSet => failureOf('preview-failed', raw);
 
 /**
  * The preview did not belong to the current inputs when the person clicked

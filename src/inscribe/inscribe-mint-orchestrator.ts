@@ -42,7 +42,7 @@ import { OrdEnvelopeField } from './inscription-envelope.js';
 import { SimulateInscribeFeesArgs, SimulateInscribeFeesResult, simulateInscribeFees } from './inscription-fee.helper.js';
 import { assertRevealWithinStandardWeight, RevealWeightVerdict, revealWeightVerdict } from './inscription-reveal.helper.js';
 import { RevealBreakdown } from './reveal-breakdown.js';
-import { TxFailureCode, coinsUnavailableFailure } from '../cat21-broadcast/tx-failure-message.js';
+import { TxFailureCode, coinsUnavailableFailure, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import type { InscriptionPropertiesInput } from './inscription-properties.js';
 import { synthesizeEnvelopeFields, type CreateInscribeTransactionsArgs } from './inscription.service.helper.js';
 import { prepareInscribeFundingInput } from './inscription-input-adapter.js';
@@ -500,9 +500,6 @@ export interface InscribeSnapshot extends PreviewSnapshotFields {
 }
 
 /** Shown when the failure is a defect rather than something the person entered. */
-const UNEXPECTED_FAILURE_MESSAGE =
-  'Something went wrong while preparing this inscription. Nothing has been sent. Please try again, and report it if it keeps happening.';
-
 const EMPTY_RECOMMENDATION = emptyRecommendation<TxnOutput & AnnotatedFundingUtxo>();
 const INSUFFICIENT_RECOMMENDATION = insufficientRecommendation<TxnOutput & AnnotatedFundingUtxo>();
 
@@ -1935,9 +1932,11 @@ export class InscribeMintOrchestrator {
       droppedSelection: null,
       revealWeight,
       ...this.settle(seq),
-      errorMessage: errorMessage(err),
-      userMessage: fromInput ? inscribeUserMessage(err) : UNEXPECTED_FAILURE_MESSAGE,
-      ...(fromInput ? {} : { state: 'error' as const }),
+      // A refusal of the input says what to change; anything else is a
+      // preview that could not be prepared, said as such (`preview-failed`).
+      ...(fromInput
+        ? { errorMessage: errorMessage(err), userMessage: inscribeUserMessage(err) }
+        : { ...previewFailure(errorMessage(err)), state: 'error' as const }),
     });
   }
 

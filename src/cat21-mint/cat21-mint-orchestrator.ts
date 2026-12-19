@@ -33,7 +33,7 @@ import { TxnOutput } from './cat21.service.types.js';
 import { dedupeUtxosByOutpoint } from '../cat21-core/dedupe-utxos.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
-import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, pricingFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
+import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, previewFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { PreviewSnapshotFields, refuseStalePreview } from '../cat21-core/orchestrator-support.js';
 
 /**
@@ -660,7 +660,7 @@ export class Cat21MintOrchestrator {
       // stays `ready` is unreachable and the screen falls through to "not
       // enough Bitcoin, add funds" for what is a code or network fault.
       ...(recomputeError
-        ? { ...pricingFailure(recomputeError), state: 'error' as const }
+        ? { ...previewFailure(recomputeError), state: 'error' as const }
         // And a SUCCESSFUL recompute must not clear a message it did not
         // write. `mint()`'s broadcast failure and `loadUtxos`'s failure both
         // land on this field, and clobbering one leaves `state: 'error'` with

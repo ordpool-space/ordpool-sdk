@@ -400,7 +400,9 @@ describe('InscribeMintOrchestrator: a defect is not a message for the person', (
     expect(s.errorMessage).toContain("Cannot read properties of undefined");
     // The person is not shown it.
     expect(s.userMessage).not.toContain('undefined');
-    expect(s.userMessage).toContain('Nothing has been sent');
+    // It is told as a preview that could not be prepared, with its code.
+    expect({ code: s.failureCode, userMessage: s.userMessage })
+      .toEqual({ code: 'preview-failed', userMessage: 'This could not be prepared right now, so nothing is spent. Try again in a moment.' });
   });
 
   it('something the person can change still leaves the flow ready for them to change it', async () => {

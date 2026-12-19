@@ -37,7 +37,7 @@ import { finalizeBidBuyerInputs } from './finalize-bid-buyer-inputs.js';
 import { dedupeUtxosByOutpoint } from '../cat21-core/dedupe-utxos.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
-import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, pricingFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
+import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, previewFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { PreviewSnapshotFields, refuseStalePreview, sameInput } from '../cat21-core/orchestrator-support.js';
 
 /**
@@ -521,7 +521,7 @@ export class Cat21CreateBidOrchestrator {
         fundingRequirementSats: 0, fundingPreferredSats: 0,
         resolvedFundingUtxo: null, resolvedFundingStatus: null, droppedSelection: null,
         ...this.settle(seq),
-        ...catUtxoAwareFailure(err, pricingFailure, `Could not price the funding coins: ${errorMessage(err)}`),
+        ...catUtxoAwareFailure(err, previewFailure, `Could not price the funding coins: ${errorMessage(err)}`),
         state: 'error',
       });
     }

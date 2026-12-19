@@ -229,14 +229,14 @@ describe('Cat21CreateBidOrchestrator (framework-agnostic)', () => {
   // reads like a broadcast that may have gone out.
   // A builder that cannot work from the params (a wrong-network payment
   // address) fails the pricing before anything is signed.
-  it('a failed pricing => pricing-failed, a sentence about the fee, the builder text kept', async () => {
+  it('a failed preview => preview-failed, a sentence about the fee, the builder text kept', async () => {
     const o = new Cat21CreateBidOrchestrator(deps());
     await o.setWallet({ ...wallet, paymentAddress: 'tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx' });
     fillInputs(o);
     const s = await waitFor(o, (snap) => snap.errorMessage !== null);
     expect({ failureCode: s.failureCode, userMessage: s.userMessage, raw: /Could not price the funding coins/.test(s.errorMessage ?? '') }).toEqual({
-      failureCode: 'pricing-failed',
-      userMessage: 'The fee for your coins could not be worked out. Reload the page to try again.',
+      failureCode: 'preview-failed',
+      userMessage: 'This could not be prepared right now, so nothing is spent. Try again in a moment.',
       raw: true,
     });
   });

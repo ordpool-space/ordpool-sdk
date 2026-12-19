@@ -226,6 +226,23 @@ describe('Cat21AcceptBidOrchestrator — seller sign + broadcast (signer mocked)
     });
   });
 
+  it('a preview error: a failed read keeps its named cause; a defect with no cause is preview-failed with its sentence, never a send failure', async () => {
+    const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
+    const unread = new Cat21AcceptBidOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => { throw new Error('socket hang up'); } } }));
+    parsed(unread);
+    await settle();
+    // A malformed answer breaks the check itself: a defect, not a cause the person can act on.
+    const broken = new Cat21AcceptBidOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => ({ indexed: true, assets: null, runeNames: [], runeBalances: null }) as never } }));
+    parsed(broken);
+    await settle();
+    const a = unread.getSnapshot();
+    const b = broken.getSnapshot();
+    expect({ unread: { code: a.failureCode, userMessage: a.userMessage }, broken: { state: b.state, code: b.failureCode, userMessage: b.userMessage } }).toEqual({
+      unread: { code: 'cat-utxo-refused', userMessage: 'This coin could not be read, so it cannot be moved safely. Try again.' },
+      broken: { state: 'error', code: 'preview-failed', userMessage: 'This could not be prepared right now, so nothing is spent. Try again in a moment.' },
+    });
+  });
+
   it('acceptBid() failure: the seller signer rejects -> state error', async () => {
     mockSignBidAccept.mockReturnValue(throwError(() => new Error('seller rejected')));
     const o = new Cat21AcceptBidOrchestrator(deps());

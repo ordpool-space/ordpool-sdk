@@ -24,7 +24,7 @@ import { Cat21BidPreview, previewCat21Bid, validateCat21BidPsbt } from './cat21-
 import { Cat21BidValidation } from './cat21-bid.types.js';
 import { decodePastedPsbt } from './decode-pasted-psbt.js';
 import { errorMessage } from '../wallet/wallet-error.js';
-import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, bidUnreadableFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
+import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, bidUnreadableFailure, previewFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { sameInput } from '../cat21-core/orchestrator-support.js';
 
 /**
@@ -454,7 +454,7 @@ export class Cat21AcceptBidOrchestrator {
       this.patch({ catUtxoContent: content, ...this.acceptStateOf(content, namedCoinContentOf(this.snap)) });
     } catch (err) {
       if (seq !== this.readSeq || this.snap.state !== 'parsed') return;
-      this.patch({ catUtxoContent: null, acceptRefusal: null, assetConsentRequest: null, assetConsentGiven: true, state: 'error', ...catUtxoAwareFailure(err, sendFailure, errorMessage(err)) });
+      this.patch({ catUtxoContent: null, acceptRefusal: null, assetConsentRequest: null, assetConsentGiven: true, state: 'error', ...catUtxoAwareFailure(err, previewFailure, errorMessage(err)) });
     }
   }
 
