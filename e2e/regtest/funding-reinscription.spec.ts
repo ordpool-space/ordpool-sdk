@@ -196,6 +196,45 @@ describe('the funding coin\'s first sat already carries something', () => {
     expect(await getCat21OrdOutputCats(`${out.txid}:0`)).toEqual([cat21OrdKeyOfCat(parseCatId(out.txid))]);
   }, 600_000);
 
+  it('mint, one address for everything (Unisat): an inscription on the first sat that stays the wallet\'s own is taken without a pick, with the information line only; output 0 then holds the inscription and the new cat at that address', async () => {
+    const p = payer();
+    // The inscription sits on the seeded coin's first sat, and it is the only coin.
+    const seeded = await seedInscribedCoin({ address: p.address, valueSats: 50_000 });
+    await settle();
+    // Payment, ordinals and recipient address are one and the same.
+    const params: MintCoreParams = {
+      walletType: KnownOrdinalWalletType.unisat, network: net, paymentPublicKey: p.pub, paymentAddress: p.address,
+      recipientAddress: p.address, ownAddresses: [p.address], feeRatePerVbyte: 2, fundingTopology: 'one-address-for-everything',
+    };
+    const sign: SignPort = {
+      sign: async (psbt, indexes) => {
+        const tx = btc.Transaction.fromPSBT(psbt);
+        const idxs = indexes === 'all' ? Array.from({ length: tx.inputsLength }, (_, i) => i) : indexes;
+        for (const i of idxs) tx.signIdx(p.priv, i, [btc.SigHash.DEFAULT, btc.SigHash.ALL]);
+        tx.finalize();
+        return { hex: tx.hex, weight: tx.weight };
+      },
+    };
+    const broadcast: BroadcastPort = { broadcast: async (hex) => ({ txid: await postTx(hex), channel: 'mempool' }) };
+    const ports = { utxos: p.utxos, scan: scanner, catUtxoContent: scanner };
+
+    const sim = await simulateMint(params, ports);
+    expect({
+      status: sim.status, picked: sim.fundingUtxo && `${sim.fundingUtxo.txid}:${sim.fundingUtxo.vout}`, requests: sim.assetConsentRequests,
+      info: sim.landingInfo.length, notice: fundingNoticeView(sim.fundingUtxo, { topology: 'one-address-for-everything' }),
+    }).toEqual({ status: 'asset-notice', picked: `${seeded.txid}:${seeded.vout}`, requests: [], info: 1, notice: null });
+
+    const out = await executeMint(params, { ...ports, sign, broadcast }, { assetSpend: 'after-notice' });
+    await settle();
+
+    const tx = await getTx(out.txid);
+    expect({
+      to: tx.vout[0].scriptpubkey_address,
+      inscriptions: await getStockOrdOutputInscriptions(`${out.txid}:0`),
+      cats: await getCat21OrdOutputCats(`${out.txid}:0`),
+    }).toEqual({ to: p.address, inscriptions: [seeded.inscriptionId], cats: [cat21OrdKeyOfCat(parseCatId(out.txid))] });
+  }, 600_000);
+
   it('mint onto a coin that opens on a rare sat, to the ordinals address of the wallet: the information line names it, the funding notice does not', async () => {
     const p = payer();
     const seeded = await seedRareSatCoin({ address: p.address, valueSats: 50_000 });
