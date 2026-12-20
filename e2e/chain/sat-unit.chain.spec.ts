@@ -49,7 +49,6 @@ import { Network, toScureNetwork } from '../../src/network';
 import { toPaymentAddress } from '../../src/wallet/address-types';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
-  ELECTRS_URL,
   ORD_STOCK_URL,
   ORD_URL,
   fundCommonSats,
@@ -61,6 +60,7 @@ import {
   waitForOrdStockSync,
   waitForOrdSync,
   waitForTxConfirmed,
+  MEMPOOL_API_URL,
 } from '../regtest/regtest-helpers';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import { keepNumbersOnOneLine as nb } from '../../src/format/mempool-format';
@@ -153,7 +153,7 @@ describe('sat unit on regtest: an inscription and its cats move together through
   let revealCat: CatId;
 
   beforeAll(async () => {
-    scanner = new UtxoContentScanner({ mempoolApiUrl: ELECTRS_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES });
+    scanner = new UtxoContentScanner({ mempoolApiUrl: MEMPOOL_API_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES });
     scan = { classify: (outpoint) => scanner.classify(outpoint) };
     await fundCommonSats(seller.payment, 1);
     await fundCommonSats(buyer.payment, 1);

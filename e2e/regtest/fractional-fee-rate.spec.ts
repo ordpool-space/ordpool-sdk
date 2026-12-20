@@ -38,6 +38,7 @@ import {
   postTx,
   rpc,
   waitForElectrsSync,
+  MEMPOOL_API_URL,
 } from './regtest-helpers';
 
 const net = Network.Regtest;
@@ -100,7 +101,7 @@ describe('fractional fee rates on regtest (bitcoind v30.2)', () => {
           recipientAddress: ordinalsAddress,
           feeRatePerVbyte: rate,
         },
-        { utxos, scan, catUtxoContent: new UtxoContentScanner({ mempoolApiUrl: ELECTRS_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES }), sign, broadcast },
+        { utxos, scan, catUtxoContent: new UtxoContentScanner({ mempoolApiUrl: MEMPOOL_API_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES }), sign, broadcast },
         { assetSpend: 'after-notice' },
       );
 

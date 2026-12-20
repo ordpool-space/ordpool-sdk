@@ -6,9 +6,11 @@ import type { ContentScanSetting } from './content-scan-setting.js';
  * / `new UtxoContentScanner(config)`; the SDK doesn't know about
  * specific environments.
  *
- * - `mempoolApiUrl` — base URL of the Esplora-compatible backend
- *   (utxo lookups, raw-tx fetch, broadcast). The network the URL
- *   points at must match `bitcoinNetwork`; the consumer picks both.
+ * - `mempoolApiUrl`: base URL of the mempool-style backend, WITHOUT /api
+ *   (`https://api.ordpool.space`): every reader appends `/api/...` itself
+ *   (utxo lookups, raw-tx fetch, broadcast, fees, the outspend read). The
+ *   network the URL points at must match `bitcoinNetwork`; the consumer
+ *   picks both.
  * - `cat21ApiUrl` — base URL of the cat21-indexer REST API
  *   (status, cats list). Same rule — match the URL to
  *   `bitcoinNetwork`.

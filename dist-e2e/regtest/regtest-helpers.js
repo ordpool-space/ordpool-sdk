@@ -38,7 +38,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.HARNESS_URL = exports.ORD_STOCK_URL = exports.ORD_URL = exports.ELECTRS_URL = void 0;
+exports.HARNESS_URL = exports.ORD_STOCK_URL = exports.ORD_URL = exports.MEMPOOL_API_URL = exports.ELECTRS_URL = void 0;
 exports.regtestServiceUrls = regtestServiceUrls;
 exports.getFundedAccount = getFundedAccount;
 exports.rpc = rpc;
@@ -149,6 +149,13 @@ function regtestServiceUrls(env = process.env) {
 }
 /** Base URL of the regtest electrs (Esplora REST), as the specs and helpers reach it. */
 exports.ELECTRS_URL = regtestServiceUrls().electrs;
+/**
+ * The `mempoolApiUrl` an SDK reader takes on regtest: the fees stub, which
+ * answers esplora under /api like api.ordpool.space (it hands /api/* to
+ * electrs), so a reader that builds its URL against the production form is
+ * tested in it. The regtest jest config starts the stub (`mempool-api.global-setup`).
+ */
+exports.MEMPOOL_API_URL = regtestServiceUrls().feesStub;
 /** Base URL of the regtest cat21-ord (`--index-cat21`), as the specs and helpers reach it. */
 exports.ORD_URL = regtestServiceUrls().ord;
 /** Base URL of the regtest stock ord. */

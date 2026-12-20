@@ -34,6 +34,13 @@ export interface RegtestServiceUrls {
 export declare function regtestServiceUrls(env?: NodeJS.ProcessEnv): RegtestServiceUrls;
 /** Base URL of the regtest electrs (Esplora REST), as the specs and helpers reach it. */
 export declare const ELECTRS_URL: string;
+/**
+ * The `mempoolApiUrl` an SDK reader takes on regtest: the fees stub, which
+ * answers esplora under /api like api.ordpool.space (it hands /api/* to
+ * electrs), so a reader that builds its URL against the production form is
+ * tested in it. The regtest jest config starts the stub (`mempool-api.global-setup`).
+ */
+export declare const MEMPOOL_API_URL: string;
 /** Base URL of the regtest cat21-ord (`--index-cat21`), as the specs and helpers reach it. */
 export declare const ORD_URL: string;
 /** Base URL of the regtest stock ord. */

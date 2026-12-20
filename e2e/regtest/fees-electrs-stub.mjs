@@ -27,6 +27,8 @@
  *
  *   3. /api/*                    → reverse-proxy to electrs path-for-path.
  *      Covers /api/address/<addr>/utxo, /api/tx/<txid>, /api/tx (broadcast).
+ *      Any other path it does not serve itself answers 404, as
+ *      api.ordpool.space does: esplora is reachable under /api only.
  *
  * Every response carries `cache-control: no-store` so a "no UTXOs yet"
  * empty body from before funding doesn't get replayed from the browser
@@ -409,8 +411,14 @@ const server = http.createServer((req, res) => {
     jsonResponse(res, emptyCatsBody(pageMatch[1], pageMatch[2]));
     return;
   }
-  // Everything else falls through to electrs.
-  proxyToElectrs(req, res);
+  // Esplora answers under /api only, as on api.ordpool.space: a reader that
+  // builds its URL without /api gets the same 404 here as in production.
+  if (pathname.startsWith('/api/')) {
+    proxyToElectrs(req, res);
+    return;
+  }
+  res.writeHead(404, { 'content-type': 'text/html; charset=utf-8', ...CORS_BASE });
+  res.end(`Cannot ${req.method} ${pathname}`);
 });
 
 // `broadcastSnapshot` is hoisted into the outer scope but only does

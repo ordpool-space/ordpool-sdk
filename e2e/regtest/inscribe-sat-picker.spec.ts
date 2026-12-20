@@ -19,7 +19,6 @@ import { findRareSatsInOutputs, inscribeSatSourceFromRow } from '../../src/inscr
 import { satPaddingRequirement } from '../../src/inscribe/sat-offset';
 import { Network, toScureNetwork } from '../../src/network';
 import {
-  ELECTRS_URL,
   ORD_STOCK_URL,
   ORD_URL,
   getStockOrdOutput,
@@ -30,6 +29,7 @@ import {
   waitForOrdStockReady,
   waitForOrdStockSync,
   waitForOrdSync,
+  MEMPOOL_API_URL,
 } from './regtest-helpers';
 import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.service';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
@@ -39,7 +39,7 @@ import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
  * names what else is on its coin and whether it may be inscribed onto.
  */
 const scan = new UtxoContentScanner({
-  mempoolApiUrl: ELECTRS_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES,
+  mempoolApiUrl: MEMPOOL_API_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES,
 });
 
 /** A coinbase-funded tx: vout 0 takes the block-first sat, vout 1 the rest. */

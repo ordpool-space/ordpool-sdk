@@ -52,7 +52,7 @@ import {
   waitForOrdSync,
   ORD_URL,
   ORD_STOCK_URL,
-  ELECTRS_URL,
+  MEMPOOL_API_URL,
 } from './regtest-helpers';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 
@@ -109,7 +109,7 @@ describe('funding safety end to end: an asset-bearing coin is never auto-spent',
 
       const scanned: string[] = [];
       const scanner = new UtxoContentScanner({
-        mempoolApiUrl: ELECTRS_URL,
+        mempoolApiUrl: MEMPOOL_API_URL,
         cat21ApiUrl: '',
         ordApiUrl: ORD_STOCK_URL,
         cat21OrdApiUrl: ORD_URL,

@@ -17,7 +17,6 @@ import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.se
 import { Network, toScureNetwork } from '../../src/network';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import {
-  ELECTRS_URL,
   ORD_STOCK_URL,
   ORD_URL,
   getCat21OrdOutputCats,
@@ -34,6 +33,7 @@ import {
   seedUnindexedCoin,
   waitForOrdReady,
   waitForOrdStockReady,
+  MEMPOOL_API_URL,
 } from './regtest-helpers';
 
 const scure = toScureNetwork(Network.Regtest);
@@ -162,7 +162,7 @@ describe('seed helpers report where each asset sits, as the indexes do', () => {
     const address = freshAddress();
     const c = await seedUnindexedCoin({ address, valueSats: 20_000 });
     const scanner = new UtxoContentScanner({
-      mempoolApiUrl: ELECTRS_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES,
+      mempoolApiUrl: MEMPOOL_API_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES,
     });
     const verdict = await scanner.classify(`${c.txid}:${c.vout}`).then((v) => v, () => 'refused');
     expect(verdict).not.toBe('clean');

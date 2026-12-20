@@ -20,7 +20,6 @@ import { InscribeInputError } from '../../src/inscribe/inscribe-errors';
 import { Network, toScureNetwork } from '../../src/network';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import {
-  ELECTRS_URL,
   ORD_STOCK_URL,
   ORD_URL,
   fundUninscribed,
@@ -33,13 +32,14 @@ import {
   waitForOrdStockReady,
   waitForOrdStockSync,
   waitForOrdSync,
+  MEMPOOL_API_URL,
 } from './regtest-helpers';
 import { keepNumbersOnOneLine as nb } from '../../src/format/mempool-format';
 
 const FEE_RATE = 5;
 const scureRegtest = toScureNetwork(Network.Regtest);
 const scanner = new UtxoContentScanner({
-  mempoolApiUrl: ELECTRS_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES,
+  mempoolApiUrl: MEMPOOL_API_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES,
 });
 
 describe('a reinscription on regtest is refused until confirmed, and confirmed it lands with both inscriptions', () => {

@@ -50,13 +50,14 @@ import {
   waitForOrdStockReady,
   waitForOrdStockSync,
   waitForOrdSync,
+  MEMPOOL_API_URL,
 } from './regtest-helpers';
 import { keepNumbersOnOneLine as nb } from '../../src/format/mempool-format';
 
 const net = Network.Regtest;
 const scure = toScureNetwork(net);
 const scanner = new UtxoContentScanner({
-  mempoolApiUrl: ELECTRS_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES,
+  mempoolApiUrl: MEMPOOL_API_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES,
 });
 
 /** A fresh payer per case, so no other spec's coins sit at its address. */

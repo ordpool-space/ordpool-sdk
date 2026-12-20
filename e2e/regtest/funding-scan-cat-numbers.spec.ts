@@ -19,7 +19,6 @@ import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.se
 import { Network, toScureNetwork } from '../../src/network';
 import {
   cat21OrdKeyOfMint,
-  ELECTRS_URL,
   getOrdInscription,
   mineBlocks,
   ORD_STOCK_URL,
@@ -32,6 +31,7 @@ import {
   waitForOrdSync,
   waitForTxConfirmed,
   waitForUtxoAt,
+  MEMPOOL_API_URL,
 } from './regtest-helpers';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 
@@ -116,7 +116,7 @@ describe('funding scan: cat numbers from cat21-ord', () => {
     expect(numberB).toBe(numberA + 1);
 
     const scanner = new UtxoContentScanner({
-      mempoolApiUrl: ELECTRS_URL,
+      mempoolApiUrl: MEMPOOL_API_URL,
       cat21ApiUrl: '',
       ordApiUrl: ORD_STOCK_URL,
       cat21OrdApiUrl: ORD_URL,

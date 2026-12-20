@@ -2,12 +2,14 @@
  * @test-kind unit
  * Real:   e2e/regtest/fees-electrs-stub.mjs, started as a consumer starts it (node, PORT set), reading
  *         ordpoolPricesFixture from dist-e2e; ordpoolPricesFixture through the compiled ordpool-sdk/e2e barrel
- * Faked:  nothing; electrs is not reached, the paths under test never proxy
+ * Faked:  electrs, by a local HTTP server that records the paths it is asked (the /api describe only)
  * Proves: /api/v1/prices answers the captured ordpool.space rates; /admin/prices merges a partial body over
  *         that default and /admin/prices/reset restores it; a body that is not a JSON object is refused; the
- *         barrel exports the fixture with its source and date, a fresh copy per call
+ *         barrel exports the fixture with its source and date, a fresh copy per call; esplora is reachable under
+ *         /api only, as on api.ordpool.space: /api/<path> reaches electrs as /<path>, /<path> answers 404
  */
 import { ChildProcess, spawn } from 'node:child_process';
+import { createServer as createHttpServer, Server } from 'node:http';
 import { createServer } from 'node:net';
 import * as path from 'node:path';
 
@@ -91,6 +93,55 @@ describe('ordpoolPricesFixture through the ordpool-sdk/e2e barrel', () => {
         body: { time: 1795975204, USD: 60002, EUR: 54891, GBP: 45877, CAD: 85551, CHF: 50140, AUD: 90000, JPY: 9569030 },
       },
       sameAsSource: ordpoolPricesFixture(),
+    });
+  });
+});
+
+describe('fees-electrs-stub serves esplora under /api only, as api.ordpool.space does', () => {
+  let strictStub: ChildProcess;
+  let electrs: Server;
+  let strictBase = '';
+  const electrsPaths: string[] = [];
+
+  beforeAll(async () => {
+    electrs = createHttpServer((req, res) => {
+      electrsPaths.push(req.url ?? '');
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"spent":false}');
+    });
+    const electrsPort = await freePort();
+    await new Promise<void>((resolve) => electrs.listen(electrsPort, '127.0.0.1', resolve));
+    const port = await freePort();
+    strictBase = `http://127.0.0.1:${port}`;
+    strictStub = spawn(process.execPath, [STUB], {
+      env: { ...process.env, PORT: String(port), ELECTRS_URL: `http://127.0.0.1:${electrsPort}` },
+      stdio: 'ignore',
+    });
+    for (;;) {
+      const ok = await fetch(`${strictBase}/healthz`).then((r) => r.ok, () => false);
+      if (ok) break;
+      if (strictStub.exitCode !== null) throw new Error(`stub exited with ${strictStub.exitCode}`);
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  });
+
+  afterAll(async () => {
+    strictStub.kill();
+    await new Promise((r) => electrs.close(r));
+  });
+
+  it('hands /api/<path> to electrs as /<path> and answers /<path> with 404', async () => {
+    const txid = 'aa'.repeat(32);
+    const underApi = await fetch(`${strictBase}/api/tx/${txid}/outspend/0`);
+    const withoutApi = await fetch(`${strictBase}/tx/${txid}/outspend/0`);
+    expect({
+      underApi: { status: underApi.status, body: await underApi.json() },
+      withoutApi: { status: withoutApi.status, body: await withoutApi.text() },
+      electrsPaths,
+    }).toEqual({
+      underApi: { status: 200, body: { spent: false } },
+      withoutApi: { status: 404, body: `Cannot GET /tx/${txid}/outspend/0` },
+      electrsPaths: [`/tx/${txid}/outspend/0`],
     });
   });
 });

@@ -58,7 +58,9 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
     return inspectCatUtxoViaOrd(outpoint, {
       ordApiUrl: this.config.ordApiUrl,
       cat21OrdApiUrl: this.config.cat21OrdApiUrl,
-      esploraApiUrl: this.config.mempoolApiUrl,
+      // `mempoolApiUrl` is the base without /api (https://api.ordpool.space),
+      // as for every other reader of it (Cat21Service): esplora answers below /api.
+      esploraApiUrl: `${this.config.mempoolApiUrl.replace(/\/+$/, '')}/api`,
       contentScan: this.config.contentScan,
     });
   }

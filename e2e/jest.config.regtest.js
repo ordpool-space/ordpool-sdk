@@ -54,6 +54,9 @@ module.exports = {
   // Locks the funding wallet's asset-bearing coins before each spec file,
   // so Core never spends an earlier spec's inscription, cat or rune as money.
   setupFilesAfterEnv: ['<rootDir>/e2e/regtest/lock-funding-assets.setup.ts'],
+  // The fees stub answers the SDK readers' mempoolApiUrl under /api, as production does (MEMPOOL_API_URL).
+  globalSetup: '<rootDir>/e2e/regtest/mempool-api.global-setup.js',
+  globalTeardown: '<rootDir>/e2e/regtest/mempool-api.global-teardown.js',
   testTimeout: TEST_TIMEOUT_MS,
   maxWorkers: 1,
   passWithNoTests: false,

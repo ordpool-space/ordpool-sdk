@@ -36,6 +36,7 @@ import {
   waitForOrdStockSync,
   waitForOrdStockInscription,
   waitForUtxoAt,
+  MEMPOOL_API_URL,
 } from './regtest-helpers';
 
 const FEE_RATE = 5;
@@ -157,7 +158,7 @@ describe('a sat below the dust floor of its coin, padded by a coin the SDK sourc
       // Where assets sit on a coin the inscription spends for its own sake;
       // read only for a coin the scan does not call clean.
       catUtxoContent: new UtxoContentScanner({
-        mempoolApiUrl: ELECTRS_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES,
+        mempoolApiUrl: MEMPOOL_API_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES,
       }),
       transport: esploraInscribeTransport([ELECTRS_URL]),
       network: Network.Regtest,
