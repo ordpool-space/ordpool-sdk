@@ -19,9 +19,14 @@ import { cat21OrdFetchReader } from './cats-at-output.js';
  */
 export async function inspectCatUtxoViaOrd(
   outpoint: string,
-  options: { ordApiUrl: string; cat21OrdApiUrl: string; contentScan: ContentScanSetting; signal?: AbortSignal },
+  options: { ordApiUrl: string; cat21OrdApiUrl: string; esploraApiUrl: string; contentScan: ContentScanSetting; signal?: AbortSignal },
 ): Promise<CatUtxoContent> {
-  const c = await classifyOutpoint(outpoint, { ...options, catNumbers: false });
+  const [c, mempoolSpent] = await Promise.all([
+    classifyOutpoint(outpoint, { ...options, catNumbers: false }),
+    readOutspend(options.esploraApiUrl, outpoint, options.signal),
+  ]);
+  // Spent in a block an index has seen, or in the mempool: nothing on it is read.
+  if (c.spent || mempoolSpent) return { indexed: c.indexed, assets: [], runeNames: [], runeBalances: null, spent: true };
   const cat21Ord = cat21OrdFetchReader(options.cat21OrdApiUrl, { signal: options.signal });
   const ord = cat21OrdFetchReader(options.ordApiUrl, { signal: options.signal });
   const read = async (reader: typeof ord, path: string): Promise<CatUtxoAssetPlacement & { number: number | null }> => {
@@ -51,5 +56,22 @@ export async function inspectCatUtxoViaOrd(
     assets,
     runeNames: c.runes ? Object.keys(c.runes) : [],
     runeBalances: readRuneBalances(c.runes),
+    spent: false,
   };
+}
+
+/**
+ * Whether electrs knows a transaction spending `outpoint`, in a block or in
+ * the mempool (`GET /tx/<txid>/outspend/<vout>`). Throws when the answer is
+ * not a readable yes or no, so the read fails closed and never reads as
+ * "not spent".
+ */
+export async function readOutspend(esploraApiUrl: string, outpoint: string, signal?: AbortSignal): Promise<boolean> {
+  const [txid, vout] = outpoint.split(':');
+  const url = `${esploraApiUrl.replace(/\/+$/, '')}/tx/${txid}/outspend/${vout}`;
+  const response = await fetch(url, { headers: { Accept: 'application/json' }, signal });
+  if (!response.ok) throw new Error(`electrs ${url} answered ${response.status}`);
+  const body = (await response.json()) as { spent?: unknown };
+  if (typeof body?.spent !== 'boolean') throw new Error(`electrs ${url} gave no spent flag`);
+  return body.spent;
 }

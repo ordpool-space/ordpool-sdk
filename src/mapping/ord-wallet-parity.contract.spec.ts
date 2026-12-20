@@ -70,7 +70,7 @@ const cleanScan: ContentScanPort = { classify: async () => 'clean' };
 const contentPort = (content: CatUtxoContent): CatUtxoContentPort => ({ inspectCatUtxo: async () => content });
 /** `oneCatUtxoPort`'s answer (cat-utxo-content.fixtures.ts): one cat, nothing else, both indexes caught up. */
 const ONE_CAT: CatUtxoContent = {
-  indexed: true, assets: [{ kind: 'cat', catId: ONE_CAT_ID, number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 }], runeNames: [], runeBalances: null,
+  indexed: true, assets: [{ kind: 'cat', catId: ONE_CAT_ID, number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 }], runeNames: [], runeBalances: null, spent: false,
 };
 const CAT_B = parseCatId('b'.repeat(64));
 const withAssets = (...assets: CatUtxoContent['assets']): CatUtxoContent => ({ ...ONE_CAT, assets: [...ONE_CAT.assets, ...assets] });

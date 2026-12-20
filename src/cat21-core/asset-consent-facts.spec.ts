@@ -30,7 +30,7 @@ const catContent: CatUtxoContent = {
   indexed: true,
   assets: [{ kind: 'cat', catId: parseCatId('a'.repeat(64)), number: 1, satpoint: `${'f'.repeat(64)}:0:0`, sat: 1 }],
   runeNames: ['UNCOMMON•GOODS'],
-  runeBalances: null,
+  runeBalances: null, spent: false,
 };
 
 describe('assetConsentFactsOf: what an agent receives for a refusal', () => {

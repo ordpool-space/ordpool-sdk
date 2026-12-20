@@ -41,7 +41,7 @@ const uncommonAt = (offset: number): RareSatOnCoin => ({ sat: String(45_000_000_
 const withRare = (r: RareSatOnCoin, more: Partial<UtxoAssetDetail> = {}): Partial<UtxoAssetDetail> => ({ ...more, rareSats: [r], rareSat: { sat: r.sat, block: r.block, rarity: 'uncommon' } });
 const inscriptionAt = (offset: number): CatUtxoAsset => ({ kind: 'inscription', inscriptionId: INSC, number: 1, satpoint: `${X}:0:${offset}`, sat: null });
 const catAt = (offset: number): CatUtxoAsset => ({ kind: 'cat', catId: CAT, number: 9, satpoint: `${X}:0:${offset}`, sat: null });
-const reading = (assets: CatUtxoAsset[]): CatUtxoContentPort => ({ inspectCatUtxo: async () => ({ indexed: true, assets, runeNames: [], runeBalances: null }) });
+const reading = (assets: CatUtxoAsset[]): CatUtxoContentPort => ({ inspectCatUtxo: async () => ({ indexed: true, assets, runeNames: [], runeBalances: null, spent: false }) });
 const scanOf = (detail: Partial<UtxoAssetDetail>): ContentScanPort => ({ classify: async () => ({ verdict: 'has-assets', assets: { ...NOTHING, ...detail } }) });
 const lone = { spendableUtxos: async () => [{ txid: X, vout: 0, value: 60_000 }] };
 

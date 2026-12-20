@@ -71,7 +71,7 @@ describe('the scanner marks a partial answer incomplete', () => {
 
   it('classifyOutpoint\'s detail is incomplete when either half of the check is missing', () => {
     const base = {
-      outpoint: OUTPOINT, clean: false, networkChecked: true, inscriptionIds: [INSCRIPTION], runes: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [],
+      outpoint: OUTPOINT, clean: false, networkChecked: true, inscriptionIds: [INSCRIPTION], runes: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], spent: false,
     };
     expect(assetDetailOfClassification({ ...base, indexed: false, rarityChecked: true }).incomplete).toBe(true);
     expect(assetDetailOfClassification({ ...base, indexed: true, rarityChecked: false }).incomplete).toBe(true);

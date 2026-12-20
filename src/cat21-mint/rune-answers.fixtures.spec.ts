@@ -16,7 +16,7 @@ import { sameJsonShape } from '../testing/json-shape.js';
 import { builtCoinAnswers, catAtOffset700CoinAnswers, routesForCoinAnswers, type CapturedCoinAnswers } from './coin-answers.fixtures.js';
 import { runeAnswerFixture, runeCoinAnswers } from './rune-answers.fixtures.js';
 
-const urls = { ordApiUrl: 'https://ord.test', cat21OrdApiUrl: 'https://cat21-ord.test' };
+const urls = { ordApiUrl: 'https://ord.test', cat21OrdApiUrl: 'https://cat21-ord.test', esploraApiUrl: 'https://electrs.test' };
 const original = globalThis.fetch;
 afterEach(() => { globalThis.fetch = original; });
 

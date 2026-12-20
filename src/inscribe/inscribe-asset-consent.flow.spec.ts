@@ -58,7 +58,7 @@ const scanSaying = (detail: Partial<UtxoAssetDetail> | 'clean' | Error): Content
 const readSaying = (content: Partial<CatUtxoContent> | Error): CatUtxoContentPort => ({
   inspectCatUtxo: async () => {
     if (content instanceof Error) throw content;
-    return { indexed: true, assets: [], runeNames: [], runeBalances: null, ...content };
+    return { indexed: true, assets: [], runeNames: [], runeBalances: null, spent: false, ...content };
   },
 });
 const inscriptionAt = (id: string, offset: number) => ({ kind: 'inscription' as const, inscriptionId: normalizeInscriptionId(id), number: 7, satpoint: satpoint(offset), sat: 1_000_000 + offset });

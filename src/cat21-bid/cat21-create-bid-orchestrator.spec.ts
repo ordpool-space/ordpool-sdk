@@ -65,7 +65,7 @@ const SAME_SAT_SET = {
     { kind: 'cat' as const, catId: ONE_CAT_ID, number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
     { kind: 'inscription' as const, inscriptionId: INSC_C, number: 7, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
   ],
-  runeNames: [], runeBalances: null,
+  runeNames: [], runeBalances: null, spent: false,
 };
 const deps = (over: Partial<CreateBidOrchestratorDeps> = {}): CreateBidOrchestratorDeps => ({
   catUtxoContent: oneCatUtxoPort,

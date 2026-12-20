@@ -4,6 +4,7 @@ import { catUtxoConsentRequest } from '../cat21-core/cat-utxo-consent.js';
 import {
   acceptCheck,
   catUtxoAwareFailure,
+  preSignFailure,
   isCatUtxoRefusal,
   namedCoinContentOf,
   type BidNamesOrPreview,
@@ -370,7 +371,7 @@ export class Cat21AcceptBidOrchestrator {
       this.patch({ state: 'success', successTxId: outcome.txid, channel: outcome.channel });
       return outcome;
     } catch (err) {
-      this.patch({ state: 'error', ...catUtxoAwareFailure(err, sendFailure, errorMessage(err)) });
+      this.patch({ state: 'error', ...preSignFailure(err, sendFailure, errorMessage(err)) });
       throw err;
     }
   }

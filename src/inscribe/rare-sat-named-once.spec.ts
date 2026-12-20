@@ -45,7 +45,7 @@ const pal = (sat: string, offset: number, kind: RareSatKind): RareSatOnCoin => (
 const TWO_KINDS = [pal('5000110005', 0, 'paliblock'), pal('5000110005', 0, 'palindrome-3d')];
 
 const reading = (answers: Record<string, CatUtxoAsset[]>): CatUtxoContentPort => ({
-  inspectCatUtxo: async (o) => ({ indexed: true, assets: answers[o] ?? [], runeNames: [], runeBalances: null }),
+  inspectCatUtxo: async (o) => ({ indexed: true, assets: answers[o] ?? [], runeNames: [], runeBalances: null, spent: false }),
 });
 const scanOf = (details: Record<string, Partial<UtxoAssetDetail>>): ContentScanPort => ({
   classify: async (o) => (details[o] ? { verdict: 'has-assets', assets: { ...NOTHING, ...details[o] } } : 'clean'),

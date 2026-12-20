@@ -243,8 +243,8 @@ async function planBid(
   const outpoint = `${params.targetCat.txid}:${params.targetCat.vout}`;
   const names = namedCoinContentOf(params);
   const catUtxoContent = names
-    ? await assertBidAcceptable(ports.catUtxoContent, outpoint, names)
-    : await readBidAcceptContent(ports.catUtxoContent, outpoint);
+    ? await assertBidAcceptable(ports.catUtxoContent, outpoint, names, 'create-bid')
+    : await readBidAcceptContent(ports.catUtxoContent, outpoint, 'create-bid');
   return { ...await planBidFunding(params, ports), catUtxoContent };
 }
 

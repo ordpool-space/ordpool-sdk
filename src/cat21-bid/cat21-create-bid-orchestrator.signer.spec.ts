@@ -23,6 +23,7 @@ import {
 } from './cat21-create-bid-orchestrator.js';
 import { BidTargetCat } from './cat21-bid.types.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
+import { OUTPOINT_SPENT_SENTENCES, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 
 const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
 const ORDINALS_XONLY = '5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37';
@@ -84,6 +85,34 @@ describe('Cat21CreateBidOrchestrator — buyer sign (signer mocked)', () => {
     expect(o.getSnapshot().bid).toEqual(bid);
     // No broadcast on the bid path (the seller accepts + broadcasts later).
     expect(mockSignBidCreatePsbt.mock.calls[0][0].fundingInputCount).toBe(1);
+  });
+
+  it('createBid(): the cat\'s coin is read again before the buyer signs; spent since the preview, nothing is signed and the snapshot says so', async () => {
+    let spent = false;
+    const port: CatUtxoContentPort = {
+      inspectCatUtxo: async (o) => ({ ...await oneCatUtxoPort.inspectCatUtxo(o), spent }),
+    };
+    const o = new Cat21CreateBidOrchestrator(deps({ catUtxoContent: port }));
+    await ready(o);
+    spent = true;
+    await expect(o.createBid()).rejects.toBeDefined();
+    const snap = o.getSnapshot();
+    expect({ signed: mockSignBidCreatePsbt.mock.calls.length, state: snap.state, failureCode: snap.failureCode, userMessage: snap.userMessage, bid: snap.bid })
+      .toEqual({ signed: 0, state: 'error', failureCode: 'outpoint-spent', userMessage: OUTPOINT_SPENT_SENTENCES['create-bid'], bid: null });
+  });
+
+  it('createBid(): the read right before the buyer signs gets no answer: preview-failed, nothing signed', async () => {
+    let fail = false;
+    const port: CatUtxoContentPort = {
+      inspectCatUtxo: async (o) => { if (fail) throw new Error('fetch failed'); return oneCatUtxoPort.inspectCatUtxo(o); },
+    };
+    const o = new Cat21CreateBidOrchestrator(deps({ catUtxoContent: port }));
+    await ready(o);
+    fail = true;
+    await expect(o.createBid()).rejects.toBeDefined();
+    const snap = o.getSnapshot();
+    expect({ signed: mockSignBidCreatePsbt.mock.calls.length, state: snap.state, failureCode: snap.failureCode, userMessage: snap.userMessage })
+      .toEqual({ signed: 0, state: 'error', failureCode: 'preview-failed', userMessage: 'This could not be prepared right now, so nothing is spent. Try again in a moment.' });
   });
 
   it('createBid() failure: the buyer signer rejects -> state error', async () => {

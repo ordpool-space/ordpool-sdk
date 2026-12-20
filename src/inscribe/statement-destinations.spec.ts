@@ -92,7 +92,7 @@ describe('no statement names a destination twice', () => {
   it('the funding coin of an inscribe (commit and reveal both pay a fee) and of a mint (one fee), unchecked and carrying', async () => {
     const scan: ContentScanPort = { classify: async (o) => (o === `${FUNDING_TXID}:0` ? { verdict: 'has-assets', assets: { inscriptionIds: [INSC], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false } } : 'clean') };
     const unread: CatUtxoContentPort = { inspectCatUtxo: async () => { throw new Error('ord down'); } };
-    const onFirst: CatUtxoContentPort = { inspectCatUtxo: async (op) => ({ indexed: true, assets: [{ kind: 'inscription', inscriptionId: INSC, number: 1, satpoint: `${op}:0`, sat: null }], runeNames: [], runeBalances: null }) };
+    const onFirst: CatUtxoContentPort = { inspectCatUtxo: async (op) => ({ indexed: true, assets: [{ kind: 'inscription', inscriptionId: INSC, number: 1, satpoint: `${op}:0`, sat: null }], runeNames: [], runeBalances: null , spent: false}) };
     const utxos = { spendableUtxos: async () => [{ txid: FUNDING_TXID, vout: 0, value: 100_000 }] };
     const statementsOf = async (p: Promise<unknown>) => {
       const err = await p.then(() => null, (e: unknown) => e);

@@ -49,6 +49,7 @@ import {
 import { simulateTransfer } from './transfer.core.js';
 import { simulateCreateBid } from './create-bid.core.js';
 import { SCAN_WITHOUT_PALINDROMES } from '../testing/content-scan.js';
+import { OUTSPEND_ANSWERS } from '../cat21-mint/coin-answers.fixtures.js';
 
 /**
  * A satpoint for a sat in these fixtures: one satpoint per sat, the same sat the same satpoint (`<txid>:<vout>:<offset>`).
@@ -64,7 +65,7 @@ const SAT = 1_000_000;
 const cat = (catId: CatId, sat: number, number: number | null = null): CatUtxoAsset => ({ kind: 'cat', catId, number, satpoint: satpointOf(sat), sat });
 const insc = (inscriptionId: InscriptionId, sat: number): CatUtxoAsset => ({ kind: 'inscription', inscriptionId, number: 7, satpoint: satpointOf(sat), sat });
 const oneCat = (over: Partial<CatUtxoContent> = {}): CatUtxoContent => ({
-  indexed: true, assets: [cat(CAT_A, SAT, 1)], runeNames: [], runeBalances: null, ...over,
+  indexed: true, assets: [cat(CAT_A, SAT, 1)], runeNames: [], runeBalances: null, spent: false, ...over,
 });
 /** The cat plus `extra` assets. */
 const withAssets = (...extra: CatUtxoAsset[]): CatUtxoContent => oneCat({ assets: [cat(CAT_A, SAT, 1), ...extra] });
@@ -120,20 +121,20 @@ describe('assertCatUtxoMovable', () => {
     const port: CatUtxoContentPort = answer instanceof Error
       ? { inspectCatUtxo: async () => { throw answer; } }
       : portAnswering(answer);
-    const err = await assertCatUtxoMovable(port, OUTPOINT).catch((e: unknown) => e) as CatUtxoRefusedError;
+    const err = await assertCatUtxoMovable(port, OUTPOINT, 'transfer').catch((e: unknown) => e) as CatUtxoRefusedError;
     expect({ message: err.message, outpoint: err.outpoint, unknownCause: err.unknownCause })
       .toEqual({ message: sentence, outpoint: OUTPOINT, unknownCause });
   });
 
   it('an asset without a satpoint on this output is unknown content with the cause "unplaced"', async () => {
     const content = oneCat({ assets: [{ kind: 'cat', catId: CAT_A, number: 1, satpoint: null, sat: null }] });
-    const err = await assertCatUtxoMovable(portAnswering(content), 'o:0').catch((e: unknown) => e) as CatUtxoRefusedError;
+    const err = await assertCatUtxoMovable(portAnswering(content), 'o:0', 'transfer').catch((e: unknown) => e) as CatUtxoRefusedError;
     expect({ reason: err.reason, unknownCause: err.unknownCause }).toEqual({ reason: 'content-unknown', unknownCause: { kind: 'unplaced' } });
   });
 
   it('names what is on the coin in the error (cats, inscriptions, runes)', async () => {
     const content = withAssets(cat(CAT_B, SAT + 1, 2));
-    const err = await assertCatUtxoMovable(portAnswering(content), 'o:0').catch((e: unknown) => e);
+    const err = await assertCatUtxoMovable(portAnswering(content), 'o:0', 'transfer').catch((e: unknown) => e);
     expect(err).toBeInstanceOf(CatUtxoRefusedError);
     expect((err as CatUtxoRefusedError).reason).toBe('multiple-cats');
     expect((err as CatUtxoRefusedError).content).toEqual(content);
@@ -155,7 +156,7 @@ describe('assertCatUtxoMovable', () => {
       { kind: 'cat', catId: CAT_A, number: 1, satpoint: null, sat: null },
       { kind: 'inscription', inscriptionId: INSCRIPTION, number: 7, satpoint: null, sat: null },
     ] });
-    const err = await assertCatUtxoMovable(portAnswering(content), 'o:0').catch((e: unknown) => e);
+    const err = await assertCatUtxoMovable(portAnswering(content), 'o:0', 'transfer').catch((e: unknown) => e);
     expect((err as CatUtxoRefusedError).reason).toBe('content-unknown');
     expect((err as CatUtxoRefusedError).content?.assets).toEqual(content.assets);
     expect((err as Error).message).toBe(
@@ -164,14 +165,14 @@ describe('assertCatUtxoMovable', () => {
   });
 
   it('names the cat and the inscription on another sat in the refusal', async () => {
-    const err = await assertCatUtxoMovable(portAnswering(withAssets(insc(INSCRIPTION, SAT + 400))), 'o:0').catch((e: unknown) => e);
+    const err = await assertCatUtxoMovable(portAnswering(withAssets(insc(INSCRIPTION, SAT + 400))), 'o:0', 'transfer').catch((e: unknown) => e);
     expect((err as Error).message).toBe(`This coin carries Cat #1 and, on another sat, Inscription ${shortenIdentifier(INSCRIPTION)}. Moving it would move all of them.`);
   });
 
   it('names everything on the cat\'s sat first, then everything on another sat', async () => {
     const other = normalizeInscriptionId('d'.repeat(64) + 'i0');
     const content = withAssets(cat(CAT_B, SAT, 2), insc(INSCRIPTION, SAT), insc(other, SAT + 400));
-    const err = await assertCatUtxoMovable(portAnswering(content), 'o:0').catch((e: unknown) => e);
+    const err = await assertCatUtxoMovable(portAnswering(content), 'o:0', 'transfer').catch((e: unknown) => e);
     expect((err as Error).message).toBe(
       `This coin carries Cat #1, Cat #2, Inscription ${shortenIdentifier(INSCRIPTION)} and, on another sat, Inscription ${shortenIdentifier(other)}. Moving it would move all of them.`,
     );
@@ -179,21 +180,23 @@ describe('assertCatUtxoMovable', () => {
 
   it('returns what moves: every asset on the cat\'s sat', async () => {
     const content = withAssets(cat(CAT_B, SAT, 2), insc(INSCRIPTION, SAT));
-    await expect(assertCatUtxoMovable(portAnswering(content), 'o:0')).resolves.toEqual(content);
+    await expect(assertCatUtxoMovable(portAnswering(content), 'o:0', 'transfer')).resolves.toEqual(content);
   });
 
   it('a failed read is unknown content, never "only the cat"', async () => {
     const failing: CatUtxoContentPort = { inspectCatUtxo: async () => { throw new Error('ord down'); } };
-    await expect(assertCatUtxoMovable(failing, 'o:0')).rejects.toMatchObject({ reason: 'content-unknown', content: null });
+    await expect(assertCatUtxoMovable(failing, 'o:0', 'transfer')).rejects.toMatchObject({ reason: 'content-unknown', content: null });
   });
 });
 
 describe('inspectCatUtxoViaOrd', () => {
   const ORD = 'https://ord.ordpool.space';
   const CAT21ORD = 'https://ord.cat21.space';
+  const ELECTRS = 'https://electrs.test';
 
   function route(ord: unknown, ordInscription: unknown = ordInscriptionFixture) {
     const spy = jest.fn((url: string) => {
+      if (url.startsWith(ELECTRS)) return new Response(JSON.stringify(OUTSPEND_ANSWERS.unspent), { status: 200 });
       if (url.startsWith(`${CAT21ORD}/inscription/`)) return new Response(JSON.stringify(cat21OrdCatInscriptionFixture), { status: 200 });
       if (url.startsWith(`${ORD}/inscription/`)) return new Response(JSON.stringify(ordInscription), { status: 200 });
       if (url.startsWith(CAT21ORD)) return new Response(JSON.stringify(cat21OrdOutputWithCatFixture), { status: 200 });
@@ -215,11 +218,13 @@ describe('inspectCatUtxoViaOrd', () => {
   // A status the index answered and a request that never got an answer are
   // different next steps, and neither is "the indexes are behind".
   it('cat21-ord answering 503 to /output refuses with cause http-status 503', async () => {
-    (globalThis as unknown as { fetch: typeof fetch }).fetch = (async (url: string) => url.startsWith(CAT21ORD)
-      ? new Response('busy', { status: 503 })
-      : new Response(JSON.stringify(ordOutput()), { status: 200 })) as unknown as typeof fetch;
-    const port: CatUtxoContentPort = { inspectCatUtxo: (o) => inspectCatUtxoViaOrd(o, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES }) };
-    const err = await assertCatUtxoMovable(port, OUT).catch((e: unknown) => e) as CatUtxoRefusedError;
+    (globalThis as unknown as { fetch: typeof fetch }).fetch = (async (url: string) => url.startsWith(ELECTRS)
+      ? new Response(JSON.stringify(OUTSPEND_ANSWERS.unspent), { status: 200 })
+      : url.startsWith(CAT21ORD)
+        ? new Response('busy', { status: 503 })
+        : new Response(JSON.stringify(ordOutput()), { status: 200 })) as unknown as typeof fetch;
+    const port: CatUtxoContentPort = { inspectCatUtxo: (o) => inspectCatUtxoViaOrd(o, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, esploraApiUrl: ELECTRS, contentScan: SCAN_WITHOUT_PALINDROMES }) };
+    const err = await assertCatUtxoMovable(port, OUT, 'transfer').catch((e: unknown) => e) as CatUtxoRefusedError;
     expect({ kind: err.unknownCause?.kind, status: err.unknownCause?.kind === 'http-status' ? err.unknownCause.status : null, message: err.message })
       .toEqual({ kind: 'http-status', status: 503, message: 'This coin could not be read (the index answered 503), so it cannot be moved safely. Try again.' });
   });
@@ -228,8 +233,8 @@ describe('inspectCatUtxoViaOrd', () => {
     (globalThis as unknown as { fetch: typeof fetch }).fetch = (async () => {
       throw new DOMException('The user aborted a request.', 'AbortError');
     }) as unknown as typeof fetch;
-    const port: CatUtxoContentPort = { inspectCatUtxo: (o) => inspectCatUtxoViaOrd(o, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES }) };
-    const err = await assertCatUtxoMovable(port, OUT).catch((e: unknown) => e) as CatUtxoRefusedError;
+    const port: CatUtxoContentPort = { inspectCatUtxo: (o) => inspectCatUtxoViaOrd(o, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, esploraApiUrl: ELECTRS, contentScan: SCAN_WITHOUT_PALINDROMES }) };
+    const err = await assertCatUtxoMovable(port, OUT, 'transfer').catch((e: unknown) => e) as CatUtxoRefusedError;
     expect({ reason: err.reason, unknownCause: err.unknownCause, message: err.message }).toEqual({
       reason: 'content-unknown',
       unknownCause: { kind: 'read-failed', detail: 'The user aborted a request.' },
@@ -239,7 +244,7 @@ describe('inspectCatUtxoViaOrd', () => {
 
   it('reads each cat from cat21-ord and each ord inscription from ord, with number, satpoint and sat; runes from ord', async () => {
     route(ordOutput({ inscriptions: [ordInscriptionFixture.id], runes: { 'UNCOMMON•GOODS': { amount: 1, divisibility: 0, symbol: '⧉' } } }), onCatSat);
-    await expect(inspectCatUtxoViaOrd(OUT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES }))
+    await expect(inspectCatUtxoViaOrd(OUT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, esploraApiUrl: ELECTRS, contentScan: SCAN_WITHOUT_PALINDROMES }))
       .resolves.toEqual({
         indexed: true,
         assets: [
@@ -247,13 +252,14 @@ describe('inspectCatUtxoViaOrd', () => {
           { kind: 'inscription', inscriptionId: ordInscriptionFixture.id, number: ordInscriptionFixture.number, satpoint: `${OUT}:0`, sat: ordInscriptionFixture.sat },
         ],
         runeNames: ['UNCOMMON•GOODS'], runeBalances: { 'UNCOMMON•GOODS': { amount: '1', divisibility: 0, symbol: '⧉' } },
+        spent: false,
       });
   });
 
   it('an ord running without --index-sats (no sat number) still places the inscription by satpoint, and it moves with the cat', async () => {
     const { sat: _sat, ...withoutSat } = onCatSat;
     route(ordOutput({ inscriptions: [ordInscriptionFixture.id] }), withoutSat);
-    const content = await inspectCatUtxoViaOrd(OUT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES });
+    const content = await inspectCatUtxoViaOrd(OUT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, esploraApiUrl: ELECTRS, contentScan: SCAN_WITHOUT_PALINDROMES });
     expect(content.assets[1]).toEqual({ kind: 'inscription', inscriptionId: ordInscriptionFixture.id, number: ordInscriptionFixture.number, satpoint: `${OUT}:0`, sat: null });
     expect(catUtxoRefusal(content)).toBeNull();
   });
@@ -263,9 +269,9 @@ describe('inspectCatUtxoViaOrd', () => {
     ['with a satpoint on another output', ordInscriptionFixture],
   ])('an ord inscription %s stays in the list unplaced, and the UTXO is refused with it named', async (_name, answer) => {
     route(ordOutput({ inscriptions: [ordInscriptionFixture.id] }), answer);
-    const content = await inspectCatUtxoViaOrd(OUT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES });
+    const content = await inspectCatUtxoViaOrd(OUT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, esploraApiUrl: ELECTRS, contentScan: SCAN_WITHOUT_PALINDROMES });
     expect(content.assets[1]).toMatchObject({ kind: 'inscription', inscriptionId: ordInscriptionFixture.id, satpoint: null });
-    const err = await assertCatUtxoMovable({ inspectCatUtxo: async () => content }, OUT).catch((e: unknown) => e);
+    const err = await assertCatUtxoMovable({ inspectCatUtxo: async () => content }, OUT, 'transfer').catch((e: unknown) => e);
     expect((err as CatUtxoRefusedError).reason).toBe('content-unknown');
     expect((err as Error).message).toBe(
       `This coin carries Inscription ${shortenIdentifier(ordInscriptionFixture.id)}, and the index does not say where on the coin it sits, so it cannot be moved safely.`,
@@ -274,7 +280,7 @@ describe('inspectCatUtxoViaOrd', () => {
 
   it('an ord that has not indexed the output reads as not indexed', async () => {
     route(ordOutput({ indexed: false, sat_ranges: null }));
-    const content = await inspectCatUtxoViaOrd(cat21OrdOutputWithCatFixture.outpoint, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES });
+    const content = await inspectCatUtxoViaOrd(cat21OrdOutputWithCatFixture.outpoint, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, esploraApiUrl: ELECTRS, contentScan: SCAN_WITHOUT_PALINDROMES });
     expect(content.indexed).toBe(false);
   });
 });
@@ -384,7 +390,7 @@ describe('readBidAcceptContent: the part of ord\'s accept rule that needs no nam
   it('returns everything on the UTXO, wherever on it each sits', async () => {
     const content = withAssets(cat(CAT_B, SAT + 61, 2), insc(INSCRIPTION, SAT + 400));
     const port = portAnswering(content);
-    await expect(readBidAcceptContent(port, OUTPOINT)).resolves.toEqual(content);
+    await expect(readBidAcceptContent(port, OUTPOINT, 'accept')).resolves.toEqual(content);
     expect(port.asked).toEqual([OUTPOINT]);
   });
 
@@ -392,12 +398,12 @@ describe('readBidAcceptContent: the part of ord\'s accept rule that needs no nam
     ['nothing on it', oneCat({ assets: [] }), 'nothing-on-input'],
     ['an index behind', oneCat({ indexed: false }), 'content-unknown'],
   ])('refuses %s', async (_name, content, reason) => {
-    await expect(readBidAcceptContent(portAnswering(content), OUTPOINT)).rejects.toMatchObject({ reason });
+    await expect(readBidAcceptContent(portAnswering(content), OUTPOINT, 'accept')).rejects.toMatchObject({ reason });
   });
 
   it('lists runes on it with the rest: they are named, and an accept confirms them', async () => {
     const content = oneCat({ runeNames: ['UNCOMMON•GOODS'], runeBalances: null });
-    await expect(readBidAcceptContent(portAnswering(content), OUTPOINT)).resolves.toEqual(content);
+    await expect(readBidAcceptContent(portAnswering(content), OUTPOINT, 'accept')).resolves.toEqual(content);
   });
 });
 
@@ -416,13 +422,13 @@ describe('a cat is never named by an inscription id', () => {
   });
 
   const cases: Array<[string, () => Promise<unknown>]> = [
-    ['cats on two sats (transfer)', () => assertCatUtxoMovable(portAnswering(withAssets(cat(CAT_B, SAT + 61))), OUTPOINT)],
-    ['a cat without a satpoint (transfer)', () => assertCatUtxoMovable(portAnswering(oneCat({ assets: [{ kind: 'cat', catId: CAT_A, number: null, satpoint: null, sat: null }] })), OUTPOINT)],
-    ['a cat named twice', () => assertBidAcceptable(portAnswering(oneCat()), OUTPOINT, { catIds: [CAT_A, CAT_A], inscriptionIds: [] })],
-    ['a numbered cat not named', () => assertBidAcceptable(portAnswering(withAssets(cat(CAT_B, SAT, 2))), OUTPOINT, { catIds: [CAT_A], inscriptionIds: [] })],
-    ['an unnumbered cat not named', () => assertBidAcceptable(portAnswering(withAssets(cat(CAT_B, SAT))), OUTPOINT, { catIds: [CAT_A], inscriptionIds: [] })],
-    ['a named cat not on the coin', () => assertBidAcceptable(portAnswering(oneCat()), OUTPOINT, { catIds: [CAT_A, CAT_B], inscriptionIds: [] })],
-    ['a cat away from offset 0', () => assertBidAcceptable(portAnswering(withAssets(cat(CAT_B, SAT + 61))), OUTPOINT, { catIds: [CAT_A, CAT_B], inscriptionIds: [] })],
+    ['cats on two sats (transfer)', () => assertCatUtxoMovable(portAnswering(withAssets(cat(CAT_B, SAT + 61))), OUTPOINT, 'transfer')],
+    ['a cat without a satpoint (transfer)', () => assertCatUtxoMovable(portAnswering(oneCat({ assets: [{ kind: 'cat', catId: CAT_A, number: null, satpoint: null, sat: null }] })), OUTPOINT, 'transfer')],
+    ['a cat named twice', () => assertBidAcceptable(portAnswering(oneCat()), OUTPOINT, { catIds: [CAT_A, CAT_A], inscriptionIds: [] }, 'accept')],
+    ['a numbered cat not named', () => assertBidAcceptable(portAnswering(withAssets(cat(CAT_B, SAT, 2))), OUTPOINT, { catIds: [CAT_A], inscriptionIds: [] }, 'accept')],
+    ['an unnumbered cat not named', () => assertBidAcceptable(portAnswering(withAssets(cat(CAT_B, SAT))), OUTPOINT, { catIds: [CAT_A], inscriptionIds: [] }, 'accept')],
+    ['a named cat not on the coin', () => assertBidAcceptable(portAnswering(oneCat()), OUTPOINT, { catIds: [CAT_A, CAT_B], inscriptionIds: [] }, 'accept')],
+    ['a cat away from offset 0', () => assertBidAcceptable(portAnswering(withAssets(cat(CAT_B, SAT + 61))), OUTPOINT, { catIds: [CAT_A, CAT_B], inscriptionIds: [] }, 'accept')],
   ];
   it.each(cases)('the refusal for %s names the cat without an inscription id, in the error and in the sentence', async (_name, outcome) => {
     const err = await outcome().catch((e: unknown) => e) as CatUtxoRefusedError;
@@ -432,7 +438,7 @@ describe('a cat is never named by an inscription id', () => {
   });
 
   it('a cat not on the coin is named by its mint txid, as a cat', async () => {
-    const err = await assertBidAcceptable(portAnswering(oneCat()), OUTPOINT, { catIds: [CAT_A, CAT_B], inscriptionIds: [] })
+    const err = await assertBidAcceptable(portAnswering(oneCat()), OUTPOINT, { catIds: [CAT_A, CAT_B], inscriptionIds: [] }, 'accept')
       .catch((e: unknown) => e) as CatUtxoRefusedError;
     expect({ message: err.message, userMessage: err.userMessage }).toEqual({
       message: `outgoing input ${OUTPOINT} does not contain cat ${CAT_B}`,

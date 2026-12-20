@@ -1,6 +1,8 @@
 import { firstValueFrom, from } from 'rxjs';
 import {
+  assertBidAcceptable,
   catUtxoAwareFailure,
+  preSignFailure,
   CatUtxoRefusedError,
   namedCoinContentOf,
   type CatUtxoContent,
@@ -390,7 +392,8 @@ export class Cat21CreateBidOrchestrator {
     const params = this.params();
     const sim = this.snap.simulation;
     if (!params) throw new Error(this.missingInputError());
-    if (!namedCoinContentOf(params)) throw new Error('No cats or inscriptions named for the seller UTXO');
+    const names = namedCoinContentOf(params);
+    if (!names) throw new Error('No cats or inscriptions named for the seller UTXO');
     if (!sim) {
       if (this.snap.fundingRecommendation.status === 'expert-required') {
         throw new FundingBlockedError(this.snap.fundingRecommendation);
@@ -401,6 +404,14 @@ export class Cat21CreateBidOrchestrator {
       this.snap.selectedFundingUtxo, sim.buyerFundingUtxo, this.snap.fundingRecommendation, this.snap.fundingRequirementSats,
     );
     await assertPinnedContentFresh(this.snap.selectedFundingUtxo, this.deps.scan, this.snap.fundingRecommendation, () => void this.recompute());
+    // The cat's coin is read again right before the buyer signs: since the
+    // preview it may have been spent, and a bid on it could never be accepted.
+    try {
+      await assertBidAcceptable(this.deps.catUtxoContent, `${params.targetCat.txid}:${params.targetCat.vout}`, names, 'create-bid');
+    } catch (err) {
+      this.patch({ state: 'error', ...preSignFailure(err, previewFailure, `Could not read the cat's coin: ${errorMessage(err)}`) });
+      throw err;
+    }
 
     this.patch({ state: 'creating', ...NO_TX_FAILURE, bid: null });
     try {

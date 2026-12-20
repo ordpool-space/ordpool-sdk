@@ -180,8 +180,8 @@ export function readBidCatUtxo(
   const outpoint = `${txid}:${vout}`;
   const names = namedCoinContentOf(params);
   return names === null
-    ? readBidAcceptContent(port, outpoint)
-    : assertBidAcceptable(port, outpoint, names);
+    ? readBidAcceptContent(port, outpoint, 'accept')
+    : assertBidAcceptable(port, outpoint, names, 'accept');
 }
 
 /**

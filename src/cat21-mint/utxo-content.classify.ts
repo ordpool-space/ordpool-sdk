@@ -37,6 +37,8 @@ import {
 export interface UtxoContentClassification {
   /** No inscription, rune, cat, or rare sat: safe to spend as funding. */
   clean: boolean;
+  /** True when either index reports the output spent (a block it has seen). */
+  spent: boolean;
   /**
    * Whether BOTH indexes have actually INDEXED this output: the full ord
    * (inscriptions, runes, rare sats) and cat21-ord (cats). Each answers 200
@@ -126,7 +128,10 @@ export function classifyUtxoContent(
   const clean = indexed && rarityChecked && networkChecked
     && inscriptionIds.length === 0 && !runes && catIds.length === 0 && (rareSats ?? []).length === 0;
 
-  return { clean, indexed, rarityChecked, networkChecked, inscriptionIds, runes, catIds, rareSat, rareSats: rareSats ?? [] };
+  // An output spent in a block either index has seen is never clean.
+  const spent = ord.spent === true || cat21Ord.spent === true;
+
+  return { clean: clean && !spent, indexed, rarityChecked, networkChecked, inscriptionIds, runes, catIds, rareSat, rareSats: rareSats ?? [], spent };
 }
 
 /**

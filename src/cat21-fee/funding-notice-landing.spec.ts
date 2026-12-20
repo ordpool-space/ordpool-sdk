@@ -45,7 +45,7 @@ const NOTHING: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], runeBalanc
 const inscriptionAt = (txid: string, offset: number): CatUtxoAsset => ({ kind: 'inscription', inscriptionId: INSC, number: 1, satpoint: `${txid}:0:${offset}`, sat: null });
 const catAt = (txid: string, offset: number): CatUtxoAsset => ({ kind: 'cat', catId: CAT, number: 9, satpoint: `${txid}:0:${offset}`, sat: null });
 const reading = (answers: Record<string, CatUtxoAsset[]>): CatUtxoContentPort => ({
-  inspectCatUtxo: async (o) => ({ indexed: true, assets: answers[o] ?? [], runeNames: [], runeBalances: null }),
+  inspectCatUtxo: async (o) => ({ indexed: true, assets: answers[o] ?? [], runeNames: [], runeBalances: null , spent: false}),
 });
 const scanOf = (details: Record<string, Partial<UtxoAssetDetail>>): ContentScanPort => ({
   classify: async (o) => (details[o] ? { verdict: 'has-assets', assets: { ...NOTHING, ...details[o] } } : 'clean'),

@@ -131,7 +131,7 @@ describe('Cat21TransferOrchestrator — what leaves beyond the cat\'s sat is con
       { kind: 'cat', catId: parseCatId('a'.repeat(64)), number: 1, satpoint: `${cat.txid}:0:0`, sat: 1_000_000 },
       { kind: 'inscription', inscriptionId: INSC, number: 7, satpoint: `${cat.txid}:0:400`, sat: 1_000_400 },
     ],
-    runeNames: [], runeBalances: null,
+    runeNames: [], runeBalances: null, spent: false,
   };
   const start = async (o: Cat21TransferOrchestrator) => {
     await o.setWallet(wallet);

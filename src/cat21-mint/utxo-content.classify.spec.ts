@@ -346,7 +346,7 @@ describe('firstSat: the sat at offset 0 of the first range', () => {
 
 describe('scanOutcome does not trust `clean` alone', () => {
   const said = (over: Partial<UtxoContentClassification>): UtxoContentClassification => ({
-    clean: true, indexed: true, rarityChecked: true, networkChecked: true,
+    clean: true, indexed: true, rarityChecked: true, networkChecked: true, spent: false,
     inscriptionIds: [], runes: null, catIds: [], rareSat: null, rareSats: [],
     ...over,
   });

@@ -18,7 +18,7 @@ import { classifyOutpoint } from '../wallet/xpub/classify-outpoint.js';
 import { builtCoinAnswers, routesForCoinAnswers, type CapturedCoinAnswers } from './coin-answers.fixtures.js';
 import { UtxoContentScanner } from './utxo-content-scanner.service.js';
 
-const urls = { ordApiUrl: 'https://ord.test', cat21OrdApiUrl: 'https://cat21-ord.test' };
+const urls = { ordApiUrl: 'https://ord.test', cat21OrdApiUrl: 'https://cat21-ord.test', esploraApiUrl: 'https://electrs.test' };
 const original = globalThis.fetch;
 afterEach(() => { globalThis.fetch = original; });
 

@@ -67,7 +67,7 @@ const fallbackPort: CatUtxoContentPort = {
   inspectCatUtxo: async (outpoint) => ({
     indexed: true,
     assets: [{ kind: 'inscription', inscriptionId: normalizeInscriptionId('c'.repeat(64) + 'i0'), number: 7, satpoint: `${outpoint}:500000`, sat: null }],
-    runeNames: [], runeBalances: null,
+    runeNames: [], runeBalances: null, spent: false,
   }),
 };
 const wallet = {

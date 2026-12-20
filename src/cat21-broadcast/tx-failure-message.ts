@@ -47,7 +47,9 @@ export type TxFailureCode =
   | 'preview-failed'
   | 'bid-unreadable'
   | 'preview-stale'
-  | 'cat-utxo-refused';
+  | 'cat-utxo-refused'
+  /** The coin the action spends is already spent, in a block or in the mempool; the sentence names the action. */
+  | 'outpoint-spent';
 
 export interface TxFailure {
   code: TxFailureCode;
@@ -89,6 +91,8 @@ const MESSAGES: Record<TxFailureCode, string> = {
     'The price changed while you clicked. Check the new total and try again.',
   'cat-utxo-refused':
     'The coin this cat sits on carries more than the cat, so it cannot be moved on its own. Nothing was signed.',
+  'outpoint-spent':
+    'This coin has already been spent, so nothing is sent.',
 };
 
 /** Substrings per code, checked in this order; the first match wins. */
@@ -150,6 +154,10 @@ export function sendFailure(raw: string): TxFailureFieldsSet {
  */
 export const catUtxoRefusedFailure = (raw: string, sentence: string): TxFailureFieldsSet =>
   ({ errorMessage: raw, userMessage: sentence || raw || MESSAGES['cat-utxo-refused'], failureCode: 'cat-utxo-refused' });
+
+/** A coin already spent: the action's own sentence (`OUTPOINT_SPENT_SENTENCES`), under its own code. */
+export const outpointSpentFailure = (raw: string, sentence: string): TxFailureFieldsSet =>
+  ({ errorMessage: raw, userMessage: sentence || MESSAGES['outpoint-spent'], failureCode: 'outpoint-spent' });
 
 /** The wallet's coins could not be loaded. Nothing was signed; the text is not read. */
 export const coinsUnavailableFailure = (raw: string): TxFailureFieldsSet => failureOf('coins-unavailable', raw);

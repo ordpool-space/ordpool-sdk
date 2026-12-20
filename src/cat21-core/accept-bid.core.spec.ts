@@ -112,7 +112,7 @@ describe('accept-bid.core — acceptBid', () => {
         inspectCatUtxo: async (outpoint) => {
           asked.push(outpoint);
           // The cat on the coin's first sat: only the runes stand in the way.
-          return { indexed: true, assets: [{ kind: 'cat', catId: ONE_CAT_ID, number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 }], runeNames: ['UNCOMMON•GOODS'], runeBalances: null };
+          return { indexed: true, assets: [{ kind: 'cat', catId: ONE_CAT_ID, number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 }], runeNames: ['UNCOMMON•GOODS'], runeBalances: null , spent: false};
         },
       },
       broadcast: broadcastPort(),
@@ -257,14 +257,14 @@ describe('readBidCatUtxo: what the seller hands over', () => {
     { kind: 'cat' as const, catId: ONE_CAT_ID, number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
     { kind: 'inscription' as const, inscriptionId: INSC_C, number: 7, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
   ];
-  const port = (on: CatUtxoAsset[], runeNames: string[] = []): CatUtxoContentPort => ({ inspectCatUtxo: async () => ({ indexed: true, assets: on, runeNames, runeBalances: null }) });
+  const port = (on: CatUtxoAsset[], runeNames: string[] = []): CatUtxoContentPort => ({ inspectCatUtxo: async () => ({ indexed: true, assets: on, runeNames, runeBalances: null , spent: false}) });
   const otherSat = [assets[0], { ...assets[1], satpoint: satpointOf(1_000_400), sat: 1_000_400 }];
 
   it('with every item named: returns every asset on the UTXO, read at the seller\'s outpoint', async () => {
     const asked: string[] = [];
     const content = await readBidCatUtxo(
       { ...params(), expectedCatIds: [ONE_CAT_ID], expectedInscriptionIds: [INSC_C] },
-      { inspectCatUtxo: async (o) => { asked.push(o); return { indexed: true, assets, runeNames: [], runeBalances: null }; } },
+      { inspectCatUtxo: async (o) => { asked.push(o); return { indexed: true, assets, runeNames: [], runeBalances: null , spent: false}; } },
     );
     expect(asked).toEqual([`${CAT.txid}:${CAT.vout}`]);
     expect(content.assets).toEqual(assets);

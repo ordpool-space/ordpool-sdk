@@ -22,7 +22,7 @@ const UNNAMED_CAT = parseCatId('f'.repeat(64));
 const at = (offset: number | null) => (offset === null ? null : `${X}:0:${offset}`);
 const cat = (offset: number | null, number: number | null = 9, id = CAT): CatUtxoAsset => ({ kind: 'cat', catId: id, number, satpoint: at(offset), sat: null });
 const insc = (offset: number | null, notFound = false): CatUtxoAsset => ({ kind: 'inscription', inscriptionId: INSC, number: 1, satpoint: at(offset), sat: null, ...(notFound ? { notFound: true as const } : {}) });
-const content = (...assets: CatUtxoAsset[]): CatUtxoContent => ({ indexed: true, assets, runeNames: ['UNCOMMON•GOODS'], runeBalances: null });
+const content = (...assets: CatUtxoAsset[]): CatUtxoContent => ({ indexed: true, assets, runeNames: ['UNCOMMON•GOODS'], runeBalances: null , spent: false});
 
 /** A refusal of every reason, about the cats and the inscription on the coin. */
 function refusals(): Array<[string, CatUtxoRefusal]> {
@@ -46,7 +46,7 @@ function refusals(): Array<[string, CatUtxoRefusal]> {
   ];
 }
 
-const reading = (assets: CatUtxoAsset[]): CatUtxoContentPort => ({ inspectCatUtxo: async () => ({ indexed: true, assets, runeNames: [], runeBalances: null }) });
+const reading = (assets: CatUtxoAsset[]): CatUtxoContentPort => ({ inspectCatUtxo: async () => ({ indexed: true, assets, runeNames: [], runeBalances: null , spent: false}) });
 const failing: CatUtxoContentPort = { inspectCatUtxo: async () => { throw new Error('read failed'); } };
 
 /** Every refusal readFundingLanding throws, for a mint and an inscribe. */

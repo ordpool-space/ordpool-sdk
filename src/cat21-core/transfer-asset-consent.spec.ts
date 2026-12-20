@@ -42,7 +42,7 @@ const content = (over: Partial<CatUtxoContent> = {}): CatUtxoContent => ({
   indexed: true,
   assets: [{ kind: 'cat', catId: CAT_ID, number: 1, satpoint: SATPOINT(0), sat: 1_000_000 }],
   runeNames: [],
-  runeBalances: null,
+  runeBalances: null, spent: false,
   ...over,
 });
 const withInscriptionAt = (offset: number, id = INSC) => content({

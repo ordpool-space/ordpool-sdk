@@ -18,7 +18,7 @@ import {
   catWithInscriptionAt1000CoinAnswers, catWithInscriptionOnCatSatCoinAnswers, inscribedAt0CoinAnswers, routesForCoinAnswers, type CapturedCoinAnswers,
 } from './coin-answers.fixtures.js';
 
-const urls = { ordApiUrl: 'https://ord.test', cat21OrdApiUrl: 'https://cat21-ord.test' };
+const urls = { ordApiUrl: 'https://ord.test', cat21OrdApiUrl: 'https://cat21-ord.test', esploraApiUrl: 'https://electrs.test' };
 const original = globalThis.fetch;
 afterEach(() => { globalThis.fetch = original; });
 

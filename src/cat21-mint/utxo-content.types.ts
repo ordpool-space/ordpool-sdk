@@ -41,6 +41,8 @@ export interface OrdOutputResponse {
   runes?: { [runeName: string]: unknown } | null;
   /** `null` when ord has no UTXO entry for the output (not indexed yet, or spent). */
   sat_ranges?: ReadonlyArray<readonly [number, number]> | null;
+  /** True once the output is spent in a block the index has seen. */
+  spent?: boolean;
 }
 
 /**
@@ -73,6 +75,8 @@ export interface Cat21OrdOutputResponse {
    */
   /** `null` when ord has no UTXO entry for the output (not indexed yet, or spent). */
   sat_ranges?: ReadonlyArray<readonly [number, number]> | null;
+  /** True once the output is spent in a block the index has seen. */
+  spent?: boolean;
 }
 
 /**

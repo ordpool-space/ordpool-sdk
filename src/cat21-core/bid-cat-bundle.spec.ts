@@ -21,6 +21,7 @@ import { inspectCatUtxoViaOrd } from '../cat21-ord/inspect-cat-utxo.js';
 import { bidCatBundle } from './bid-cat-bundle.js';
 import { normalizeInscriptionId, parseCatId, type CatId, type CatUtxoAsset, type CatUtxoContent } from './cat-utxo-content.js';
 import { SCAN_WITHOUT_PALINDROMES } from '../testing/content-scan.js';
+import { OUTSPEND_ANSWERS } from '../cat21-mint/coin-answers.fixtures.js';
 
 /**
  * The orderbook backend's bundle comparison, copied verbatim from
@@ -37,6 +38,7 @@ function catsArraysEqual(a: number[], b: number[]): boolean {
 
 const ORD = 'https://ord.ordpool.space';
 const CAT21ORD = 'https://ord.cat21.space';
+const ELECTRS = 'https://electrs.test';
 const OUT = cat21OrdOutputWithCatFixture.outpoint;
 const [TXID, VOUT] = [OUT.split(':')[0], Number(OUT.split(':')[1])];
 /** A cat21-ord `/inscription` answer for a cat: the captured shape, read for its key and number. */
@@ -54,6 +56,7 @@ const BONUS_CAT: CatAnswer = { ...cat21OrdCatInscriptionFixture, id: 'b'.repeat(
 function serveCoin(cats: CatAnswer[]): void {
   const byId = new Map<string, CatAnswer>(cats.map((c) => [c.id, c]));
   (globalThis as unknown as { fetch: typeof fetch }).fetch = (async (url: string) => {
+    if (url.startsWith(ELECTRS)) return new Response(JSON.stringify(OUTSPEND_ANSWERS.unspent), { status: 200 });
     const inscription = /\/inscription\/(.+)$/.exec(url);
     if (url.startsWith(CAT21ORD) && inscription) return new Response(JSON.stringify(byId.get(inscription[1])), { status: 200 });
     if (url.startsWith(CAT21ORD)) return new Response(JSON.stringify({ ...cat21OrdOutputWithCatFixture, cats: cats.map((c) => c.id) }), { status: 200 });
@@ -62,7 +65,7 @@ function serveCoin(cats: CatAnswer[]): void {
 }
 
 const liveCats = () => getCatsAtOutput(cat21OrdFetchReader(CAT21ORD), TXID, VOUT);
-const content = () => inspectCatUtxoViaOrd(OUT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES });
+const content = () => inspectCatUtxoViaOrd(OUT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, esploraApiUrl: ELECTRS, contentScan: SCAN_WITHOUT_PALINDROMES });
 
 afterEach(() => { jest.restoreAllMocks(); });
 
@@ -94,7 +97,7 @@ describe('bidCatBundle refusals', () => {
   const at = (catId: CatId, number: number | null): CatUtxoAsset => ({ kind: 'cat', catId, number, satpoint: `${OUT}:0`, sat: null });
   const insc = (number: number): CatUtxoAsset =>
     ({ kind: 'inscription', inscriptionId: normalizeInscriptionId('c'.repeat(64) + 'i0'), number, satpoint: `${OUT}:0`, sat: null });
-  const coin = (assets: CatUtxoAsset[], indexed = true): CatUtxoContent => ({ indexed, assets, runeNames: [], runeBalances: null });
+  const coin = (assets: CatUtxoAsset[], indexed = true): CatUtxoContent => ({ indexed, assets, runeNames: [], runeBalances: null , spent: false});
   const A = parseCatId('a'.repeat(64));
   const B = parseCatId('b'.repeat(64));
 

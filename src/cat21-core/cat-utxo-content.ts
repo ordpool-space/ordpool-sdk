@@ -52,7 +52,8 @@
  * cat".
  */
 
-import { catUtxoRefusedFailure, type TxFailureFieldsSet } from '../cat21-broadcast/tx-failure-message.js';
+import { catUtxoRefusedFailure, outpointSpentFailure, previewFailure, type TxFailureFieldsSet } from '../cat21-broadcast/tx-failure-message.js';
+import { InscribeInputError } from '../inscribe/inscribe-errors.js';
 import { formatRunePile, type RuneBalance } from '../cat21-mint/rune-amount.js';
 import { OrdHttpStatusError } from '../cat21-ord/ord-http-status-error.js';
 import { canonicalCatIds, parseCatId, type CatId } from './cat-id.js';
@@ -146,6 +147,12 @@ export interface CatUtxoContent {
    * runes map; a name without an entry has an unreadable amount.
    */
   runeBalances: Record<string, RuneBalance> | null;
+  /**
+   * True when the output is already spent: an index says so for a block, or
+   * electrs' outspend for the mempool. A spent coin is refused before
+   * anything else is read into it.
+   */
+  spent: boolean;
 }
 
 /** The satpoint of the moved unit: the cats' satpoint. Null when there is no cat. */
@@ -182,7 +189,9 @@ export type CatUtxoRefusalReason =
   /** Accept: a named cat or inscription is not on the outgoing input (ord: "outgoing input ... does not contain inscription"). */
   | 'not-on-input'
   /** Accept: a cat or an inscription on the input does not sit at offset 0 (no ord counterpart: deliberate deviation OFA-14). */
-  | 'offset-not-zero';
+  | 'offset-not-zero'
+  /** The output is already spent, in a block or in the mempool: nothing on it can be moved or traded. */
+  | 'spent';
 
 /**
  * Why the content is unknown, for `content-unknown` only. Each one is still a
@@ -348,6 +357,25 @@ function refusal(
  * Thrown when a transfer or bid would move a cat UTXO ord refuses to move.
  * Carries the reason and the content read, for the notice and for an agent.
  */
+/** A refusal told by its own code and sentence: a stale confirmation, or a coin already spent. */
+export type CatUtxoRefusalCode = ConsentStale | { code: 'outpoint-spent'; userMessage: string };
+
+/** The action a spent coin was meant for, and its sentence for it. */
+export type OutpointSpentAction = 'transfer' | 'accept' | 'create-bid' | 'funding';
+
+/** What each action tells a person when its coin is already spent. */
+export const OUTPOINT_SPENT_SENTENCES: Record<OutpointSpentAction, string> = {
+  transfer: 'This coin has already been spent, so it cannot be moved.',
+  accept: 'The coin this bid asks for has already been spent, so the bid cannot be accepted.',
+  'create-bid': "This cat's coin has already been spent, so no bid can be made on it. Load the cat again.",
+  funding: 'This coin has already been spent, so it is not used.',
+};
+
+/** The error for a spent coin: the refusal, its code and the action's sentence. */
+function spentError(outpoint: string, refusal: CatUtxoRefusal, action: OutpointSpentAction): CatUtxoRefusedError {
+  return new CatUtxoRefusedError(outpoint, refusal, null, { code: 'outpoint-spent', userMessage: OUTPOINT_SPENT_SENTENCES[action] });
+}
+
 export class CatUtxoRefusedError extends Error {
   readonly reason: CatUtxoRefusalReason;
   readonly content: CatUtxoContent | null;
@@ -374,12 +402,14 @@ export class CatUtxoRefusedError extends Error {
   readonly userMessage: string;
   /**
    * 'asset-consent-stale' when a confirmation was given for a request that
-   * has since changed: `userMessage` then says so. Null otherwise.
+   * has since changed, 'outpoint-spent' when the coin is already spent (in a
+   * block or in the mempool): `userMessage` then says so, for the action the
+   * coin was meant for. Null otherwise.
    */
-  readonly code: ConsentStale['code'] | null;
+  readonly code: CatUtxoRefusalCode['code'] | null;
 
-  constructor(outpoint: string, refusal: CatUtxoRefusal, consentRequest: AssetConsentRequest | null = null, stale: ConsentStale | null = null) {
-    super(stale ? `${catUtxoRefusalMessage(refusal, outpoint)}; a confirmation given matches no current request` : catUtxoRefusalMessage(refusal, outpoint));
+  constructor(outpoint: string, refusal: CatUtxoRefusal, consentRequest: AssetConsentRequest | null = null, stale: CatUtxoRefusalCode | null = null) {
+    super(stale?.code === 'asset-consent-stale' ? `${catUtxoRefusalMessage(refusal, outpoint)}; a confirmation given matches no current request` : catUtxoRefusalMessage(refusal, outpoint));
     this.consentRequest = consentRequest;
     this.name = 'CatUtxoRefusedError';
     this.reason = refusal.reason;
@@ -473,6 +503,8 @@ function catUtxoRefusalMessage(refusal: CatUtxoRefusal, outpoint: string): strin
     // No ord counterpart (OFA-14); worded in ord's style.
     case 'offset-not-zero':
       return `outgoing input ${outpoint} carries ${refusalItems(refusal)} away from offset 0`;
+    case 'spent':
+      return `output ${outpoint} is already spent`;
   }
 }
 
@@ -514,8 +546,8 @@ function catUtxoRefusalSentence(refusal: CatUtxoRefusal): string | null {
  * (`read-failed`, or `http-status` for an `OrdHttpStatusError`). Returns what was
  * read: every asset on the cat's sat, which moves with it.
  */
-export async function assertCatUtxoMovable(port: CatUtxoContentPort, outpoint: string): Promise<CatUtxoContent> {
-  return checkedRead(port, outpoint, catUtxoRefusal);
+export async function assertCatUtxoMovable(port: CatUtxoContentPort, outpoint: string, action: 'transfer' | 'create-bid'): Promise<CatUtxoContent> {
+  return checkedRead(port, outpoint, catUtxoRefusal, action);
 }
 
 /**
@@ -528,15 +560,17 @@ export async function assertCatUtxoMovable(port: CatUtxoContentPort, outpoint: s
  * would hand over and an agent receives the same list. The names are checked
  * by `assertBidAcceptable`.
  */
-export async function readBidAcceptContent(port: CatUtxoContentPort, outpoint: string): Promise<CatUtxoContent> {
+export async function readBidAcceptContent(port: CatUtxoContentPort, outpoint: string, action: 'accept' | 'create-bid'): Promise<CatUtxoContent> {
   return checkedRead(port, outpoint, (content) => contentUnknownRefusal(content)
-    ?? (content.assets.length === 0 ? refusal('nothing-on-input', content) : null));
+    ?? (content.assets.length === 0 ? refusal('nothing-on-input', content) : null), action);
 }
 
 /**
  * Reads the seller's outgoing input and applies ord's whole accept rule
  * with the names, without confirmations (`acceptCheck`: a refusal no
- * confirmation lifts is reported first). Throws
+ * confirmation lifts is reported first). `action` is who asks: the buyer
+ * making the bid or the seller accepting it; a coin already spent is
+ * refused with that action's sentence. Throws
  * `CatUtxoRefusedError` with the reason and the cats and inscriptions it is
  * about; returns what was read.
  */
@@ -544,21 +578,24 @@ export async function assertBidAcceptable(
   port: CatUtxoContentPort,
   outpoint: string,
   expected: NamedCoinContent,
+  action: 'accept' | 'create-bid',
 ): Promise<CatUtxoContent> {
   const duplicate = duplicateNameRefusal(expected, null);
   if (duplicate) throw new CatUtxoRefusedError(outpoint, duplicate);
   return checkedRead(port, outpoint, (content) => {
     const checked = acceptCheck(content, expected);
     return isCatUtxoRefusal(checked) ? checked : checked.leaving?.refusal ?? null;
-  });
+  }, action);
 }
 
 async function checkedRead(
   port: CatUtxoContentPort,
   outpoint: string,
   rule: (content: CatUtxoContent) => CatUtxoRefusal | null,
+  action: OutpointSpentAction,
 ): Promise<CatUtxoContent> {
   const content = await readOrUnknown(port, outpoint);
+  if (isRefusal(content) && content.reason === 'spent') throw spentError(outpoint, content, action);
   if (isRefusal(content)) throw new CatUtxoRefusedError(outpoint, content);
   const refused = rule(content);
   if (refused) throw new CatUtxoRefusedError(outpoint, refused);
@@ -571,8 +608,25 @@ async function checkedRead(
  * move); anything else goes to `otherwise`.
  */
 export function catUtxoAwareFailure(err: unknown, otherwise: (raw: string) => TxFailureFieldsSet, raw: string): TxFailureFieldsSet {
+  if (err instanceof CatUtxoRefusedError && err.code === 'outpoint-spent') return outpointSpentFailure(err.message, err.userMessage);
   if (err instanceof CatUtxoRefusedError) return catUtxoRefusedFailure(err.message, err.userMessage);
   return otherwise(raw);
+}
+
+/**
+ * The failure fields for an error raised right before the signature, where
+ * the coin is read once more: a coin already spent is 'outpoint-spent' with
+ * its action's sentence (a cat coin, or a funding coin from the landing
+ * check); a read that got no usable answer (no answer, a status other than
+ * 2xx, an index not caught up) is 'preview-failed', because trying again in
+ * a moment is the advice; any other refusal of a cat coin is
+ * 'cat-utxo-refused'; everything else is `otherwise`.
+ */
+export function preSignFailure(err: unknown, otherwise: (raw: string) => TxFailureFieldsSet, raw: string): TxFailureFieldsSet {
+  if (err instanceof InscribeInputError && err.code === 'outpoint-spent') return outpointSpentFailure(err.message, err.userMessage);
+  const cause = err instanceof CatUtxoRefusedError ? err.unknownCause?.kind : undefined;
+  if (cause === 'read-failed' || cause === 'http-status' || cause === 'not-indexed') return previewFailure(raw);
+  return catUtxoAwareFailure(err, otherwise, raw);
 }
 
 /**
@@ -602,12 +656,14 @@ export interface CatUtxoRead {
   leaving: CatUtxoLeaving | null;
 }
 
-const UNREAD: CatUtxoContent = { indexed: false, assets: [], runeNames: [], runeBalances: null };
+const UNREAD: CatUtxoContent = { indexed: false, assets: [], runeNames: [], runeBalances: null , spent: false};
 
 /** Reads the coin; a rejected read is unknown content with its cause. */
 async function readOrUnknown(port: CatUtxoContentPort, outpoint: string): Promise<CatUtxoContent | CatUtxoRefusal> {
   try {
-    return await port.inspectCatUtxo(outpoint);
+    const content = await port.inspectCatUtxo(outpoint);
+    // A spent coin is refused before any rule reads into what it carried.
+    return content.spent ? refusal('spent', content) : content;
   } catch (err) {
     const unknownCause: CatUtxoUnknownCause = err instanceof OrdHttpStatusError
       ? { kind: 'http-status', status: err.status, detail: err.message }
@@ -622,7 +678,7 @@ function isRefusal(x: CatUtxoContent | CatUtxoRefusal): x is CatUtxoRefusal {
 
 /** Unknown content that a confirmation may lift: anything but an asset the index cannot place. */
 function uncheckedLeaving(r: CatUtxoRefusal): CatUtxoLeaving | null {
-  return r.unknownCause?.kind === 'unplaced' ? null : { refusal: r, assets: [], runes: false, unchecked: true };
+  return r.reason !== 'content-unknown' || r.unknownCause?.kind === 'unplaced' ? null : { refusal: r, assets: [], runes: false, unchecked: true };
 }
 
 /**
@@ -633,6 +689,7 @@ function uncheckedLeaving(r: CatUtxoRefusal): CatUtxoLeaving | null {
  */
 export async function readCatUtxoForTransfer(port: CatUtxoContentPort, outpoint: string): Promise<CatUtxoRead> {
   const read = await readOrUnknown(port, outpoint);
+  if (isRefusal(read) && read.reason === 'spent') throw spentError(outpoint, read, 'transfer');
   const content = isRefusal(read) ? null : read;
   const refused = isRefusal(read) ? read : catUtxoRefusal(read);
   if (!refused) return { content: content ?? UNREAD, leaving: null };
@@ -666,6 +723,7 @@ export async function readCatUtxoForAccept(port: CatUtxoContentPort, outpoint: s
   const duplicate = duplicateNameRefusal(expected, null);
   if (duplicate) throw new CatUtxoRefusedError(outpoint, duplicate);
   const read = await readOrUnknown(port, outpoint);
+  if (isRefusal(read) && read.reason === 'spent') throw spentError(outpoint, read, 'accept');
   const checked = isRefusal(read) ? uncheckedRead(read) : acceptCheck(read, expected);
   if (isCatUtxoRefusal(checked)) throw new CatUtxoRefusedError(outpoint, checked);
   return checked;

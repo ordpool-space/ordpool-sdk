@@ -1,5 +1,5 @@
 import { firstValueFrom, from } from 'rxjs';
-import { catUtxoAwareFailure, CatUtxoRefusedError, readCatUtxoForTransfer, type CatUtxoContent, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
+import { catUtxoAwareFailure, CatUtxoRefusedError, preSignFailure, readCatUtxoForTransfer, type CatUtxoContent, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import { consentGiven, withConsentStale, type AssetConsent, type AssetConsentRequest, type ConsentStale } from '../cat21-core/asset-consent.js';
 import { hex } from '@scure/base';
 
@@ -444,7 +444,7 @@ export class Cat21TransferOrchestrator {
       this.patch({ state: 'success', successTxId: txId });
       return { txId };
     } catch (err) {
-      this.patch({ state: 'error', ...sendFailure(errorMessage(err)) });
+      this.patch({ state: 'error', ...preSignFailure(err, sendFailure, errorMessage(err)) });
       throw err;
     }
   }

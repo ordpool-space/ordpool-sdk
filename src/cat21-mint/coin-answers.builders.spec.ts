@@ -21,7 +21,7 @@ import {
 } from './coin-answers.fixtures.js';
 import { catInscriptionFixture } from './utxo-content.fixtures.js';
 
-const urls = { ordApiUrl: 'https://ord.test', cat21OrdApiUrl: 'https://cat21-ord.test' };
+const urls = { ordApiUrl: 'https://ord.test', cat21OrdApiUrl: 'https://cat21-ord.test', esploraApiUrl: 'https://electrs.test' };
 const original = globalThis.fetch;
 afterEach(() => { globalThis.fetch = original; });
 

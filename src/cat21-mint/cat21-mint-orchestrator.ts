@@ -6,7 +6,7 @@ import { assertPinnedContentFresh, makeUtxosPort, sameSelection, SnapshotStore, 
 import { consentedMint, MintCoreParams, previewMint, MintStatus } from '../cat21-core/mint.core.js';
 import { actionInputRefusalOf, type ActionInputRefusal } from '../inscribe/action-input-check.js';
 import type { AssetConsent, AssetConsentRequest } from '../cat21-core/asset-consent.js';
-import type { CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
+import { preSignFailure, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import { consentRequestsOf } from '../inscribe/inscribe-asset-consent.js';
 import { InscribeInputError } from '../inscribe/inscribe-errors.js';
 import { DroppedSelection, FundingPinContent, recommendedUsable, resolveFundingPick } from '../cat21-core/select-funding.js';
@@ -509,7 +509,7 @@ export class Cat21MintOrchestrator {
       this.patch({ state: 'success', successTxId: txId });
       return { txId };
     } catch (err) {
-      this.patch({ state: 'error', ...sendFailure(errorMessage(err)) });
+      this.patch({ state: 'error', ...preSignFailure(err, sendFailure, errorMessage(err)) });
       throw err;
     }
   }

@@ -55,6 +55,8 @@ export type InscribeErrorCode =
   | 'funding-inscription-not-found'
   /** A confirmation was given, but for a request that has since changed: what goes along is not what was confirmed. */
   | 'asset-consent-stale'
+  /** The funding coin is already spent, in a block or in the mempool: it is not used. */
+  | 'outpoint-spent'
   | 'reveal-too-heavy'
   | 'properties-too-large'
   | 'property-compression-ratio'
@@ -162,11 +164,11 @@ export function inscribeUserMessage(err: unknown): string {
 }
 
 /** The codes a refusal of the funding coin's landing sat comes with: each offers another coin or a confirmation, never a failure. */
-export function isFundingLandingCode(code: InscribeErrorCode): code is 'funding-sat-unconfirmed' | 'funding-assets-leave' | 'funding-sat-position-unknown' | 'funding-inscription-not-found' {
-  return code === 'funding-sat-unconfirmed' || code === 'funding-assets-leave' || code === 'funding-sat-position-unknown' || code === 'funding-inscription-not-found';
+export function isFundingLandingCode(code: InscribeErrorCode): code is 'funding-sat-unconfirmed' | 'funding-assets-leave' | 'funding-sat-position-unknown' | 'funding-inscription-not-found' | 'outpoint-spent' {
+  return code === 'funding-sat-unconfirmed' || code === 'funding-assets-leave' || code === 'funding-sat-position-unknown' || code === 'funding-inscription-not-found' || code === 'outpoint-spent';
 }
 
 /** The codes a refusal that asks for a confirmation comes with: the landing codes, and a confirmation given for a request that has changed. */
-export function isConsentRefusalCode(code: InscribeErrorCode): code is 'funding-sat-unconfirmed' | 'funding-assets-leave' | 'funding-sat-position-unknown' | 'funding-inscription-not-found' | 'asset-consent-stale' {
+export function isConsentRefusalCode(code: InscribeErrorCode): code is 'funding-sat-unconfirmed' | 'funding-assets-leave' | 'outpoint-spent' | 'funding-sat-position-unknown' | 'funding-inscription-not-found' | 'asset-consent-stale' {
   return isFundingLandingCode(code) || code === 'asset-consent-stale';
 }

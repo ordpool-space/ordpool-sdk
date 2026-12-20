@@ -158,7 +158,7 @@ export function scanActionInputs(scan: ContentScanPort, expected: ReadonlyArray<
 export interface ActionInputRefusal {
   role: ActionInputRole | 'funding';
   outpoint: string;
-  code: 'action-input-carries-assets' | 'action-input-unchecked' | 'parent-not-found' | 'funding-sat-unconfirmed' | 'funding-assets-leave' | 'funding-sat-position-unknown' | 'funding-inscription-not-found' | 'asset-consent-stale';
+  code: 'action-input-carries-assets' | 'action-input-unchecked' | 'parent-not-found' | 'funding-sat-unconfirmed' | 'funding-assets-leave' | 'outpoint-spent' | 'funding-sat-position-unknown' | 'funding-inscription-not-found' | 'asset-consent-stale';
   userMessage: string;
   /** What else is on the coin, for `action-input-carries-assets`. */
   assets: UtxoAssetDetail | null;

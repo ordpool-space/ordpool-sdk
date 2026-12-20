@@ -41,7 +41,7 @@ const at = (id: typeof INSC, offset: number): CatUtxoAsset => ({ kind: 'inscript
 const reading = (assets: CatUtxoAsset[] | Error): CatUtxoContentPort => ({
   inspectCatUtxo: async () => {
     if (assets instanceof Error) throw assets;
-    return { indexed: true, assets, runeNames: [], runeBalances: null };
+    return { indexed: true, assets, runeNames: [], runeBalances: null, spent: false };
   },
 });
 

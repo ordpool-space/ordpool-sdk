@@ -36,7 +36,67 @@ export interface CapturedCoinAnswers {
   ordInscriptions: Record<string, Record<string, unknown>>;
   /** cat21-ord `/inscription/<key>` for every cat on the coin, by cat21-ord key. */
   cat21OrdInscriptions: Record<string, Record<string, unknown>>;
+  /** electrs `GET /tx/<txid>/outspend/<vout>`; without it the captured unspent answer (`OUTSPEND_ANSWERS.unspent`). */
+  outspend?: Record<string, unknown>;
 }
+
+/**
+ * electrs' `GET /tx/<txid>/outspend/<vout>` for one output, unspent, spent
+ * in the mempool and spent in a block, and stock ord's and cat21-ord's
+ * `/output` for it once spent in a block. Captured on the regtest stack,
+ * run 50457582245 (probe/capture-outspend), 2026-12-19T07:06Z, output
+ * ee19d357…c49e:1, spent by 837fc7d4…c3d4.
+ */
+export const OUTSPEND_ANSWERS = {
+  unspent: {
+    "spent": false
+  } as Record<string, unknown>,
+  mempool: {
+    "spent": true,
+    "txid": "837fc7d41a55eb09108900624e43b11dbbad498d71bba230d19cde7f9a80c3d4",
+    "vin": 0,
+    "status": {
+      "confirmed": false
+    }
+  } as Record<string, unknown>,
+  block: {
+    "spent": true,
+    "txid": "837fc7d41a55eb09108900624e43b11dbbad498d71bba230d19cde7f9a80c3d4",
+    "vin": 0,
+    "status": {
+      "confirmed": true,
+      "block_height": 103,
+      "block_hash": "19a967556d1b947bafdf5e85f674682de4593aac360e5d4c76b1d00690f2527a",
+      "block_time": 1797663979
+    }
+  } as Record<string, unknown>,
+  ordOutputSpent: {
+    "address": "bcrt1pxjkuha5gd3dwmmpgy3gdamtg6uxwcqx5pulh7alqhjzh5yzqjxjq2yx8mv",
+    "confirmations": 2,
+    "indexed": false,
+    "inscriptions": [],
+    "outpoint": "ee19d357e0e208e146f155e29d598c5317cb43b5ecd3d86290f1843d6472c49e:1",
+    "runes": {},
+    "sat_ranges": null,
+    "script_pubkey": "512034adcbf6886c5aedec282450deed68d70cec00d40f3f7f77e0bc857a104091a4",
+    "spent": true,
+    "transaction": "ee19d357e0e208e146f155e29d598c5317cb43b5ecd3d86290f1843d6472c49e",
+    "value": 100000
+  } as Record<string, unknown>,
+  cat21OrdOutputSpent: {
+    "address": "bcrt1pxjkuha5gd3dwmmpgy3gdamtg6uxwcqx5pulh7alqhjzh5yzqjxjq2yx8mv",
+    "confirmations": 2,
+    "indexed": false,
+    "cats": [],
+    "outpoint": "ee19d357e0e208e146f155e29d598c5317cb43b5ecd3d86290f1843d6472c49e:1",
+    "runes": null,
+    "sat_ranges": null,
+    "script_pubkey": "512034adcbf6886c5aedec282450deed68d70cec00d40f3f7f77e0bc857a104091a4",
+    "spent": true,
+    "transaction": "ee19d357e0e208e146f155e29d598c5317cb43b5ecd3d86290f1843d6472c49e",
+    "value": 100000
+  } as Record<string, unknown>,
+};
 
 /* jscpd:ignore-start -- captured answers, verbatim: two of cat21-ord's /inscription answers share
    most fields by nature, and editing them to differ would falsify the capture. */
@@ -489,19 +549,23 @@ export function catAtOffset700CoinAnswers(): CapturedCoinAnswers {
 
 /**
  * The URL to answer table for one coin, for a spec's fetch stub: both
- * `/output`s and every `/inscription`, under the base URLs the SDK is
- * configured with (`ordApiUrl` stock ord, `cat21OrdApiUrl` cat21-ord).
+ * `/output`s, every `/inscription` and electrs' outspend, under the base
+ * URLs the SDK is configured with (`ordApiUrl` stock ord, `cat21OrdApiUrl`
+ * cat21-ord, `esploraApiUrl` electrs).
  * A URL not in the table is not one the SDK's read of this coin makes.
  */
 export function routesForCoinAnswers(
   answers: CapturedCoinAnswers,
-  urls: { ordApiUrl: string; cat21OrdApiUrl: string },
+  urls: { ordApiUrl: string; cat21OrdApiUrl: string; esploraApiUrl: string },
 ): Record<string, unknown> {
   const ord = urls.ordApiUrl.replace(/\/+$/, '');
   const cat21Ord = urls.cat21OrdApiUrl.replace(/\/+$/, '');
+  const esplora = urls.esploraApiUrl.replace(/\/+$/, '');
+  const [txid, vout] = answers.outpoint.split(':');
   const routes: Record<string, unknown> = {
     [`${ord}/output/${answers.outpoint}`]: answers.ord,
     [`${cat21Ord}/output/${answers.outpoint}`]: answers.cat21Ord,
+    [`${esplora}/tx/${txid}/outspend/${vout}`]: answers.outspend ?? OUTSPEND_ANSWERS.unspent,
   };
   for (const [id, body] of Object.entries(answers.ordInscriptions)) routes[`${ord}/inscription/${id}`] = body;
   for (const [key, body] of Object.entries(answers.cat21OrdInscriptions)) routes[`${cat21Ord}/inscription/${key}`] = body;

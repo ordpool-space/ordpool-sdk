@@ -21,7 +21,7 @@ export const oneCatUtxoPort: CatUtxoContentPort = {
   inspectCatUtxo: async (): Promise<CatUtxoContent> => ({
     indexed: true,
     assets: [{ kind: 'cat', catId: ONE_CAT_ID, number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 }],
-    runeNames: [], runeBalances: null,
+    runeNames: [], runeBalances: null, spent: false,
   }),
 };
 
@@ -49,7 +49,7 @@ export const inscriptionOffFirstSatPort: CatUtxoContentPort = {
   inspectCatUtxo: async (outpoint: string): Promise<CatUtxoContent> => ({
     indexed: true,
     assets: [{ kind: 'inscription', inscriptionId: normalizeInscriptionId('eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeei0'), number: 7, satpoint: `${outpoint}:10000`, sat: null }],
-    runeNames: [], runeBalances: null,
+    runeNames: [], runeBalances: null, spent: false,
   }),
 };
 
@@ -58,5 +58,5 @@ export const inscriptionOffFirstSatPort: CatUtxoContentPort = {
  * answer `inspectCatUtxoViaOrd` gives for a plain bitcoin coin.
  */
 export const nothingOnCoinPort: CatUtxoContentPort = {
-  inspectCatUtxo: async (): Promise<CatUtxoContent> => ({ indexed: true, assets: [], runeNames: [], runeBalances: null }),
+  inspectCatUtxo: async (): Promise<CatUtxoContent> => ({ indexed: true, assets: [], runeNames: [], runeBalances: null , spent: false}),
 };

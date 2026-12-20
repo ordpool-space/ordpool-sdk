@@ -31,7 +31,7 @@ import {
   type AssetConsent, type AssetConsentItem, type AssetConsentRequest, type AssetConsentRequestInput, type AssetDestination, type FlowStep, type FlowTx, type SatEnd,
 } from '../cat21-core/asset-consent.js';
 import { flowTxOfPsbt, scriptHexOf } from '../cat21-core/asset-consent-psbt.js';
-import { catUtxoAssetLabel, runeLine, satpointOffset, type CatUtxoAsset, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
+import { catUtxoAssetLabel, OUTPOINT_SPENT_SENTENCES, runeLine, satpointOffset, type CatUtxoAsset, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import { classificationAssets, type ContentScanPort, type RareSatOnCoin, type UtxoAssetDetail } from '../cat21-core/ports.js';
 import { rareSatGroupInSentence, shortenIdentifier } from '../cat21-fee/coin-card.js';
 import { toScureNetwork, type Network } from '../network.js';
@@ -713,6 +713,10 @@ export async function readFundingLanding(
     return unchecked();
   }
   if (!content.indexed) return unchecked();
+  // A coin already spent is never used: nothing on it is read further.
+  if (content.spent) {
+    throw new InscribeInputError('outpoint-spent', `funding ${outpoint}: already spent`, OUTPOINT_SPENT_SENTENCES.funding, { role: 'funding', outpoint });
+  }
   const unplaced = content.assets.filter((a) => a.satpoint === null);
   // Inscriptions /output lists that the index cannot find by id: the index
   // contradicts itself for now, which is said as such.

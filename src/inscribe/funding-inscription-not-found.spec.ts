@@ -24,7 +24,7 @@ import { shortenIdentifier } from '../cat21-fee/coin-card.js';
 import { SCAN_WITHOUT_PALINDROMES as SCAN } from '../testing/content-scan.js';
 import { readFundingLanding } from './inscribe-asset-consent.js';
 
-const urls = { ordApiUrl: 'https://ord.test', cat21OrdApiUrl: 'https://cat21-ord.test' };
+const urls = { ordApiUrl: 'https://ord.test', cat21OrdApiUrl: 'https://cat21-ord.test', esploraApiUrl: 'https://electrs.test' };
 const original = globalThis.fetch;
 afterEach(() => { globalThis.fetch = original; });
 
@@ -44,7 +44,7 @@ function serve(routes: Record<string, unknown>): void {
 
 const notFound = (id: typeof A): CatUtxoAsset => ({ kind: 'inscription', inscriptionId: id, number: null, satpoint: null, sat: null, notFound: true });
 const noPosition = (id: typeof A): CatUtxoAsset => ({ kind: 'inscription', inscriptionId: id, number: 1, satpoint: null, sat: null });
-const reading = (assets: CatUtxoAsset[]): CatUtxoContentPort => ({ inspectCatUtxo: async () => ({ indexed: true, assets, runeNames: [], runeBalances: null }) });
+const reading = (assets: CatUtxoAsset[]): CatUtxoContentPort => ({ inspectCatUtxo: async () => ({ indexed: true, assets, runeNames: [], runeBalances: null , spent: false}) });
 const refusalOf = async (assets: CatUtxoAsset[], action: 'mint' | 'inscribe') => {
   try {
     await readFundingLanding({ txid: X, vout: 0 }, 0, action, reading(assets));
