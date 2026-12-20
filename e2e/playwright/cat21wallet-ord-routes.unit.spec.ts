@@ -215,28 +215,38 @@ describe('Cat21 Wallet on api.ordpool.space: answered from the regtest stack', (
     return routes[0];
   }
   const answer = (body: unknown, contentType: string) => ({ ok: () => true, headers: () => ({ 'content-type': contentType }), json: async () => body });
-  async function call(h: Handler, url: string, response: ReturnType<typeof answer>) {
-    const c: { fetched?: string; fulfilled?: { response: unknown; headers: Record<string, string>; body?: string } } = {};
-    await h({ request: () => ({ url: () => url }), fetch: async (o: { url: string }) => { c.fetched = o.url; return response; }, fulfill: async (o: never) => { c.fulfilled = o; } });
+  async function call(h: Handler, url: string, method: string, response: ReturnType<typeof answer>) {
+    const c: { fetched?: string; fulfilled?: { response?: unknown; status?: number; headers: Record<string, string>; body?: string } } = {};
+    await h({ request: () => ({ url: () => url, method: () => method }), fetch: async (o: { url: string }) => { c.fetched = o.url; return response; }, fulfill: async (o: never) => { c.fulfilled = o; } });
     return c;
   }
 
-  it('a JSON answer from electrs is rewritten to mainnet; the broadcast\'s text and the stub\'s prices pass as they came', async () => {
-    const h = await handler();
-    const txs = await call(h, `https://api.ordpool.space/api/address/${PAYMENT}/txs`, answer([{ vout: [{ scriptpubkey_address: PAYMENT_REGTEST }] }], 'application/json'));
-    const broadcastAnswer = answer(TXID, 'text/plain');
-    const broadcast = await call(h, 'https://api.ordpool.space/api/tx', broadcastAnswer);
-    const pricesAnswer = answer({ USD: 1 }, 'application/json');
-    const prices = await call(h, 'https://api.ordpool.space/api/v1/prices', pricesAnswer);
-    expect({
-      txs: [txs.fetched, JSON.parse(txs.fulfilled?.body ?? 'null'), txs.fulfilled?.headers['access-control-allow-origin']],
-      broadcast: [broadcast.fetched, broadcast.fulfilled?.response === broadcastAnswer, broadcast.fulfilled?.body],
-      prices: [prices.fetched, prices.fulfilled?.response === pricesAnswer, prices.fulfilled?.body],
-    }).toEqual({
-      txs: [`${ELECTRS}/address/${PAYMENT_REGTEST}/txs`, [{ vout: [{ scriptpubkey_address: PAYMENT }] }], '*'],
-      broadcast: [`${ELECTRS}/tx`, true, undefined],
-      prices: [`${STUB}/api/v1/prices`, true, undefined],
-    });
+  it('an electrs read is fetched by the test process and rewritten to mainnet; the broadcast and the stub\'s prices pass through the browser as they came', async () => {
+    const original = globalThis.fetch;
+    const nodeFetched: string[] = [];
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      nodeFetched.push(String(input));
+      return new Response(JSON.stringify([{ vout: [{ scriptpubkey_address: PAYMENT_REGTEST }] }]), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as typeof fetch;
+    try {
+      const h = await handler();
+      const txs = await call(h, `https://api.ordpool.space/api/address/${PAYMENT}/txs`, 'GET', answer(null, 'application/json'));
+      const broadcastAnswer = answer(TXID, 'text/plain');
+      const broadcast = await call(h, 'https://api.ordpool.space/api/tx', 'POST', broadcastAnswer);
+      const pricesAnswer = answer({ USD: 1 }, 'application/json');
+      const prices = await call(h, 'https://api.ordpool.space/api/v1/prices', 'GET', pricesAnswer);
+      expect({
+        txs: [nodeFetched, txs.fetched, txs.fulfilled?.status, JSON.parse(txs.fulfilled?.body ?? 'null'), txs.fulfilled?.headers['access-control-allow-origin']],
+        broadcast: [broadcast.fetched, broadcast.fulfilled?.response === broadcastAnswer, broadcast.fulfilled?.body],
+        prices: [prices.fetched, prices.fulfilled?.response === pricesAnswer, prices.fulfilled?.body],
+      }).toEqual({
+        txs: [[`${ELECTRS}/address/${PAYMENT_REGTEST}/txs`], undefined, 200, [{ vout: [{ scriptpubkey_address: PAYMENT }] }], '*'],
+        broadcast: [`${ELECTRS}/tx`, true, undefined],
+        prices: [`${STUB}/api/v1/prices`, true, undefined],
+      });
+    } finally {
+      globalThis.fetch = original;
+    }
   });
 
   it('a request nothing on the stack answers is aborted, never sent on', async () => {

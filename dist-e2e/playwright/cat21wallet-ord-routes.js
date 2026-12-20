@@ -177,6 +177,22 @@ async function installCat21WalletApiRoutes(context, opts = {}) {
             await route.abort('failed');
             return;
         }
+        // An electrs read is answered with its addresses on mainnet. It is fetched
+        // by the test process, not through the browser (`route.fetch`): the wallet
+        // keeps scanning in the background, and a context closed while a browser
+        // response is being read disposes it under the reader. The broadcast and
+        // the stub's answers pass through the browser as they came.
+        if (request.method() === 'GET' && target.startsWith(targets.electrsUrl.replace(/\/$/, ''))) {
+            const answer = await fetch(target);
+            const text = await answer.text();
+            const json = (answer.headers.get('content-type') ?? '').includes('application/json');
+            await route.fulfill({
+                status: answer.status,
+                headers: { ...Object.fromEntries(answer.headers), 'access-control-allow-origin': '*' },
+                body: answer.ok && json ? JSON.stringify(electrsAnswerOnMainnet(JSON.parse(text))) : text,
+            });
+            return;
+        }
         let response;
         try {
             response = await route.fetch({ url: target });
@@ -186,15 +202,7 @@ async function installCat21WalletApiRoutes(context, opts = {}) {
                 return;
             throw e;
         }
-        const answered = response.headers();
-        const headers = { ...answered, 'access-control-allow-origin': '*' };
-        const fromElectrs = target.startsWith(targets.electrsUrl.replace(/\/$/, ''));
-        const json = (answered['content-type'] ?? '').includes('application/json');
-        if (!fromElectrs || !json || !response.ok()) {
-            await route.fulfill({ response, headers });
-            return;
-        }
-        await route.fulfill({ response, headers, body: JSON.stringify(electrsAnswerOnMainnet(await response.json())) });
+        await route.fulfill({ response, headers: { ...response.headers(), 'access-control-allow-origin': '*' } });
     });
 }
 /**
