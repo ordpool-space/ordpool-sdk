@@ -133,7 +133,7 @@ const FLOWS: Flow[] = [
   {
     name: 'mint', busy: 'minting', sign: signWith([PAYMENT_KEY], 'final'),
     start(out) {
-      const o = new Cat21MintOrchestrator({ history: memoryWalletHistory(), ...common, catUtxoContent: unreadCatUtxoPort, broadcast: send(out) });
+      const o = new Cat21MintOrchestrator({ txStatus: async () => 'missing', history: memoryWalletHistory(), ...common, catUtxoContent: unreadCatUtxoPort, broadcast: send(out) });
       return {
         o,
         fill: async () => { o.setFeeRate(10); await until(o, (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.fundingRecommendation.status === 'auto'); },
@@ -144,7 +144,7 @@ const FLOWS: Flow[] = [
   {
     name: 'transfer', busy: 'transferring', sign: signWith([PAYMENT_KEY, ORDINALS_KEY], 'final'),
     start(out) {
-      const o = new Cat21TransferOrchestrator({ ...common, catUtxoContent: oneCatUtxoPort, broadcast: send(out) });
+      const o = new Cat21TransferOrchestrator({ txStatus: async () => 'missing', ...common, catUtxoContent: oneCatUtxoPort, broadcast: send(out) });
       return {
         o,
         fill: async () => {
@@ -179,7 +179,7 @@ const FLOWS: Flow[] = [
   {
     name: 'accept bid', busy: 'accepting', sign: signWith([ORDINALS_KEY], 'final'),
     start(out) {
-      const o = new Cat21AcceptBidOrchestrator({
+      const o = new Cat21AcceptBidOrchestrator({ txStatus: async () => 'missing',
         catUtxoContent: oneCatUtxoPort, network: Network.Mainnet,
         broadcast: async (txHex) => ({ txid: await send(out)(txHex), channel: 'mempool' }),
       });

@@ -36,7 +36,7 @@ const INSCRIBE: Record<HistoryFinding, Told> = {
   'replaced-confirmed': told('The coin that paid for this inscription was spent in another transaction, so this one cannot be confirmed any more.', 'remove'),
   'not-sent': told('The network did not accept these transactions, so nothing was sent.'),
   'exported': told('You exported this transaction to sign it. If you sent it from your wallet, keep this page open or come back in this browser, so the second one can follow.', 'discard'),
-  'exported-obsolete': told('A coin of this exported transaction was spent in another one, so it cannot be sent any more. It is off this list.'),
+  'exported-obsolete': told('This exported transaction cannot be sent any more, because its coin was spent in another one. We removed it from this list.'),
 };
 
 const CAT_MINT: Record<Exclude<HistoryFinding, 'commit-only' | 'exported' | 'exported-obsolete'>, Told> = {

@@ -65,6 +65,7 @@ const deps = (over: Partial<TransferOrchestratorDeps> = {}): TransferOrchestrato
   getUtxos: async () => [coin('c', 100_000)],
   scan: { classify: async () => 'clean' },
   broadcast: async () => 'broadcast-txid',
+  txStatus: async () => 'missing',
   network: Network.Mainnet,
   ...over,
 });

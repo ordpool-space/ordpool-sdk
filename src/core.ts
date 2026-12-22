@@ -203,6 +203,7 @@ export * from './cat21-bid/cat21-accept-bid-orchestrator.js';
 // --- CAT-21 broadcast (answer reading and failure sentences) ---
 export * from './cat21-broadcast/broadcast-response.js';
 export * from './cat21-broadcast/tx-failure-message.js';
+export { CoinSpentUnsureError, sendUnlessOut } from './cat21-broadcast/send-unless-out.js';
 
 // --- CAT-21 share (canonical CatOutpoint type + permalink query
 //     builders/parsers for ask, buy, accept-bid, transfer — single

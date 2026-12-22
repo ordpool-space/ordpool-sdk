@@ -1,3 +1,5 @@
+import { sendUnlessOut } from '../cat21-broadcast/send-unless-out.js';
+import type { TxChainStatus } from '../inscribe/inscribe-history.js';
 import { insufficientFunds, withInsufficientFunds, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
 import { OpenSignature, type OpenSignatureFields } from '../cat21-core/open-signature.js';
 import { firstValueFrom, from } from 'rxjs';
@@ -87,6 +89,8 @@ export interface TransferOrchestratorDeps {
    */
   fundingTopology?: FundingTopologySetting;
   broadcast(signedTxHex: string): Promise<string>;
+  /** Where a transaction is (`esploraTxStatus`). Asked when a coin is already spent: a wallet outside the browser may have sent the transaction itself. */
+  txStatus(txid: string): Promise<TxChainStatus>;
   network: Network;
 }
 
@@ -447,7 +451,10 @@ export class Cat21TransferOrchestrator {
             paymentAddress: wallet.paymentAddress,
             fundingInputCount: 1,
             network: this.deps.network,
-            broadcast: (txHex: string) => { beforeSending(); return from(this.deps.broadcast(txHex)); },
+            broadcast: (txHex: string) => {
+              beforeSending();
+              return from(sendUnlessOut(txHex, 'transfer', { send: (h) => this.deps.broadcast(h), txStatus: (id) => this.deps.txStatus(id) }));
+            },
             promptForSignedPsbt: promptForSignedPsbt
               ? (unsigned) => from(promptForSignedPsbt(unsigned))
               : undefined,

@@ -1,3 +1,5 @@
+import { sendUnlessOut } from '../cat21-broadcast/send-unless-out.js';
+import type { TxChainStatus } from '../inscribe/inscribe-history.js';
 import { insufficientFunds, withInsufficientFunds, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
 import { OpenSignature, type OpenSignatureFields } from '../cat21-core/open-signature.js';
 import { landingInfoFields, type ToldSentence } from '../cat21-core/asset-names.js';
@@ -114,6 +116,8 @@ export interface MintOrchestratorDeps {
   fundingTopology?: FundingTopologySetting;
   /** Broadcast a signed tx hex; resolves to the txid. */
   broadcast(signedTxHex: string): Promise<string>;
+  /** Where a transaction is (`esploraTxStatus`). Asked when a coin is already spent: a wallet outside the browser may have sent the transaction itself. */
+  txStatus(txid: string): Promise<TxChainStatus>;
   /** Where the page keeps what was minted and inscribed. Every signed mint goes in before it is sent. */
   history: WalletHistoryStores;
   network: Network;
@@ -525,7 +529,7 @@ export class Cat21MintOrchestrator {
             broadcast: (txHex: string) => {
               beforeSending();
               const mint = { hex: txHex, recipient: wallet.ordinalsAddress, payer: wallet.paymentAddress };
-              return from(sendCatMint(mint, this.deps.history.storage, (h) => this.deps.broadcast(h)).then((sent) => {
+              return from(sendCatMint(mint, this.deps.history.storage, (h) => sendUnlessOut(h, 'mint', { send: (x) => this.deps.broadcast(x), txStatus: (id) => this.deps.txStatus(id) })).then((sent) => {
                 this.patch({ historyError: sent.historyError });
                 return sent.txId;
               }));

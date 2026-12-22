@@ -24,7 +24,7 @@ describe('historySentence', () => {
     ['replaced-confirmed', 'The coin that paid for this inscription was spent in another transaction, so this one cannot be confirmed any more.', 'remove'],
     ['not-sent', 'The network did not accept these transactions, so nothing was sent.', null],
     ['exported', EXPORTED, 'discard'],
-    ['exported-obsolete', 'A coin of this exported transaction was spent in another one, so it cannot be sent any more. It is off this list.', null],
+    ['exported-obsolete', 'This exported transaction cannot be sent any more, because its coin was spent in another one. We removed it from this list.', null],
     ['unavailable', UNAVAILABLE, null],
   ])('an inscription, %s', (finding, sentence, action) => {
     expect(historySentence({ kind: 'inscribe', status: 'pending' }, finding)).toEqual({ sentence, action });

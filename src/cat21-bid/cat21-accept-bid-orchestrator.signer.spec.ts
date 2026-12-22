@@ -84,6 +84,7 @@ const SAME_SAT_SET = {
 const deps = (over: Partial<AcceptBidOrchestratorDeps> = {}): AcceptBidOrchestratorDeps => ({
   catUtxoContent: oneCatUtxoPort,
   broadcast: async () => ({ txid: 'settle-txid', channel: 'mempool' }),
+  txStatus: async () => 'missing',
   network: Network.Mainnet,
   ...over,
 });

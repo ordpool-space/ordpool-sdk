@@ -229,7 +229,7 @@ describe('InscribeMintOrchestrator: a funding coin whose sat already carries an 
 describe('Cat21MintOrchestrator: the new cat goes onto the funding coin\'s first sat', () => {
   const cat = { kind: 'cat' as const, catId: parseCatId('d'.repeat(64)), number: 42, satpoint: `${FUNDING}:0`, sat: null };
   const mintDecided = (x: MintSnapshot) => x.assetConsentRequests.length > 0 || (x.resolvedFundingStatus !== null && x.resolvedFundingStatus !== 'scanning');
-  const orchestrator = (port: CatUtxoContentPort, onFunding: UtxoClassification = named) => new Cat21MintOrchestrator({ history: memoryWalletHistory(),
+  const orchestrator = (port: CatUtxoContentPort, onFunding: UtxoClassification = named) => new Cat21MintOrchestrator({ txStatus: async () => 'missing', history: memoryWalletHistory(),
     catUtxoContent: port,
     getUtxos: async () => [funding],
     scan: { classify: async (outpoint) => (outpoint === FUNDING ? onFunding : 'clean') },
@@ -480,7 +480,7 @@ describe('an asset exchanged for another at the same count after the confirmatio
 
   it('mint, the funding coin\'s own assets, lost as fee: refused as stale, no wallet asked', async () => {
     let content = twelve(12, LAST_SAT);
-    const o = new Cat21MintOrchestrator({ history: memoryWalletHistory(),
+    const o = new Cat21MintOrchestrator({ txStatus: async () => 'missing', history: memoryWalletHistory(),
       catUtxoContent: { inspectCatUtxo: async (outpoint) => reading(content).inspectCatUtxo(outpoint) },
       getUtxos: async () => [funding],
       scan: { classify: async (outpoint) => (outpoint === FUNDING ? named : 'clean') },

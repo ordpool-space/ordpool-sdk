@@ -134,7 +134,7 @@ describe('InscribeMintOrchestrator.mint spends the recommended coin on asset-not
 describe('Cat21MintOrchestrator.mint spends the recommended coin on asset-notice', () => {
   const mintOrchestrator = (layout: 'separate' | 'one-address') => {
     const broadcast: string[] = [];
-    const o = new Cat21MintOrchestrator({ history: memoryWalletHistory(),
+    const o = new Cat21MintOrchestrator({ txStatus: async () => 'missing', history: memoryWalletHistory(),
       catUtxoContent: inscriptionOffFirstSatPort,
       getUtxos: async () => [ASSET_COIN],
       scan,

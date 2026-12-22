@@ -143,6 +143,7 @@ export * from './cat21-transfer/cat21-transfer-orchestrator.js';
 // --- cat21 broadcast (answer reading and failure sentences) ---
 export * from './cat21-broadcast/broadcast-response.js';
 export * from './cat21-broadcast/tx-failure-message.js';
+export { CoinSpentUnsureError, sendUnlessOut } from './cat21-broadcast/send-unless-out.js';
 
 // --- cat21 share (canonical CatOutpoint type + permalink query
 //     builders/parsers — single source of truth for URL params and

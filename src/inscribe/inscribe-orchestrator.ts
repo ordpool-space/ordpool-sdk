@@ -296,9 +296,7 @@ function signMultiInputCommitAndBroadcast(
   recipients: readonly string[],
 ): Observable<InscribeAndBroadcastResult> {
   const signer = findSignerOrThrow(args.walletType);
-  const commit = holdSigned(args.onCommitSigned);
-  const whose = { inscriptionCount: recipients.length, recipients, payer: args.paymentAddress };
-  const promptForSignedPsbt = keptBeforeExport(args.promptForSignedPsbt, args.transport.history.storage, built, whose);
+  const { commit, promptForSignedPsbt, send } = signedCommitOf(built, args, recipients);
   const signedCommit = args.paddingUtxo !== undefined
     ? signer.signPaddedSatCommit({
       psbtBytes: built.commitPsbt,
@@ -318,8 +316,19 @@ function signMultiInputCommitAndBroadcast(
       promptForSignedPsbt,
     });
   return signedCommit.pipe(
-    switchMap(() => sendPair(args.transport, built, commit.take(), built.revealHex, whose, args.beforeSending)),
+    switchMap(send),
   );
+}
+
+/** What signing a commit needs beside the wallet when the reveal is signed already: where the signature goes, the export prompt, and sending both. */
+function signedCommitOf(built: CreateInscribeTransactionsResult, args: SignAndBroadcastArgs, recipients: readonly string[]) {
+  const commit = holdSigned(args.onCommitSigned);
+  const whose = { inscriptionCount: recipients.length, recipients, payer: args.paymentAddress };
+  return {
+    commit,
+    promptForSignedPsbt: keptBeforeExport(args.promptForSignedPsbt, args.transport.history.storage, built, whose),
+    send: () => sendPair(args.transport, built, commit.take(), built.revealHex, whose, args.beforeSending),
+  };
 }
 
 /** The funding, signing and broadcast inputs every inscribe orchestrator shares. */
@@ -339,8 +348,7 @@ function signAndBroadcast(
   recipients: readonly string[],
 ): Observable<InscribeAndBroadcastResult> {
   const signer = findSignerOrThrow(args.walletType);
-  const commit = holdSigned(args.onCommitSigned);
-  const whose = { inscriptionCount: recipients.length, recipients, payer: args.paymentAddress };
+  const { commit, promptForSignedPsbt, send } = signedCommitOf(built, args, recipients);
 
   return signer.signSingleFundingInput({
     psbtBytes: built.commitPsbt,
@@ -353,9 +361,9 @@ function signAndBroadcast(
     paymentPublicKey: hex.encode(args.paymentPublicKey),
     network: args.network,
     broadcast: commit.broadcast,
-    promptForSignedPsbt: keptBeforeExport(args.promptForSignedPsbt, args.transport.history.storage, built, whose),
+    promptForSignedPsbt,
   }).pipe(
-    switchMap(() => sendPair(args.transport, built, commit.take(), built.revealHex, whose, args.beforeSending)),
+    switchMap(send),
   );
 }
 

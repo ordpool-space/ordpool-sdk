@@ -137,7 +137,7 @@ function cat21MintHarness(): Harness {
   return {
     name: 'Cat21MintOrchestrator',
     async start(utxos) {
-      o = new Cat21MintOrchestrator({ history: memoryWalletHistory(),
+      o = new Cat21MintOrchestrator({ txStatus: async () => 'missing', history: memoryWalletHistory(),
         catUtxoContent: inscriptionOffFirstSatPort,
         getUtxos: async () => utxos, scan, broadcast: async () => 'unused', network: Network.Mainnet,
         fundingTopology: 'derive',
@@ -155,7 +155,7 @@ function transferHarness(): Harness {
   return {
     name: 'Cat21TransferOrchestrator',
     async start(utxos) {
-      o = new Cat21TransferOrchestrator({ catUtxoContent: oneCatUtxoPort,
+      o = new Cat21TransferOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort,
         getUtxos: async () => utxos, scan, broadcast: async () => 'unused', network: Network.Mainnet,
         fundingTopology: 'derive',
       });

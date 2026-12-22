@@ -325,7 +325,7 @@ function settled<S>(o: { subscribe(fn: (s: S) => void): () => void }, pred: (s: 
 describe.each(SCENARIOS)('orchestrators throw FundingBlockedError, cause $cause', (s) => {
   it('Cat21MintOrchestrator.mint: typed error, nothing broadcast', async () => {
     const broadcast: string[] = [];
-    const o = new Cat21MintOrchestrator({ history: memoryWalletHistory(),
+    const o = new Cat21MintOrchestrator({ txStatus: async () => 'missing', history: memoryWalletHistory(),
       catUtxoContent: unreadCatUtxoPort,
       getUtxos: txnPool,
       scan: s.scan,
@@ -347,7 +347,7 @@ describe.each(SCENARIOS)('orchestrators throw FundingBlockedError, cause $cause'
 
   it('Cat21TransferOrchestrator.transfer: typed error, nothing broadcast', async () => {
     const broadcast: string[] = [];
-    const o = new Cat21TransferOrchestrator({ catUtxoContent: oneCatUtxoPort,
+    const o = new Cat21TransferOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort,
       getUtxos: txnPool,
       scan: s.scan,
       broadcast: async (h) => { broadcast.push(h); return 't'; },

@@ -58,7 +58,7 @@ const content = { source: { kind: 'file' as const, body: new TextEncoder().encod
 const inscribe = (getUtxos: () => Promise<TxnOutput[]>) =>
   new InscribeMintOrchestrator({ catUtxoContent: unreadCatUtxoPort, getUtxos, scan, transport: recordingInscribeTransport(), network: Network.Mainnet });
 const transfer = (targetPostageSats?: number) => async (getUtxos: () => Promise<TxnOutput[]>): Promise<Driven> => {
-  const o = new Cat21TransferOrchestrator({ catUtxoContent: oneCatUtxoPort, getUtxos, scan, broadcast: async () => 'unused', network: Network.Mainnet });
+  const o = new Cat21TransferOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, getUtxos, scan, broadcast: async () => 'unused', network: Network.Mainnet });
   await o.setWallet(WALLET);
   o.setCatUtxo({ catNumber: 42, txid: 'f'.repeat(64), vout: 0, value: 546 });
   if (targetPostageSats) o.setTargetPostageSats(targetPostageSats);
@@ -69,7 +69,7 @@ const transfer = (targetPostageSats?: number) => async (getUtxos: () => Promise<
 /** Each one connected with every input but the fee rate. */
 const ACTIONS: Array<[string, string, (getUtxos: () => Promise<TxnOutput[]>) => Promise<Driven>]> = [
   ['a mint', 'this mint', async (getUtxos) => {
-    const o = new Cat21MintOrchestrator({ history: memoryWalletHistory(), catUtxoContent: unreadCatUtxoPort, getUtxos, scan, broadcast: async () => 'unused', network: Network.Mainnet });
+    const o = new Cat21MintOrchestrator({ txStatus: async () => 'missing', history: memoryWalletHistory(), catUtxoContent: unreadCatUtxoPort, getUtxos, scan, broadcast: async () => 'unused', network: Network.Mainnet });
     await o.setWallet(WALLET);
     return o;
   }],

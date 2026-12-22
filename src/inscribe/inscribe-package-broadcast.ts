@@ -38,6 +38,7 @@ import { coinsOf } from '../history/check-history-entry.js';
 import { historyEntryTxid, readWalletHistory, type InscribeHistoryEntry, type WalletHistoryEntry } from '../history/wallet-history.js';
 import { recordWalletHistory, type WalletHistoryStores } from '../history/wallet-history-store.js';
 import { esploraTxStatus, type TxChainStatus } from './inscribe-history.js';
+import { COIN_GONE_REASONS } from '../cat21-broadcast/tx-failure-message.js';
 import { parseJson } from './json-body.js';
 
 /** One entry of Core's `testmempoolaccept`, as electrs `POST /txs/test` returns it. */
@@ -116,7 +117,7 @@ const ALREADY_OUT: readonly string[] = ['txn-already-in-mempool', 'txn-same-nonw
  * them too once its outputs are spent or out of the node's coin cache
  * (validation.cpp:855-870), so on their own they do not say whose spend it was.
  */
-const COIN_GONE: readonly string[] = ['missing-inputs', 'bad-txns-inputs-missingorspent'];
+const COIN_GONE = COIN_GONE_REASONS;
 
 /** Whether the node has a transaction it refused with `reason`; null when that cannot be told. */
 async function isOut(transport: InscribeBroadcastTransport, txid: string, reason: string | null | undefined): Promise<boolean | null> {

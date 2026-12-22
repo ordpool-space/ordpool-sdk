@@ -38,6 +38,10 @@ export type TxFailureCode =
   | 'replacement-fee-too-low'
   | 'inputs-missing-or-spent'
   | 'already-sent'
+  /** The paying coin is spent, and whether by this very transaction is not known; one code per action (`COIN_SPENT_SENTENCES`). */
+  | 'mint-coin-spent'
+  | 'transfer-coin-spent'
+  | 'accept-coin-spent'
   | 'unconfirmed-chain-too-long'
   | 'fee-above-node-maximum'
   | 'not-standard'
@@ -75,6 +79,16 @@ export const WALLET_LEFT =
 export const WALLET_LEFT_UNPUBLISHED =
   'You disconnected the wallet or switched accounts before it signed, so nothing was published. Connect it and try again.';
 
+/** An action whose signed transaction a wallet outside the browser can send by itself. */
+export type CoinSpentAction = 'mint' | 'transfer' | 'accept';
+
+/** What is said when a coin of the signed transaction is spent and the node does not name this transaction as the reason. */
+export const COIN_SPENT_SENTENCES: Record<CoinSpentAction, string> = {
+  mint: 'The coin that pays for this mint is already spent. If you sent it from your wallet, your cat is on its way. If you did not, refresh your wallet and start again.',
+  transfer: 'A coin of this transfer is already spent. If you sent it from your wallet, your cat is on its way. If you did not, refresh your wallet and start again.',
+  accept: 'A coin of this sale is already spent. If you sent it from your wallet, the sale is on its way. If you did not, refresh your wallet and check the bid again.',
+};
+
 export const WALLET_CHANGED_TRANSACTION =
   'Your wallet returned a different transaction than the one it was asked to sign, so nothing was sent.';
 export const WALLET_CHANGED_TRANSACTION_UNPUBLISHED =
@@ -103,6 +117,9 @@ const MESSAGES: Record<TxFailureCode, string> = {
     'A coin this transaction spends is already spent or no longer available. Nothing was sent. Refresh your wallet and try again.',
   'already-sent':
     'This transaction is already on the network. Check your wallet history before you try again.',
+  'mint-coin-spent': COIN_SPENT_SENTENCES.mint,
+  'transfer-coin-spent': COIN_SPENT_SENTENCES.transfer,
+  'accept-coin-spent': COIN_SPENT_SENTENCES.accept,
   'unconfirmed-chain-too-long':
     'Too many of your transactions are still waiting for confirmation. Nothing was sent. Wait for one to confirm, then try again.',
   'fee-above-node-maximum':
@@ -139,8 +156,14 @@ const MESSAGES: Record<TxFailureCode, string> = {
     'This coin has already been spent, so nothing is sent.',
 };
 
+/** A coin that is not there, whoever spent it: as `testmempoolaccept`, `sendrawtransaction` and Core's own text say it. */
+export const COIN_GONE_REASONS: readonly string[] = ['bad-txns-inputs-missingorspent', 'missing-inputs', 'inputs missing or spent'];
+
 /** Substrings per code, checked in this order; the first match wins. */
 const PATTERNS: ReadonlyArray<[TxFailureCode, ReadonlyArray<string>]> = [
+  ['mint-coin-spent', [COIN_SPENT_SENTENCES.mint.toLowerCase()]],
+  ['transfer-coin-spent', [COIN_SPENT_SENTENCES.transfer.toLowerCase()]],
+  ['accept-coin-spent', [COIN_SPENT_SENTENCES.accept.toLowerCase()]],
   ['broadcast-busy', [BROADCAST_NOT_SENT_LEAD.toLowerCase()]],
   ['broadcast-outcome-unknown', [BROADCAST_OUTCOME_UNKNOWN_LEAD.toLowerCase()]],
   ['wallet-left', [WALLET_LEFT.toLowerCase()]],
@@ -155,8 +178,7 @@ const PATTERNS: ReadonlyArray<[TxFailureCode, ReadonlyArray<string>]> = [
   ['replacement-fee-too-low', ['insufficient fee', 'too many potential replacements']],
   ['fee-below-relay-minimum', ['min relay fee not met', 'mempool min fee not met', 'mempool full']],
   ['inputs-missing-or-spent', [
-    'bad-txns-inputs-missingorspent', 'missing-inputs', 'inputs missing or spent',
-    'bad-txns-spends-conflicting-tx', 'txn-mempool-conflict',
+    ...COIN_GONE_REASONS, 'bad-txns-spends-conflicting-tx', 'txn-mempool-conflict',
     'bip125-replacement-disallowed', 'replacement-adds-unconfirmed',
   ]],
   ['already-sent', ['txn-already-in-mempool', 'txn-already-known', 'txn-same-nonwitness-data-in-mempool', 'transaction outputs already in utxo set']],

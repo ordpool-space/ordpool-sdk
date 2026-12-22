@@ -48,6 +48,7 @@ const deps = (over: Partial<MintOrchestratorDeps> = {}): MintOrchestratorDeps =>
   getUtxos: async () => [coin('c', 100_000)],
   scan: { classify: async () => 'clean' },
   broadcast: async () => 'broadcast-txid',
+  txStatus: async () => 'missing',
   history: memoryWalletHistory(),
   network: Network.Mainnet,
   ...over,

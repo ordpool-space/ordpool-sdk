@@ -89,13 +89,13 @@ type Case = [name: string, start: () => Promise<Observed>, same: (o: never) => v
 
 const CASES: Case[] = [
   ['Cat21MintOrchestrator.setFeeRate', async () => {
-    const o = new Cat21MintOrchestrator({ history: memoryWalletHistory(), catUtxoContent: unreadCatUtxoPort, ...common, broadcast: async () => 'x' });
+    const o = new Cat21MintOrchestrator({ txStatus: async () => 'missing', history: memoryWalletHistory(), catUtxoContent: unreadCatUtxoPort, ...common, broadcast: async () => 'x' });
     await o.setWallet(wallet); o.setFeeRate(5); await current(o); return o;
   }, (o: Cat21MintOrchestrator) => o.setFeeRate(5), (o: Cat21MintOrchestrator) => o.setFeeRate(6)],
   ...(['setCatUtxo', 'setRecipientAddress', 'setFeeRate', 'setTargetPostageSats'] as const).map((setter): Case => [
     `Cat21TransferOrchestrator.${setter}`,
     async () => {
-      const o = new Cat21TransferOrchestrator({ catUtxoContent: oneCatUtxoPort, ...common, broadcast: async () => 'x' });
+      const o = new Cat21TransferOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, ...common, broadcast: async () => 'x' });
       await o.setWallet({ ...wallet, ordinalsPublicKey: ORDINALS_XONLY });
       o.setCatUtxo(catHolding()); o.setRecipientAddress(ORDINALS_ADDR); o.setTargetPostageSats(600); o.setFeeRate(5);
       await current(o); return o;
@@ -170,7 +170,7 @@ describe.each(CASES)('%s', (_name, start, same, different) => {
 
 describe('Cat21AcceptBidOrchestrator setters', () => {
   const make = () => {
-    const o = new Cat21AcceptBidOrchestrator({ catUtxoContent: oneCatUtxoPort, network: Network.Mainnet, broadcast: async () => 'x' } as never);
+    const o = new Cat21AcceptBidOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, network: Network.Mainnet, broadcast: async () => 'x' } as never);
     o.setFloorPriceSats(21_000);
     o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
     o.setExpectedCatUtxo({ txid: 'f'.repeat(64), vout: 0 });

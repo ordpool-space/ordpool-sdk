@@ -1,3 +1,5 @@
+import { sendUnlessOut } from '../cat21-broadcast/send-unless-out.js';
+import type { TxChainStatus } from '../inscribe/inscribe-history.js';
 import { acceptBid as acceptBidCore, AcceptBidCoreParams, acceptConsentContext, readBidCatUtxo } from '../cat21-core/accept-bid.core.js';
 import { OpenSignature, type OpenSignatureFields } from '../cat21-core/open-signature.js';
 import { consentGiven, withConsentStale, type AssetConsent, type AssetConsentRequest, type ConsentStale } from '../cat21-core/asset-consent.js';
@@ -55,6 +57,8 @@ export interface AcceptBidWalletContext {
 
 export interface AcceptBidOrchestratorDeps {
   broadcast(signedTxHex: string): Promise<BroadcastOutcome>;
+  /** Where a transaction is (`esploraTxStatus`). Asked when a coin is already spent: a wallet outside the browser may have sent the transaction itself. */
+  txStatus(txid: string): Promise<TxChainStatus>;
   /**
    * Reads the cat UTXO before the seller signs. ord's accept rule applies to
    * it (`bidAcceptRefusal`): unknown content, runes, nothing on it, or
@@ -372,7 +376,13 @@ export class Cat21AcceptBidOrchestrator {
           assetConsents: this.assetConsents,
         };
         return acceptBidCore(params, {
-          broadcast: { broadcast: async (txHex) => { beforeSending(); return this.deps.broadcast(txHex); } },
+          broadcast: {
+            broadcast: async (txHex) => {
+              beforeSending();
+              const send = async (h: string) => (await this.deps.broadcast(h)).txid;
+              return { txid: await sendUnlessOut(txHex, 'accept', { send, txStatus: (id) => this.deps.txStatus(id) }), channel: 'mempool' };
+            },
+          },
           catUtxoContent: this.deps.catUtxoContent,
           promptForSignedPsbt,
         });
