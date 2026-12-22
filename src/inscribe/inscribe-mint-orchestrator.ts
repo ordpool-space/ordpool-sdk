@@ -1160,7 +1160,7 @@ export class InscribeMintOrchestrator {
       signing: { step: 1, of: prompts, what: 'commit' },
     });
     try {
-      const result = await this.signature.run(wallet, async (beforeSending) => {
+      const result = await this.signature.run(wallet, async (beforeSending, beforeNextRequest) => {
         await this.ensureBatchBrotli(batch);
         let ready = await this.resolveBatchCompression(batch, this.recomputeSeq);
         ready = await this.resolveBatchParents(ready, wallet, this.recomputeSeq);
@@ -1178,6 +1178,7 @@ export class InscribeMintOrchestrator {
             parents: args.parents.length > 0 ? args.parents : undefined,
             transport: this.deps.transport,
             beforeSending,
+            beforeNextRequest,
             onCommitSigned: () => {
               if (prompts === 2) {
                 this.patch({ signing: { step: 2, of: 2, what: revealSignatureKind(batch) } });

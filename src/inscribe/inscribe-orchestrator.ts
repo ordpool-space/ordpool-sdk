@@ -190,6 +190,12 @@ export interface InscribeAndBroadcastArgs {
    */
   beforeSending?(commitIsOut: boolean): void;
   /**
+   * Called with the commit signed, before the wallet is asked for the reveal's
+   * own inputs (parents, satpoints); a throw means it is not asked, and nothing
+   * is stored or sent. Not called when the commit is the only request.
+   */
+  beforeNextRequest?(): void;
+  /**
    * Optional hook fired when the wallet-signed commit hex is in hand,
    * before anything is sent (for example to advance a "step 2 of 2"
    * indicator). It cannot change the flow, so it is no place to store
@@ -315,7 +321,7 @@ function signMultiInputCommitAndBroadcast(
 /** The funding, signing and broadcast inputs every inscribe orchestrator shares. */
 type SignAndBroadcastArgs = Pick<InscribeAndBroadcastArgs,
   'walletType' | 'paymentPublicKey' | 'paymentAddress' | 'network' | 'transport'
-  | 'beforeSending' | 'onCommitSigned' | 'promptForSignedPsbt'>;
+  | 'beforeSending' | 'beforeNextRequest' | 'onCommitSigned' | 'promptForSignedPsbt'>;
 
 /**
  * Sign the commit's single funding input, then send it together with the
@@ -472,7 +478,7 @@ function inscribeBatchWithWalletInputs(
     }
 
     const signer = findSignerOrThrow(args.walletType);
-    const commit = holdSigned(args.onCommitSigned);
+    const commit = holdSigned(args.onCommitSigned, args.beforeNextRequest);
     const reveal = holdSigned();
 
     return signer.signSingleFundingInput({

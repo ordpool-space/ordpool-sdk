@@ -77,19 +77,28 @@ export class OpenSignature {
    * out): it throws when the wallet is not the connected one any more or the
    * request was abandoned. `alreadyOut` is for a retry whose first transaction
    * is on the network: it only marks that there is no way back.
+   * `beforeNextRequest` is for work that asks the wallet more than once: it
+   * throws under the same conditions, so no further request opens for a wallet
+   * that is gone.
    */
-  async run<T>(wallet: WalletIdentityFields, work: (beforeSending: (alreadyOut?: boolean) => void) => Promise<T>): Promise<T> {
+  async run<T>(
+    wallet: WalletIdentityFields,
+    work: (beforeSending: (alreadyOut?: boolean) => void, beforeNextRequest: () => void) => Promise<T>,
+  ): Promise<T> {
     if (!stillConnected(this.connected(), wallet)) throw new WalletLeftError(this.result);
     let abandon!: (err: WalletLeftError) => void; // why: the Promise constructor runs its executor at once
     const abandoned = new Promise<never>((_resolve, reject) => { abandon = reject; });
     const mine = { wallet, sending: false, disconnected: false, abandon };
     this.open = mine;
+    const assertOpen = () => {
+      if (this.open !== mine || !stillConnected(this.connected(), wallet)) throw new WalletLeftError(this.result);
+    };
     try {
       return await Promise.race([
         work((alreadyOut = false) => {
-          if (!alreadyOut && (this.open !== mine || !stillConnected(this.connected(), wallet))) throw new WalletLeftError(this.result);
+          if (!alreadyOut) assertOpen();
           mine.sending = true;
-        }),
+        }, assertOpen),
         abandoned,
       ]);
     } finally {

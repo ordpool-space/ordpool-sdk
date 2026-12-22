@@ -23,14 +23,16 @@ export interface SentInscribePair {
  * signed wire hex and answers with its txid, so every wallet signature is in
  * hand before anything leaves the device. The hook is informational, so a
  * throw inside it is not allowed to abort a signing the user already approved.
+ * `beforeNextRequest` runs before the hook, and its throw does end the flow.
  */
-export function holdSigned(onSigned?: (signedHex: string) => void): {
+export function holdSigned(onSigned?: (signedHex: string) => void, beforeNextRequest?: () => void): {
   broadcast: (wireHex: string) => Observable<string>;
   take: () => string;
 } {
   let held: string | null = null;
   return {
     broadcast: (wireHex: string) => {
+      beforeNextRequest?.();
       held = wireHex;
       if (onSigned) {
         try { onSigned(wireHex); } catch { /* informational hook, see above */ }

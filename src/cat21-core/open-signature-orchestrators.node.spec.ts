@@ -320,6 +320,71 @@ describe.each(FLOWS)('$name: the wallet changes while its signature is open', (f
   }
 });
 
+describe('inscribe on a chosen sat: the wallet is asked twice', () => {
+  /** Clicked, with the first request open; `prompts` counts the requests that reached the person. */
+  async function askedForTheCommit() {
+    const sent: string[] = [];
+    const transport = recordingInscribeTransport();
+    const o = new InscribeMintOrchestrator({
+      ...common, catUtxoContent: unreadCatUtxoPort,
+      transport: { ...transport, submitPackage: async (hexes) => { sent.push(...hexes); return transport.submitPackage(hexes); } },
+    });
+    const prompts: Array<() => void> = [];
+    const click = async () => {
+      await o.setWallet(wallet);
+      o.setBatch({ mode: 'satpoints', inscriptions: [{
+        source: { kind: 'file', body: new TextEncoder().encode('hello cat'), contentType: 'text/plain' },
+        satpoint: { txid: 'd'.repeat(64), vout: 0, value: 20_000, scriptPubKey: CAT_SCRIPT, tapInternalKey: schnorr.getPublicKey(ORDINALS_KEY) },
+        destination: wallet.ordinalsAddress,
+      }] });
+      o.setFeeRate(10);
+      await until(o as unknown as Orchestrator, (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.fundingRecommendation.status === 'auto');
+      const before = prompts.length;
+      // The first request spends the payment coin, the second the chosen one.
+      const result = o.mint((unsigned) => new Promise((resolve) => {
+        const key = prompts.length === before ? PAYMENT_KEY : ORDINALS_KEY;
+        prompts.push(() => resolve(signWith([key], 'half-signed')(unsigned.base64)));
+      }))
+        .then(() => 'done', (err: unknown) => err);
+      while (prompts.length === before) await tick();
+      return { result };
+    };
+    return { o, sent, prompts, click, ...await click() };
+  }
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
+  /** Long enough for a second request to open if one were coming. */
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  it('stays connected: both are asked for, then the pair is out', async () => {
+    const { o, sent, prompts, result } = await askedForTheCommit();
+    prompts[0]();
+    while (prompts.length < 2) await tick();
+    expect(o.getSnapshot().signing).toMatchObject({ step: 2, of: 2 });
+    prompts[1]();
+    expect([await result, sent.length]).toEqual(['done', 2]);
+  });
+
+  it('disconnected during the first request: no second one opens', async () => {
+    const { o, sent, prompts, result } = await askedForTheCommit();
+    await o.setWallet(null);
+    prompts[0]();
+    expect(await result).toBeInstanceOf(WalletLeftError);
+    await settle();
+    expect([prompts.length, sent, o.getSnapshot().failureCode]).toEqual([1, [], 'wallet-left']);
+  });
+
+  it('given up: a late signature opens no second request and does not touch the next try', async () => {
+    const { o, sent, prompts, click, result } = await askedForTheCommit();
+    await o.setWallet(null);
+    expect(o.abandonSignature()).toBe(true);
+    expect(await result).toBeInstanceOf(WalletLeftError);
+    await click();
+    prompts[0]();
+    await settle();
+    expect([prompts.length, sent, o.getSnapshot().signing]).toEqual([2, [], { step: 1, of: 2, what: 'commit' }]);
+  });
+});
+
 describe('OpenSignature', () => {
   it('does not start for a wallet that is no longer connected', async () => {
     const work = jest.fn(async () => 'asked');

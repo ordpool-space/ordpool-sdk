@@ -78,6 +78,8 @@ export interface InscribeChildAndBroadcastArgs {
   transport: InscribeBroadcastTransport;
   /** See `InscribeAndBroadcastArgs.beforeSending`. */
   beforeSending?(commitIsOut: boolean): void;
+  /** See `InscribeAndBroadcastArgs.beforeNextRequest`. */
+  beforeNextRequest?(): void;
   /** Fired with the wallet-signed commit hex, before anything is sent; see `InscribeAndBroadcastArgs.onCommitSigned`. */
   onCommitSigned?(signedCommitHex: string): void;
   promptForSignedPsbt?(unsigned: { base64: string; hex: string }): Observable<string>;
@@ -136,7 +138,7 @@ export function inscribeChildAndBroadcast(
     }
 
     const signer = findSignerOrThrow(args.walletType);
-    const commit = holdSigned(args.onCommitSigned);
+    const commit = holdSigned(args.onCommitSigned, args.beforeNextRequest);
     const reveal = holdSigned();
 
     return signer.signSingleFundingInput({
