@@ -22,6 +22,7 @@
  * exceeds `Number.MAX_SAFE_INTEGER` (~9e15 fits, but midway math needs
  * safety) and range-endpoint math is easier without precision loss.
  */
+import { drain, Steps } from './time-slices.js';
 
 export type SatRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic';
 
@@ -171,6 +172,9 @@ export function findRareSatInRanges(
   return rarest;
 }
 
+/** Ranges read, or block starts found, between two pauses of the search. */
+const RANGES_PER_STEP = 64;
+
 /** A block-first sat inside a coin, with its offset in that coin. */
 export interface RareSatHit {
   sat: bigint;
@@ -187,12 +191,24 @@ export interface RareSatHit {
  * `limit`: the coin is then not checked, never assumed common.
  */
 export function findRareSatsInRanges(
-  ranges: ReadonlyArray<readonly [bigint, bigint]>,
+  ranges: ReadonlyArray<readonly [bigint | number, bigint | number]>,
   limit: number,
 ): RareSatHit[] | null {
+  return drain(rareSatSteps(ranges, limit));
+}
+
+/** `findRareSatsInRanges` as a search that can pause, inside a range too. */
+export function* rareSatSteps(
+  ranges: ReadonlyArray<readonly [bigint | number, bigint | number]>,
+  limit: number,
+): Steps<RareSatHit[] | null> {
   const hits: RareSatHit[] = [];
   let coinOffset = 0n;
-  for (const [start, end] of ranges) {
+  let steps = 0;
+  for (const [from, to] of ranges) {
+    const start = BigInt(from);
+    const end = BigInt(to);
+    if (++steps % RANGES_PER_STEP === 0) yield;
     if (end > start) {
       const startInfo = locateSat(start);
       const lastBlock = locateSat(end - 1n).block;
@@ -201,6 +217,7 @@ export function findRareSatsInRanges(
         const sat = firstSatOfBlock(block);
         hits.push({ sat, offset: Number(coinOffset + sat - start), block, rarity: rarityOfBlockFirstSat(block) as RareSatHit['rarity'] });
         if (hits.length > limit) return null;
+        if (++steps % RANGES_PER_STEP === 0) yield;
       }
       coinOffset += end - start;
     }

@@ -55,8 +55,8 @@ describe('classifyUtxoContent — the content-safety gate', () => {
     it.each([
       ['no sat_ranges field at all', undefined],
       ['an empty sat_ranges array', [] as ReadonlyArray<readonly [number, number]>],
-    ])('%s means unknown, not empty', (_label, ranges) => {
-      const c = classifyUtxoContent(
+    ])('%s means unknown, not empty', async (_label, ranges) => {
+      const c = await classifyUtxoContent(
         ord({ sat_ranges: ranges, inscriptions: [], runes: null }),
         cat21({ cats: [], sat_ranges: ranges }), SCAN_WITHOUT_PALINDROMES,
       );
@@ -66,11 +66,11 @@ describe('classifyUtxoContent — the content-safety gate', () => {
       expect(c.clean).toBe(false);
     });
 
-    it('an indexed output with nothing on it IS clean, so the guard is not just always-false', () => {
+    it('an indexed output with nothing on it IS clean, so the guard is not just always-false', async () => {
       // The counterpart that keeps the rule honest: if absence of ranges made
       // everything unclean, the test above would pass for a classifier that
       // never returns clean at all.
-      const c = classifyUtxoContent(ord(), cat21(), SCAN_WITHOUT_PALINDROMES);
+      const c = await classifyUtxoContent(ord(), cat21(), SCAN_WITHOUT_PALINDROMES);
 
       expect(c.indexed).toBe(true);
       expect(c.clean).toBe(true);
@@ -86,15 +86,15 @@ describe('classifyUtxoContent — the content-safety gate', () => {
       ['inscriptions null', { inscriptions: null as unknown as string[] }],
       ['runes missing', { runes: undefined }],
       ['runes null (ord without --index-runes)', { runes: null }],
-    ])('%s => NOT indexed, NOT clean', (_label, over) => {
-      const c = classifyUtxoContent(ord(over), cat21(), SCAN_WITHOUT_PALINDROMES);
+    ])('%s => NOT indexed, NOT clean', async (_label, over) => {
+      const c = await classifyUtxoContent(ord(over), cat21(), SCAN_WITHOUT_PALINDROMES);
 
       expect(c.indexed).toBe(false);
       expect(c.clean).toBe(false);
     });
 
-    it('an empty runes map from an ord WITH a rune index is an answer: clean', () => {
-      const c = classifyUtxoContent(ord({ inscriptions: [], runes: {} }), cat21(), SCAN_WITHOUT_PALINDROMES);
+    it('an empty runes map from an ord WITH a rune index is an answer: clean', async () => {
+      const c = await classifyUtxoContent(ord({ inscriptions: [], runes: {} }), cat21(), SCAN_WITHOUT_PALINDROMES);
 
       expect(c.indexed).toBe(true);
       expect(c.clean).toBe(true);
@@ -108,12 +108,12 @@ describe('classifyUtxoContent — the content-safety gate', () => {
   // cat yet. Both halves must be caught up for the coin to be spendable.
   describe('a lagging cat21-ord is never clean, even when the full ord is caught up', () => {
 
-    it('full ord indexed + empty, cat21-ord indexed:false => NOT clean (the A10 cat-burn shape)', () => {
+    it('full ord indexed + empty, cat21-ord indexed:false => NOT clean (the A10 cat-burn shape)', async () => {
       // The load-bearing case. A cat just landed on this output; cat21-ord has
       // not caught up, so its `cats` is empty and its index flag is false. The
       // full ord (no cat index) sees nothing either way. Reading this as clean
       // spends the cat for fees.
-      const c = classifyUtxoContent(ord(), cat21({ indexed: false, cats: [], sat_ranges: [] }), SCAN_WITHOUT_PALINDROMES);
+      const c = await classifyUtxoContent(ord(), cat21({ indexed: false, cats: [], sat_ranges: [] }), SCAN_WITHOUT_PALINDROMES);
 
       expect(c.indexed).toBe(false);
       expect(c.clean).toBe(false);
@@ -121,16 +121,16 @@ describe('classifyUtxoContent — the content-safety gate', () => {
 
     // cat21-ord always sends `cats` (the serde-renamed `inscriptions`) once its
     // inscription index is on; an answer without the key says nothing about cats.
-    it('cat21-ord answer without a cats list => NOT indexed, NOT clean', () => {
+    it('cat21-ord answer without a cats list => NOT indexed, NOT clean', async () => {
       const { cats: _cats, ...withoutCats } = cat21();
-      const c = classifyUtxoContent(ord(), withoutCats as Cat21OrdOutputResponse, SCAN_WITHOUT_PALINDROMES);
+      const c = await classifyUtxoContent(ord(), withoutCats as Cat21OrdOutputResponse, SCAN_WITHOUT_PALINDROMES);
 
       expect(c.indexed).toBe(false);
       expect(c.clean).toBe(false);
     });
 
-    it('cat21-ord indexed + empty, full ord indexed:false => NOT clean (symmetry)', () => {
-      const c = classifyUtxoContent(ord({ indexed: false, sat_ranges: [] }), cat21(), SCAN_WITHOUT_PALINDROMES);
+    it('cat21-ord indexed + empty, full ord indexed:false => NOT clean (symmetry)', async () => {
+      const c = await classifyUtxoContent(ord({ indexed: false, sat_ranges: [] }), cat21(), SCAN_WITHOUT_PALINDROMES);
 
       expect(c.indexed).toBe(false);
       expect(c.clean).toBe(false);
@@ -139,10 +139,10 @@ describe('classifyUtxoContent — the content-safety gate', () => {
     it.each([
       ['an empty sat_ranges array', [] as ReadonlyArray<readonly [number, number]>],
       ['no sat_ranges field at all', undefined],
-    ])('cat21-ord with %s and no indexed flag => NOT clean, even with the full ord caught up', (_label, ranges) => {
+    ])('cat21-ord with %s and no indexed flag => NOT clean, even with the full ord caught up', async (_label, ranges) => {
       // cat21-ord lagging without saying so: no `indexed` field, no ranges.
       // The missing ranges alone must fail the coin, since the flag is absent.
-      const c = classifyUtxoContent(ord(), cat21({ cats: [], sat_ranges: ranges }), SCAN_WITHOUT_PALINDROMES);
+      const c = await classifyUtxoContent(ord(), cat21({ cats: [], sat_ranges: ranges }), SCAN_WITHOUT_PALINDROMES);
 
       expect(c.indexed).toBe(false);
       expect(c.clean).toBe(false);
@@ -151,18 +151,18 @@ describe('classifyUtxoContent — the content-safety gate', () => {
     it.each([
       ['cat21-ord', () => classifyUtxoContent(ord(), cat21({ indexed: false }), SCAN_WITHOUT_PALINDROMES)],
       ['the full ord', () => classifyUtxoContent(ord({ indexed: false }), cat21(), SCAN_WITHOUT_PALINDROMES)],
-    ])('an explicit indexed:false from %s vetoes even with sat_ranges present', (_who, run) => {
+    ])('an explicit indexed:false from %s vetoes even with sat_ranges present', async (_who, run) => {
       // The flag alone can fail the coin: an instance that returns ranges but
       // still says indexed:false is not caught up, and the ranges do not
       // override that.
-      const c = run();
+      const c = await run();
 
       expect(c.indexed).toBe(false);
       expect(c.clean).toBe(false);
     });
   });
-  it('CLEAN: no inscription, rune, cat, or rare sat → clean, everything empty', () => {
-    const r = classifyUtxoContent(ord(), cat21(), SCAN_WITHOUT_PALINDROMES);
+  it('CLEAN: no inscription, rune, cat, or rare sat → clean, everything empty', async () => {
+    const r = await classifyUtxoContent(ord(), cat21(), SCAN_WITHOUT_PALINDROMES);
     expect(r.clean).toBe(true);
     expect(r.inscriptionIds).toEqual([]);
     expect(r.runes).toBeNull();
@@ -170,28 +170,28 @@ describe('classifyUtxoContent — the content-safety gate', () => {
     expect(r.rareSat).toBeNull();
   });
 
-  it('INSCRIPTION present → NOT clean', () => {
+  it('INSCRIPTION present → NOT clean', async () => {
     const id = 'a'.repeat(64) + 'i0';
-    const r = classifyUtxoContent(ord({ inscriptions: [id] }), cat21(), SCAN_WITHOUT_PALINDROMES);
+    const r = await classifyUtxoContent(ord({ inscriptions: [id] }), cat21(), SCAN_WITHOUT_PALINDROMES);
     expect(r.clean).toBe(false);
     expect(r.inscriptionIds).toEqual([id]);
   });
 
-  it('RUNE present → NOT clean (empty runes object stays clean)', () => {
-    const withRune = classifyUtxoContent(ord({ runes: { 'UNCOMMON•GOODS': { amount: '1' } } }), cat21(), SCAN_WITHOUT_PALINDROMES);
+  it('RUNE present → NOT clean (empty runes object stays clean)', async () => {
+    const withRune = await classifyUtxoContent(ord({ runes: { 'UNCOMMON•GOODS': { amount: '1' } } }), cat21(), SCAN_WITHOUT_PALINDROMES);
     expect(withRune.clean).toBe(false);
     expect(withRune.runes).toEqual({ 'UNCOMMON•GOODS': { amount: '1' } });
 
     // `{}` (upstream returned a runes field but no balances) is NOT an asset.
-    const emptyRunes = classifyUtxoContent(ord({ runes: {} }), cat21(), SCAN_WITHOUT_PALINDROMES);
+    const emptyRunes = await classifyUtxoContent(ord({ runes: {} }), cat21(), SCAN_WITHOUT_PALINDROMES);
     expect(emptyRunes.clean).toBe(true);
     expect(emptyRunes.runes).toBeNull();
   });
 
-  it('CAT present → NOT clean (where it sits comes from its own record, `catSatIn`)', () => {
+  it('CAT present → NOT clean (where it sits comes from its own record, `catSatIn`)', async () => {
     const catKey = 'b'.repeat(64) + 'i0';
     const catId = 'b'.repeat(64);
-    const r = classifyUtxoContent(
+    const r = await classifyUtxoContent(
       ord(),
       cat21({ cats: [catKey], sat_ranges: [[BLOCK1_FIRST_SAT + 1, BLOCK1_FIRST_SAT + 2]] }), SCAN_WITHOUT_PALINDROMES,
     );
@@ -199,9 +199,9 @@ describe('classifyUtxoContent — the content-safety gate', () => {
     expect(r.catIds).toEqual([catId]);
   });
 
-  it('RARE SAT (block-first-sat → uncommon) → NOT clean — the regtest-shaped case', () => {
+  it('RARE SAT (block-first-sat → uncommon) → NOT clean — the regtest-shaped case', async () => {
     // A range that OPENS on a block-first-sat carries an uncommon sat.
-    const r = classifyUtxoContent(
+    const r = await classifyUtxoContent(
       ord({ sat_ranges: [[BLOCK1_FIRST_SAT, BLOCK1_FIRST_SAT + 5]] }),
       cat21(), SCAN_WITHOUT_PALINDROMES,
     );
@@ -209,10 +209,10 @@ describe('classifyUtxoContent — the content-safety gate', () => {
     expect(r.rareSat).toEqual({ sat: String(BLOCK1_FIRST_SAT), block: 1, rarity: 'uncommon' });
   });
 
-  it('multiple assets at once: a cat riding a rare sat is still NOT clean, both surfaced', () => {
+  it('multiple assets at once: a cat riding a rare sat is still NOT clean, both surfaced', async () => {
     const catKey = 'c'.repeat(64) + 'i0';
     const catId = 'c'.repeat(64);
-    const r = classifyUtxoContent(
+    const r = await classifyUtxoContent(
       ord({ sat_ranges: [[BLOCK2016_FIRST_SAT, BLOCK2016_FIRST_SAT + 3]] }),
       cat21({ cats: [catKey], sat_ranges: [[BLOCK2016_FIRST_SAT, BLOCK2016_FIRST_SAT + 3]] }), SCAN_WITHOUT_PALINDROMES,
     );
@@ -223,8 +223,8 @@ describe('classifyUtxoContent — the content-safety gate', () => {
 });
 
 describe('every rare sat on an output is listed, with its offset', () => {
-  it('two block starts in two ranges: both listed in coin order, the headline is the rarer one', () => {
-    const r = classifyUtxoContent(
+  it('two block starts in two ranges: both listed in coin order, the headline is the rarer one', async () => {
+    const r = await classifyUtxoContent(
       ord({ sat_ranges: [[BLOCK1_FIRST_SAT - 4, BLOCK1_FIRST_SAT + 1], [BLOCK2016_FIRST_SAT, BLOCK2016_FIRST_SAT + 3]] }),
       cat21(), SCAN_WITHOUT_PALINDROMES,
     );
@@ -236,9 +236,9 @@ describe('every rare sat on an output is listed, with its offset', () => {
     expect(r.rareSat).toEqual({ sat: String(BLOCK2016_FIRST_SAT), block: 2016, rarity: 'rare' });
   });
 
-  it('more rare sats than RARE_SAT_MAX_HITS: the check counts as not done, never clean', () => {
+  it('more rare sats than RARE_SAT_MAX_HITS: the check counts as not done, never clean', async () => {
     // One range spanning RARE_SAT_MAX_HITS + 1 epoch-0 block starts.
-    const r = classifyUtxoContent(
+    const r = await classifyUtxoContent(
       ord({ sat_ranges: [[BLOCK1_FIRST_SAT, BLOCK1_FIRST_SAT + (RARE_SAT_MAX_HITS + 1) * EPOCH0_SUBSIDY]] }),
       cat21(), SCAN_WITHOUT_PALINDROMES,
     );
@@ -247,8 +247,8 @@ describe('every rare sat on an output is listed, with its offset', () => {
     expect(r.rareSats).toEqual([]);
   });
 
-  it('exactly RARE_SAT_MAX_HITS rare sats are all listed', () => {
-    const r = classifyUtxoContent(
+  it('exactly RARE_SAT_MAX_HITS rare sats are all listed', async () => {
+    const r = await classifyUtxoContent(
       ord({ sat_ranges: [[BLOCK1_FIRST_SAT, BLOCK1_FIRST_SAT + RARE_SAT_MAX_HITS * EPOCH0_SUBSIDY]] }),
       cat21(), SCAN_WITHOUT_PALINDROMES,
     );
@@ -264,26 +264,26 @@ describe('an output beyond the rare-sat range cap is never clean', () => {
   const commonRanges = (n: number): Array<readonly [number, number]> =>
     Array.from({ length: n }, (_, i) => [BLOCK1_FIRST_SAT + 1 + i * 2, BLOCK1_FIRST_SAT + 2 + i * 2] as const);
 
-  it('501 ranges with an uncommon sat among them => NOT clean, rarity unchecked', () => {
+  it('501 ranges with an uncommon sat among them => NOT clean, rarity unchecked', async () => {
     const ranges = [[BLOCK1_FIRST_SAT, BLOCK1_FIRST_SAT + 1] as const, ...commonRanges(RARE_SAT_MAX_RANGES)];
     expect(ranges.length).toBe(501);
 
-    const c = classifyUtxoContent(ord({ sat_ranges: ranges }), cat21(), SCAN_WITHOUT_PALINDROMES);
+    const c = await classifyUtxoContent(ord({ sat_ranges: ranges }), cat21(), SCAN_WITHOUT_PALINDROMES);
 
     expect(c.indexed).toBe(true);
     expect(c.rarityChecked).toBe(false);
     expect(c.clean).toBe(false);
   });
 
-  it('501 ranges of common sats => still NOT clean: the check did not run, so rarity is unknown', () => {
-    const c = classifyUtxoContent(ord({ sat_ranges: commonRanges(501) }), cat21(), SCAN_WITHOUT_PALINDROMES);
+  it('501 ranges of common sats => still NOT clean: the check did not run, so rarity is unknown', async () => {
+    const c = await classifyUtxoContent(ord({ sat_ranges: commonRanges(501) }), cat21(), SCAN_WITHOUT_PALINDROMES);
 
     expect(c.rarityChecked).toBe(false);
     expect(c.clean).toBe(false);
   });
 
-  it('exactly RARE_SAT_MAX_RANGES common ranges => checked and clean, so the cap is not off by one', () => {
-    const c = classifyUtxoContent(ord({ sat_ranges: commonRanges(500) }), cat21(), SCAN_WITHOUT_PALINDROMES);
+  it('exactly RARE_SAT_MAX_RANGES common ranges => checked and clean, so the cap is not off by one', async () => {
+    const c = await classifyUtxoContent(ord({ sat_ranges: commonRanges(500) }), cat21(), SCAN_WITHOUT_PALINDROMES);
 
     expect(c.rarityChecked).toBe(true);
     expect(c.clean).toBe(true);

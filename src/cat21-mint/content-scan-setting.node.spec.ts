@@ -39,10 +39,10 @@ describe('rarePalindromesOn', () => {
     expect(rarePalindromesOn({ network: Network.Mainnet, rarePalindromes: 'on' })).toBe(true);
   });
 
-  it('mainnet with off throws, also through the classifier', () => {
+  it('mainnet with off throws, also through the classifier', async () => {
     const off = { network: Network.Mainnet, rarePalindromes: 'off' } as unknown as ContentScanSetting;
     expect(() => rarePalindromesOn(off)).toThrow('the rare palindrome check cannot be turned off on mainnet (got off)');
-    expect(() => classifyUtxoContent(CLEAN.ord, CLEAN.cat21Ord, off)).toThrow('cannot be turned off on mainnet');
+    await expect(classifyUtxoContent(CLEAN.ord, CLEAN.cat21Ord, off)).rejects.toThrow('cannot be turned off on mainnet');
   });
 
   it.each([Network.Testnet3, Network.Testnet4, Network.Signet, Network.Regtest] as const)('%s takes on and off, and nothing else', (network) => {
@@ -124,15 +124,15 @@ describe('the scan network must agree with the network the caller runs on', () =
     expect(() => new Cat21Service({ ...config, contentScan: { network: Network.Mainnet } }, Network.Mainnet)).not.toThrow();
   });
 
-  it('the classifier refuses an answer from another network: a regtest setting on a mainnet output', () => {
+  it('the classifier refuses an answer from another network: a regtest setting on a mainnet output', async () => {
     const mainnetOutput = { ...CLEAN.ord, address: 'bc1qtutkcfr563dssq9zm7t2fpfwmkt9cf9vfx8kpz' };
-    expect(() => classifyUtxoContent(mainnetOutput, CLEAN.cat21Ord, REGTEST_OFF))
-      .toThrow('classifyUtxoContent: the content scan is set for regtest, but bc1qtutkcfr563dssq9zm7t2fpfwmkt9cf9vfx8kpz is not an address on it');
+    await expect(classifyUtxoContent(mainnetOutput, CLEAN.cat21Ord, REGTEST_OFF))
+      .rejects.toThrow('classifyUtxoContent: the content scan is set for regtest, but bc1qtutkcfr563dssq9zm7t2fpfwmkt9cf9vfx8kpz is not an address on it');
   });
 
-  it('and a mainnet setting on the captured regtest output', () => {
-    expect(() => classifyUtxoContent(CLEAN.ord, CLEAN.cat21Ord, { network: Network.Mainnet }))
-      .toThrow(`but ${CLEAN.ord.address} is not an address on it`);
+  it('and a mainnet setting on the captured regtest output', async () => {
+    await expect(classifyUtxoContent(CLEAN.ord, CLEAN.cat21Ord, { network: Network.Mainnet }))
+      .rejects.toThrow(`but ${CLEAN.ord.address} is not an address on it`);
   });
 
   it('the watch-only probe refuses an address from another network', async () => {
@@ -190,21 +190,21 @@ describe('an output without an address (P2PK, bare multisig, non-standard script
   const { address: _a, ...ordNoAddress } = CLEAN.ord as typeof CLEAN.ord & { address?: string };
   const { address: _b, ...cat21NoAddress } = CLEAN.cat21Ord as typeof CLEAN.cat21Ord & { address?: string | null };
 
-  it('is classified under the setting (the 3D palindrome with on, none with off) and is never clean: its network cannot be checked', () => {
-    const on = classifyUtxoContent(ordNoAddress, { ...cat21NoAddress, address: null }, { network: Network.Mainnet });
+  it('is classified under the setting (the 3D palindrome with on, none with off) and is never clean: its network cannot be checked', async () => {
+    const on = await classifyUtxoContent(ordNoAddress, { ...cat21NoAddress, address: null }, { network: Network.Mainnet });
     expect(on.rareSats.map((r) => r.kind)).toEqual(['palindrome-3d']);
-    const off = classifyUtxoContent(ordNoAddress, cat21NoAddress, { network: Network.Regtest, rarePalindromes: 'off' });
+    const off = await classifyUtxoContent(ordNoAddress, cat21NoAddress, { network: Network.Regtest, rarePalindromes: 'off' });
     expect({ rareSats: off.rareSats, networkChecked: off.networkChecked, clean: off.clean }).toEqual({ rareSats: [], networkChecked: false, clean: false });
     expect(scanOutcome(off, 'x:0')).toEqual({ kind: 'unknown', message: 'the indexes gave no address for x:0, so its network cannot be checked and its content is unknown' });
   });
 
-  it('one answer with an address and one without is not clean either', () => {
-    const c = classifyUtxoContent(CLEAN.ord, cat21NoAddress, { network: Network.Regtest, rarePalindromes: 'off' });
+  it('one answer with an address and one without is not clean either', async () => {
+    const c = await classifyUtxoContent(CLEAN.ord, cat21NoAddress, { network: Network.Regtest, rarePalindromes: 'off' });
     expect({ networkChecked: c.networkChecked, clean: c.clean }).toEqual({ networkChecked: false, clean: false });
   });
 
-  it('a setting the type forbids still throws', () => {
-    expect(() => classifyUtxoContent(ordNoAddress, cat21NoAddress, { network: Network.Mainnet, rarePalindromes: 'off' } as unknown as ContentScanSetting))
-      .toThrow('cannot be turned off on mainnet');
+  it('a setting the type forbids still throws', async () => {
+    await expect(classifyUtxoContent(ordNoAddress, cat21NoAddress, { network: Network.Mainnet, rarePalindromes: 'off' } as unknown as ContentScanSetting))
+      .rejects.toThrow('cannot be turned off on mainnet');
   });
 });

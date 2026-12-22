@@ -1,18 +1,20 @@
 /**
  * @test-kind unit
- * Real:   findPalindromeSats, palindromesBetween, isDecimalPalindrome,
- *         locateSat
+ * Real:   findPalindromeSats, isDecimalPalindrome, locateSat, and the
+ *         second search of src/testing/palindrome-reference.ts
  * Faked:  nothing
  * Proves: the five rare palindrome forms are found exactly as an independent
  *         sat-by-sat reading of their definitions finds them, each on the
- *         first and the last sat of a range, with its offset in the coin; an
+ *         first and the last sat of a range, with its offset in the coin, and
+ *         as a second search finds them on random coins of every size; an
  *         ordinary palindrome is no hit; a 10^8-sat range is answered by
  *         generating, not walking; and more hits than the limit answer null
  *         (not checked), never a short list
  */
 import { describe, expect, it } from '@jest/globals';
 
-import { findPalindromeSats, isDecimalPalindrome, palindromesBetween, SatPalindromeKind } from './sat-palindrome.js';
+import { palindromesBetween, referencePalindromeSats } from '../testing/palindrome-reference.js';
+import { findPalindromeSats, isDecimalPalindrome, SatPalindromeKind } from './sat-palindrome.js';
 import { locateSat } from './sat-rarity.helper.js';
 
 /** The definitions, read straight off the mapping doc, one sat at a time. */
@@ -123,5 +125,39 @@ describe('findPalindromeSats', () => {
   it('a range starting one sat after a perfect palinception does not report it', () => {
     const sat = 1_234_432_112_344_321n;
     expect(findPalindromeSats([[sat + 1n, sat + 100n]], 100)).toEqual([]);
+  });
+});
+
+describe('random coins: the same hits as the second search', () => {
+  /** mulberry32: the same coins on every run. */
+  function random(seed: number): () => number {
+    let a = seed;
+    return () => {
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
+    };
+  }
+
+  /** One line per hit: a coin of whole blocks has too many for an object comparison. */
+  const listed = (hits: ReadonlyArray<{ sat: bigint; offset: number; kind: string }> | null): string =>
+    hits === null ? 'over the limit' : hits.map((h) => `${h.offset} ${h.sat} ${h.kind}`).join('\n');
+
+  it.each([[60, 1, 10], [60, 1_000, 100_000], [3, 1_000_000, 5_000_000_000]])('%i coins with ranges of %i to %i sats', (coins, min, max) => {
+    const next = random(21);
+    let hits = 0;
+    for (let coin = 0; coin < coins; coin++) {
+      const ranges = Array.from({ length: 5 }, (): [number, number] => {
+        // Every digit count alike, up to ord's supply.
+        const start = Math.floor(Math.min(10 ** (next() * 15.32), 2_099_999_997_690_000 - max));
+        return [start, start + min + Math.floor(next() * (max - min))];
+      });
+      const found = findPalindromeSats(ranges, 10_000_000);
+      const second = referencePalindromeSats(ranges.map(([from, to]) => [BigInt(from), BigInt(to)] as const), 10_000_000);
+      expect(listed(found)).toBe(listed(second));
+      hits += found!.length;
+    }
+    expect(hits).toBeGreaterThan(0);
   });
 });

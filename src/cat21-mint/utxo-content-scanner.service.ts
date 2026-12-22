@@ -1,5 +1,5 @@
 import { readRuneBalances } from './rune-amount.js';
-import { BehaviorSubject, Observable, catchError, firstValueFrom, forkJoin, from, mergeMap, of, shareReplay, tap } from 'rxjs';
+import { EMPTY, BehaviorSubject, Observable, catchError, firstValueFrom, forkJoin, from, mergeMap, of, shareReplay, tap } from 'rxjs';
 
 import { CatOnOutpoint, ContentScanPort, UtxoAssetDetail, UtxoClassification } from '../cat21-core/ports.js';
 import { Cat21SdkConfig } from './cat21-sdk-config.js';
@@ -80,6 +80,9 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
   /** In-flight per-outpoint subscriptions so concurrent `scan()` calls dedupe. */
   private readonly inFlight = new Map<string, Observable<UtxoScanState>>();
 
+  /** Aborted by `reset()`: stops every scan started before it. */
+  private scans = new AbortController();
+
   /**
    * Read the current state for one outpoint without subscribing.
    * Default: `not-scanned` for never-touched outpoints.
@@ -149,12 +152,13 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
 
     this.setState(outpoint, { kind: 'scanning' });
 
-    const flight = forkJoin({
+    const { signal } = this.scans;
+    const flight: Observable<UtxoScanState> = forkJoin({
       ord: this.fetchOrd(outpoint),
       cat21Ord: this.fetchCat21Ord(outpoint),
     }).pipe(
       mergeMap(async ({ ord, cat21Ord }): Promise<UtxoScanState> => {
-        const c = classifyUtxoContent(ord, cat21Ord, this.config.contentScan);
+        const c = await classifyUtxoContent(ord, cat21Ord, this.config.contentScan, signal);
         // The rule lives in `scanOutcome`, shared with `contentScanVerdictOf`.
         const outcome = scanOutcome(c, outpoint);
         if (outcome.kind === 'clean') {
@@ -182,6 +186,9 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
         return of<UtxoScanState>({ kind: 'scan-failed', message });
       }),
       tap((state) => {
+        // A scan `reset()` stopped belongs to the previous wallet: whoever
+        // waits for it gets its answer, the shared state does not.
+        if (signal.aborted) return;
         this.setState(outpoint, state);
         this.inFlight.delete(outpoint);
       }),
@@ -224,8 +231,10 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
       }
     }
     if (targets.length === 0) return;
+    const { signal } = this.scans;
     from(targets).pipe(
-      mergeMap((outpoint) => this.scan(outpoint), AUTO_SCAN_CONCURRENCY),
+      // The queue ends with the wallet it was made for.
+      mergeMap((outpoint) => (signal.aborted ? EMPTY : this.scan(outpoint)), AUTO_SCAN_CONCURRENCY),
     ).subscribe();
   }
 
@@ -233,9 +242,12 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
    * Wipe both caches. Call this when the connected wallet changes —
    * UTXO outpoints from the previous wallet are no longer relevant
    * and would otherwise accumulate forever on a long-lived session
-   * (the singleton's `states` Map is unbounded).
+   * (the singleton's `states` Map is unbounded). Scans still running are
+   * stopped; their callers get `scan-failed`, never a verdict.
    */
   reset(): void {
+    this.scans.abort(new Error('the scan was stopped by reset()'));
+    this.scans = new AbortController();
     this.states.clear();
     this.inFlight.clear();
     this.statesSubject.next(new Map());

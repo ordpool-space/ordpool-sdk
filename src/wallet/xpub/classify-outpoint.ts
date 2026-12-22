@@ -58,7 +58,7 @@ export async function classifyOutpoint(
     fetchOutput<OrdOutputResponse>(options.ordApiUrl, outpoint, options.signal),
     fetchOutput<Cat21OrdOutputResponse>(options.cat21OrdApiUrl, outpoint, options.signal),
   ]);
-  const classification = classifyUtxoContent(ord, cat21Ord, options.contentScan);
+  const classification = await classifyUtxoContent(ord, cat21Ord, options.contentScan, options.signal);
   const lookUp = options.catNumbers ?? true;
   const cats = await Promise.all(classification.catIds.map(async (catId): Promise<CatOnOutpoint> => {
     const record = lookUp ? await lookupCatRecord(options.cat21OrdApiUrl, catId, { signal: options.signal }) : null;

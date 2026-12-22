@@ -25,8 +25,9 @@ import type { CatId } from '../cat21-core/cat-id.js';
 import { catIdOfCat21OrdKey } from '../cat21-ord/cat21-ord-cat-key.js';
 import type { RareSatKind, RareSatOnCoin } from '../cat21-core/ports.js';
 import { assertAddressOnScanNetwork, ContentScanSetting, rarePalindromesOn } from './content-scan-setting.js';
-import { findPalindromeSats } from './sat-palindrome.js';
-import { findRareSatInRanges, findRareSatsInRanges, locateSat, SatRarity } from './sat-rarity.helper.js';
+import { palindromeSatSteps } from './sat-palindrome.js';
+import { findRareSatInRanges, locateSat, rareSatSteps, SatRarity } from './sat-rarity.helper.js';
+import { runInSlices, Steps } from './time-slices.js';
 import {
   Cat21OrdOutputResponse,
   OrdOutputResponse,
@@ -76,15 +77,21 @@ export interface UtxoContentClassification {
 
 /**
  * Merge the full-ord response (inscriptions + runes + sat_ranges) and the
- * cat21-ord response (cats) into one classification. Pure: no I/O. Throws
+ * cat21-ord response (cats) into one classification. No I/O. Rejects
  * when cat21-ord lists something that is not a cat key, so an answer the
  * SDK does not expect never reads as fewer cats.
+ *
+ * The rare-sat check runs in short slices (`runInSlices`), so a coin of
+ * thousands of ranges does not hold up the page. The promise resolves with the
+ * finished check only: aborting `signal` rejects, so a check that was stopped
+ * leaves the coin unread, never clean.
  */
-export function classifyUtxoContent(
+export async function classifyUtxoContent(
   ord: OrdOutputResponse,
   cat21Ord: Cat21OrdOutputResponse,
   contentScan: ContentScanSetting,
-): UtxoContentClassification {
+  signal?: AbortSignal,
+): Promise<UtxoContentClassification> {
   const inscriptionIds = ord.inscriptions ?? [];
   const runes = ord.runes && Object.keys(ord.runes).length > 0 ? ord.runes : null;
   const catIds = (cat21Ord.cats ?? []).map(catIdOfCat21OrdKey);
@@ -95,7 +102,7 @@ export function classifyUtxoContent(
   for (const address of [ord.address, cat21Ord.address]) {
     if (typeof address === 'string') assertAddressOnScanNetwork(contentScan, address, 'classifyUtxoContent');
   }
-  const rareSats = detectRareSats(ord.sat_ranges, palindromes);
+  const rareSats = await detectRareSats(ord.sat_ranges, palindromes, signal);
   const rareSat = rareSats === null ? null : headlineRareSat(rareSats);
 
   // Two SEPARATE indexes answer this question, and a coin is only safe to
@@ -143,13 +150,19 @@ export function classifyUtxoContent(
 export function detectRareSats(
   ranges: ReadonlyArray<readonly [number, number]> | null | undefined,
   rarePalindromes: boolean,
-): RareSatOnCoin[] | null {
-  if (!ranges || ranges.length === 0) return [];
+  signal?: AbortSignal,
+): Promise<RareSatOnCoin[] | null> {
+  return runInSlices(rareSatsOnCoinSteps(ranges ?? [], rarePalindromes), signal);
+}
+
+function* rareSatsOnCoinSteps(
+  ranges: ReadonlyArray<readonly [number, number]>,
+  rarePalindromes: boolean,
+): Steps<RareSatOnCoin[] | null> {
   if (ranges.length > RARE_SAT_MAX_RANGES) return null;
-  const bigints = ranges.map(([start, end]) => [BigInt(start), BigInt(end)] as [bigint, bigint]);
-  const blockStarts = findRareSatsInRanges(bigints, RARE_SAT_MAX_HITS);
+  const blockStarts = yield* rareSatSteps(ranges, RARE_SAT_MAX_HITS);
   if (blockStarts === null) return null;
-  const palindromes = rarePalindromes ? findPalindromeSats(bigints, RARE_SAT_MAX_HITS - blockStarts.length) : [];
+  const palindromes = rarePalindromes ? yield* palindromeSatSteps(ranges, RARE_SAT_MAX_HITS - blockStarts.length) : [];
   if (palindromes === null) return null;
   return [
     ...blockStarts.map((h): RareSatOnCoin => ({ sat: h.sat.toString(), offset: h.offset, block: h.block, kind: h.rarity })),
