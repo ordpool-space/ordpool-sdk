@@ -46,34 +46,36 @@ export function keypathSighashWhitelist(sigHash: number, address?: string): numb
 }
 
 /**
- * The first signature on `input` whose sighash flag is not SIGHASH_ALL,
- * described, or null when every signature commits under ALL. Reads partialSig
+ * The sighash flag of every signature on `input` that can be read, 0x01 for a
+ * Taproot signature under DEFAULT, which covers the same. Reads partialSig
  * and a finalised P2WPKH witness `[sig, pubkey]` (DER plus the flag byte), and
  * a Schnorr signature (tapKeySig, or a finalised key-path witness `[sig]`),
  * which is 64 bytes for SIGHASH_DEFAULT (= ALL) or 65 with the flag last. A
  * legacy P2PKH input has no witness; its signature is the first of the two
  * pushes in the scriptSig (a nested SegWit scriptSig has one, the redeem script).
  */
-export function nonAllSighashFlag(input: ReturnType<btc.Transaction['getInput']>): string | null {
+export function signatureFlags(input: ReturnType<btc.Transaction['getInput']>): { kind: string; flag: number }[] {
+  const schnorr = (sig: Uint8Array) => ({ kind: 'Schnorr', flag: sig.length === 65 ? sig[64] : btc.SigHash.ALL });
   const flags: { kind: string; flag: number }[] = [];
   for (const [, sig] of input.partialSig ?? []) {
     flags.push({ kind: 'ECDSA', flag: sig[sig.length - 1] });
   }
-  if (input.tapKeySig && input.tapKeySig.length === 65) {
-    flags.push({ kind: 'Schnorr', flag: input.tapKeySig[64] });
-  }
+  if (input.tapKeySig) flags.push(schnorr(input.tapKeySig));
   const witness = input.finalScriptWitness;
   if (witness && witness.length === 2 && witness[0].length > 0) {
     flags.push({ kind: 'ECDSA', flag: witness[0][witness[0].length - 1] });
   }
-  if (witness && witness.length === 1 && witness[0].length === 65) {
-    flags.push({ kind: 'Schnorr', flag: witness[0][64] });
-  }
+  if (witness && witness.length === 1 && [64, 65].includes(witness[0].length)) flags.push(schnorr(witness[0]));
   const pushes = !witness?.length && input.finalScriptSig?.length ? btc.Script.decode(input.finalScriptSig) : [];
   if (pushes.length === 2 && pushes[0] instanceof Uint8Array) {
     flags.push({ kind: 'ECDSA', flag: pushes[0][pushes[0].length - 1] });
   }
-  for (const { kind, flag } of flags) {
+  return flags;
+}
+
+/** The first signature on `input` whose sighash flag is not SIGHASH_ALL, described, or null when every one that can be read commits under ALL. */
+export function nonAllSighashFlag(input: ReturnType<btc.Transaction['getInput']>): string | null {
+  for (const { kind, flag } of signatureFlags(input)) {
     if (flag !== btc.SigHash.ALL) {
       return `${kind} sig sighash flag byte = 0x${flag.toString(16)}, expected 0x01`;
     }

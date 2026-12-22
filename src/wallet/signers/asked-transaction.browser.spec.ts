@@ -4,7 +4,7 @@
  * Faked:  the injected wallet providers and sats-connect: they sign what they are given, or something else
  * Proves: for every wallet and every operation it can sign, its own signed transaction goes on, and one with a changed
  *         output, amount, sequence, lock time or an added input or output does not, nor one whose signature leaves
- *         inputs or outputs open; no code outside the registry reaches a signer without that check
+ *         inputs or outputs open, or cannot be read, also in a PSBT finalized outside the browser; no code outside the registry reaches a signer without that check
  */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
@@ -199,6 +199,38 @@ describe.each(cases)('%s, %s', (wallet, operation) => {
     const err = await OPERATIONS[operation](findSignerOrThrow(wallet), sent).then(() => null, (e: Error) => e);
     const bid = operation === 'make a bid';
     expect([err?.message, sent]).toEqual([wallet === W.xpub ? EXPORT_SENTENCE : bid ? BID_SENTENCE : SENTENCE, []]);
+  });
+});
+
+describe('a PSBT that comes back finalized from a wallet outside the browser', () => {
+  /** What the person pastes: signed by the wallet and finalized there. */
+  const finalized = (b: string, edit: (tx: btc.Transaction) => void = () => undefined) => {
+    const tx = sign(base64.decode(b));
+    tx.finalize();
+    edit(tx);
+    return base64.encode(tx.toPSBT());
+  };
+  const send = async (coins: Coin[], paste: (b: string) => string) => {
+    const sent: string[] = [];
+    const input = { ...common(ask(coins), sent), promptForSignedPsbt: ({ base64: b }: { base64: string }) => of(paste(b)) };
+    const err = await firstValueFrom(findSignerOrThrow(W.xpub).signTransfer({ ...input, ordinalsAddress, paymentAddress, fundingInputCount: 1 })).then(() => null, (e: Error) => e);
+    return { told: err?.message ?? null, sent: sent.length };
+  };
+  const PARTLY = 'Your wallet\'s signature does not cover the whole transaction, so nothing was sent.';
+  const COINS: Coin[][] = [['ordinals', 'payment'], ['nested'], ['legacy']];
+
+  it.each(COINS)('goes on when its signatures cover everything (%s)', async (...coins) => {
+    expect(await send(coins, (b) => finalized(b))).toEqual({ told: null, sent: 1 });
+  });
+
+  it.each(COINS)('is refused when a signature leaves outputs open (%s)', async (...coins) => {
+    sighash = btc.SigHash.NONE;
+    expect(await send(coins, (b) => finalized(b))).toEqual({ told: PARTLY, sent: 0 });
+  });
+
+  it('is refused when a signature is in a form that cannot be read', async () => {
+    const paste = (b: string) => finalized(b, (tx) => tx.updateInput(0, { finalScriptWitness: [new Uint8Array(70), new Uint8Array(1), new Uint8Array(2)] }, true));
+    expect(await send(['ordinals', 'payment'], paste)).toEqual({ told: PARTLY, sent: 0 });
   });
 });
 

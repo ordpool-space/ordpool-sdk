@@ -5,7 +5,7 @@ import { defer, map, Observable } from 'rxjs';
 import {
   WALLET_CHANGED_TRANSACTION, WALLET_CHANGED_TRANSACTION_UNPUBLISHED, WALLET_SIGNED_PARTLY, WALLET_SIGNED_PARTLY_UNPUBLISHED,
 } from '../../cat21-broadcast/tx-failure-message.js';
-import { nonAllSighashFlag } from '../sighash.js';
+import { nonAllSighashFlag, signatureFlags } from '../sighash.js';
 import { LENIENT, isSameTransaction, signedInputs } from '../transaction-identity.js';
 import type { WalletSigner } from '../wallet.service.types.js';
 
@@ -51,7 +51,9 @@ function assertAsked(returned: btc.Transaction, askedPsbt: Uint8Array, result: '
   // A signature that was there before is somebody else's, judged where it came in.
   const before = signedInputs(asked);
   for (const i of signedInputs(returned).filter((n) => !before.includes(n))) {
-    const violation = nonAllSighashFlag(returned.getInput(i));
+    const input = returned.getInput(i);
+    // A signature in a form this cannot read is not known to cover everything.
+    const violation = signatureFlags(input).length === 0 ? 'no signature that can be read' : nonAllSighashFlag(input);
     if (violation) throw new WalletSignedPartlyError(result, `input ${i}: ${violation}`);
   }
 }
