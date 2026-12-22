@@ -125,6 +125,88 @@ function paliblocksBetween(lo: bigint, hi: bigint, limit: number): bigint[] | nu
   return out;
 }
 
+/**
+ * Above this many candidate halves a range is searched form by form
+ * (`palindromesBetween`), which prunes; below it, trying every candidate is
+ * cheaper than setting the search up.
+ */
+const DIRECT_CANDIDATES_MAX = 512;
+
+/** `n` with its decimal digits reversed. */
+function reverseDigits(n: number): number {
+  let out = 0;
+  for (let rest = n; rest > 0; rest = Math.floor(rest / 10)) out = out * 10 + (rest % 10);
+  return out;
+}
+
+/**
+ * Every decimal palindrome in `[lo, hi]`, for a range narrow enough to try each
+ * candidate: the first half of the digits fixes a palindrome, so only the
+ * halves between the bounds' own halves can give one. A 16-digit range of
+ * 10 000 sats has one or two. Null when the bounds differ in digit count or
+ * leave more than `DIRECT_CANDIDATES_MAX` halves. Plain numbers: a sat number
+ * stays below 2^53 (ord's supply is 2 099 999 997 690 000).
+ */
+function allPalindromesInNarrowRange(lo: number, hi: number): number[] | null {
+  const length = String(lo).length;
+  if (String(hi).length !== length) return null;
+  const tail = Math.floor(length / 2);
+  const scale = 10 ** tail;
+  const from = Math.floor(lo / scale);
+  const to = Math.floor(hi / scale);
+  if (to - from >= DIRECT_CANDIDATES_MAX) return null;
+  const out: number[] = [];
+  for (let half = from; half <= to; half++) {
+    // An odd length has a middle digit, which is not mirrored.
+    const mirrored = length % 2 === 0 ? half : Math.floor(half / 10);
+    const n = half * scale + reverseDigits(mirrored);
+    if (n >= lo && n <= hi) out.push(n);
+  }
+  return out;
+}
+
+/** A block of at least two distinct digits, itself a palindrome, repeated twice or more. */
+function isPerfectPalinception(sat: number): boolean {
+  const s = String(sat);
+  for (let p = 3; p <= s.length / 2; p++) {
+    if (s.length % p !== 0) continue;
+    const block = s.slice(0, p);
+    if (block.repeat(s.length / p) === s && new Set(block).size >= 2 && isDecimalPalindrome(BigInt(block))) return true;
+  }
+  return false;
+}
+
+/** How many distinct decimal digits `n` has. */
+function distinctDigitCount(n: number): number {
+  let seen = n === 0 ? 1 : 0;
+  for (let rest = n; rest > 0; rest = Math.floor(rest / 10)) seen |= 1 << (rest % 10);
+  let count = 0;
+  for (; seen > 0; seen &= seen - 1) count++;
+  return count;
+}
+
+/**
+ * Whether a sat of `[lo, hi]` was mined in a block of palindromic height. A
+ * narrow range mostly lies in one block, whose height then answers for all
+ * its sats.
+ */
+function minedInPalindromicBlock(lo: number, hi: number): (sat: number) => boolean {
+  const palindromic = (sat: number) => isDecimalPalindrome(BigInt(locateSat(BigInt(sat)).block));
+  if (locateSat(BigInt(lo)).block !== locateSat(BigInt(hi)).block) return palindromic;
+  const all = palindromic(lo);
+  return () => all;
+}
+
+/** The rare forms a decimal palindrome has; none for an ordinary one. */
+function rareKindsOfPalindrome(sat: number, inPalindromicBlock: (sat: number) => boolean): SatPalindromeKind[] {
+  const kinds: SatPalindromeKind[] = [];
+  const digits = distinctDigitCount(sat);
+  if (digits <= 3) kinds.push((['palindrome-1d', 'palindrome-2d', 'palindrome-3d'] as const)[digits - 1]);
+  if (digits >= 2 && isPerfectPalinception(sat)) kinds.push('perfect-palinception');
+  if (inPalindromicBlock(sat)) kinds.push('paliblock');
+  return kinds;
+}
+
 /** A rare palindrome sat inside a coin, with its offset in that coin. */
 export interface SatPalindromeHit {
   sat: bigint;
@@ -150,6 +232,18 @@ export function findPalindromeSats(
       const lo = start;
       const hi = end - 1n;
       const at = (sat: bigint) => Number(coinOffset + sat - start);
+      const candidates = allPalindromesInNarrowRange(Number(lo), Number(hi));
+      if (candidates !== null) {
+        if (candidates.length > 0) {
+          const inPalindromicBlock = minedInPalindromicBlock(Number(lo), Number(hi));
+          for (const n of candidates) {
+            for (const kind of rareKindsOfPalindrome(n, inPalindromicBlock)) hits.push({ sat: BigInt(n), offset: at(BigInt(n)), kind });
+          }
+        }
+        if (hits.length > limit) return null;
+        coinOffset += end - start;
+        continue;
+      }
       const few = palindromesBetween(lo, hi, 3, limit - hits.length);
       if (few === null) return null;
       for (const sat of few) {

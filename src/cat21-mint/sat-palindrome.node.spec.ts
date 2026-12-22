@@ -100,6 +100,11 @@ describe('findPalindromeSats', () => {
     ['block 0, where every palindrome is a paliblock', [[0n, 200_000n]]],
     ['inside palindromic block 11', [[55_123_000_000n, 55_124_000_000n]]],
     ['around a 1D and a 2D palindrome', [[1_111_111_111_000_000n, 1_111_111_111_300_000n]]],
+    ['a short range whose palindrome mirrors zeros', [[1_000_000_000_000_000n, 1_000_000_000_000_100n]]],
+    ['a short range of odd digit count, middle digit not mirrored', [[111_111_121_111_000n, 111_111_121_112_000n]]],
+    ['a short range across a change of digit count', [[99_999_999_999_000n, 100_000_000_001_000n]]],
+    ['a short range from palindromic block 11 into block 12', [[59_999_990_000n, 60_000_010_000n]]],
+    ['a short range from block 10 into palindromic block 11', [[54_999_990_000n, 55_000_010_000n]]],
   ])('%s: the same hits as a sat-by-sat reading of the definitions', (_name, ranges) => {
     expect(findPalindromeSats(ranges, 100_000)).toEqual(walk(ranges));
   });
