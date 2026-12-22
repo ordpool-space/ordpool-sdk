@@ -1,0 +1,89 @@
+/**
+ * @test-kind unit
+ * Real:   resendFromWalletHistory, the store, the check and the failure sentences
+ * Faked:  the storage (in memory) and a node that keeps what it accepts
+ * Proves: the kept transactions go out unchanged, whether it worked is what the node knows afterwards, and a pair
+ *         the dry run refuses is not sent
+ */
+import { expect, it } from '@jest/globals';
+
+import type { PackageAcceptResult } from '../inscribe/inscribe-package-broadcast.js';
+import { txidOf } from '../inscribe/wire-txid.js';
+import { memoryWalletHistory } from '../testing/inscribe-transport.js';
+import type { HistoryNodePorts } from './check-history-entry.js';
+import { historyTx } from './history-tx.fixtures.js';
+import { resendFromWalletHistory } from './resend-history-entry.js';
+import type { CatMintHistoryEntry, InscribeHistoryEntry } from './wallet-history.js';
+
+const [COMMIT, REVEAL, MINT] = [historyTx(1), historyTx(2), historyTx(3)];
+const base = { v: 2 as const, createdAt: 5, recipients: [], payer: null };
+const mint: CatMintHistoryEntry = { ...base, kind: 'cat-mint', tx: MINT, status: 'missing' };
+const pair: InscribeHistoryEntry = { ...base, kind: 'inscribe', commit: COMMIT, reveal: REVEAL, inscriptionIds: [`${REVEAL.txid}i0`], commitInputs: null, status: 'commit-missing' };
+
+/** A node that knows `known` and everything it is sent, unless it refuses with `refuse`. */
+function fakeNode({ known = [] as string[], refuse = null as string | null, refusePackage = null as string | null } = {}) {
+  const mempool = new Set(known);
+  const sent: string[][] = [];
+  const node: HistoryNodePorts = {
+    txStatus: async (txid) => (mempool.has(txid) ? 'mempool' : 'missing'),
+    spenderOf: async () => ({ by: null }),
+    txHex: async () => { throw new Error('unknown'); },
+    tipHeight: async () => 100,
+    sendTransaction: async (hex) => {
+      sent.push([hex]);
+      if (refuse) throw new Error(refuse);
+      mempool.add(txidOf(hex));
+      return txidOf(hex);
+    },
+  };
+  const packages = {
+    testPackage: async (hexes: readonly string[]): Promise<PackageAcceptResult[]> => hexes.map((h) => {
+      const reason = refusePackage ?? (mempool.has(txidOf(h)) ? 'txn-already-in-mempool' : null);
+      return { txid: txidOf(h), allowed: reason === null, 'reject-reason': reason };
+    }),
+    submitPackage: async (hexes: readonly string[]) => {
+      sent.push([...hexes]);
+      hexes.forEach((h) => mempool.add(txidOf(h)));
+      return [{ endpoint: 'node', kind: 'result' as const, result: { package_msg: 'success', 'tx-results': {} } }];
+    },
+  };
+  return { node, packages, sent };
+}
+async function resend(entry: CatMintHistoryEntry | InscribeHistoryEntry, options: Parameters<typeof fakeNode>[0] = {}) {
+  const stores = memoryWalletHistory();
+  await stores.storage.save([entry]);
+  const { node, packages, sent } = fakeNode(options);
+  const r = await resendFromWalletHistory(stores, (entry.kind === 'inscribe' ? COMMIT : MINT).txid, node, packages);
+  return { sent, stored: stores.entries[0].status, failure: r.failure?.failureCode ?? null, raw: r.failure?.errorMessage ?? null };
+}
+
+it('a mint goes out as it was signed and waits again', async () => {
+  expect(await resend(mint)).toEqual({ sent: [[MINT.hex]], stored: 'pending', failure: null, raw: null });
+});
+
+it('a refusal of a mint the node has is a success', async () => {
+  expect(await resend(mint, { known: [MINT.txid], refuse: 'txn-already-in-mempool' })).toEqual({ sent: [[MINT.hex]], stored: 'pending', failure: null, raw: null });
+});
+
+it('a mint the node refuses stays missing, with the reason', async () => {
+  expect(await resend(mint, { refuse: 'min relay fee not met' })).toEqual({ sent: [[MINT.hex]], stored: 'missing', failure: 'fee-below-relay-minimum', raw: 'min relay fee not met' });
+});
+
+it('an inscribe goes out as a pair', async () => {
+  expect(await resend(pair)).toEqual({ sent: [[COMMIT.hex, REVEAL.hex]], stored: 'pending', failure: null, raw: null });
+});
+
+it('a pair the dry run refuses is not sent', async () => {
+  expect(await resend(pair, { refusePackage: 'min relay fee not met' })).toEqual({
+    sent: [], stored: 'commit-missing', failure: 'fee-below-relay-minimum', raw: 'min relay fee not met; min relay fee not met',
+  });
+});
+
+it('when the commit is out already only the reveal is sent', async () => {
+  expect(await resend(pair, { known: [COMMIT.txid] })).toEqual({ sent: [[REVEAL.hex]], stored: 'pending', failure: null, raw: null });
+});
+
+it('an entry that is not on the list is refused', async () => {
+  const { node, packages } = fakeNode();
+  await expect(resendFromWalletHistory(memoryWalletHistory(), MINT.txid, node, packages)).rejects.toThrow(`the history has no entry for ${MINT.txid}`);
+});
