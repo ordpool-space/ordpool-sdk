@@ -5,6 +5,7 @@
  * Proves: a wallet that is disconnected or switched while it signs leaves the page busy and told; its signature sends
  *         and stores nothing; switched back it counts; once sending began the result is reported; no answer locks no page
  */
+import { memoryWalletHistory } from '../testing/inscribe-transport.js';
 import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
 import { base64, hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
@@ -132,7 +133,7 @@ const FLOWS: Flow[] = [
   {
     name: 'mint', busy: 'minting', sign: signWith([PAYMENT_KEY], 'final'),
     start(out) {
-      const o = new Cat21MintOrchestrator({ ...common, catUtxoContent: unreadCatUtxoPort, broadcast: send(out) });
+      const o = new Cat21MintOrchestrator({ history: memoryWalletHistory(), ...common, catUtxoContent: unreadCatUtxoPort, broadcast: send(out) });
       return {
         o,
         fill: async () => { o.setFeeRate(10); await until(o, (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.fundingRecommendation.status === 'auto'); },

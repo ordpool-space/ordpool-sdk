@@ -1,3 +1,5 @@
+import { historyTx } from '../history/history-tx.fixtures.js';
+import { memoryWalletHistory } from '../testing/inscribe-transport.js';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import { map, of, throwError } from 'rxjs';
@@ -43,6 +45,7 @@ const deps = (over: Partial<MintOrchestratorDeps> = {}): MintOrchestratorDeps =>
   getUtxos: async () => [coin(100_000)],
   scan: { classify: async () => 'clean' },
   broadcast: async () => 'broadcast-txid',
+  history: memoryWalletHistory(),
   network: Network.Mainnet,
   ...over,
 });
@@ -79,6 +82,39 @@ describe('Cat21MintOrchestrator — sign + broadcast (signer mocked)', () => {
     expect(o.getSnapshot().successTxId).toBe('broadcast-txid');
     expect(seen).toContain('minting');
     expect(mockSignSingleFundingInput).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['sent', null, 'pending'],
+    ['refused by the node', 'min relay fee not met', 'not-sent'],
+    ['sent with an unknown outcome', 'Failed to fetch', 'pending'],
+  ])('the signed mint is in the history before it is sent, with its own addresses: %s', async (_, reason, status) => {
+    const signed = historyTx(1);
+    mockSignSingleFundingInput.mockImplementation((input: { broadcast: (h: string) => any }) =>
+      input.broadcast(signed.hex).pipe(map((txid: string) => ({ txId: txid }))));
+    const history = memoryWalletHistory();
+    const atSend: unknown[] = [];
+    const o = new Cat21MintOrchestrator(deps({
+      history,
+      broadcast: async () => { atSend.push(history.entries[0].status); if (reason) throw new Error(reason); return signed.txid; },
+    }));
+    await ready(o);
+    await o.mint().catch(() => undefined);
+    expect({ atSend, entries: history.entries, historyError: o.getSnapshot().historyError }).toEqual({
+      atSend: ['pending'], historyError: null,
+      entries: [{ v: 2, kind: 'cat-mint', createdAt: expect.any(Number), recipients: [ORDINALS_ADDR], payer: PAYMENT_ADDR, tx: signed, status }],
+    });
+  });
+
+  it('a history without room does not stop the mint; the snapshot says why it is not listed', async () => {
+    const signed = historyTx(1);
+    mockSignSingleFundingInput.mockImplementation((input: { broadcast: (h: string) => any }) =>
+      input.broadcast(signed.hex).pipe(map((txid: string) => ({ txId: txid }))));
+    const full = { load: () => null, save: () => { throw new Error('quota'); } };
+    const o = new Cat21MintOrchestrator(deps({ history: { storage: full, earlier: full } }));
+    await ready(o);
+    await o.mint();
+    expect([o.getSnapshot().state, o.getSnapshot().historyError]).toEqual(['success', 'quota']);
   });
 
   it('mint() failure: the signer/broadcast rejects -> state error with the message', async () => {

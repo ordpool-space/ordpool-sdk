@@ -36,6 +36,8 @@ import { TxnOutput } from './cat21.service.types.js';
 import { dedupeUtxosByOutpoint } from '../cat21-core/dedupe-utxos.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
+import { sendCatMint } from '../history/send-cat-mint.js';
+import type { WalletHistoryStores } from '../history/wallet-history-store.js';
 import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, previewFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { PreviewSnapshotFields, refuseStalePreview } from '../cat21-core/orchestrator-support.js';
 
@@ -112,6 +114,8 @@ export interface MintOrchestratorDeps {
   fundingTopology?: FundingTopologySetting;
   /** Broadcast a signed tx hex; resolves to the txid. */
   broadcast(signedTxHex: string): Promise<string>;
+  /** Where the page keeps what was minted and inscribed. Every signed mint goes in before it is sent. */
+  history: WalletHistoryStores;
   network: Network;
 }
 
@@ -219,6 +223,8 @@ export interface MintSnapshot extends TxFailureSnapshotFields, PreviewSnapshotFi
    */
   droppedSelection: DroppedSelection | null;
   successTxId: string | null;
+  /** Why the last mint could not be put into the history, null when it was. The mint itself went out regardless. For a log, not for the page. */
+  historyError: string | null;
   /**
    * The price while no wallet is connected, at the snapshot's fee rate:
    * `estimateMintBeforeConnect`, the shared pre-connect wallet. `null` once a
@@ -274,6 +280,7 @@ export class Cat21MintOrchestrator {
     userMessageCounts: [],
     failureCode: null,
     successTxId: null,
+    historyError: null,
     preConnectEstimate: null,
   });
   /** Current snapshot; writes go only through `patch`. */
@@ -492,7 +499,7 @@ export class Cat21MintOrchestrator {
     }
     const transactionFee = BigInt(row.finalFeeSats);
 
-    this.patch({ state: 'minting', ...NO_TX_FAILURE, successTxId: null });
+    this.patch({ state: 'minting', ...NO_TX_FAILURE, successTxId: null, historyError: null });
     try {
       const { txId } = await this.signature.run(wallet, async (beforeSending) => {
         const { tx } = createTransaction(
@@ -515,7 +522,14 @@ export class Cat21MintOrchestrator {
             paymentAddress: wallet.paymentAddress,
             paymentPublicKey: wallet.paymentPublicKey,
             network: this.deps.network,
-            broadcast: (txHex: string) => { beforeSending(); return from(this.deps.broadcast(txHex)); },
+            broadcast: (txHex: string) => {
+              beforeSending();
+              const mint = { hex: txHex, recipient: wallet.ordinalsAddress, payer: wallet.paymentAddress };
+              return from(sendCatMint(mint, this.deps.history.storage, (h) => this.deps.broadcast(h)).then((sent) => {
+                this.patch({ historyError: sent.historyError });
+                return sent.txId;
+              }));
+            },
             promptForSignedPsbt: promptForSignedPsbt
               ? (unsigned) => from(promptForSignedPsbt(unsigned))
               : undefined,

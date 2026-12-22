@@ -178,6 +178,7 @@ export * from './history/wallet-history.js';
 export * from './history/check-history-entry.js';
 export * from './history/wallet-history-store.js';
 export * from './history/esplora-history-node.js';
+export * from './history/send-cat-mint.js';
 export * from './inscribe/envelope-spend.js';
 export * from './inscribe/inscribe-orchestrator.js';
 export * from './inscribe/inscribe-child-orchestrator.js';

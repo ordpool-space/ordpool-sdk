@@ -13,6 +13,7 @@
  *         typed FundingPreviewStaleError that its guard tells apart from a changed selection; mint and
  *         inscribe clear a preview-stale refusal also when the next recompute ends in its early return.
  */
+import { memoryWalletHistory } from '../testing/inscribe-transport.js';
 import { describe, expect, it } from '@jest/globals';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
@@ -124,7 +125,7 @@ const HARNESSES: Array<() => Harness> = [
     return {
       name: 'Cat21MintOrchestrator.mint',
       async start() {
-        o = new Cat21MintOrchestrator({ catUtxoContent: fallbackPort, getUtxos, scan, broadcast: async () => 'unused', network: Network.Mainnet, fundingTopology: 'derive' });
+        o = new Cat21MintOrchestrator({ history: memoryWalletHistory(), catUtxoContent: fallbackPort, getUtxos, scan, broadcast: async () => 'unused', network: Network.Mainnet, fundingTopology: 'derive' });
         await o.setWallet(wallet);
         o.setFeeRate(LOW);
       },
@@ -344,7 +345,7 @@ describe('a pin whose coin gains assets after it was picked', () => {
     until(pred: (v: View) => boolean): Promise<View>;
   }>]> = [
     ['Cat21MintOrchestrator (one address)', async (scan) => {
-      const o = new Cat21MintOrchestrator({ catUtxoContent: fallbackPort, getUtxos: async () => [COIN], scan, broadcast: async () => 'unused', network: Network.Mainnet, fundingTopology: 'derive' });
+      const o = new Cat21MintOrchestrator({ history: memoryWalletHistory(), catUtxoContent: fallbackPort, getUtxos: async () => [COIN], scan, broadcast: async () => 'unused', network: Network.Mainnet, fundingTopology: 'derive' });
       await o.setWallet(ONE_ADDRESS_WALLET);
       o.setFeeRate(LOW);
       await settle(o, (v) => v.status === 'expert-required');
@@ -434,7 +435,7 @@ describe('a pin made on a failed scan, after a retry scan finds an inscription',
 
   const cases: Array<[string, (scan: ContentScanPort) => Promise<Driver>]> = [
     ['Cat21MintOrchestrator.mint', async (scan) => {
-      const o = new Cat21MintOrchestrator({ catUtxoContent: fallbackPort, getUtxos: async () => [COIN], scan, broadcast: async () => 'unused', network: Network.Mainnet, fundingTopology: 'derive' });
+      const o = new Cat21MintOrchestrator({ history: memoryWalletHistory(), catUtxoContent: fallbackPort, getUtxos: async () => [COIN], scan, broadcast: async () => 'unused', network: Network.Mainnet, fundingTopology: 'derive' });
       await o.setWallet(wallet);
       o.setFeeRate(LOW);
       await settle(o, (v) => v.status === 'expert-required');
@@ -563,7 +564,7 @@ const DROP_HARNESSES: Array<() => DropHarness> = [
     return {
       name: 'Cat21MintOrchestrator, coins refreshed to none',
       async start() {
-        o = new Cat21MintOrchestrator({ catUtxoContent: fallbackPort, getUtxos: async () => coins, scan, broadcast: async () => 'unused', network: Network.Mainnet, fundingTopology: 'derive' });
+        o = new Cat21MintOrchestrator({ history: memoryWalletHistory(), catUtxoContent: fallbackPort, getUtxos: async () => coins, scan, broadcast: async () => 'unused', network: Network.Mainnet, fundingTopology: 'derive' });
         await o.setWallet(wallet);
         o.setFeeRate(LOW);
       },

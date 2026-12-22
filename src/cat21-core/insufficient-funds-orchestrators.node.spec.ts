@@ -8,6 +8,7 @@
  *         payment address, in the approved words; a coin of exactly that amount pays, one sat less does
  *         not; the amount is known for an empty wallet too; and the answer goes with its status
  */
+import { memoryWalletHistory } from '../testing/inscribe-transport.js';
 import { describe, expect, it } from '@jest/globals';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
@@ -68,7 +69,7 @@ const transfer = (targetPostageSats?: number) => async (getUtxos: () => Promise<
 /** Each one connected with every input but the fee rate. */
 const ACTIONS: Array<[string, string, (getUtxos: () => Promise<TxnOutput[]>) => Promise<Driven>]> = [
   ['a mint', 'this mint', async (getUtxos) => {
-    const o = new Cat21MintOrchestrator({ catUtxoContent: unreadCatUtxoPort, getUtxos, scan, broadcast: async () => 'unused', network: Network.Mainnet });
+    const o = new Cat21MintOrchestrator({ history: memoryWalletHistory(), catUtxoContent: unreadCatUtxoPort, getUtxos, scan, broadcast: async () => 'unused', network: Network.Mainnet });
     await o.setWallet(WALLET);
     return o;
   }],

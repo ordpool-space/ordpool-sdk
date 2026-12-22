@@ -9,6 +9,7 @@
  *         outpoint and the named assets, for each of the three causes, before anything is signed or broadcast;
  *         the error survives JSON serialisation with nothing lost
  */
+import { memoryWalletHistory } from '../testing/inscribe-transport.js';
 import { describe, expect, it } from '@jest/globals';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
@@ -324,7 +325,7 @@ function settled<S>(o: { subscribe(fn: (s: S) => void): () => void }, pred: (s: 
 describe.each(SCENARIOS)('orchestrators throw FundingBlockedError, cause $cause', (s) => {
   it('Cat21MintOrchestrator.mint: typed error, nothing broadcast', async () => {
     const broadcast: string[] = [];
-    const o = new Cat21MintOrchestrator({
+    const o = new Cat21MintOrchestrator({ history: memoryWalletHistory(),
       catUtxoContent: unreadCatUtxoPort,
       getUtxos: txnPool,
       scan: s.scan,

@@ -8,6 +8,7 @@
  *         the person-facing path holds the same fee-rate floor as the
  *         operation gates the agent path calls
  */
+import { memoryWalletHistory } from '../testing/inscribe-transport.js';
 import { describe, expect, it } from '@jest/globals';
 
 import { Cat21MintOrchestrator } from '../cat21-mint/cat21-mint-orchestrator.js';
@@ -31,7 +32,7 @@ interface FeeRateTarget {
 }
 
 const ORCHESTRATORS: Array<[string, () => FeeRateTarget]> = [
-  ['Cat21MintOrchestrator', () => new Cat21MintOrchestrator({ catUtxoContent: unreadCatUtxoPort, ...common, broadcast: async () => 'unused' })],
+  ['Cat21MintOrchestrator', () => new Cat21MintOrchestrator({ history: memoryWalletHistory(), catUtxoContent: unreadCatUtxoPort, ...common, broadcast: async () => 'unused' })],
   ['InscribeMintOrchestrator', () => new InscribeMintOrchestrator({ catUtxoContent: unreadCatUtxoPort,  ...common, transport: recordingInscribeTransport() })],
   ['Cat21TransferOrchestrator', () => new Cat21TransferOrchestrator({ catUtxoContent: oneCatUtxoPort, ...common, broadcast: async () => 'unused' })],
   ['Cat21CreateBidOrchestrator', () => new Cat21CreateBidOrchestrator({ catUtxoContent: oneCatUtxoPort, ...common })],

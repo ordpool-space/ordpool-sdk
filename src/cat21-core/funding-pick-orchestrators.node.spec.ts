@@ -10,6 +10,7 @@
  *         (`asset-notice`, an enabled CTA), mint() spends that recommended coin: it is signed and broadcast.
  *         On a one-address wallet the same pool throws FundingBlockedError and nothing is signed or sent.
  */
+import { memoryWalletHistory } from '../testing/inscribe-transport.js';
 import { describe, expect, it } from '@jest/globals';
 import { secp256k1 } from '@noble/curves/secp256k1';
 import { base64, hex } from '@scure/base';
@@ -133,7 +134,7 @@ describe('InscribeMintOrchestrator.mint spends the recommended coin on asset-not
 describe('Cat21MintOrchestrator.mint spends the recommended coin on asset-notice', () => {
   const mintOrchestrator = (layout: 'separate' | 'one-address') => {
     const broadcast: string[] = [];
-    const o = new Cat21MintOrchestrator({
+    const o = new Cat21MintOrchestrator({ history: memoryWalletHistory(),
       catUtxoContent: inscriptionOffFirstSatPort,
       getUtxos: async () => [ASSET_COIN],
       scan,

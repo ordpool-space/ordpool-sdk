@@ -11,6 +11,7 @@
  *         `resolvedFundingUtxo`; a covering pick is not reported; changing or clearing the pick clears
  *         the report at once; on `expert-required` the stale pick is still named and nothing resolves.
  */
+import { memoryWalletHistory } from '../testing/inscribe-transport.js';
 import { describe, expect, it } from '@jest/globals';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
@@ -140,7 +141,7 @@ function cat21MintHarness(): Harness {
   return {
     name: 'Cat21MintOrchestrator',
     async start(getUtxos, scan) {
-      o = new Cat21MintOrchestrator({ catUtxoContent: unreadCatUtxoPort, getUtxos, scan, broadcast: async () => 'unused', network: Network.Mainnet });
+      o = new Cat21MintOrchestrator({ history: memoryWalletHistory(), catUtxoContent: unreadCatUtxoPort, getUtxos, scan, broadcast: async () => 'unused', network: Network.Mainnet });
       await o.setWallet({
         type: KnownOrdinalWalletType.cat21wallet,
         ordinalsAddress: ORDINALS_ADDR,

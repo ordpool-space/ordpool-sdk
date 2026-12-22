@@ -10,6 +10,7 @@
  *         input on render or right before a click therefore no longer turns
  *         the click into a preview-stale refusal.
  */
+import { memoryWalletHistory } from '../testing/inscribe-transport.js';
 import { describe, expect, it } from '@jest/globals';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
@@ -88,7 +89,7 @@ type Case = [name: string, start: () => Promise<Observed>, same: (o: never) => v
 
 const CASES: Case[] = [
   ['Cat21MintOrchestrator.setFeeRate', async () => {
-    const o = new Cat21MintOrchestrator({ catUtxoContent: unreadCatUtxoPort, ...common, broadcast: async () => 'x' });
+    const o = new Cat21MintOrchestrator({ history: memoryWalletHistory(), catUtxoContent: unreadCatUtxoPort, ...common, broadcast: async () => 'x' });
     await o.setWallet(wallet); o.setFeeRate(5); await current(o); return o;
   }, (o: Cat21MintOrchestrator) => o.setFeeRate(5), (o: Cat21MintOrchestrator) => o.setFeeRate(6)],
   ...(['setCatUtxo', 'setRecipientAddress', 'setFeeRate', 'setTargetPostageSats'] as const).map((setter): Case => [

@@ -12,6 +12,7 @@
  *         the PICKED coin's, the recommendation's stays the recommended coin's, and a clean pick has
  *         bucket `clean` and no assets.
  */
+import { memoryWalletHistory } from '../testing/inscribe-transport.js';
 import { describe, expect, it } from '@jest/globals';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
@@ -136,7 +137,7 @@ function cat21MintHarness(): Harness {
   return {
     name: 'Cat21MintOrchestrator',
     async start(utxos) {
-      o = new Cat21MintOrchestrator({
+      o = new Cat21MintOrchestrator({ history: memoryWalletHistory(),
         catUtxoContent: inscriptionOffFirstSatPort,
         getUtxos: async () => utxos, scan, broadcast: async () => 'unused', network: Network.Mainnet,
         fundingTopology: 'derive',

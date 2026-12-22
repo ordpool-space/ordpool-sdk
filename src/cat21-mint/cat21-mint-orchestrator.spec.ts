@@ -1,3 +1,4 @@
+import { memoryWalletHistory } from '../testing/inscribe-transport.js';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
@@ -47,6 +48,7 @@ const deps = (over: Partial<MintOrchestratorDeps> = {}): MintOrchestratorDeps =>
   getUtxos: async () => [coin('c', 100_000)],
   scan: { classify: async () => 'clean' },
   broadcast: async () => 'broadcast-txid',
+  history: memoryWalletHistory(),
   network: Network.Mainnet,
   ...over,
 });
