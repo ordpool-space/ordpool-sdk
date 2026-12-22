@@ -165,7 +165,7 @@ describe('funding-safety classification vs real ord (regtest)', () => {
     expect(c.inscriptionIds).toHaveLength(12);
 
     const assets = assetDetailOfClassification(c);
-    expect(coinAssetLines(assets)[0].text).toBe('12 inscriptions');
+    expect(coinAssetLines(assets)[0].text).toBe('12\u00a0inscriptions');
     // Also on a wallet with a separate payment address: only an explicit pick spends it.
     const rec = recommendFunding([{ txid: batch.reveal, vout: 0, value: 120_000, bucket: 'assets', assets }], 1_000, undefined, 'separate-payment-address');
     expect({ status: rec.status, cause: expertRequiredCause(rec) }).toEqual({ status: 'expert-required', cause: 'many-assets' });
