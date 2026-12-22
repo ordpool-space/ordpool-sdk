@@ -1,6 +1,8 @@
 name: Run Tests
 
 on:
+  # A run on any branch without a PR.
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
