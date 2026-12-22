@@ -1630,7 +1630,7 @@ export class InscribeMintOrchestrator {
         return await read();
       } catch (second) {
         const lost = lostParent(second);
-        throw lost === null ? second : parentUncheckedError(lost.outpoint);
+        throw lost?.code === 'parent-not-found' ? parentUncheckedError(lost.outpoint) : second;
       }
     }
   }

@@ -39,7 +39,7 @@ import {
 import { classificationAssets, type ContentScanPort, type RareSatOnCoin, type UtxoAssetDetail } from '../cat21-core/ports.js';
 import { rareSatGroupInSentence, shortenIdentifier } from '../cat21-fee/coin-card.js';
 import { toScureNetwork, type Network } from '../network.js';
-import { assertActionInput, judgeActionInput, scanActionInputs, type ActionInputExpectation, type ActionInputVerdict } from './action-input-check.js';
+import { assertActionInput, judgeActionInput, parentUncheckedError, scanActionInputs, type ActionInputExpectation, type ActionInputVerdict } from './action-input-check.js';
 import { keepNumbersOnOneLine } from '../format/mempool-format.js';
 import { InscribeInputError } from './inscribe-errors.js';
 import { LANDING_CHECK_FAILED, type LandingCovered, type LandingFates, type LandingRefusal } from '../cat21-fee/funding-safety.js';
@@ -704,11 +704,12 @@ export async function readActionInputs(
       chosenRareSat = { outpoint: `${e.txid}:${e.vout}`, offset: BigInt(e.offset), text: rareSatGroupInSentence(chosenEntries) };
     }
     const verdict = judgeActionInput(e, scanned);
-    if (verdict.ok) {
-      if (e.role === 'parent') await assertParentUnspent(e, catUtxoContent);
+    if (e.role === 'parent') {
+      await assertParentSpendable(e, verdict, catUtxoContent);
       continue;
     }
-    if (e.role === 'parent' || verdict.reason === 'parent-missing') {
+    if (verdict.ok) continue;
+    if (verdict.reason === 'parent-missing') {
       assertActionInput(e, verdict);
       continue;
     }
@@ -721,25 +722,19 @@ export async function readActionInputs(
 }
 
 /**
- * Refuses a parent whose coin is already spent, or whose spending could not be
- * read. Only a spender still in the mempool is told as a move under way; after
- * a block the parent is somewhere else, and this coin is the wrong one.
+ * Refuses a parent that cannot be spent: its coin is already spent, what the
+ * coin holds is unknown, or its spending could not be read. Only a spender
+ * still in the mempool is told as a move under way; after a block the parent
+ * is somewhere else, and this coin is the wrong one.
  */
-async function assertParentUnspent(e: ActionInputExpectation, port: CatUtxoContentPort): Promise<void> {
-  let content;
-  try {
-    content = await port.inspectCatUtxo(`${e.txid}:${e.vout}`);
-  } catch {
-    assertActionInput(e, { ok: false, reason: 'unknown-content' });
-    return;
-  }
-  if (!content.spent) return;
-  if (!content.spentInMempool) {
-    assertActionInput(e, { ok: false, reason: 'parent-missing' });
-    return;
-  }
+async function assertParentSpendable(e: ActionInputExpectation, verdict: ActionInputVerdict, port: CatUtxoContentPort): Promise<void> {
   const outpoint = `${e.txid}:${e.vout}`;
-  throw new InscribeInputError('outpoint-spent', `parent ${outpoint}: already spent`, OUTPOINT_SPENT_SENTENCES.parent, { role: 'parent', outpoint });
+  const content = await port.inspectCatUtxo(outpoint).catch(() => null);
+  if (content?.spent && content.spentInMempool) {
+    throw new InscribeInputError('outpoint-spent', `parent ${outpoint}: already spent`, OUTPOINT_SPENT_SENTENCES.parent, { role: 'parent', outpoint });
+  }
+  assertActionInput(e, content?.spent ? { ok: false, reason: 'parent-missing' } : verdict);
+  if (content === null) throw parentUncheckedError(outpoint);
 }
 
 /** The error `assertActionInput` throws for this verdict, as a value. */

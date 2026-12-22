@@ -579,8 +579,8 @@ describe('InscribeMintOrchestrator: a coin the inscription spends for its own sa
   describe('a parent coin and whether it is still unspent', () => {
     const parentId = `${'ab'.repeat(32)}i0`;
     const parent = { txid: 'b'.repeat(64), vout: 0, value: 10_000, scriptPubKey: satTr.script, tapInternalKey: satXonly };
-    const withPort = async (catUtxoContent: InscribeOrchestratorDeps['catUtxoContent']) => {
-      const o = new InscribeMintOrchestrator({ ...depsAnswering({ [`${parent.txid}:0`]: detail({ inscriptionIds: [parentId] }) }), catUtxoContent });
+    const withPort = async (catUtxoContent: InscribeOrchestratorDeps['catUtxoContent'], scan?: InscribeOrchestratorDeps['scan']) => {
+      const o = new InscribeMintOrchestrator({ ...depsAnswering({ [`${parent.txid}:0`]: detail({ inscriptionIds: [parentId] }) }), catUtxoContent, ...(scan ? { scan } : {}) });
       await o.setWallet(wallet);
       o.setFeeRate(10);
       o.setBatch({
@@ -599,6 +599,36 @@ describe('InscribeMintOrchestrator: a coin the inscription spends for its own sa
         refusal: { role: 'parent', outpoint: `${parent.txid}:0`, code: 'outpoint-spent', userMessage: OUTPOINT_SPENT_SENTENCES.parent, userMessageCounts: [], assets: null },
         priced: 0,
       });
+    });
+
+    it('its spending readable, its content not: refused with the sentence about its content, and the wallet is not asked', async () => {
+      const told = 'The coin holding the parent inscription could not be checked for other assets, so it is not used. Try again in a moment.';
+      for (const catUtxoContent of [{ inspectCatUtxo: async () => ({ ...content, spent: false }) }, unreadCatUtxoPort]) {
+        let scanFails = false;
+        const answering = depsAnswering({ [`${parent.txid}:0`]: detail({ inscriptionIds: [parentId] }) });
+        const { o } = await withPort({ inspectCatUtxo: async () => ({ ...content, spent: false }) }, { classify: async (outpoint) => {
+          if (scanFails && outpoint === `${parent.txid}:0`) throw new Error('ord is down');
+          return answering.scan.classify(outpoint);
+        } });
+        await waitFor(o, (x) => x.fundingRecommendation.status === 'auto');
+        scanFails = true;
+        const asked: string[] = [];
+        await expect(o.mint(async ({ base64 }) => { asked.push(base64); return base64; })).rejects.toMatchObject({ code: 'action-input-unchecked' });
+        expect({ asked, told: o.getSnapshot().userMessage }).toEqual({ asked: [], told });
+        // The preview says the same, also when nothing about the coin is readable.
+        const { s } = await withPort(catUtxoContent, { classify: async () => { throw new Error('ord is down'); } });
+        expect([s.userMessage, s.simulations.length]).toEqual([told, 0]);
+      }
+    });
+
+    it('its spending no longer readable after a clean preview: mint refuses before the wallet is asked', async () => {
+      let readable = true;
+      const { o } = await withPort({ inspectCatUtxo: async (outpoint) => (readable ? { ...content, spent: false } : unreadCatUtxoPort.inspectCatUtxo(outpoint)) });
+      await waitFor(o, (x) => x.fundingRecommendation.status === 'auto');
+      readable = false;
+      const asked: string[] = [];
+      await expect(o.mint(async ({ base64 }) => { asked.push(base64); return base64; })).rejects.toMatchObject({ code: 'action-input-unchecked' });
+      expect({ asked, told: o.getSnapshot().userMessage }).toEqual({ asked: [], told: UNCHECKED });
     });
 
     it('not readable: refused as unchecked, never taken for unspent', async () => {
