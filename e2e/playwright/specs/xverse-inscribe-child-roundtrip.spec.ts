@@ -178,20 +178,9 @@ test('inscribe a parent then a child via Xverse: wallet signs the Taproot reveal
 
   // ── Step 2: inscribe the CHILD (2 popups: commit + reveal parent) ──
   const childFunding = await fundPaymentAddress(paymentAddress);
-  // Arm a gate the harness awaits BETWEEN the commit sign and the reveal
-  // sign. Xverse's modern signPsbt request (the reveal) hangs — no popup,
-  // request never resolves — if it is issued while the preceding commit
-  // popup is still closing. The harness blocks on this gate after the
-  // commit sign; we open it below only once we have approved AND closed
-  // the commit popup, so the reveal request always fires into an idle
-  // wallet. (Only this spec arms the gate; other wallets' child specs
-  // leave it unset and the harness proceeds without waiting.)
-  await harness.evaluate(() => {
-    let open!: () => void;
-    const gate = new Promise<void>((resolve) => { open = resolve; });
-    (window as unknown as { __ordpoolRevealGate?: { wait: () => Promise<void>; open: () => void } })
-      .__ordpoolRevealGate = { wait: () => gate, open };
-  });
+  // The reveal request follows the commit's answer with nothing held back in
+  // between, as in an app: Xverse answers while its window still closes, and the
+  // signer spaces the two requests (`request-spacing.ts`).
   const childSignKnown = new Set(context.pages());
   const childPromise = harness.evaluate((args) => window.ordpoolSdkHarness.runOperation(args), {
     kind: 'inscribe-child' as const,
@@ -214,10 +203,6 @@ test('inscribe a parent then a child via Xverse: wallet signs the Taproot reveal
     parentReturnAddress: ordinalsAddress,
   });
   childSignKnown.add(await approveXverseSignPopup({ context, knownPages: childSignKnown, onScreenshot: (p) => shot(p, '02-child-commit-sign') }));
-  // Commit popup approved + closed → release the harness to fire the reveal
-  // signPsbt request into an idle wallet (see the gate rationale above).
-  await harness.evaluate(() =>
-    (window as unknown as { __ordpoolRevealGate?: { open: () => void } }).__ordpoolRevealGate?.open());
   childSignKnown.add(await approveXverseSignPopup({ context, knownPages: childSignKnown, onScreenshot: (p) => shot(p, '03-child-reveal-parent-sign') }));
   const child = await childPromise;
   if (child.kind !== 'inscribe-child') throw new Error('expected inscribe-child result');

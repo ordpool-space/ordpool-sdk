@@ -1245,12 +1245,10 @@ async function runOperation(input: RunOperationInput): Promise<RunOperationResul
       throw new Error('runOperation(inscribe-child): commit signer never invoked the broadcast callback');
     }
 
-    // Optional reveal gate: a spec may require the commit popup to be fully
-    // closed before the reveal sign fires. Xverse's modern signPsbt request
-    // hangs (no popup, never resolves) if issued while a prior sign popup is
-    // still closing; the spec arms __ordpoolRevealGate and opens it once it
-    // has approved + closed the commit popup. Specs that don't arm it
-    // proceed immediately (unchanged for the other wallets' child specs).
+    // Optional reveal gate: a spec may hold the reveal request back until it
+    // has approved the commit and cleaned up after it: it arms
+    // __ordpoolRevealGate and opens it then. Without a gate the reveal follows
+    // the commit's answer at once, as in an app.
     const revealGate = (window as unknown as { __ordpoolRevealGate?: { wait: () => Promise<void> } }).__ordpoolRevealGate;
     if (revealGate) {
       await revealGate.wait();
