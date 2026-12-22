@@ -6,21 +6,14 @@
  *         out at the limits, and whose an entry is
  */
 import { describe, expect, it } from '@jest/globals';
-import * as btc from '@scure/btc-signer';
 
+import { historyTx } from './history-tx.fixtures.js';
 import {
   addToWalletHistory, confirmedHistoryEntry, entryBelongsTo, historyEntryTxid, MAX_CONFIRMED_ENTRIES, MAX_NOT_SENT_ENTRIES,
   readWalletHistory, readWalletHistoryEntry, unreadableWalletHistoryEntries, type CatMintHistoryEntry, type InscribeHistoryEntry,
 } from './wallet-history.js';
 
-/** A small transaction of its own per `n`. */
-const tx = (n: number) => {
-  const t = new btc.Transaction({ allowUnknownOutputs: true });
-  t.addOutput({ script: new Uint8Array([0x51]), amount: 1_000n });
-  t.addInput({ txid: 'ab'.repeat(32), index: n, finalScriptSig: new Uint8Array([0x51]) });
-  return { txid: t.id, hex: t.hex };
-};
-const [COMMIT, REVEAL, MINT] = [tx(1), tx(2), tx(3)];
+const [COMMIT, REVEAL, MINT] = [historyTx(1), historyTx(2), historyTx(3)];
 const COIN = `${'cd'.repeat(32)}:0`;
 const base = { v: 2 as const, createdAt: 5, recipients: ['bc1pmine'], payer: 'bc1qmine' };
 const inscribe: InscribeHistoryEntry = { ...base, kind: 'inscribe', commit: COMMIT, reveal: REVEAL, inscriptionIds: [`${REVEAL.txid}i0`], commitInputs: [COIN], status: 'pending' };

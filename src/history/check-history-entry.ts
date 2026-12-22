@@ -1,0 +1,152 @@
+/**
+ * What the node says about one unconfirmed entry of the wallet history, and
+ * what follows from it: the entry as it is stored from now on, and the finding
+ * a page tells.
+ *
+ * A question without a readable answer changes nothing that is stored. A
+ * transaction counts as replaced only when the node names another one that
+ * spends the same coin; that it does not know the transaction, or calls the
+ * coin unspent, proves neither.
+ */
+import * as btc from '@scure/btc-signer';
+import { hex } from '@scure/base';
+
+import { errorMessage } from '../wallet/wallet-error.js';
+import { txidOf } from '../inscribe/wire-txid.js';
+import type { TxChainStatus } from '../inscribe/inscribe-history.js';
+import { confirmedHistoryEntry, type CatMintHistoryEntry, type HistoryTx, type InscribeHistoryEntry, type WalletHistoryEntry } from './wallet-history.js';
+
+/** Who spends a coin, as the node sees it now. `height` is the block of the spender. */
+export type CoinSpender = { by: null } | { by: string; height: number | null };
+
+/** What a check asks the node. Every one rejects when there is no readable answer, never standing in with a "no". */
+export interface HistoryNodePorts {
+  txStatus(txid: string): Promise<TxChainStatus>;
+  /** `<txid>:<vout>`. Rejects on a 404: an unknown coin is not an unspent one. */
+  spenderOf(outpoint: string): Promise<CoinSpender>;
+  txHex(txid: string): Promise<string>;
+  tipHeight(): Promise<number>;
+  /** Resolves to the txid or rejects with the node's reason. */
+  sendTransaction(hex: string): Promise<string>;
+}
+
+export type HistoryFinding =
+  /** In the mempool. */
+  | 'waiting'
+  /** In a block. */
+  | 'confirmed'
+  /** The commit is out and the reveal could not be sent. */
+  | 'commit-only'
+  /** The node does not know it, and nothing else is known to spend its coins. */
+  | 'missing'
+  /** Another transaction in the mempool spends one of its coins. */
+  | 'replaced-unconfirmed'
+  /** Another transaction in a block spends one of its coins. */
+  | 'replaced-confirmed'
+  /** Refused by the node when it was sent, nothing went out. */
+  | 'not-sent'
+  /** Handed out to be signed; the node has not seen it. */
+  | 'exported'
+  /** Handed out, and one of its coins went into another transaction for good. */
+  | 'exported-obsolete'
+  /** No readable answer. */
+  | 'unavailable';
+
+export interface CheckedHistoryEntry {
+  /** As it is stored from now on; null when it is dropped (`exported-obsolete`). */
+  entry: WalletHistoryEntry | null;
+  finding: HistoryFinding;
+  /** What the node or the connection said, on `unavailable` and `commit-only`. For a log, not for the page. */
+  reason?: string;
+}
+
+/** Blocks on top of a spender, its own included, before an exported pair counts as obsolete. */
+export const EXPORT_OBSOLETE_CONFIRMATIONS = 6;
+
+/** Ask the node about one entry. A confirmed one is not asked for. */
+export async function checkHistoryEntry(entry: WalletHistoryEntry, ports: HistoryNodePorts): Promise<CheckedHistoryEntry> {
+  if (entry.status === 'confirmed') return { entry, finding: 'confirmed' };
+  try {
+    return entry.kind === 'cat-mint' ? await checkMint(entry, ports) : await checkInscribe(entry, ports);
+  } catch (err) {
+    return { entry, finding: 'unavailable', reason: errorMessage(err) };
+  }
+}
+
+async function checkMint(entry: CatMintHistoryEntry, ports: HistoryNodePorts): Promise<CheckedHistoryEntry> {
+  const status = await ports.txStatus(entry.tx.txid);
+  if (status === 'confirmed') return { entry: confirmedHistoryEntry(entry), finding: 'confirmed' };
+  if (status === 'mempool') return { entry: { ...entry, status: 'pending' }, finding: 'waiting' };
+  if (entry.status === 'not-sent') return { entry, finding: 'not-sent' };
+  return { entry: { ...entry, status: 'missing' }, finding: await whyMissing(entry.tx, ports) };
+}
+
+async function checkInscribe(entry: InscribeHistoryEntry, ports: HistoryNodePorts): Promise<CheckedHistoryEntry> {
+  const reveal = await ports.txStatus(entry.reveal.txid);
+  if (reveal === 'confirmed') return { entry: confirmedHistoryEntry(entry), finding: 'confirmed' };
+  const commit = reveal === 'mempool' ? 'mempool' : await ports.txStatus(entry.commit.txid);
+  if (commit === 'missing') {
+    if (entry.status === 'exported') return checkExported(entry, ports);
+    if (entry.status === 'not-sent') return { entry, finding: 'not-sent' };
+    return { entry: { ...entry, status: 'commit-missing' }, finding: await whyMissing(entry.commit, ports) };
+  }
+  // The commit is out: the reveal goes first, everything else can wait.
+  const refused = reveal === 'mempool' ? null : await sendReveal(entry, ports);
+  const signed = entry.status === 'exported' ? await seenCommit(entry, ports) : entry;
+  return {
+    entry: signed.status === 'exported' ? signed : { ...signed, status: refused === null ? 'pending' : 'commit-only' },
+    ...(refused === null ? { finding: 'waiting' as const } : { finding: 'commit-only' as const, reason: refused }),
+  };
+}
+
+/** Sends the kept reveal. Null once the node has it, also when it had it before; otherwise why it refused. */
+async function sendReveal(entry: InscribeHistoryEntry, ports: HistoryNodePorts): Promise<string | null> {
+  if (entry.reveal.hex === null) throw new Error('an unconfirmed entry holds its reveal');
+  try {
+    await ports.sendTransaction(entry.reveal.hex);
+    return null;
+  } catch (err) {
+    // Refused, or held already: the node is asked which of the two it is.
+    return (await ports.txStatus(entry.reveal.txid)) === 'missing' ? errorMessage(err) : null;
+  }
+}
+
+/** An exported entry whose commit the node knows, with the commit it was missing. It stays exported while the node does not hand out that very transaction. */
+async function seenCommit(entry: InscribeHistoryEntry, ports: HistoryNodePorts): Promise<InscribeHistoryEntry> {
+  const { txid } = entry.commit;
+  const signed = await ports.txHex(txid).then((h) => (txidOf(h) === txid ? h : null)).catch(() => null);
+  return signed === null ? entry : { ...entry, status: 'pending', commit: { txid, hex: signed } };
+}
+
+/** An exported pair is dropped only when one of its coins is spent elsewhere, deep enough that no usual reorganisation gives it back. */
+async function checkExported(entry: InscribeHistoryEntry, ports: HistoryNodePorts): Promise<CheckedHistoryEntry> {
+  const buried = await Promise.all((entry.commitInputs ?? []).map(async (coin) => {
+    const spender = await ports.spenderOf(coin);
+    return spender.by !== null && spender.by !== entry.commit.txid && spender.height !== null
+      && await ports.tipHeight() - spender.height + 1 >= EXPORT_OBSOLETE_CONFIRMATIONS;
+  }));
+  return buried.includes(true) ? { entry: null, finding: 'exported-obsolete' } : { entry, finding: 'exported' };
+}
+
+/** Why the node does not know a transaction, from who spends its coins. Rejects when that cannot be told. */
+async function whyMissing(tx: HistoryTx, ports: HistoryNodePorts): Promise<'missing' | 'replaced-unconfirmed' | 'replaced-confirmed'> {
+  const answers = await Promise.allSettled(coinsOf(tx).map((coin) => ports.spenderOf(coin)));
+  const others = answers.flatMap((a) => (a.status === 'fulfilled' && a.value.by !== null && a.value.by !== tx.txid ? [a.value] : []));
+  if (others.some((s) => s.height !== null)) return 'replaced-confirmed';
+  if (others.length > 0) return 'replaced-unconfirmed';
+  const unread = answers.find((a) => a.status === 'rejected');
+  if (unread) throw unread.reason;
+  if (answers.some((a) => a.status === 'fulfilled' && a.value.by === tx.txid)) throw new Error(`the node names ${tx.txid} as a spender and does not know it`);
+  return 'missing';
+}
+
+/** The coins a signed transaction spends, `<txid>:<vout>`. */
+export function coinsOf({ hex: signed }: HistoryTx): string[] {
+  if (signed === null) return [];
+  const tx = btc.Transaction.fromRaw(hex.decode(signed), { allowUnknownInputs: true, allowUnknownOutputs: true, disableScriptCheck: true });
+  return Array.from({ length: tx.inputsLength }, (_, i) => {
+    const { txid, index } = tx.getInput(i);
+    if (!txid || index === undefined) throw new Error('a signed transaction names every coin it spends');
+    return `${hex.encode(txid)}:${index}`;
+  });
+}
