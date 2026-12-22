@@ -2,6 +2,7 @@ import * as btc from '@scure/btc-signer';
 import { Observable, map } from 'rxjs';
 
 import { extractWireTxFromPsbt } from '../psbt-extract.js';
+import { assertAskedPsbt } from './asked-transaction.js';
 
 /**
  * Shared tail for the child-inscription reveal, wallet-agnostic.
@@ -58,12 +59,18 @@ export function prepareBidAcceptWalletFacing(
   return bare.toPSBT(0);
 }
 
+/**
+ * Puts the wallet's key-path signatures onto the full PSBT and hands on the
+ * complete transaction. The wallet's own answer must be that same transaction:
+ * a signature over a changed one would only fail at the node.
+ */
 export function mergeParentSigAndBroadcast(
   signedWalletFacing: Uint8Array,
   finalizePsbtBytes: Uint8Array,
   broadcast: (wireTxHex: string) => Observable<string>,
   walletInputCount = 1,
 ): Observable<{ txId: string }> {
+  assertAskedPsbt(signedWalletFacing, finalizePsbtBytes, 'sent');
   const walletSigned = btc.Transaction.fromPSBT(signedWalletFacing);
   const full = btc.Transaction.fromPSBT(finalizePsbtBytes, { allowUnknownInputs: true });
   for (let i = 0; i < walletInputCount; i++) {

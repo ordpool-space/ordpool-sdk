@@ -43,6 +43,12 @@ export type TxFailureCode =
   /** The wallet was disconnected or switched before it signed; nothing was sent, or for a bid nothing was published. */
   | 'wallet-left'
   | 'wallet-left-unpublished'
+  /** The wallet returned another transaction than the one it was asked to sign; nothing was sent, or for a bid nothing was published. */
+  | 'wallet-changed-transaction'
+  | 'wallet-changed-transaction-unpublished'
+  /** The wallet's signature leaves part of the transaction open for others to change; nothing was sent, or for a bid nothing was published. */
+  | 'wallet-signed-partly'
+  | 'wallet-signed-partly-unpublished'
   | SignedPsbtProblemCode
   | 'network-unreachable'
   | 'broadcast-busy'
@@ -66,6 +72,15 @@ export const WALLET_LEFT =
   'You disconnected the wallet or switched accounts before it signed, so nothing was sent. Connect it and try again.';
 export const WALLET_LEFT_UNPUBLISHED =
   'You disconnected the wallet or switched accounts before it signed, so nothing was published. Connect it and try again.';
+
+export const WALLET_CHANGED_TRANSACTION =
+  'Your wallet returned a different transaction than the one it was asked to sign, so nothing was sent.';
+export const WALLET_CHANGED_TRANSACTION_UNPUBLISHED =
+  'Your wallet returned a different transaction than the one it was asked to sign, so nothing was published.';
+export const WALLET_SIGNED_PARTLY =
+  'Your wallet\'s signature does not cover the whole transaction, so nothing was sent.';
+export const WALLET_SIGNED_PARTLY_UNPUBLISHED =
+  'Your wallet\'s signature does not cover the whole transaction, so nothing was published.';
 
 /** Why the PSBT that came back from a wallet outside the browser is not used; nothing was sent. */
 export type SignedPsbtProblemCode = 'signed-psbt-unreadable' | 'signed-psbt-unsigned' | 'signed-psbt-different';
@@ -96,6 +111,10 @@ const MESSAGES: Record<TxFailureCode, string> = {
     'The signature was declined in the wallet. Nothing was sent.',
   'wallet-left': WALLET_LEFT,
   'wallet-left-unpublished': WALLET_LEFT_UNPUBLISHED,
+  'wallet-changed-transaction': WALLET_CHANGED_TRANSACTION,
+  'wallet-changed-transaction-unpublished': WALLET_CHANGED_TRANSACTION_UNPUBLISHED,
+  'wallet-signed-partly': WALLET_SIGNED_PARTLY,
+  'wallet-signed-partly-unpublished': WALLET_SIGNED_PARTLY_UNPUBLISHED,
   ...SIGNED_PSBT_PROBLEMS,
   'network-unreachable':
     'The network could not be reached, so the transaction may not have been sent. Check your connection and your wallet history, then try again.',
@@ -124,6 +143,10 @@ const PATTERNS: ReadonlyArray<[TxFailureCode, ReadonlyArray<string>]> = [
   ['broadcast-outcome-unknown', [BROADCAST_OUTCOME_UNKNOWN_LEAD.toLowerCase()]],
   ['wallet-left', [WALLET_LEFT.toLowerCase()]],
   ['wallet-left-unpublished', [WALLET_LEFT_UNPUBLISHED.toLowerCase()]],
+  ['wallet-changed-transaction', [WALLET_CHANGED_TRANSACTION.toLowerCase()]],
+  ['wallet-changed-transaction-unpublished', [WALLET_CHANGED_TRANSACTION_UNPUBLISHED.toLowerCase()]],
+  ['wallet-signed-partly', [WALLET_SIGNED_PARTLY.toLowerCase()]],
+  ['wallet-signed-partly-unpublished', [WALLET_SIGNED_PARTLY_UNPUBLISHED.toLowerCase()]],
   ['signed-psbt-unreadable', [SIGNED_PSBT_PROBLEMS['signed-psbt-unreadable'].toLowerCase()]],
   ['signed-psbt-unsigned', [SIGNED_PSBT_PROBLEMS['signed-psbt-unsigned'].toLowerCase()]],
   ['signed-psbt-different', [SIGNED_PSBT_PROBLEMS['signed-psbt-different'].toLowerCase()]],

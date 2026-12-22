@@ -1,3 +1,4 @@
+import { nonAllSighashFlag } from '../wallet/sighash.js';
 import { counterpartyOfScript } from './bid-counterparties.js';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
@@ -720,32 +721,4 @@ function fail(reason: Cat21BidRejectionReason, detail?: string): Cat21BidValidat
   return { ok: false, reason, detail };
 }
 
-/**
- * The first buyer signature on `input` whose sighash flag is not SIGHASH_ALL,
- * described, or null when every signature commits under ALL. Reads partialSig
- * and a finalised P2WPKH witness `[sig, pubkey]` (DER plus the flag byte), and
- * a Schnorr signature (tapKeySig, or a finalised key-path witness `[sig]`),
- * which is 64 bytes for SIGHASH_DEFAULT (= ALL) or 65 with the flag last.
- */
-export function nonAllSighashFlag(input: ReturnType<btc.Transaction['getInput']>): string | null {
-  const flags: { kind: string; flag: number }[] = [];
-  for (const [, sig] of input.partialSig ?? []) {
-    flags.push({ kind: 'ECDSA', flag: sig[sig.length - 1] });
-  }
-  if (input.tapKeySig && input.tapKeySig.length === 65) {
-    flags.push({ kind: 'Schnorr', flag: input.tapKeySig[64] });
-  }
-  const witness = input.finalScriptWitness;
-  if (witness && witness.length === 2 && witness[0].length > 0) {
-    flags.push({ kind: 'ECDSA', flag: witness[0][witness[0].length - 1] });
-  }
-  if (witness && witness.length === 1 && witness[0].length === 65) {
-    flags.push({ kind: 'Schnorr', flag: witness[0][64] });
-  }
-  for (const { kind, flag } of flags) {
-    if (flag !== btc.SigHash.ALL) {
-      return `${kind} sig sighash flag byte = 0x${flag.toString(16)}, expected 0x01`;
-    }
-  }
-  return null;
-}
+export { nonAllSighashFlag };

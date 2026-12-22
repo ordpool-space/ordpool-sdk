@@ -1,3 +1,5 @@
+import * as btc from '@scure/btc-signer';
+
 /**
  * Sighash whitelist for Taproot key-path inputs.
  *
@@ -41,4 +43,40 @@ export const BIP341_KEYPATH_SIGHASHES: readonly number[] = [0x00, 0x01];
 export function keypathSighashWhitelist(sigHash: number, address?: string): number[] {
   const isTaproot = address === undefined || /^(bc|tb|bcrt)1p/.test(address);
   return sigHash === 0x01 && isTaproot ? [...BIP341_KEYPATH_SIGHASHES] : [sigHash];
+}
+
+/**
+ * The first signature on `input` whose sighash flag is not SIGHASH_ALL,
+ * described, or null when every signature commits under ALL. Reads partialSig
+ * and a finalised P2WPKH witness `[sig, pubkey]` (DER plus the flag byte), and
+ * a Schnorr signature (tapKeySig, or a finalised key-path witness `[sig]`),
+ * which is 64 bytes for SIGHASH_DEFAULT (= ALL) or 65 with the flag last. A
+ * legacy P2PKH input has no witness; its signature is the first of the two
+ * pushes in the scriptSig (a nested SegWit scriptSig has one, the redeem script).
+ */
+export function nonAllSighashFlag(input: ReturnType<btc.Transaction['getInput']>): string | null {
+  const flags: { kind: string; flag: number }[] = [];
+  for (const [, sig] of input.partialSig ?? []) {
+    flags.push({ kind: 'ECDSA', flag: sig[sig.length - 1] });
+  }
+  if (input.tapKeySig && input.tapKeySig.length === 65) {
+    flags.push({ kind: 'Schnorr', flag: input.tapKeySig[64] });
+  }
+  const witness = input.finalScriptWitness;
+  if (witness && witness.length === 2 && witness[0].length > 0) {
+    flags.push({ kind: 'ECDSA', flag: witness[0][witness[0].length - 1] });
+  }
+  if (witness && witness.length === 1 && witness[0].length === 65) {
+    flags.push({ kind: 'Schnorr', flag: witness[0][64] });
+  }
+  const pushes = !witness?.length && input.finalScriptSig?.length ? btc.Script.decode(input.finalScriptSig) : [];
+  if (pushes.length === 2 && pushes[0] instanceof Uint8Array) {
+    flags.push({ kind: 'ECDSA', flag: pushes[0][pushes[0].length - 1] });
+  }
+  for (const { kind, flag } of flags) {
+    if (flag !== btc.SigHash.ALL) {
+      return `${kind} sig sighash flag byte = 0x${flag.toString(16)}, expected 0x01`;
+    }
+  }
+  return null;
 }

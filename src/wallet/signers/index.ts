@@ -1,5 +1,6 @@
 import { KnownOrdinalWalletType, WalletSigner } from '../wallet.service.types.js';
 import { albySigner } from './alby.signer.js';
+import { onlyAskedTransactions } from './asked-transaction.js';
 import { binanceSigner } from './binance.signer.js';
 import { cat21walletSigner } from './cat21wallet.signer.js';
 import { leatherSigner } from './leather.signer.js';
@@ -54,13 +55,16 @@ export const walletSigners: readonly WalletSigner[] = [
   psbtExportSigner,
 ];
 
+const checkedSigners = walletSigners.map(onlyAskedTransactions);
+
 /**
  * Returns the signer for the given wallet type, or `undefined` if
- * no matching signer is registered. Callers that need a hard
+ * no matching signer is registered. It hands on only the transaction the
+ * wallet was asked to sign (`onlyAskedTransactions`). Callers that need a hard
  * guarantee should look up via {@link findSignerOrThrow}.
  */
 export function findSigner(type: KnownOrdinalWalletType): WalletSigner | undefined {
-  return walletSigners.find(s => s.providerId === type);
+  return checkedSigners.find(s => s.providerId === type);
 }
 
 export function findSignerOrThrow(type: KnownOrdinalWalletType): WalletSigner {
