@@ -14,7 +14,7 @@ import { psbtExportSigner } from './psbt-export.signer.js';
  * we don't care about the cat21 mint shape here. Just any PSBT
  * that scure accepts as "signed and ready to finalize".
  */
-function makeSignedPsbtAndExpectedTxHex(): { signedPsbtBase64: string; expectedTxHex: string } {
+function makeSignedPsbtAndExpectedTxHex(): { unsignedPsbtBytes: Uint8Array; signedPsbtBase64: string; expectedTxHex: string } {
   const network = toScureNetwork(Network.Mainnet);
   const kp = getDummyKeypair(network);
   const tx = new btc.Transaction({ allowLegacyWitnessUtxo: true, disableScriptCheck: true });
@@ -28,6 +28,7 @@ function makeSignedPsbtAndExpectedTxHex(): { signedPsbtBase64: string; expectedT
     sighashType: btc.SigHash.ALL,
   });
   tx.addOutputAddress(kp.addressP2WPKH, BigInt(9000), network);
+  const unsignedPsbtBytes = tx.toPSBT(0);
   tx.signIdx(kp.dummyPrivateKey, 0, [btc.SigHash.ALL]);
   // intentionally do NOT finalize — the signer's job is to finalize.
 
@@ -37,13 +38,13 @@ function makeSignedPsbtAndExpectedTxHex(): { signedPsbtBase64: string; expectedT
   // is anchored to scure's own output, not the signer's internal copy.
   const expected = btc.Transaction.fromPSBT(tx.toPSBT(0));
   expected.finalize();
-  return { signedPsbtBase64, expectedTxHex: expected.hex };
+  return { unsignedPsbtBytes, signedPsbtBase64, expectedTxHex: expected.hex };
 }
 
 
 describe('psbtExportSigner.signSingleFundingInput', () => {
 
-  const unsignedPsbtBytes = new Uint8Array(64).fill(0xff); // shape doesn't matter — signer hands it to the prompt
+  const { unsignedPsbtBytes } = makeSignedPsbtAndExpectedTxHex(); // the dummy key signs deterministically, so every test's signed PSBT is this one
 
   it('throws when no promptForSignedPsbt callback is provided', async () => {
     const result$ = psbtExportSigner.signSingleFundingInput({

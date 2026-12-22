@@ -1,5 +1,4 @@
 import { base64, hex } from '@scure/base';
-import * as btc from '@scure/btc-signer';
 import { map, Observable, switchMap, throwError } from 'rxjs';
 
 import {
@@ -11,7 +10,7 @@ import {
 } from '../wallet.service.types.js';
 import { operationNamedDefaults } from './operation-named-defaults.js';
 import { unsupportedSignMessage } from './unsupported-sign-message.js';
-import { decodePastedPsbt } from '../../cat21-bid/decode-pasted-psbt.js';
+import { finalizedTxHex, signedPsbtBytes } from '../signed-psbt.js';
 
 /**
  * Watch-only signer. Covers any wallet that doesn't inject into the
@@ -22,7 +21,8 @@ import { decodePastedPsbt } from '../../cat21-bid/decode-pasted-psbt.js';
  *  1. We hand the unsigned PSBT to `input.promptForSignedPsbt` —
  *     the frontend renders a download / paste dialog and emits the
  *     user's signed PSBT (base64 or hex).
- *  2. We finalize the signed PSBT via scure.
+ *  2. We refuse anything but the exported transaction with a new
+ *     signature (`signedPsbtBytes`), then finalize it via scure.
  *  3. We delegate broadcasting to `input.broadcast(txHex)` — same
  *     mempool-POST path as Leather.
  *
@@ -30,7 +30,8 @@ import { decodePastedPsbt } from '../../cat21-bid/decode-pasted-psbt.js';
  * (BIP-174 / BIP-370); every desktop and hardware wallet speaks it.
  */
 /**
- * Prompt the user for the externally-signed PSBT and decode it to bytes.
+ * Prompt the user for the externally-signed PSBT and decode it to bytes. Only
+ * the exported transaction with a new signature passes (`SignedPsbtError`).
  * Throws (via the returned Observable) when no `promptForSignedPsbt` callback
  * was wired. Shared by every watch-only path.
  */
@@ -45,7 +46,7 @@ function promptForSignedBytes(
   return input.promptForSignedPsbt({
     base64: base64.encode(input.psbtBytes),
     hex: hex.encode(input.psbtBytes),
-  }).pipe(map((signedPsbt) => decodePastedPsbt(signedPsbt, 'Signed PSBT')));
+  }).pipe(map((signedPsbt) => signedPsbtBytes(signedPsbt, input.psbtBytes)));
 }
 
 /**
@@ -62,11 +63,7 @@ function promptFinalizeAndBroadcast(
 ): Observable<{ txId: string }> {
   return promptForSignedBytes(input).pipe(
     switchMap((signedBytes) => {
-      const tx = btc.Transaction.fromPSBT(signedBytes);
-      if (!tx.isFinal) {
-        tx.finalize();
-      }
-      return input.broadcast(tx.hex).pipe(map((txId) => ({ txId })));
+      return input.broadcast(finalizedTxHex(signedBytes)).pipe(map((txId) => ({ txId })));
     }),
   );
 }
@@ -82,8 +79,7 @@ const legacy = {
    * because external wallets (Sparrow, Electrum, Coldcard, etc.) read
    * the whole PSBT themselves and sign every input they own. The
    * caller hands them the same unsigned-PSBT-as-base64/hex regardless
-   * of which inputs need which keys. We just trust the user's wallet
-   * to do the right thing and finalise whatever comes back.
+   * of which inputs need which keys.
    */
   signMultiInputAndBroadcast(input: SignMultiInputAndBroadcastInput): Observable<{ txId: string }> {
     return promptFinalizeAndBroadcast(input);

@@ -43,6 +43,7 @@ export type TxFailureCode =
   /** The wallet was disconnected or switched before it signed; nothing was sent, or for a bid nothing was published. */
   | 'wallet-left'
   | 'wallet-left-unpublished'
+  | SignedPsbtProblemCode
   | 'network-unreachable'
   | 'broadcast-busy'
   | 'broadcast-outcome-unknown'
@@ -66,6 +67,16 @@ export const WALLET_LEFT =
 export const WALLET_LEFT_UNPUBLISHED =
   'You disconnected the wallet or switched accounts before it signed, so nothing was published. Connect it and try again.';
 
+/** Why the PSBT that came back from a wallet outside the browser is not used; nothing was sent. */
+export type SignedPsbtProblemCode = 'signed-psbt-unreadable' | 'signed-psbt-unsigned' | 'signed-psbt-different';
+
+/** One sentence per problem, for the field, the file upload and the failure alike. */
+export const SIGNED_PSBT_PROBLEMS: Record<SignedPsbtProblemCode, string> = {
+  'signed-psbt-unreadable': 'This is not a PSBT. Paste the signed PSBT as base64 or hex, or upload the file.',
+  'signed-psbt-unsigned': 'This PSBT is not signed yet. Sign it in your wallet, then upload or paste the signed one.',
+  'signed-psbt-different': 'This is a different transaction than the one you exported. Upload or paste the one you just signed.',
+};
+
 const MESSAGES: Record<TxFailureCode, string> = {
   'fee-below-relay-minimum':
     'The fee rate is below what Bitcoin nodes accept right now. Nothing was sent. Raise the fee rate and try again.',
@@ -85,6 +96,7 @@ const MESSAGES: Record<TxFailureCode, string> = {
     'The signature was declined in the wallet. Nothing was sent.',
   'wallet-left': WALLET_LEFT,
   'wallet-left-unpublished': WALLET_LEFT_UNPUBLISHED,
+  ...SIGNED_PSBT_PROBLEMS,
   'network-unreachable':
     'The network could not be reached, so the transaction may not have been sent. Check your connection and your wallet history, then try again.',
   'broadcast-busy':
@@ -112,6 +124,9 @@ const PATTERNS: ReadonlyArray<[TxFailureCode, ReadonlyArray<string>]> = [
   ['broadcast-outcome-unknown', [BROADCAST_OUTCOME_UNKNOWN_LEAD.toLowerCase()]],
   ['wallet-left', [WALLET_LEFT.toLowerCase()]],
   ['wallet-left-unpublished', [WALLET_LEFT_UNPUBLISHED.toLowerCase()]],
+  ['signed-psbt-unreadable', [SIGNED_PSBT_PROBLEMS['signed-psbt-unreadable'].toLowerCase()]],
+  ['signed-psbt-unsigned', [SIGNED_PSBT_PROBLEMS['signed-psbt-unsigned'].toLowerCase()]],
+  ['signed-psbt-different', [SIGNED_PSBT_PROBLEMS['signed-psbt-different'].toLowerCase()]],
   ['replacement-fee-too-low', ['insufficient fee', 'too many potential replacements']],
   ['fee-below-relay-minimum', ['min relay fee not met', 'mempool min fee not met', 'mempool full']],
   ['inputs-missing-or-spent', [

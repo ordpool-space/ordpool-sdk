@@ -131,6 +131,7 @@ export * from './cat21-bid/cat21-bid-input-adapter.js';
 export * from './cat21-bid/cat21-create-bid-orchestrator.js';
 export * from './cat21-bid/cat21-accept-bid-orchestrator.js';
 export * from './cat21-bid/decode-pasted-psbt.js';
+export * from './wallet/signed-psbt.js';
 
 // --- cat21 transfer (move a cat to another address; mints a fresh cat on the same ordinal) ---
 export * from './cat21-transfer/cat21-transfer.helper.js';

@@ -196,6 +196,7 @@ export * from './cat21-bid/cat21-create-bid-orchestrator.js';
 
 // --- CAT-21 accept-bid framework-agnostic orchestrator (subscribe-based). ---
 export * from './cat21-bid/decode-pasted-psbt.js';
+export * from './wallet/signed-psbt.js';
 export * from './cat21-bid/cat21-accept-bid-orchestrator.js';
 
 // --- CAT-21 broadcast (answer reading and failure sentences) ---

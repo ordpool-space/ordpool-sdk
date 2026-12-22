@@ -1,5 +1,4 @@
 import { base64, hex } from '@scure/base';
-import * as btc from '@scure/btc-signer';
 
 /**
  * Decode a base64- or hex-encoded PSBT paste to raw bytes. All standard PSBTs
@@ -20,42 +19,4 @@ export function decodePastedPsbt(input: string, subject = 'Pasted bid'): Uint8Ar
   throw new Error(`${subject} must be base64 or hex PSBT (start: "cHNidP" or "70736274ff")`);
 }
 
-/**
- * The text a PSBT file stands for in a signed-PSBT field. Wallets save a PSBT
- * as binary (BIP-174) or as base64 or hex text. Null when the file holds none
- * of these, or a PSBT that cannot be read to its end.
- */
-export function psbtFileText(bytes: Uint8Array): string | null {
-  const isBinary = hex.encode(bytes.slice(0, 5)) === '70736274ff';
-  const text = isBinary ? base64.encode(bytes) : withoutWhitespace(new TextDecoder().decode(bytes));
-  return readPsbt(text) ? text : null;
-}
-
-/**
- * What keeps the text of a signed-PSBT field from being one: it is no PSBT, or
- * no input carries a signature. Null for an empty field and when at least one
- * input is signed. For a PSBT that was handed out without any signature: one
- * that already carried another party's reads as signed.
- */
-export function signedPsbtProblem(text: string): 'not-a-psbt' | 'unsigned' | null {
-  if (!withoutWhitespace(text)) return null;
-  const psbt = readPsbt(text);
-  if (!psbt) return 'not-a-psbt';
-  for (let i = 0; i < psbt.inputsLength; i++) {
-    const input = psbt.getInput(i);
-    if (input.partialSig?.length || input.tapKeySig || input.tapScriptSig?.length
-      || input.finalScriptWitness?.length || input.finalScriptSig?.length) return null;
-  }
-  return 'unsigned';
-}
-
 const withoutWhitespace = (text: string): string => text.replace(/\s+/g, '');
-
-function readPsbt(text: string): btc.Transaction | null {
-  try {
-    return btc.Transaction.fromPSBT(decodePastedPsbt(text), { allowUnknownInputs: true, allowUnknownOutputs: true });
-  } catch {
-    // Not readable as a PSBT is the answer; the caller words it.
-    return null;
-  }
-}
