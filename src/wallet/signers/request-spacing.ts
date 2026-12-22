@@ -11,6 +11,10 @@ import { defer, MonoTypeOperatorFunction, Observable, switchMap, tap, timer } fr
  * 50988850216) and 5 of 12 (run 50990267324) hung; sent 50, 150 or 400 ms
  * after the answer, 0 of 36 (run 50990267324). The page gets no event when
  * the window closes, so the distance is a time.
+ *
+ * This keeps the gap from being met; it is no time limit. A request the wallet
+ * never answers stays open, because an open window and a swallowed request
+ * look the same to the page, and a person may take any time to sign.
  */
 
 /**
