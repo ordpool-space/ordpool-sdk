@@ -58,6 +58,14 @@ const ordTest = (title: string) => ({ file: 'e2e/chain/server-calls-ord.chain.sp
 /** The indexer's own controller over HTTP against a real MariaDB. */
 const indexerTest = (title: string) => ({ repo: 'cat21-indexer' as const, file: 'backend/src/modules/cats/cats.http.regtest.spec.ts', title });
 
+/** What an ord answers about an output whatever it indexes, read by the scanner and by `classifyOutpoint`. */
+const UNKNOWN_OUTPUT_SCANNED: ServerAnswer = { when: 'the output is unknown', reads: 'unknown content, never clean', test: ordTest('an unknown output is never clean, and the sat picker does not call it scanned') };
+const MEMPOOL_OUTPUT_SCANNED: ServerAnswer = { when: 'the output is in the mempool, not indexed yet', reads: 'unknown content, never clean', test: ordTest('an output in the mempool is never clean, and the sat picker does not call it scanned') };
+const MALFORMED_OUTPUT_SCANNED: ServerAnswer = { when: 'the text is no outpoint', reads: 'throws, never clean', test: ordTest('a malformed outpoint throws, and is unknown to the sat picker') };
+const SPENT_OUTPUT_CLASSIFIED: ServerAnswer = { when: 'a block spends it', reads: 'spent', test: SPENT_CAT };
+const UNKNOWN_OUTPUT_CLASSIFIED: ServerAnswer = { when: 'the output is unknown', reads: 'throws, or not indexed', test: ordTest('an unknown output is never clean, and the sat picker does not call it scanned') };
+const MALFORMED_OUTPUT_CLASSIFIED: ServerAnswer = { when: 'the text is no outpoint', reads: 'throws', test: ordTest('a malformed outpoint throws, and is unknown to the sat picker') };
+
 export const SERVER_CALLS: ServerCall[] = [
   {
     file: 'src/cat21-mint/cat21.service.ts', by: 'Cat21Service.getUtxos', server: 'electrs', method: 'GET', path: '/api/address/*/utxo',
@@ -158,18 +166,18 @@ export const SERVER_CALLS: ServerCall[] = [
     file: 'src/cat21-mint/utxo-content-scanner.service.ts', by: 'UtxoContentScanner', server: 'ord', method: 'GET', path: '/output/*',
     answers: [
       { when: 'the output is indexed and carries assets', reads: 'the assets by name', test: CAT_NUMBERS },
-      { when: 'the output is unknown', reads: 'unknown content, never clean', test: ordTest('an unknown output is never clean, and the sat picker does not call it scanned') },
-      { when: 'the output is in the mempool, not indexed yet', reads: 'unknown content, never clean', test: ordTest('an output in the mempool is never clean, and the sat picker does not call it scanned') },
-      { when: 'the text is no outpoint', reads: 'throws, never clean', test: ordTest('a malformed outpoint throws, and is unknown to the sat picker') },
+      UNKNOWN_OUTPUT_SCANNED,
+      MEMPOOL_OUTPUT_SCANNED,
+      MALFORMED_OUTPUT_SCANNED,
     ],
   },
   {
     file: 'src/cat21-mint/utxo-content-scanner.service.ts', by: 'UtxoContentScanner', server: 'cat21-ord', method: 'GET', path: '/output/*',
     answers: [
       { when: 'the output is indexed and carries cats', reads: 'the cats by number', test: CAT_NUMBERS },
-      { when: 'the output is unknown', reads: 'unknown content, never clean', test: ordTest('an unknown output is never clean, and the sat picker does not call it scanned') },
-      { when: 'the output is in the mempool, not indexed yet', reads: 'unknown content, never clean', test: ordTest('an output in the mempool is never clean, and the sat picker does not call it scanned') },
-      { when: 'the text is no outpoint', reads: 'throws, never clean', test: ordTest('a malformed outpoint throws, and is unknown to the sat picker') },
+      UNKNOWN_OUTPUT_SCANNED,
+      MEMPOOL_OUTPUT_SCANNED,
+      MALFORMED_OUTPUT_SCANNED,
     ],
   },
   {
@@ -179,18 +187,18 @@ export const SERVER_CALLS: ServerCall[] = [
       { when: 'it carries an inscription', reads: 'the inscription id', test: at(CLASSIFY, 'a coin really carrying an inscription is refused, by inscription id') },
       { when: 'it carries a rune', reads: 'the rune as ord spells it', test: at(CLASSIFY, 'a coin really carrying a rune is refused, keyed by the rune ord spells') },
       { when: 'it carries a rare sat', reads: 'the sat', test: at(CLASSIFY, 'a coin really carrying a notable sat is refused, with the sat ord named') },
-      { when: 'a block spends it', reads: 'spent', test: SPENT_CAT },
-      { when: 'the output is unknown', reads: 'throws, or not indexed', test: ordTest('an unknown output is never clean, and the sat picker does not call it scanned') },
-      { when: 'the text is no outpoint', reads: 'throws', test: ordTest('a malformed outpoint throws, and is unknown to the sat picker') },
+      SPENT_OUTPUT_CLASSIFIED,
+      UNKNOWN_OUTPUT_CLASSIFIED,
+      MALFORMED_OUTPUT_CLASSIFIED,
     ],
   },
   {
     file: 'src/wallet/xpub/classify-outpoint.ts', by: 'classifyOutpoint', server: 'cat21-ord', method: 'GET', path: '/output/*',
     answers: [
       { when: 'it carries a cat', reads: 'the cat id', test: at(CLASSIFY, 'a coin really carrying a cat is refused, and the cat id is a STRING from cat21-ord') },
-      { when: 'a block spends it', reads: 'spent', test: SPENT_CAT },
-      { when: 'the output is unknown', reads: 'throws, or not indexed', test: ordTest('an unknown output is never clean, and the sat picker does not call it scanned') },
-      { when: 'the text is no outpoint', reads: 'throws', test: ordTest('a malformed outpoint throws, and is unknown to the sat picker') },
+      SPENT_OUTPUT_CLASSIFIED,
+      UNKNOWN_OUTPUT_CLASSIFIED,
+      MALFORMED_OUTPUT_CLASSIFIED,
     ],
   },
   {
