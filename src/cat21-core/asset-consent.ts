@@ -31,7 +31,7 @@
 import { sha256 } from '@noble/hashes/sha2';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 
-import { assetCount, joinAssetNames, NAMED_ONE_BY_ONE_MAX, type AssetKind } from './asset-names.js';
+import { assetCount, joinAssetNames, moreRareSatsThan, NAMED_ONE_BY_ONE_MAX, type AssetKind } from './asset-names.js';
 import { keepNumbersOnOneLine } from '../format/mempool-format.js';
 import type { Network } from '../network.js';
 
@@ -345,7 +345,7 @@ function itemStatements(items: ReadonlyArray<AssetConsentItem>): string[] {
 }
 
 function moreRareSatsStatement(more: NonNullable<AssetConsentRequestInput['moreRareSats']>): string {
-  return `I know that this coin carries more than ${assetCount(more.listed, 'rare-sat')}, and whatever of them leaves goes to ${destinationList(more.destinations)}.`;
+  return `I know that this coin carries ${moreRareSatsThan(more.listed)}, and whatever of them leaves goes to ${destinationList(more.destinations)}.`;
 }
 
 /** "the recipient (…) and the miner as fee, where it is lost". */

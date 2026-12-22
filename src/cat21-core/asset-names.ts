@@ -16,6 +16,15 @@ export function assetCount(count: number, kind: AssetKind): string {
 }
 
 /**
+ * Rare sats beyond the `listed` ones: "more than 1,000 rare sats", and just
+ * "rare sats" when none is listed, so no sentence counts from zero.
+ */
+export function moreRareSatsThan(listed: number): string {
+  if (listed === 0) return PLURAL['rare-sat'];
+  return listed === 1 ? 'more than 1 rare sat' : `more than ${assetCount(listed, 'rare-sat')}`;
+}
+
+/**
  * The names joined for a sentence, in the order given. A kind with more than
  * `NAMED_ONE_BY_ONE_MAX` entries is one count, where its first name would be.
  */

@@ -589,7 +589,6 @@ export class Cat21MintOrchestrator {
         resolvedFundingStatus: measuredEmpty ? 'insufficient' : 'scanning',
         // The price is not known yet, so the sentence names no amount.
         insufficientFunds: measuredEmpty && wallet ? insufficientFunds({ action: 'mint', candidates: [], requiredSats: null, paymentAddress: wallet.paymentAddress }) : null,
-       
         droppedSelection: null,
         preConnectEstimate: !wallet && feeRate ? estimateMintBeforeConnect({ feeRatePerVbyte: feeRate, network: this.deps.network }) : null,
         ...this.settle(seq),

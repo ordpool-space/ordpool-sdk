@@ -5,6 +5,8 @@
  * verbatim and owns only the layout and the radio.
  */
 
+import { moreRareSatsThan } from '../cat21-core/asset-names.js';
+import { keepNumbersOnOneLine } from '../format/mempool-format.js';
 import { carriesManyAssets, countRareSats, NAMED_ONE_BY_ONE_MAX, namesAssets } from '../cat21-core/ports.js';
 import { PALINDROME_KINDS } from '../cat21-mint/sat-palindrome.js';
 import type { CatOnOutpoint, UtxoAssetDetail } from '../cat21-core/ports.js';
@@ -279,7 +281,7 @@ export function coinAssetParts(
  */
 function countedAbove(items: CoinAssetPart[], count: number, kind: CoinAssetPart['kind'], plural: string, more = false): CoinAssetPart[] {
   if (!more && count <= NAMED_ONE_BY_ONE_MAX) return items;
-  const label = `${more ? 'More than ' : ''}${count.toLocaleString('en-US')}${NBSP}${plural}`;
+  const label = more ? keepNumbersOnOneLine(moreRareSatsThan(count).replace(/^./, (c) => c.toUpperCase())) : `${count.toLocaleString('en-US')}${NBSP}${plural}`;
   return [{ kind, label, id: null, short: null, href: null, title: null, items }];
 }
 

@@ -32,7 +32,7 @@ import {
 } from '../cat21-core/asset-consent.js';
 import { flowTxOfPsbt, scriptHexOf } from '../cat21-core/asset-consent-psbt.js';
 import { catUtxoAssetLabel, OUTPOINT_SPENT_SENTENCES, runeLine, satpointOffset, type CatUtxoAsset, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
-import { assetCount, joinAssetNames, type AssetKind } from '../cat21-core/asset-names.js';
+import { joinAssetNames, moreRareSatsThan, type AssetKind } from '../cat21-core/asset-names.js';
 import { classificationAssets, type ContentScanPort, type RareSatOnCoin, type UtxoAssetDetail } from '../cat21-core/ports.js';
 import { rareSatGroupInSentence, shortenIdentifier } from '../cat21-fee/coin-card.js';
 import { toScureNetwork, type Network } from '../network.js';
@@ -126,8 +126,11 @@ export async function readInscribeLeaving(
   });
   const rareSats = rareSatsBySat([...verdictDetail.rareSats, ...chosenRareSats], expected.role === 'padding' ? null : chosen);
   const runes = verdictDetail.runeNames.map((name) => ({ name, text: runeLine(name, verdictDetail.runeBalances) }));
-  return { ...base, placed, rareSats, moreRareSats: verdictDetail.moreRareSats, runes, unchecked: false };
+  return { ...base, placed, rareSats, moreRareSats: unlistedRareSats(verdictDetail), runes, unchecked: false };
 }
+
+/** Whether the coin carries rare sats the list gives no position for: more than it holds, or a headline rare sat with an empty list. */
+const unlistedRareSats = (assets: UtxoAssetDetail): boolean => assets.moreRareSats || (assets.rareSat !== null && assets.rareSats.length === 0);
 
 /** The built transactions (commit and reveal, or a mint's one), as far as sats flow through them. */
 export interface InscribeFlow {
@@ -563,7 +566,7 @@ function fundingRefusalSentence(leaving: InscribeLeaving, request: AssetConsentR
     ? [...leaving.placed.filter((p) => p.onChosenSat).map(shortNamed), ...leaving.rareSats.filter((r) => r.onChosenSat).map((r) => ({ kind: 'rare-sat' as const, name: r.text }))]
     : [];
   const away = request.items.filter((i) => i.carrying === undefined).map(shortOf);
-  const moreRare = request.moreRareSats ? `more than ${assetCount(request.moreRareSats.listed, 'rare-sat')}` : null;
+  const moreRare = request.moreRareSats ? moreRareSatsThan(request.moreRareSats.listed) : null;
   const awayNames = joinAssetNames(away);
   // Of rare sats beyond the list only some may leave, which is said as such.
   const awayClause = [
@@ -773,8 +776,8 @@ export async function readFundingLanding(
   // Every rare sat the scan names, the one at the landing offset being that sat itself.
   const rareSats = rareSatsBySat(funding.assets?.rareSats ?? [], BigInt(satOffset));
   const runes = content.runeNames.map((name) => ({ name, text: runeLine(name, content.runeBalances) }));
-  const moreRareSats = funding.assets?.moreRareSats ?? false;
-  if (placed.length === 0 && rareSats.length === 0 && runes.length === 0) return null;
+  const moreRareSats = funding.assets ? unlistedRareSats(funding.assets) : false;
+  if (placed.length === 0 && rareSats.length === 0 && !moreRareSats && runes.length === 0) return null;
   const onLanding = placed.filter((p) => p.onChosenSat);
   const texts = [...onLanding.map((p) => p.text), ...rareSats.filter((r) => r.onChosenSat).map((r) => r.text)];
   const cats = onLanding.filter((p) => p.kind === 'cat');

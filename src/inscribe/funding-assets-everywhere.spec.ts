@@ -84,6 +84,22 @@ describe('every asset on a funding coin goes where the build takes it', () => {
     });
   });
 
+  it.each<[string, Partial<UtxoAssetDetail>, string]>([
+    ['more rare sats, none listed', { moreRareSats: true }, 'rare sats'],
+    ['only the headline rare sat, without a position', { rareSat: { sat: '5000000000', block: 1, rarity: 'uncommon' } }, 'rare sats'],
+    ['one listed, on the change, and more', { moreRareSats: true, rareSats: [{ sat: '5000000000', offset: 5_000, block: 1, kind: 'uncommon' }] }, 'more than 1 rare sat'],
+  ])('a scan that names %s: a box, never "more than 0"', async (_name, detail, what) => {
+    const assets = { ...NOTHING, ...detail };
+    const ports = { utxos: coinsOf([X, 60_000]), scan: scanOf({ [`${X}:0`]: detail }), catUtxoContent: reading({}) };
+    const pin = { selectedFundingUtxo: { txid: X, vout: 0, value: 60_000, bucket: 'assets' as const, assets } };
+    const { simulation, refusal } = await previewMint(mintParams(pin), ports);
+    expect({ code: refusal?.code, userMessage: refusal?.userMessage.replace(/\u00a0/g, ' '), statements: simulation.assetConsentRequests[0]?.statements }).toEqual({
+      code: 'funding-assets-leave',
+      userMessage: `The coin paying for this mint carries ${what}, some of which can leave your wallet with this transaction. Confirm them below to use this coin.`,
+      statements: [nb(`I know that this coin carries ${what}, and whatever of them leaves goes to the miner as fee, where it is lost.`)],
+    });
+  });
+
   it('an inscription that returns home as change: no box, and the notice names it', async () => {
     const ports = { utxos: coinsOf([X, 60_000]), scan: scanOf({ [`${X}:0`]: { inscriptionIds: [INSC] } }), catUtxoContent: reading({ [`${X}:0`]: [inscriptionAt(X, 5_000)] }) };
     const { simulation, refusal } = await previewMint(mintParams(), ports);

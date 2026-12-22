@@ -14,7 +14,7 @@
 import { describe, expect, it } from '@jest/globals';
 
 import { assetConsentRequest, type AssetConsentItem } from '../cat21-core/asset-consent.js';
-import { joinAssetNames, NAMED_ONE_BY_ONE_MAX } from '../cat21-core/asset-names.js';
+import { joinAssetNames, moreRareSatsThan, NAMED_ONE_BY_ONE_MAX } from '../cat21-core/asset-names.js';
 import { carriesManyAssets, type UtxoAssetDetail } from '../cat21-core/ports.js';
 import { pickedFundingStatus, resolveFundingPick } from '../cat21-core/select-funding.js';
 import { classifyUtxoContent, scanOutcome } from '../cat21-mint/utxo-content.classify.js';
@@ -23,7 +23,7 @@ import { RARE_SAT_MAX_LISTED } from '../cat21-mint/utxo-content.types.js';
 import { Network } from '../network.js';
 import { SCAN_WITHOUT_PALINDROMES } from '../testing/content-scan.js';
 import { assetDetailOfClassification } from '../wallet/xpub/classify-outpoint.js';
-import { coinCardView } from './coin-card.js';
+import { coinAssetLines, coinCardView } from './coin-card.js';
 import { fundingNoticeView } from './funding-notice-view.js';
 import { recommendMultiInputFunding } from './multi-input-funding.js';
 import { type AnnotatedFundingUtxo, expertRequiredCause, recommendationLabel, recommendFunding } from './funding-safety.js';
@@ -165,4 +165,9 @@ it('a sentence names up to ten of a kind and counts more, kind by kind', () => {
   const many = inscriptions(12).map((name) => ({ kind: 'inscription' as const, name }));
   expect(joinAssetNames([...cats, ...many])).toBe('Cat #7 and 12 inscriptions');
   expect(joinAssetNames([...cats, ...many.slice(0, 1)], ', ')).toBe(`Cat #7, ${many[0].name}`);
+});
+
+it('rare sats beyond the list are never counted from zero, in a sentence and on the card', () => {
+  expect([0, 1, 2, 1_000].map(moreRareSatsThan)).toEqual(['rare sats', 'more than 1 rare sat', 'more than 2 rare sats', 'more than 1,000 rare sats']);
+  expect(coinAssetLines(detail({ moreRareSats: true })).map((l) => plain(l.text))).toEqual(['Rare sats']);
 });
