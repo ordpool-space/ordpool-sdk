@@ -1,8 +1,8 @@
 /**
  * A cat coin spent on the regtest stack, read through the real coin read
  * (stock ord, cat21-ord, electrs' outspend): while the spending transaction
- * waits in the mempool only electrs knows, after a block ord knows too, and
- * both times the coin is refused as 'outpoint-spent' with the action's
+ * waits in the mempool and after a block, told apart by electrs, and both
+ * times the coin is refused as 'outpoint-spent' with the action's
  * sentence. Before it is spent the same read lets it through.
  *
  * A coin no server can be asked about is confirmed as unread and signed; when

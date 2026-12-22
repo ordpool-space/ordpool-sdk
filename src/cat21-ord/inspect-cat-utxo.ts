@@ -32,10 +32,11 @@ export async function inspectCatUtxoViaOrd(
   const found = output.status === 'fulfilled' ? output.value : null;
   const outspend = spending.status === 'fulfilled' ? spending.value : null;
   // One answer that says spent is enough, also when the other read failed:
-  // nothing on the coin is read, and no confirmation lifts it.
+  // nothing on the coin is read, and no confirmation lifts it. Whether the
+  // spender is confirmed only electrs says: ord asks Core with the mempool
+  // included (`gettxout`), so its `spent` stands for both.
   if (found?.spent || (outspend !== null && outspend !== 'unspent')) {
-    const inMempool = !found?.spent && outspend === 'mempool';
-    return { indexed: found?.indexed ?? false, assets: [], runeNames: [], runeBalances: null, spent: true, ...(inMempool ? { spentInMempool: true as const } : {}) };
+    return { indexed: found?.indexed ?? false, assets: [], runeNames: [], runeBalances: null, spent: true, ...(outspend === 'mempool' ? { spentInMempool: true as const } : {}) };
   }
   if (output.status === 'rejected') throw output.reason;
   if (spending.status === 'rejected') throw spending.reason;

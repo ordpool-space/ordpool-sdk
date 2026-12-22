@@ -7,7 +7,7 @@
  *         in a block (OUTSPEND_ANSWERS, regtest run 50457582245), the coin's
  *         /inscription answers from builtCoinAnswers
  * Proves: a cat coin already spent, in the mempool (electrs' outspend) or in a
- *         block (ord's /output), is refused as 'outpoint-spent' with the sentence
+ *         block (ord's /output and electrs), is refused as 'outpoint-spent' with the sentence
  *         of the action it was meant for, also while the other server gives no
  *         answer; an unspent coin is read as before.
  */
@@ -91,6 +91,22 @@ describe('a cat coin already spent is refused with the sentence of its action', 
     const answers = catCoin(OUTSPEND_ANSWERS.unspent);
     const { leaving } = await readCatUtxoForTransfer(serve(answers, down), answers.outpoint);
     expect({ reason: leaving?.refusal.reason, unchecked: leaving?.unchecked }).toEqual({ reason: 'content-unknown', unchecked: true });
+  });
+
+  it('ord says spent for a spender in the mempool too: electrs decides which of the two it is', async () => {
+    const mempoolOf = async (coin: CapturedCoinAnswers) => {
+      const { spent, spentInMempool } = await serve(coin).inspectCatUtxo(coin.outpoint);
+      return { spent, spentInMempool };
+    };
+    expect({
+      mempool: await mempoolOf({ ...spentInBlock, outspend: OUTSPEND_ANSWERS.mempool }),
+      block: await mempoolOf(spentInBlock),
+      electrsBehind: await mempoolOf({ ...spentInBlock, outspend: OUTSPEND_ANSWERS.unspent }),
+    }).toEqual({
+      mempool: { spent: true, spentInMempool: true },
+      block: { spent: true, spentInMempool: undefined },
+      electrsBehind: { spent: true, spentInMempool: undefined },
+    });
   });
 
   it('unspent: the coin is read as before, its cat on it', async () => {

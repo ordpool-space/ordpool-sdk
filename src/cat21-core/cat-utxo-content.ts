@@ -152,8 +152,8 @@ export interface CatUtxoContent {
    */
   runeBalances: Record<string, RuneBalance> | null;
   /**
-   * True when the output is already spent: an index says so for a block, or
-   * electrs' outspend for the mempool. A spent coin is refused before
+   * True when the output is already spent, in a block or in the mempool: ord
+   * or electrs' outspend says so. A spent coin is refused before
    * anything else is read into it.
    */
   spent: boolean;
