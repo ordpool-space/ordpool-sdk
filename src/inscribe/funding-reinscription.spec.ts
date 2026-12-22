@@ -52,7 +52,7 @@ const inscriptionAt = (offset: number): CatUtxoAsset => ({ kind: 'inscription', 
 const catAt = (offset: number): CatUtxoAsset => ({ kind: 'cat', catId: CAT_ID, number: 42, satpoint: satpoint(offset), sat: null });
 
 const NOTHING: UtxoAssetDetail = {
-  inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false,
+  inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false,
 };
 /** The scan names what the coin carries, so it stands behind a notice. */
 const scanNaming = (detail: Partial<UtxoAssetDetail>): ContentScanPort => ({

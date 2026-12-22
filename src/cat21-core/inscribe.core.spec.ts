@@ -243,7 +243,7 @@ describe('inscribe.core: the coin holding the chosen sat carries nothing else', 
 
   it('simulate refuses a sat source that also carries an inscription, naming it', async () => {
     const scan: ContentScanPort = { classify: async (outpoint) => (outpoint === op(satCoin)
-      ? { verdict: 'has-assets', assets: { inscriptionIds: [`${'cd'.repeat(32)}i0`], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false } }
+      ? { verdict: 'has-assets', assets: { inscriptionIds: [`${'cd'.repeat(32)}i0`], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false } }
       : 'clean') };
     await expect(simulateInscribe(params({ satSource }), { catUtxoContent: unreadCatUtxoPort, utxos: utxosPort([coin('c', 200_000)]), scan }))
       .rejects.toMatchObject({ code: 'action-input-carries-assets', details: { role: 'sat-source', outpoint: op(satCoin) } });
@@ -252,7 +252,7 @@ describe('inscribe.core: the coin holding the chosen sat carries nothing else', 
 
 describe('inscribe.core: the padding coin carries nothing, and execute refuses before signing', () => {
   const inscribed = (outpoints: string[]): ContentScanPort => ({ classify: async (outpoint) => (outpoints.includes(outpoint)
-    ? { verdict: 'has-assets', assets: { inscriptionIds: [`${'cd'.repeat(32)}i0`], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false } }
+    ? { verdict: 'has-assets', assets: { inscriptionIds: [`${'cd'.repeat(32)}i0`], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false } }
     : 'clean') });
 
   it('simulate uses a padding coin that carries an inscription without a confirmation: its sats go to the wallet\'s own padding output', async () => {

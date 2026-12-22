@@ -5,7 +5,7 @@
  * Faked:  fetch: both ords' `/output` answers in the captured shapes, and a
  *         404 for every cat-number lookup
  * Proves: for every combination of a full ord that has or has not indexed the
- *         output, a rare-sat check that ran or was skipped, and nothing, an
+ *         output, sat ranges given or missing (no rare-sat check), and nothing, an
  *         inscription, a rune or a cat found, the wallet's port
  *         (`contentScanVerdictOf(classifyOutpoint(...))`) answers exactly as
  *         the scanner's port does: the same verdict and detail, or both
@@ -14,7 +14,6 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
 import { UtxoContentScanner } from '../../cat21-mint/utxo-content-scanner.service.js';
-import { RARE_SAT_MAX_RANGES } from '../../cat21-mint/utxo-content.types.js';
 import { SCAN_WITHOUT_PALINDROMES } from '../../testing/content-scan.js';
 import { classifyOutpoint, contentScanVerdictOf } from './classify-outpoint.js';
 
@@ -23,7 +22,6 @@ const CAT21ORD = 'https://cat21ord.test';
 const OUTPOINT = `${'a'.repeat(64)}:0`;
 const CAT_KEY = `${'c'.repeat(64)}i0`;
 const COMMON: Array<[number, number]> = [[5_000_000_001, 5_000_010_001]];
-const MANY: Array<[number, number]> = Array.from({ length: RARE_SAT_MAX_RANGES + 1 }, (_, i) => [5_000_000_001 + 2 * i, 5_000_000_002 + 2 * i]);
 
 afterEach(() => { jest.restoreAllMocks(); });
 
@@ -36,7 +34,7 @@ for (const indexed of [true, false]) {
 }
 
 function answer({ indexed, rarityChecked, found }: (typeof CASES)[number]) {
-  const ranges = rarityChecked ? COMMON : MANY;
+  const ranges = rarityChecked ? COMMON : undefined;
   const ord = {
     value: 10_000,
     inscriptions: found === 'inscription' ? [`${'b'.repeat(64)}i0`] : [],

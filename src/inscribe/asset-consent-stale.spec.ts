@@ -30,7 +30,7 @@ const X = 'a'.repeat(64);
 const A = normalizeInscriptionId(`${'d'.repeat(64)}i0`);
 const B = normalizeInscriptionId(`${'e'.repeat(64)}i0`);
 const CAT = parseCatId('f'.repeat(64));
-const NOTHING: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false };
+const NOTHING: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false };
 const lone = { spendableUtxos: async () => [{ txid: X, vout: 0, value: 60_000 }] };
 const scanNaming = (detail: Partial<UtxoAssetDetail>): ContentScanPort => ({ classify: async () => ({ verdict: 'has-assets', assets: { ...NOTHING, ...detail } }) });
 const reading = (assets: CatUtxoAsset[]): CatUtxoContentPort => ({ inspectCatUtxo: async () => ({ indexed: true, assets, runeNames: [], runeBalances: null , spent: false}) });

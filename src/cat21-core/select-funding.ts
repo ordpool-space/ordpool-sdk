@@ -208,6 +208,8 @@ export function pinContentHeld(pin: FundingPinContent, current: AnnotatedFunding
     return namedAssetKeys(current.assets).every((k) => shownKeys.has(k));
   }
   if (!namesAssets(current.assets)) return !namesAssets(pin.assets);
+  // More than the list shows now, and all of it shown then: something was added.
+  if (current.assets?.moreRareSats && !pin.assets?.moreRareSats) return false;
   const seen = new Set(namedAssetKeys(pin.assets));
   return namedAssetKeys(current.assets).every((k) => seen.has(k));
 }

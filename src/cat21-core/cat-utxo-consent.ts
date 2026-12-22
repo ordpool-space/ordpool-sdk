@@ -46,20 +46,20 @@ export function catUtxoConsentRequest(leaving: CatUtxoLeaving, content: CatUtxoC
   for (const asset of leaving.assets) {
     const vout = satDestinationVout(ctx.tx, ctx.inputIndex, BigInt(satpointOffset(asset.satpoint)));
     const destination = destinationOf(ctx.tx, vout, ctx.counterparty, ctx.ownScripts);
-    if (destination !== 'home') items.push({ text: itemText(asset), destination });
+    if (destination !== 'home') items.push({ kind: asset.kind, text: itemText(asset), destination });
   }
   if (leaving.runes) {
     const vout = runeDestinationVout(ctx.tx);
     if (vout === null) return 'underivable';
     const destination = destinationOf(ctx.tx, vout, ctx.counterparty, ctx.ownScripts);
     if (destination !== 'home') {
-      for (const name of content.runeNames) items.push({ text: runeLine(name, content.runeBalances), destination });
+      for (const name of content.runeNames) items.push({ kind: 'rune', text: runeLine(name, content.runeBalances), destination });
     }
   }
   const unchecked = leaving.unchecked
     ? { destinations: leavingDestinationsOfInput(ctx.tx, ctx.inputIndex, ctx.counterparty, ctx.ownScripts), known: [] }
     : null;
-  const input = { network: ctx.network, action: ctx.action, role: ctx.role, outpoint: ctx.outpoint, reason: leaving.refusal.reason, items, unchecked, reinscription: null };
+  const input = { network: ctx.network, action: ctx.action, role: ctx.role, outpoint: ctx.outpoint, reason: leaving.refusal.reason, items, unchecked, moreRareSats: null, reinscription: null };
   return needsConsent(input) ? assetConsentRequest(input) : null;
 }
 

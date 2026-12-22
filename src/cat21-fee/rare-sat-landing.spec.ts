@@ -36,7 +36,7 @@ const ORDINALS = btc.p2tr(hex.decode('c6047f9441ed7d6d3045406e95c07cd85c778e4b8c
 const X = 'a'.repeat(64);
 const INSC = normalizeInscriptionId(`${'d'.repeat(64)}i0`);
 const CAT = parseCatId('e'.repeat(64));
-const NOTHING: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false };
+const NOTHING: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false };
 const uncommonAt = (offset: number): RareSatOnCoin => ({ sat: String(45_000_000_000 + offset), offset, block: 9, kind: 'uncommon' });
 const withRare = (r: RareSatOnCoin, more: Partial<UtxoAssetDetail> = {}): Partial<UtxoAssetDetail> => ({ ...more, rareSats: [r], rareSat: { sat: r.sat, block: r.block, rarity: 'uncommon' } });
 const inscriptionAt = (offset: number): CatUtxoAsset => ({ kind: 'inscription', inscriptionId: INSC, number: 1, satpoint: `${X}:0:${offset}`, sat: null });

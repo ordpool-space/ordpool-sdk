@@ -22,8 +22,9 @@ const request = (outpoint: string, text: string): AssetConsentRequest => assetCo
   role: 'cat-utxo',
   outpoint,
   reason: 'runes',
-  items: [{ text, destination: { kind: 'recipient', vout: 0, script: '5120' + 'ab'.repeat(32), address: 'bc1precipient' } }],
+  items: [{ kind: 'rune', text, destination: { kind: 'recipient', vout: 0, script: '5120' + 'ab'.repeat(32), address: 'bc1precipient' } }],
   unchecked: null,
+  moreRareSats: null,
   reinscription: null,
 });
 const catContent: CatUtxoContent = {

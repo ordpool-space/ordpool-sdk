@@ -177,6 +177,7 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
           catSat: sharedCatSat(cats),
           rareSat: c.rareSat,
           rareSats: c.rareSats,
+          moreRareSats: c.moreRareSats,
           incomplete: outcome.incomplete,
         };
         return { kind: 'scanned-with-assets', content };
@@ -305,6 +306,7 @@ export function toAssetDetail(content: UtxoContent): UtxoAssetDetail {
     catSat: content.catSat,
     rareSat: content.rareSat,
     rareSats: content.rareSats,
+    moreRareSats: content.moreRareSats,
     incomplete: content.incomplete,
     runeBalances: readRuneBalances(content.runes),
   };

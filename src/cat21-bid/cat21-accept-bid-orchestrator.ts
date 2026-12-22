@@ -450,6 +450,7 @@ export class Cat21AcceptBidOrchestrator {
       const content = await readBidCatUtxo(
         { expectedSellerUtxo: cat, expectedCatIds: null, expectedInscriptionIds: null },
         this.deps.catUtxoContent,
+        'accept',
       );
       if (seq !== this.readSeq || this.snap.state !== 'parsed') return;
       this.patch({ catUtxoContent: content, ...this.acceptStateOf(content, namedCoinContentOf(this.snap)) });

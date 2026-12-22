@@ -1,3 +1,5 @@
+import { NAMED_ONE_BY_ONE_MAX } from './asset-names.js';
+export { NAMED_ONE_BY_ONE_MAX } from './asset-names.js';
 import type { CatId } from './cat-id.js';
 import type { RuneBalance } from '../cat21-mint/rune-amount.js';
 import { FundingUtxo } from '../cat21-fee/coin-selection.helper.js';
@@ -62,7 +64,7 @@ export interface UtxoAssetDetail {
    */
   rareSat: { sat: string; block: number; rarity: string } | null;
   /**
-   * Every rare sat on the coin, in coin order: each block start (ord's
+   * The rare sats on the coin, in coin order: each block start (ord's
    * uncommon to mythic) and, where the scan's setting counts them, each rare
    * palindrome sat (`docs/sat-palindrome-mapping.md`), with its offset in the
    * coin. A notice
@@ -71,9 +73,17 @@ export interface UtxoAssetDetail {
    */
   rareSats: RareSatOnCoin[];
   /**
+   * True when the coin carries more rare sats than `rareSats` lists. The coin
+   * was read to that point and is known to carry them, so this is no
+   * unchecked content; it is told as "More than N rare sats" and never spent
+   * without an explicit pick (`carriesManyAssets`). Required, so a mapping
+   * cannot let the first ones pass as all of them.
+   */
+  moreRareSats: boolean;
+  /**
    * True when the scan found what it names here but could not check the rest
-   * of the coin: an index had not caught up with it, or the rare-sat check
-   * did not run. What is listed is on the coin; more may be. Such a coin is
+   * of the coin: an index had not caught up with it, or its answer
+   * lacked what a check reads. What is listed is on the coin; more may be. Such a coin is
    * never treated as named (`namesAssets` is false): its notice says that
    * other content could not be checked, and its cause is `unknown-content`.
    * Required, so a mapping cannot leave a partial answer looking complete.
@@ -119,7 +129,7 @@ export interface CatOnOutpoint {
 
 /**
  * True when `detail` NAMES at least one asset: a non-empty `inscriptionIds`,
- * `runeNames` or `catIds`, a non-null `rareSat` or a non-empty `rareSats`. Those are what
+ * `runeNames` or `catIds`, a non-null `rareSat`, a non-empty `rareSats` or `moreRareSats`. Those are what
  * a notice or a picker row renders, so they are the only ones that count.
  *
  * An absent detail names nothing, and so does a detail whose three arrays are
@@ -137,8 +147,27 @@ export function namesAssets(detail: UtxoAssetDetail | undefined): boolean {
     detail.runeNames.length > 0 ||
     detail.catIds.length > 0 ||
     detail.rareSat !== null ||
-    detail.rareSats.length > 0
+    detail.rareSats.length > 0 ||
+    detail.moreRareSats
   );
+}
+
+/** How many different rare sats `detail` lists: a sat that is rare in several ways counts once. */
+export function countRareSats(detail: Pick<UtxoAssetDetail, 'rareSat' | 'rareSats'>): number {
+  return detail.rareSats.length > 0 ? new Set(detail.rareSats.map((r) => r.sat)).size : detail.rareSat ? 1 : 0;
+}
+
+/**
+ * True when the coin carries so much of one kind that no list of names is
+ * read any more: more than `NAMED_ONE_BY_ONE_MAX` inscriptions, runes, cats or
+ * rare sats, or more rare sats than the scan lists. Such a coin is never
+ * offered for spending on any wallet; only the person's explicit pick spends
+ * it (`expert-required`, cause `many-assets`).
+ */
+export function carriesManyAssets(detail: UtxoAssetDetail | undefined): boolean {
+  if (!detail) return false;
+  return detail.moreRareSats
+    || [detail.inscriptionIds.length, detail.runeNames.length, detail.catIds.length, countRareSats(detail)].some((n) => n > NAMED_ONE_BY_ONE_MAX);
 }
 
 /**

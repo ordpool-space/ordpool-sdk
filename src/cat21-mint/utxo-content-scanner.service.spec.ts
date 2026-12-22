@@ -164,9 +164,10 @@ describe('UtxoContentScanner catSat', () => {
     expect(state.message).toContain('has not indexed');
   });
 
-  it('routes an output with more sat ranges than the rare-sat check covers to scan-failed, not to clean', async () => {
-    const ranges: Array<[number, number]> = [[5_000_000_000, 5_000_000_001]];
+  it('reads every sat range of an output with hundreds of them, so a rare sat in any of them is found', async () => {
+    const ranges: Array<[number, number]> = [];
     for (let i = 0; i < 500; i++) ranges.push([5_000_000_001 + i * 2, 5_000_000_002 + i * 2]);
+    ranges.push([5_000_000_000, 5_000_000_001]);
     const { scanner } = buildScanner(
       { value: 546, inscriptions: [], runes: {}, sat_ranges: ranges, address: 'bcrt1p4sd4g25lc6a5nxf73xuu2dughw5xs79dcfzpqvafg2x2nc9ta5pqq987la' },
       { value: 546, cats: [], sat_ranges: [[5_000_000_000, 5_000_000_546]], address: 'bcrt1p4sd4g25lc6a5nxf73xuu2dughw5xs79dcfzpqvafg2x2nc9ta5pqq987la' },
@@ -174,9 +175,9 @@ describe('UtxoContentScanner catSat', () => {
 
     const state = await firstValueFrom(scanner.scan(OUTPOINT));
 
-    expect(state.kind).toBe('scan-failed');
-    if (state.kind !== 'scan-failed') throw new Error('expected scan-failed');
-    expect(state.message).toContain('rarity is unknown');
+    if (state.kind !== 'scanned-with-assets') throw new Error(`expected assets, got ${state.kind}`);
+    expect(state.content.rareSats).toEqual([{ sat: '5000000000', offset: 500, block: 1, kind: 'uncommon' }]);
+    expect(state.content.incomplete).toBe(false);
   });
 
   it('takes catSat from the cat\'s record in cat21-ord also when the full ord has not indexed the output', async () => {
@@ -218,7 +219,7 @@ describe('UtxoContentScanner.classify (ContentScanPort adapter)', () => {
           catIds: [CAT_DE],
           cats: [{ catId: CAT_DE, number: 1234, sat: null }],
           catSat: 1857900000000000,
-          rareSat: { sat: '1857900000000000', block: 371, rarity: 'uncommon' }, rareSats: [{ sat: '1857900000000000', offset: 0, block: 371, kind: 'uncommon' }], incomplete: false,
+          rareSat: { sat: '1857900000000000', block: 371, rarity: 'uncommon' }, rareSats: [{ sat: '1857900000000000', offset: 0, block: 371, kind: 'uncommon' }], moreRareSats: false, incomplete: false,
         },
       }),
     );
@@ -235,7 +236,7 @@ describe('UtxoContentScanner.classify (ContentScanPort adapter)', () => {
         cats: [{ catId: CAT_DE, number: 1234, sat: null }],
         // The sat the cats sit on, for a cat whose number is unknown.
         catSat: 1857900000000000,
-        rareSat: { sat: '1857900000000000', block: 371, rarity: 'uncommon' }, rareSats: [{ sat: '1857900000000000', offset: 0, block: 371, kind: 'uncommon' }], incomplete: false,
+        rareSat: { sat: '1857900000000000', block: 371, rarity: 'uncommon' }, rareSats: [{ sat: '1857900000000000', offset: 0, block: 371, kind: 'uncommon' }], moreRareSats: false, incomplete: false,
       },
     });
   });
@@ -383,7 +384,7 @@ describe('UtxoContentScanner cat numbers', () => {
         cats: [{ catId: REGTEST_CAT_ID, number: 2, sat: cat21OrdCatInscriptionFixture.sat }],
         // The sat the cat's captured record gives it on this output.
         catSat: cat21OrdCatInscriptionFixture.sat,
-        rareSat: null, rareSats: [], incomplete: false,
+        rareSat: null, rareSats: [], moreRareSats: false, incomplete: false,
         runeBalances: null,
       },
     });

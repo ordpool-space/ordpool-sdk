@@ -117,39 +117,23 @@ export interface UtxoContent {
   catSat: number | null;
   /**
    * Rarest sat inside the UTXO's `sat_ranges`. `null` when no rare sat was
-   * found. A UTXO whose rare-sat check was skipped (more than
-   * `RARE_SAT_MAX_RANGES` ranges) never reaches `scanned-with-assets` on that
-   * account alone: it is `scan-failed`, unknown content.
+   * found.
    */
   rareSat: { sat: string; block: number; rarity: RareSatKind } | null;
-  /** Every rare sat in the UTXO's `sat_ranges` (`UtxoAssetDetail.rareSats`). */
+  /** The rare sats in the UTXO's `sat_ranges` (`UtxoAssetDetail.rareSats`). */
   rareSats: RareSatOnCoin[];
+  /** More of them than `rareSats` lists (`UtxoAssetDetail.moreRareSats`). */
+  moreRareSats: boolean;
   /** The scan could not check the whole output (`UtxoAssetDetail.incomplete`). */
   incomplete: boolean;
 }
 
 
 /**
- * Skip rare-sat detection when ord returns more than this many
- * `sat_ranges` tuples on a UTXO. Mixed / heavily-recycled UTXOs can
- * carry thousands — parsing them all would dominate the scanner's
- * per-UTXO cost budget. The bandwidth cost of receiving those tuples
- * is already sunk (ord doesn't let us opt out of `sat_ranges`), but
- * we can at least skip the parse.
- *
- * Below the cap: rarity math is O(1) per tuple, so bounded work.
- * Above the cap: `classifyUtxoContent` reports `rarityChecked: false` and
- * the output is not clean; the scanner returns `scan-failed` (unknown content)
- * unless another asset was detected, so the coin is never auto-spent.
+ * Most rare sats a scan lists for one UTXO. A coin with more is known to
+ * carry them (`moreRareSats`), and is told as "more than" this many.
  */
-export const RARE_SAT_MAX_RANGES = 500;
-
-/**
- * Most rare sats (block starts plus rare palindromes) the scan lists for one UTXO.
- * A work bound, not a rarity statement: above it the UTXO's rare-sat check
- * counts as not done (`rarityChecked: false`), so the coin is never clean.
- */
-export const RARE_SAT_MAX_HITS = 1_000;
+export const RARE_SAT_MAX_LISTED = 1_000;
 
 /**
  * Per-UTXO scan state — drives the bucket-and-badge UI in both

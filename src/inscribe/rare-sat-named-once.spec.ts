@@ -36,7 +36,7 @@ const FOREIGN = btc.p2tr(hex.decode('79be667ef9dcbbac55a06295ce870b07029bfcdb2dc
 const X = 'a'.repeat(64);
 const SRC = 'e'.repeat(64);
 const INSC = normalizeInscriptionId(`${'d'.repeat(64)}i0`);
-const NOTHING: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false };
+const NOTHING: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false };
 const NBSP = / /g;
 const plain = (t: string) => t.replace(NBSP, ' ');
 

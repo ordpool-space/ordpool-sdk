@@ -110,7 +110,8 @@ export function fundingNoticeView(
     view = {
       heading: 'This payment uses a coin that carries assets',
       assetLines: coinAssetLines(pick.assets, options),
-      sentence: traced ? HOME_SENTENCE : NAMED_SENTENCE,
+      // Rare sats beyond the list were not followed through the build.
+      sentence: traced && !pick.assets.moreRareSats ? HOME_SENTENCE : NAMED_SENTENCE,
     };
   } else if (pick.bucket === 'assets') {
     view = {

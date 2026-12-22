@@ -46,7 +46,7 @@ const OTHER = normalizeInscriptionId(`${'b'.repeat(64)}i0`);
 const satpoint = (offset: number) => `${SAT_TXID}:0:${offset}`;
 
 const NOTHING: UtxoAssetDetail = {
-  inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false,
+  inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false,
 };
 const scanSaying = (detail: Partial<UtxoAssetDetail> | 'clean' | Error): ContentScanPort => ({
   classify: async (outpoint) => {

@@ -30,7 +30,7 @@ const tr = btc.p2tr(schnorr.getPublicKey(PRIV), undefined, scure, true).address!
 const FOREIGN = btc.p2tr(hex.decode('79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798'), undefined, scure).address!;
 const X = 'a'.repeat(64);
 const INSC = normalizeInscriptionId(`${'d'.repeat(64)}i0`);
-const NOTHING: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false };
+const NOTHING: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false };
 const lone = { spendableUtxos: async () => [{ txid: X, vout: 0, value: 60_000 }] };
 const scanNaming = (detail: Partial<UtxoAssetDetail>): ContentScanPort => ({ classify: async () => ({ verdict: 'has-assets', assets: { ...NOTHING, ...detail } }) });
 const unreadable: CatUtxoContentPort = { inspectCatUtxo: async () => { throw new Error('read failed'); } };

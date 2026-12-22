@@ -90,7 +90,7 @@ describe('transfer: what leaves beyond the cat\'s sat needs a confirmation of ex
         action: 'transfer',
         role: 'cat-utxo',
         outpoint: `${CAT_UTXO.txid}:${CAT_UTXO.vout}`,
-        items: [{ text: `Inscription ${INSC}`, destination: { kind: 'recipient', vout: 0, script: hex.encode(FOREIGN.script), address: FOREIGN.address } }],
+        items: [{ kind: 'inscription', text: `Inscription ${INSC}`, destination: { kind: 'recipient', vout: 0, script: hex.encode(FOREIGN.script), address: FOREIGN.address } }],
         statements: [nb(`I know that Inscription ${INSC} goes to the recipient (${FOREIGN.address!}).`)],
       },
     });

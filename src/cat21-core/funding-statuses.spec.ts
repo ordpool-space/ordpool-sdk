@@ -13,7 +13,7 @@ import type { FundingRecommendationStatus } from '../cat21-fee/funding-safety.js
 import type { UtxoAssetDetail } from './ports.js';
 
 const RECOMMENDATION_STATUSES: Record<FundingRecommendationStatus, true> = { auto: true, 'asset-notice': true, 'expert-required': true, scanning: true, insufficient: true };
-const NOTHING: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false };
+const NOTHING: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false };
 
 describe('every funding answer is one of FUNDING_STATUSES', () => {
   it('the list holds each status once', () => {

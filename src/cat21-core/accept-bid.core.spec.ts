@@ -265,22 +265,34 @@ describe('readBidCatUtxo: what the seller hands over', () => {
     const content = await readBidCatUtxo(
       { ...params(), expectedCatIds: [ONE_CAT_ID], expectedInscriptionIds: [INSC_C] },
       { inspectCatUtxo: async (o) => { asked.push(o); return { indexed: true, assets, runeNames: [], runeBalances: null , spent: false}; } },
+      'accept',
     );
     expect(asked).toEqual([`${CAT.txid}:${CAT.vout}`]);
     expect(content.assets).toEqual(assets);
   });
 
   it('with only the cat named: refuses the unnamed inscription, as before the names a coin with more than the cat never passed', async () => {
-    await expect(readBidCatUtxo(params(), port(assets))).rejects.toMatchObject({ reason: 'not-named', catIds: [], inscriptionIds: [INSC_C] });
+    await expect(readBidCatUtxo(params(), port(assets), 'accept')).rejects.toMatchObject({ reason: 'not-named', catIds: [], inscriptionIds: [INSC_C] });
   });
 
   it('with an explicit null: lists everything, an ord inscription on another sat included, so the seller can name it', async () => {
-    const content = await readBidCatUtxo({ ...params(), expectedCatIds: null, expectedInscriptionIds: null }, port(otherSat));
+    const content = await readBidCatUtxo({ ...params(), expectedCatIds: null, expectedInscriptionIds: null }, port(otherSat), 'accept');
     expect(content.assets).toEqual(otherSat);
   });
 
   it('with an explicit null: lists a UTXO with runes, runes included, for the seller to name (the accept asks to confirm them)', async () => {
-    await expect(readBidCatUtxo({ ...params(), expectedCatIds: null, expectedInscriptionIds: null }, port(assets, ['UNCOMMON•GOODS'])))
+    await expect(readBidCatUtxo({ ...params(), expectedCatIds: null, expectedInscriptionIds: null }, port(assets, ['UNCOMMON•GOODS']), 'accept'))
       .resolves.toMatchObject({ runeNames: ['UNCOMMON•GOODS'] });
+  });
+
+  it('a spent coin is told in the words of what the seller is doing, with names and without', async () => {
+    const spent: CatUtxoContentPort = { inspectCatUtxo: async () => ({ indexed: true, assets: [], runeNames: [], runeBalances: null, spent: true }) };
+    const unnamed = { ...params(), expectedCatIds: null, expectedInscriptionIds: null };
+    const accept = 'The coin this bid asks for has already been spent, so the bid cannot be accepted.';
+    const ask = "This cat's coin has already been spent, so it cannot be listed for sale. Load the cat again.";
+    await expect(readBidCatUtxo(unnamed, spent, 'accept')).rejects.toMatchObject({ code: 'outpoint-spent', userMessage: accept });
+    await expect(readBidCatUtxo(params(), spent, 'accept')).rejects.toMatchObject({ code: 'outpoint-spent', userMessage: accept });
+    await expect(readBidCatUtxo(unnamed, spent, 'ask')).rejects.toMatchObject({ code: 'outpoint-spent', userMessage: ask });
+    await expect(readBidCatUtxo(params(), spent, 'ask')).rejects.toMatchObject({ code: 'outpoint-spent', userMessage: ask });
   });
 });

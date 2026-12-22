@@ -13,8 +13,8 @@ import { coinAssetLines, rareSatInSentence } from './coin-card.js';
 import { isDecimalPalindrome, PALINDROME_KINDS } from '../cat21-mint/sat-palindrome.js';
 import type { RareSatOnCoin, UtxoAssetDetail } from '../cat21-core/ports.js';
 
-const NOTHING: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false };
-const lineOf = (r: RareSatOnCoin) => coinAssetLines({ ...NOTHING, rareSats: [r] })[0].text.replace(/ /g, ' ');
+const NOTHING: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false };
+const lineOf = (r: RareSatOnCoin) => coinAssetLines({ ...NOTHING, rareSats: [r], moreRareSats: false })[0].text.replace(/ /g, ' ');
 const sentenceOf = (r: RareSatOnCoin) => rareSatInSentence(r).replace(/ /g, ' ');
 const distinct = (sat: string) => new Set(sat).size;
 

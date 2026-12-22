@@ -17,7 +17,7 @@ import { fundingNoticeView, keptOutCoinView } from './funding-notice-view.js';
 
 const INSCRIPTION = '6fb976ab49dcec017f1e201e84395983204ae1a7c2abf7ced0a85d692e442799i0';
 const detail = (over: Partial<UtxoAssetDetail> = {}): UtxoAssetDetail => ({
-  inscriptionIds: [], runeNames: [], catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false, runeBalances: null, ...over,
+  inscriptionIds: [], runeNames: [], catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false, runeBalances: null, ...over,
 });
 const UNKNOWN = 'Whatever it carries leaves the coin and goes to whoever this transaction pays, back to you as change, or to the miners.';
 

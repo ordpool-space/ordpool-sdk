@@ -5,7 +5,7 @@
  * verbatim and owns only the layout and the radio.
  */
 
-import { namesAssets } from '../cat21-core/ports.js';
+import { carriesManyAssets, countRareSats, NAMED_ONE_BY_ONE_MAX, namesAssets } from '../cat21-core/ports.js';
 import { PALINDROME_KINDS } from '../cat21-mint/sat-palindrome.js';
 import type { CatOnOutpoint, UtxoAssetDetail } from '../cat21-core/ports.js';
 import type { DroppedSelection } from '../cat21-core/select-funding.js';
@@ -56,6 +56,13 @@ export interface CoinCardContentLine {
    * can set the identifier in its own face without parsing `text`.
    */
   parts?: CoinAssetLineParts;
+  /**
+   * Set on a line that counts instead of naming ("1,000 inscriptions"): the
+   * page shows the count and opens `items`, the full list, on demand.
+   */
+  collapsed?: true;
+  /** With `collapsed`: one line per asset, as they read one by one. */
+  items?: CoinCardContentLine[];
 }
 
 /** The kind, the words and the identifier of an asset line, as `CoinAssetPart` has them. */
@@ -197,6 +204,8 @@ export interface CoinAssetPart {
   href: string | null;
   /** As `CoinCardContentLine.title`. */
   title: string | null;
+  /** Set on a counted part: every asset it stands for, in coin order. */
+  items?: CoinAssetPart[];
 }
 
 function idPart(label: string, id: string, href: string | null): CoinAssetPart {
@@ -227,7 +236,9 @@ function unnumberedCatsPart(count: number, catSat: number | null, link: CoinLink
 
 /**
  * The asset lines of {@link coinAssetLines} in parts, same order and links:
- * inscriptions, runes, cats, then every rare sat.
+ * inscriptions, runes, cats, then the rare sats. More than
+ * `NAMED_ONE_BY_ONE_MAX` of one kind are one part with their count, the full
+ * list in its `items`.
  */
 export function coinAssetParts(
   assets: UtxoAssetDetail,
@@ -235,25 +246,41 @@ export function coinAssetParts(
 ): CoinAssetPart[] {
   const link: CoinLinkFor = options.linkFor
     ?? ((kind, ref) => defaultCoinLink(kind, ref, options.runeEtchingTxid));
-  const parts: CoinAssetPart[] = assets.inscriptionIds.map((id) => idPart('Inscription', id, link('inscription', id)));
+  const inscriptions = assets.inscriptionIds.map((id) => idPart('Inscription', id, link('inscription', id)));
+  const runes: CoinAssetPart[] = [];
   for (const name of assets.runeNames) {
     const balance = assets.runeBalances?.[name] ?? null;
     const text = balance === null
       ? `Rune ${name}, amount unknown`
       : `Rune ${name} ${formatRunePile(balance)}`;
-    parts.push({ kind: 'rune', label: text, id: null, short: null, href: link('rune', name), title: text });
+    runes.push({ kind: 'rune', label: text, id: null, short: null, href: link('rune', name), title: text });
   }
   const cats: CatOnOutpoint[] = assets.cats.length > 0 ? assets.cats : assets.catIds.map((catId) => ({ catId, number: null, sat: null }));
-  for (const cat of cats) if (cat.number !== null) parts.push(numberedCatPart(cat.number, link));
+  const catParts: CoinAssetPart[] = [];
+  for (const cat of cats) if (cat.number !== null) catParts.push(numberedCatPart(cat.number, link));
   const unnumbered = cats.filter((cat) => cat.number === null).length;
-  if (unnumbered > 0) parts.push(unnumberedCatsPart(unnumbered, assets.catSat, link));
+  if (unnumbered > 0) catParts.push(unnumberedCatsPart(unnumbered, assets.catSat, link));
   // Every rare sat on the coin. A detail from a port that fills only the
   // headline `rareSat` still names that one.
   const rareSats = assets.rareSats.length > 0
     ? assets.rareSats.map((r) => ({ sat: r.sat, block: r.block, kind: r.kind as string }))
     : assets.rareSat ? [{ sat: assets.rareSat.sat, block: assets.rareSat.block, kind: assets.rareSat.rarity }] : [];
-  for (const r of rareSats) parts.push(rareSatPart(r, link));
-  return parts;
+  return [
+    ...countedAbove(inscriptions, inscriptions.length, 'inscription', 'inscriptions'),
+    ...countedAbove(runes, runes.length, 'rune', 'runes'),
+    ...countedAbove(catParts, cats.length, 'cat', 'cats'),
+    ...countedAbove(rareSats.map((r) => rareSatPart(r, link)), countRareSats(assets), 'rare-sat', 'rare sats', assets.moreRareSats),
+  ];
+}
+
+/**
+ * The parts of one kind as they are, or as one counted part when there are
+ * too many to read by name: "1,000 inscriptions", "More than 1,000 rare sats".
+ */
+function countedAbove(items: CoinAssetPart[], count: number, kind: CoinAssetPart['kind'], plural: string, more = false): CoinAssetPart[] {
+  if (!more && count <= NAMED_ONE_BY_ONE_MAX) return items;
+  const label = `${more ? 'More than ' : ''}${count.toLocaleString('en-US')}${NBSP}${plural}`;
+  return [{ kind, label, id: null, short: null, href: null, title: null, items }];
 }
 
 /**
@@ -302,18 +329,25 @@ function rareSatPart(r: { sat: string; block: number; kind: string }, link: Coin
 
 /**
  * One line per named asset, in the order the notice names them: inscriptions,
- * runes, cats, then every rare sat. Each line carries its `parts`.
+ * runes, cats, then the rare sats. More than `NAMED_ONE_BY_ONE_MAX` of one
+ * kind are one `collapsed` line with their count and the full list in `items`.
+ * Each line carries its `parts`.
  */
 export function coinAssetLines(
   assets: UtxoAssetDetail,
   options: Pick<CoinCardOptions, 'runeEtchingTxid' | 'linkFor'> = {},
 ): CoinCardContentLine[] {
-  return coinAssetParts(assets, options).map((part) => ({
+  return coinAssetParts(assets, options).map(lineOfPart);
+}
+
+function lineOfPart(part: CoinAssetPart): CoinCardContentLine {
+  return {
     text: part.short === null ? part.label : `${part.label} ${part.short}`,
     title: part.title,
     href: part.href,
     parts: { kind: part.kind, label: part.label, id: part.id, short: part.short },
-  }));
+    ...(part.items ? { collapsed: true as const, items: part.items.map(lineOfPart) } : {}),
+  };
 }
 
 /** Under the assets a partial scan did name: the rest of the coin is unknown. */
@@ -344,11 +378,13 @@ function contentLinesOf(candidate: CoinCardCandidate, options: CoinCardOptions):
  * has picked another one: "Recommended" for a clean coin, "Best fit" for one
  * with assets behind a notice. On `expert-required` it reads "Best fit, not
  * picked", a hint for the deliberate choice that goes away once a coin is
- * picked: the choice it pointed at has been made.
+ * picked: the choice it pointed at has been made. A coin with many assets
+ * never carries a label.
  */
-function badgeOf(key: string, options: CoinCardOptions): CoinCardView['badge'] {
+function badgeOf(key: string, assets: UtxoAssetDetail | undefined, options: CoinCardOptions): CoinCardView['badge'] {
   const rec = options.recommendation;
   if (!rec?.recommended || outpointKey(rec.recommended) !== key) return null;
+  if (carriesManyAssets(assets)) return null;
   if (rec.status === 'expert-required') return options.pickedOutpoint === null ? 'Best fit, not picked' : null;
   return recommendationLabel(rec);
 }
@@ -388,7 +424,7 @@ export function coinCardView(candidate: CoinCardCandidate, options: CoinCardOpti
   return {
     outpoint: key,
     amountLabel: formatSatAmount(candidate.value),
-    badge: badgeOf(key, options),
+    badge: badgeOf(key, candidate.assets, options),
     feeLine,
     outpointLine,
     outpointTitle: key,

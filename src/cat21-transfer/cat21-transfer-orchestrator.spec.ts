@@ -143,7 +143,7 @@ describe('Cat21TransferOrchestrator (framework-agnostic)', () => {
       deps({
         getUtxos: async () => [coin('d', 100_000)],
         // Named: only a coin whose assets the scan names stands behind a notice.
-        scan: { classify: async () => ({ verdict: 'has-assets' as const, assets: { inscriptionIds: ['abc123i0'], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false} }) },
+        scan: { classify: async () => ({ verdict: 'has-assets' as const, assets: { inscriptionIds: ['abc123i0'], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false} }) },
         fundingTopology: 'separate-payment-address',
       }),
     );

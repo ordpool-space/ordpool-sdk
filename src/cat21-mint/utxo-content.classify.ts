@@ -31,8 +31,7 @@ import { runInSlices, Steps } from './time-slices.js';
 import {
   Cat21OrdOutputResponse,
   OrdOutputResponse,
-  RARE_SAT_MAX_HITS,
-  RARE_SAT_MAX_RANGES,
+  RARE_SAT_MAX_LISTED,
 } from './utxo-content.types.js';
 
 export interface UtxoContentClassification {
@@ -51,10 +50,10 @@ export interface UtxoContentClassification {
    */
   indexed: boolean;
   /**
-   * Whether the rare-sat check actually ran over this output's sat ranges.
-   * It is skipped above `RARE_SAT_MAX_RANGES` ranges or `RARE_SAT_MAX_HITS`
-   * hits, and a skipped check is an unknown rarity, never a common one, so
-   * such an output is not `clean`.
+   * Whether the rare-sat check had this output's sat ranges to read. It reads
+   * every one of them, however many there are, so only an answer without
+   * ranges leaves the rarity unknown, never common: such an output is not
+   * `clean`.
    */
   rarityChecked: boolean;
   /**
@@ -71,8 +70,14 @@ export interface UtxoContentClassification {
   catIds: CatId[];
   /** The rarest sat in `rareSats`, the first of equals; null when it is empty. */
   rareSat: { sat: string; block: number; rarity: RareSatKind } | null;
-  /** Every rare sat on the output (block starts, and rare palindromes where `contentScan` counts them), in coin order. Empty when not checked. */
+  /**
+   * The rare sats on the output (block starts, and rare palindromes where
+   * `contentScan` counts them), in coin order: all of them, or the first
+   * `RARE_SAT_MAX_LISTED` when `moreRareSats`.
+   */
   rareSats: RareSatOnCoin[];
+  /** The output carries more rare sats than `rareSats` lists. */
+  moreRareSats: boolean;
 }
 
 /**
@@ -102,8 +107,8 @@ export async function classifyUtxoContent(
   for (const address of [ord.address, cat21Ord.address]) {
     if (typeof address === 'string') assertAddressOnScanNetwork(contentScan, address, 'classifyUtxoContent');
   }
-  const rareSats = await detectRareSats(ord.sat_ranges, palindromes, signal);
-  const rareSat = rareSats === null ? null : headlineRareSat(rareSats);
+  const { rareSats, more: moreRareSats } = await detectRareSats(ord.sat_ranges, palindromes, signal);
+  const rareSat = headlineRareSat(rareSats);
 
   // Two SEPARATE indexes answer this question, and a coin is only safe to
   // spend once BOTH have caught up to the output. The full ord knows
@@ -128,46 +133,53 @@ export async function classifyUtxoContent(
     && Array.isArray(cat21Ord.cats);
   const indexed = ordIndexed && cat21Indexed;
 
-  const rarityChecked = (ord.sat_ranges?.length ?? 0) <= RARE_SAT_MAX_RANGES && rareSats !== null;
+  const rarityChecked = (ord.sat_ranges?.length ?? 0) > 0;
 
   const networkChecked = typeof ord.address === 'string' && typeof cat21Ord.address === 'string';
 
   const clean = indexed && rarityChecked && networkChecked
-    && inscriptionIds.length === 0 && !runes && catIds.length === 0 && (rareSats ?? []).length === 0;
+    && inscriptionIds.length === 0 && !runes && catIds.length === 0 && rareSats.length === 0;
 
   // An output spent in a block either index has seen is never clean.
   const spent = ord.spent === true || cat21Ord.spent === true;
 
-  return { clean: clean && !spent, indexed, rarityChecked, networkChecked, inscriptionIds, runes, catIds, rareSat, rareSats: rareSats ?? [], spent };
+  return { clean: clean && !spent, indexed, rarityChecked, networkChecked, inscriptionIds, runes, catIds, rareSat, rareSats, moreRareSats, spent };
 }
 
 /**
- * Every rare sat in ord's `sat_ranges`: each block start (ord's rarity) and,
- * when `rarePalindromes`, each rare palindrome sat, in coin order. Null when the check
- * does not run: more than `RARE_SAT_MAX_RANGES` ranges or more than
- * `RARE_SAT_MAX_HITS` hits. Empty when there are no ranges.
+ * The rare sats in ord's `sat_ranges`: each block start (ord's rarity) and,
+ * when `rarePalindromes`, each rare palindrome sat, in coin order. Every range
+ * is read. A coin with more than `RARE_SAT_MAX_LISTED` rare sats gives the
+ * first ones and `more: true`: it is known to carry them, never unchecked.
  */
 export function detectRareSats(
   ranges: ReadonlyArray<readonly [number, number]> | null | undefined,
   rarePalindromes: boolean,
   signal?: AbortSignal,
-): Promise<RareSatOnCoin[] | null> {
+): Promise<{ rareSats: RareSatOnCoin[]; more: boolean }> {
   return runInSlices(rareSatsOnCoinSteps(ranges ?? [], rarePalindromes), signal);
 }
 
 function* rareSatsOnCoinSteps(
   ranges: ReadonlyArray<readonly [number, number]>,
   rarePalindromes: boolean,
-): Steps<RareSatOnCoin[] | null> {
-  if (ranges.length > RARE_SAT_MAX_RANGES) return null;
-  const blockStarts = yield* rareSatSteps(ranges, RARE_SAT_MAX_HITS);
-  if (blockStarts === null) return null;
-  const palindromes = rarePalindromes ? yield* palindromeSatSteps(ranges, RARE_SAT_MAX_HITS - blockStarts.length) : [];
-  if (palindromes === null) return null;
-  return [
-    ...blockStarts.map((h): RareSatOnCoin => ({ sat: h.sat.toString(), offset: h.offset, block: h.block, kind: h.rarity })),
-    ...palindromes.map((h): RareSatOnCoin => ({ sat: h.sat.toString(), offset: h.offset, block: locateSat(h.sat).block, kind: h.kind })),
+): Steps<{ rareSats: RareSatOnCoin[]; more: boolean }> {
+  // One sat past the list's end in each search says whether there are more,
+  // and makes the first RARE_SAT_MAX_LISTED of both together exact.
+  const blockStarts = yield* rareSatSteps(ranges, RARE_SAT_MAX_LISTED + 1);
+  const palindromes = rarePalindromes ? yield* palindromeSatSteps(ranges, RARE_SAT_MAX_LISTED + 1) : [];
+  const found = [
+    ...blockStarts.map((h) => ({ sat: h.sat, offset: h.offset, kind: h.rarity as RareSatKind })),
+    ...palindromes,
   ].sort((a, b) => a.offset - b.offset);
+  // A sat that is rare in several ways has one entry per kind and counts once.
+  const offsets = [...new Set(found.map((h) => h.offset))];
+  const more = offsets.length > RARE_SAT_MAX_LISTED;
+  const listed = more ? found.filter((h) => h.offset < offsets[RARE_SAT_MAX_LISTED]) : found;
+  return {
+    rareSats: listed.map((h): RareSatOnCoin => ({ sat: h.sat.toString(), offset: h.offset, block: locateSat(h.sat).block, kind: h.kind })),
+    more,
+  };
 }
 
 /**
@@ -200,17 +212,11 @@ export function firstSat(
   return typeof first === 'number' ? first : null;
 }
 
-/**
- * Turn ord's `sat_ranges` into a rare-sat finding if one exists. Skips the
- * scan when the range count exceeds `RARE_SAT_MAX_RANGES`, because
- * pathological UTXOs with thousands of ranges would dominate the per-UTXO cost
- * budget. A skipped scan returns null too, so callers deciding spendability
- * read `rarityChecked` from `classifyUtxoContent`, not this null.
- */
+/** The rarest block start in ord's `sat_ranges`, null when there is none or ord gave no ranges. */
 export function detectRareSat(
   ranges: ReadonlyArray<readonly [number, number]> | null | undefined,
 ): { sat: string; block: number; rarity: SatRarity } | null {
-  if (!ranges || ranges.length === 0 || ranges.length > RARE_SAT_MAX_RANGES) return null;
+  if (!ranges || ranges.length === 0) return null;
   const bigints = ranges.map(([start, end]) => [BigInt(start), BigInt(end)] as [bigint, bigint]);
   const hit = findRareSatInRanges(bigints);
   if (!hit) return null;
@@ -219,8 +225,8 @@ export function detectRareSat(
 
 /**
  * True when the scan found what it names but could not check the whole
- * output: an index has not caught up with it, or the rare-sat check did not
- * run (`UtxoAssetDetail.incomplete`).
+ * output: an index has not caught up with it, or an answer lacked what a
+ * check reads (`UtxoAssetDetail.incomplete`).
  */
 export function partialScan(c: Pick<UtxoContentClassification, 'indexed' | 'rarityChecked' | 'networkChecked'>): boolean {
   return !c.indexed || !c.rarityChecked || !c.networkChecked;
@@ -239,8 +245,7 @@ export type ScanOutcome =
  *   - `clean`: indexed, rarity checked, nothing found.
  *   - `unknown`: nothing found, yet not clean. ord answers 200 with empty
  *     fields both for an output it has not indexed and for one that is empty,
- *     and a skipped rare-sat check is an unknown rarity, so "nothing found"
- *     here is no answer, never "no assets".
+ *     so "nothing found" here is no answer, never "no assets".
  *   - `assets`: something was found. A positive find stands even when an
  *     index lags, because cat21-ord reports cats on its own; `incomplete` says
  *     the rest of the output was not checked.
@@ -257,7 +262,7 @@ export function scanOutcome(c: UtxoContentClassification, outpoint: string): Sca
         ? `ord has not indexed ${outpoint} yet, so its content is unknown`
         : !c.networkChecked
           ? `the indexes gave no address for ${outpoint}, so its network cannot be checked and its content is unknown`
-          : `${outpoint} carries more sat ranges or rare sats than the rare-sat check covers, so its rarity is unknown`,
+          : `ord gave no sat ranges for ${outpoint}, so its rare sats are unknown`,
     };
   }
   return { kind: 'assets', incomplete: partialScan(c) };

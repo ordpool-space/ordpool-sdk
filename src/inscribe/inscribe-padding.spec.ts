@@ -160,7 +160,7 @@ describe('InscribeMintOrchestrator: sourcing the padding coin', () => {
       getUtxos: async () => [coin('a', 100_000), assetCoin, cleanSpare],
       scan: {
         classify: async (outpoint: string) => outpoint.startsWith(assetCoin.txid)
-          ? ({ verdict: 'has-assets' as const, assets: { inscriptionIds: ['abc123i0'], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false} })
+          ? ({ verdict: 'has-assets' as const, assets: { inscriptionIds: ['abc123i0'], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false} })
           : ({ verdict: 'clean' as const }),
       },
     }));
@@ -486,7 +486,7 @@ describe('InscribeMintOrchestrator: a coin the inscription already spends never 
 describe('InscribeMintOrchestrator: a coin the inscription spends for its own sake carries nothing else', () => {
   const funding = coin('a', 100_000);
   const detail = (over: Partial<UtxoAssetDetail>): UtxoClassification => ({ verdict: 'has-assets', assets: {
-    inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false, ...over,
+    inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false, ...over,
   } });
   const depsAnswering = (answers: Record<string, UtxoClassification>): InscribeOrchestratorDeps => ({
     catUtxoContent: unreadCatUtxoPort,

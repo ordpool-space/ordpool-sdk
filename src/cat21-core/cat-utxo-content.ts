@@ -56,6 +56,7 @@ import { catUtxoRefusedFailure, outpointSpentFailure, previewFailure, type TxFai
 import { InscribeInputError } from '../inscribe/inscribe-errors.js';
 import { formatRunePile, type RuneBalance } from '../cat21-mint/rune-amount.js';
 import { OrdHttpStatusError } from '../cat21-ord/ord-http-status-error.js';
+import { joinAssetNames } from './asset-names.js';
 import { canonicalCatIds, parseCatId, type CatId } from './cat-id.js';
 import { canonicalInscriptionIds, normalizeInscriptionId, type InscriptionId } from './inscription-id.js';
 import { errorMessage } from '../wallet/wallet-error.js';
@@ -361,12 +362,13 @@ function refusal(
 export type CatUtxoRefusalCode = ConsentStale | { code: 'outpoint-spent'; userMessage: string };
 
 /** The action a spent coin was meant for, and its sentence for it. */
-export type OutpointSpentAction = 'transfer' | 'accept' | 'create-bid' | 'funding';
+export type OutpointSpentAction = 'transfer' | 'accept' | 'ask' | 'create-bid' | 'funding';
 
 /** What each action tells a person when its coin is already spent. */
 export const OUTPOINT_SPENT_SENTENCES: Record<OutpointSpentAction, string> = {
   transfer: 'This coin has already been spent, so it cannot be moved.',
   accept: 'The coin this bid asks for has already been spent, so the bid cannot be accepted.',
+  ask: "This cat's coin has already been spent, so it cannot be listed for sale. Load the cat again.",
   'create-bid': "This cat's coin has already been spent, so no bid can be made on it. Load the cat again.",
   funding: 'This coin has already been spent, so it is not used.',
 };
@@ -449,6 +451,11 @@ function sentenceName(a: CatUtxoAsset): string {
   return a.kind === 'inscription' ? `Inscription ${shortenIdentifier(a.inscriptionId)}` : catUtxoAssetLabel(a);
 }
 
+/** `sentenceName` with its kind, for `joinAssetNames`. */
+function sentenceNamed(a: CatUtxoAsset): { kind: 'cat' | 'inscription'; name: string } {
+  return { kind: a.kind, name: sentenceName(a) };
+}
+
 /** The cats and inscriptions a refusal is about, in ord's style: "cat <id>", "inscription <id>". */
 function refusalItems(refusal: CatUtxoRefusal): string {
   return [
@@ -477,7 +484,7 @@ function catUtxoRefusalMessage(refusal: CatUtxoRefusal, outpoint: string): strin
       if (cause?.kind === 'http-status') return `This coin could not be read (the index answered ${cause.status}), so it cannot be moved safely. Try again.`;
       const unplaced = (c?.assets ?? []).filter((a) => a.satpoint === null);
       if (cause?.kind === 'unplaced' && unplaced.length > 0) {
-        return `This coin carries ${unplaced.map(sentenceName).join(', ')}, and the index does not say where on the coin ${unplaced.length === 1 ? 'it sits' : 'they sit'}, so it cannot be moved safely.`;
+        return `This coin carries ${joinAssetNames(unplaced.map(sentenceNamed), ', ')}, and the index does not say where on the coin ${unplaced.length === 1 ? 'it sits' : 'they sit'}, so it cannot be moved safely.`;
       }
       return 'The content of this coin is not known yet, so it cannot be moved safely. Try again once the indexes have caught up.';
     }
@@ -487,9 +494,9 @@ function catUtxoRefusalMessage(refusal: CatUtxoRefusal, outpoint: string): strin
     // sits on another sat.
     case 'multiple-cats':
     case 'additional-inscriptions':
-      return `This coin carries ${onCatSat.map(sentenceName).join(', ')} and, on another sat, ${elsewhere.map(sentenceName).join(', ')}. Moving it would move all of them.`;
+      return `This coin carries ${joinAssetNames(onCatSat.map(sentenceNamed), ', ')} and, on another sat, ${joinAssetNames(elsewhere.map(sentenceNamed), ', ')}. Moving it would move all of them.`;
     case 'runes':
-      return `This coin also carries runes (${(c?.runeNames ?? []).map((name) => runeLine(name, c?.runeBalances ?? null)).join(', ')}). Moving it would move them too.`;
+      return `This coin also carries runes (${joinAssetNames((c?.runeNames ?? []).map((name) => ({ kind: 'rune' as const, name: runeLine(name, c?.runeBalances ?? null) })), ', ')}). Moving it would move them too.`;
     // The accept refusals keep ord's wording (accept.rs, ord 5a0d2d77) and
     // name a cat as a cat.
     case 'duplicate-name':
@@ -520,7 +527,10 @@ function catUtxoRefusalSentence(refusal: CatUtxoRefusal): string | null {
     return asset ? catUtxoAssetLabel(asset) : `the cat minted in ${id}`;
   };
   const inscriptionName = (id: InscriptionId): string => `Inscription ${shortenIdentifier(id)}`;
-  const names = [...refusal.catIds.map(catName), ...refusal.inscriptionIds.map(inscriptionName)].join(', ');
+  const names = joinAssetNames([
+    ...refusal.catIds.map((id) => ({ kind: 'cat' as const, name: catName(id) })),
+    ...refusal.inscriptionIds.map((id) => ({ kind: 'inscription' as const, name: inscriptionName(id) })),
+  ], ', ');
   // A sentence that opens with a name opens with a capital, also for a cat known only by its kind.
   const Names = names.charAt(0).toUpperCase() + names.slice(1);
   const one = refusal.catIds.length + refusal.inscriptionIds.length === 1;
@@ -560,7 +570,7 @@ export async function assertCatUtxoMovable(port: CatUtxoContentPort, outpoint: s
  * would hand over and an agent receives the same list. The names are checked
  * by `assertBidAcceptable`.
  */
-export async function readBidAcceptContent(port: CatUtxoContentPort, outpoint: string, action: 'accept' | 'create-bid'): Promise<CatUtxoContent> {
+export async function readBidAcceptContent(port: CatUtxoContentPort, outpoint: string, action: 'accept' | 'ask' | 'create-bid'): Promise<CatUtxoContent> {
   return checkedRead(port, outpoint, (content) => contentUnknownRefusal(content)
     ?? (content.assets.length === 0 ? refusal('nothing-on-input', content) : null), action);
 }
@@ -578,7 +588,7 @@ export async function assertBidAcceptable(
   port: CatUtxoContentPort,
   outpoint: string,
   expected: NamedCoinContent,
-  action: 'accept' | 'create-bid',
+  action: 'accept' | 'ask' | 'create-bid',
 ): Promise<CatUtxoContent> {
   const duplicate = duplicateNameRefusal(expected, null);
   if (duplicate) throw new CatUtxoRefusedError(outpoint, duplicate);

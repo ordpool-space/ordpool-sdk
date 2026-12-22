@@ -34,7 +34,7 @@ const ASSETS: UtxoAssetDetail = {
   catIds: [parseCatId('7'.repeat(64)), parseCatId('8'.repeat(64))],
   cats: [{ catId: parseCatId('7'.repeat(64)), number: 1385, sat: null }, { catId: parseCatId('8'.repeat(64)), number: null, sat: null }],
   catSat: 1_234_567_890,
-  rareSat: { sat: '1234567890', block: 6, rarity: 'uncommon' }, rareSats: [], incomplete: false,
+  rareSat: { sat: '1234567890', block: 6, rarity: 'uncommon' }, rareSats: [], moreRareSats: false, incomplete: false,
 };
 
 const fees: (CandidateFeeRow | null)[] = [

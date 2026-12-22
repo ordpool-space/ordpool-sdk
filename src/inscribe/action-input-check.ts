@@ -59,7 +59,7 @@ export type ActionInputVerdict =
 
 const NAMES_NOTHING: UtxoAssetDetail = {
   inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null,
-  rareSat: null, rareSats: [], incomplete: false,
+  rareSat: null, rareSats: [], moreRareSats: false, incomplete: false,
 };
 
 /**
@@ -92,6 +92,7 @@ export function judgeActionInput(expected: ActionInputExpectation, answer: UtxoC
     cats: detail.cats,
     catSat: detail.catSat,
     rareSats,
+    moreRareSats: detail.moreRareSats,
     // A port that names only the headline rare sat gives no position for it,
     // so it cannot be told apart from the chosen sat and counts against it.
     rareSat: detail.rareSats.length > 0

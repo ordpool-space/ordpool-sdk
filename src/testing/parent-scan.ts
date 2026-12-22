@@ -15,7 +15,7 @@ export function scanWithParents(parents: ReadonlyArray<{ id: string; utxo: { txi
         verdict: 'has-assets',
         assets: {
           inscriptionIds: ids, runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null,
-          rareSat: null, rareSats: [], incomplete: false,
+          rareSat: null, rareSats: [], moreRareSats: false, incomplete: false,
         },
       };
     },

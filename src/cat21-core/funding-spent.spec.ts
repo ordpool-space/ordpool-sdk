@@ -29,7 +29,7 @@ const tr = btc.p2tr(schnorr.getPublicKey(PRIV), undefined, scure, true).address!
 const X = 'a'.repeat(64);
 const Y = 'b'.repeat(64);
 const INSC = normalizeInscriptionId(`${'c'.repeat(64)}i0`);
-const NOTHING: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false };
+const NOTHING: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false };
 
 /** X the better fit, Y larger; both carry an inscription in their change. X is spent. */
 const utxos = { spendableUtxos: async () => [{ txid: X, vout: 0, value: 60_000 }, { txid: Y, vout: 0, value: 90_000 }] };

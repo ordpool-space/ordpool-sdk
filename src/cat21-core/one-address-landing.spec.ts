@@ -32,7 +32,7 @@ const FOREIGN = btc.p2tr(hex.decode('79be667ef9dcbbac55a06295ce870b07029bfcdb2dc
 const X = 'a'.repeat(64);
 const INSC = normalizeInscriptionId(`${'c'.repeat(64)}i0`);
 const INSC_2 = normalizeInscriptionId(`${'d'.repeat(64)}i0`);
-const NOTHING: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false };
+const NOTHING: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false };
 
 /** One coin, the only one that covers; the scan names the inscriptions the read places. */
 const utxos = { spendableUtxos: async () => [{ txid: X, vout: 0, value: 60_000 }] };

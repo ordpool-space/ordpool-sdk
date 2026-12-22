@@ -31,6 +31,7 @@
 import { sha256 } from '@noble/hashes/sha2';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 
+import { assetCount, joinAssetNames, NAMED_ONE_BY_ONE_MAX, type AssetKind } from './asset-names.js';
 import { keepNumbersOnOneLine } from '../format/mempool-format.js';
 import type { Network } from '../network.js';
 
@@ -62,6 +63,7 @@ export interface AssetDestination {
 
 /** One named asset that leaves, and where to. */
 export interface AssetConsentItem {
+  kind: AssetKind;
   /** The asset as a person reads it: "Cat #12", "Inscription <id>", "UNCOMMON•GOODS 1 000". */
   text: string;
   destination: AssetDestination;
@@ -88,7 +90,14 @@ export interface AssetConsentRequest {
    * sats go to, and what the scan named on the coin (`known`, full names) when
    * it named something but not on which sat. Null otherwise.
    */
-  unchecked: { destinations: AssetDestination[]; known: string[] } | null;
+  unchecked: { destinations: AssetDestination[]; known: Array<{ kind: AssetKind; name: string }> } | null;
+  /**
+   * Set when the coin carries more rare sats than the scan lists and some of
+   * its sats leave: how many are listed, and every destination the coin's
+   * sats go to. The listed ones are then not among `items` unless the new
+   * inscription or cat goes onto them. Null otherwise.
+   */
+  moreRareSats: { listed: number; destinations: AssetDestination[] } | null;
   /**
    * Set when a new inscription goes onto a sat that already carries an ord
    * inscription and that sat leaves the wallet: what is already there
@@ -97,7 +106,12 @@ export interface AssetConsentRequest {
    * (`landingInfo`). Null on every other action.
    */
   reinscription: { text: string; count: number; destination: AssetDestination } | null;
-  /** The sentences to confirm, one per item, then one for unchecked content. Shown word for word. */
+  /**
+   * The sentences to confirm, shown word for word: one per item, or one per
+   * destination and kind when more than `NAMED_ONE_BY_ONE_MAX` of a kind go
+   * there (`items` still lists each of them, and the token binds each), then
+   * one for rare sats beyond the list and one for unchecked content.
+   */
   statements: string[];
   /** Binds a confirmation to this request; see the module doc. */
   token: string;
@@ -314,18 +328,43 @@ function itemStatement(item: AssetConsentItem): string {
   return `I know that ${item.text} goes to ${destinationPhrase(item.destination)}${along}.`;
 }
 
+/** One statement per item; items of one kind with one destination are counted in one once they are too many to read. */
+function itemStatements(items: ReadonlyArray<AssetConsentItem>): string[] {
+  const groups = new Map<string, AssetConsentItem[]>();
+  for (const item of items) {
+    const key = JSON.stringify([item.kind, destinationKey(item.destination), item.carrying ?? null]);
+    groups.set(key, [...(groups.get(key) ?? []), item]);
+  }
+  return [...groups.values()].flatMap((group) => {
+    if (group.length <= NAMED_ONE_BY_ONE_MAX) return group.map(itemStatement);
+    const [{ kind, destination, carrying }] = group;
+    const what = `${assetCount(group.length, kind)} on this coin`;
+    if (destination.kind === 'fee') return [`I know that ${what} go to the miner as fee and are lost.`];
+    return [`I know that ${what} go to ${destinationPhrase(destination)}${carrying ? `, together with the new ${carrying} on their sat` : ''}.`];
+  });
+}
+
+function moreRareSatsStatement(more: NonNullable<AssetConsentRequestInput['moreRareSats']>): string {
+  return `I know that this coin carries more than ${assetCount(more.listed, 'rare-sat')}, and whatever of them leaves goes to ${destinationList(more.destinations)}.`;
+}
+
+/** "the recipient (…) and the miner as fee, where it is lost". */
+function destinationList(destinations: ReadonlyArray<AssetDestination>): string {
+  const phrases = destinations.map(destinationPhrase);
+  return phrases.length <= 1 ? (phrases[0] ?? '') : `${phrases.slice(0, -1).join(', ')} and ${phrases[phrases.length - 1]}`;
+}
+
 function reinscriptionStatement(r: NonNullable<AssetConsentRequestInput['reinscription']>): string {
   return `I know that this is a reinscription: the new inscription goes onto a sat that already carries ${r.text}, `
     + `and ${r.count > 1 ? 'all' : 'both'} go to ${destinationPhrase(r.destination)}.`;
 }
 
 function uncheckedStatement(unchecked: NonNullable<AssetConsentRequestInput['unchecked']>, action: AssetConsentAction): string {
-  const phrases = unchecked.destinations.map(destinationPhrase);
-  const list = phrases.length <= 1 ? (phrases[0] ?? '') : `${phrases.slice(0, -1).join(', ')} and ${phrases[phrases.length - 1]}`;
+  const list = destinationList(unchecked.destinations);
   if (unchecked.known.length === 0) return `I know that the contents of this coin could not be checked, and whatever is on it goes to ${list}.`;
   // The scan named what is on the coin; only the sat it sits on is unknown.
   const many = unchecked.known.length > 1;
-  return `I know that this coin carries ${unchecked.known.join(' and ')}, but not on which of its sats, `
+  return `I know that this coin carries ${joinAssetNames(unchecked.known)}, but not on which of its sats, `
     + `so the new ${action === 'mint' ? 'cat' : 'inscription'} may go onto ${many ? 'one of them' : 'it'}, and ${many ? 'they go' : 'it goes'} to ${list}.`;
 }
 
@@ -337,15 +376,17 @@ function uncheckedStatement(unchecked: NonNullable<AssetConsentRequestInput['unc
 export function assetConsentRequest(input: AssetConsentRequestInput): AssetConsentRequest {
   const statements = [
     ...(input.reinscription ? [reinscriptionStatement(input.reinscription)] : []),
-    ...input.items.map(itemStatement),
+    ...itemStatements(input.items),
+    ...(input.moreRareSats ? [moreRareSatsStatement(input.moreRareSats)] : []),
     ...(input.unchecked ? [uncheckedStatement(input.unchecked, input.action)] : []),
   ].map(keepNumbersOnOneLine);
   return { ...input, statements, token: assetConsentToken(input) };
 }
 
 /** True when the request needs a confirmation at all: something leaves, or unknown content leaves. */
-export function needsConsent(input: Pick<AssetConsentRequestInput, 'items' | 'unchecked' | 'reinscription'>): boolean {
-  return input.items.length > 0 || input.reinscription !== null || (input.unchecked !== null && input.unchecked.destinations.length > 0);
+export function needsConsent(input: Pick<AssetConsentRequestInput, 'items' | 'unchecked' | 'reinscription' | 'moreRareSats'>): boolean {
+  return input.items.length > 0 || input.reinscription !== null
+    || (input.moreRareSats !== null && input.moreRareSats.destinations.length > 0) || (input.unchecked !== null && input.unchecked.destinations.length > 0);
 }
 
 function destinationKey(d: AssetDestination): [string, number | null, string | null] {
@@ -364,9 +405,11 @@ export function assetConsentToken(input: AssetConsentRequestInput): string {
     input.items.map((i) => (i.carrying ? [i.text, destinationKey(i.destination), i.carrying] : [i.text, destinationKey(i.destination)])),
     // The names bind only when there are any, so every other token keeps its form.
     input.unchecked
-      ? (input.unchecked.known.length > 0 ? [input.unchecked.destinations.map(destinationKey), input.unchecked.known] : input.unchecked.destinations.map(destinationKey))
+      ? (input.unchecked.known.length > 0 ? [input.unchecked.destinations.map(destinationKey), input.unchecked.known.map((k) => k.name)] : input.unchecked.destinations.map(destinationKey))
       : null,
     input.reinscription ? [input.reinscription.text, destinationKey(input.reinscription.destination)] : null,
+    // Present only when there are any, so every other token keeps its form.
+    ...(input.moreRareSats ? [['more-rare-sats', input.moreRareSats.listed, input.moreRareSats.destinations.map(destinationKey)]] : []),
   ]);
   return bytesToHex(sha256(utf8ToBytes(canonical)));
 }

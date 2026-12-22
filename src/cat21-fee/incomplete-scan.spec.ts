@@ -6,7 +6,7 @@
  *         pinContentHeld, fundingNoticeView, coinCardView, toFundingCoinJson
  * Faked:  fetch (ord's /output answers, shaped like the captured fixtures)
  * Proves: when a scan finds assets but cannot check the whole coin (an index
- *         not caught up, or the rare-sat check skipped), the detail says
+ *         not caught up, or no sat ranges for the rare-sat check), the detail says
  *         `incomplete`; such a coin is never treated as named, its cause is
  *         unknown-content, and the notice and the coin card name what was
  *         found plus "Other content on this coin could not be checked"
@@ -15,7 +15,6 @@ import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { firstValueFrom } from 'rxjs';
 
 import { UtxoContentScanner } from '../cat21-mint/utxo-content-scanner.service.js';
-import { RARE_SAT_MAX_RANGES } from '../cat21-mint/utxo-content.types.js';
 import { assetDetailOfClassification } from '../wallet/xpub/classify-outpoint.js';
 import { namesAssets, UtxoAssetDetail } from '../cat21-core/ports.js';
 import { pickedFundingStatus, pinContentHeld } from '../cat21-core/select-funding.js';
@@ -31,7 +30,7 @@ const OUTPOINT = `${'a'.repeat(64)}:0`;
 
 const partly: UtxoAssetDetail = {
   inscriptionIds: [INSCRIPTION], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null,
-  rareSat: null, rareSats: [], incomplete: true,
+  rareSat: null, rareSats: [], moreRareSats: false, incomplete: true,
 };
 const coin = (assets: UtxoAssetDetail, value = 100_000): AnnotatedFundingUtxo & { assets: UtxoAssetDetail } =>
   ({ txid: 'a'.repeat(64), vout: 0, value, bucket: 'assets', assets });
@@ -54,7 +53,7 @@ describe('the scanner marks a partial answer incomplete', () => {
 
   it.each([
     ['ord without a rune index (runes null)', { value: 10_000, inscriptions: [INSCRIPTION], runes: null, sat_ranges: [[5_000_000_001, 5_000_010_001]] }, true],
-    ['more ranges than the rare-sat check covers', { value: 10_000, inscriptions: [INSCRIPTION], runes: {}, sat_ranges: Array.from({ length: RARE_SAT_MAX_RANGES + 1 }, (_, i) => [5_000_000_001 + 2 * i, 5_000_000_002 + 2 * i]) }, true],
+    ['ord gave no sat ranges', { value: 10_000, inscriptions: [INSCRIPTION], runes: {} }, true],
     ['a fully checked coin', { value: 10_000, inscriptions: [INSCRIPTION], runes: {}, sat_ranges: [[5_000_000_001, 5_000_010_001]] }, false],
   ])('%s: incomplete %s', async (_name, ordBody, incomplete) => {
     const state = await firstValueFrom(scannerAnswering(ordBody).scan(OUTPOINT));
@@ -71,7 +70,7 @@ describe('the scanner marks a partial answer incomplete', () => {
 
   it('classifyOutpoint\'s detail is incomplete when either half of the check is missing', () => {
     const base = {
-      outpoint: OUTPOINT, clean: false, networkChecked: true, inscriptionIds: [INSCRIPTION], runes: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], spent: false,
+      outpoint: OUTPOINT, clean: false, networkChecked: true, inscriptionIds: [INSCRIPTION], runes: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, spent: false,
     };
     expect(assetDetailOfClassification({ ...base, indexed: false, rarityChecked: true }).incomplete).toBe(true);
     expect(assetDetailOfClassification({ ...base, indexed: true, rarityChecked: false }).incomplete).toBe(true);

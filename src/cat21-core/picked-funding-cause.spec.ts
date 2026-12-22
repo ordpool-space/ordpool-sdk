@@ -35,7 +35,7 @@ const PAYMENT_ADDR = btc.p2wpkh(PAYMENT_PUB, btc.NETWORK).address!;
 const ORDINALS_ADDR = btc.p2tr(ORDINALS_PUB, undefined, btc.NETWORK).address!;
 const SELLER_KEY = hex.decode('030000000000000000000000000000000000000000000000000000000000000002');
 
-const NAMED_DETAIL: UtxoAssetDetail = { inscriptionIds: ['abc123i0'], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false};
+const NAMED_DETAIL: UtxoAssetDetail = { inscriptionIds: ['abc123i0'], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false};
 
 /** The one funding coin every case offers, picked explicitly. */
 const COIN: CoreFundingUtxo = { txid: 'd'.repeat(64), vout: 0, value: 200_000 };

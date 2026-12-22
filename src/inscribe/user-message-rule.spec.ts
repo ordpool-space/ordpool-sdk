@@ -72,7 +72,7 @@ async function landingSentences(): Promise<Array<[string, string]>> {
   }
   // The scan names what is on the coin while the read fails: its own sentence.
   try {
-    const scanned = { bucket: 'assets', assets: { inscriptionIds: [INSC], runeNames: [], runeBalances: null, catIds: [CAT], cats: [{ catId: CAT, number: 9, sat: null }], catSat: null, rareSat: null, rareSats: [], incomplete: false } };
+    const scanned = { bucket: 'assets', assets: { inscriptionIds: [INSC], runeNames: [], runeBalances: null, catIds: [CAT], cats: [{ catId: CAT, number: 9, sat: null }], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false } };
     const leaving = await readFundingLanding({ txid: X, vout: 0, ...scanned }, 0, 'mint', failing);
     if (leaving) out.push(['mint: named by the scan, sat unknown', leaving.refusal.userMessage]);
   } catch (err) {

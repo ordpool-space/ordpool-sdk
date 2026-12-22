@@ -68,7 +68,7 @@ const OTHER = normalizeInscriptionId(`${'b'.repeat(64)}i0`);
 const inscriptionAt = (offset: number): CatUtxoAsset => ({ kind: 'inscription', inscriptionId: OTHER, number: 7, satpoint: `${FUNDING}:${offset}`, sat: null });
 
 const NOTHING: UtxoAssetDetail = {
-  inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false,
+  inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false,
 };
 const named: UtxoClassification = { verdict: 'has-assets', assets: { ...NOTHING, inscriptionIds: [OTHER] } };
 const reading = (assets: CatUtxoAsset[]): CatUtxoContentPort => ({

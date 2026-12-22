@@ -289,7 +289,7 @@ describe('findRareSatsInOutputs: what else is on the coin', () => {
     classify: async () => { if (answer instanceof Error) throw answer; return answer; },
   });
   const detail = (over: Partial<UtxoAssetDetail>): UtxoAssetDetail => ({
-    inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false, ...over,
+    inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false, ...over,
   });
   const theSat = { sat: String(BLOCK_119392_FIRST_SAT), offset: 0, block: 119_392, kind: 'uncommon' as const };
   const rowFor = async (scan: ContentScanPort) => (await findRareSatsInOutputs([coin('a'.repeat(64))], { ordBaseUrl: 'https://ord.example', scan, fetchFn }))[0];

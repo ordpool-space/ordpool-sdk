@@ -85,6 +85,7 @@ describe('a cat coin already spent is refused with the sentence of its action', 
     expect(OUTPOINT_SPENT_SENTENCES).toEqual({
       transfer: 'This coin has already been spent, so it cannot be moved.',
       accept: 'The coin this bid asks for has already been spent, so the bid cannot be accepted.',
+      ask: "This cat's coin has already been spent, so it cannot be listed for sale. Load the cat again.",
       'create-bid': "This cat's coin has already been spent, so no bid can be made on it. Load the cat again.",
       funding: 'This coin has already been spent, so it is not used.',
     });

@@ -21,7 +21,7 @@ const ASSETS = {
   catIds: [CAT_DE],
   cats: [{ catId: CAT_DE, number: null, sat: null }],
   catSat: null,
-  rareSat: { sat: '1857900000000000', block: 371, rarity: 'uncommon' }, rareSats: [], incomplete: false,
+  rareSat: { sat: '1857900000000000', block: 371, rarity: 'uncommon' }, rareSats: [], moreRareSats: false, incomplete: false,
 };
 
 const core = (txid: string, value: number, extra: Partial<AnnotatedFundingUtxo> = {}): AnnotatedFundingUtxo => ({

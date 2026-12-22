@@ -41,7 +41,7 @@ const Y = 'b'.repeat(64);
 const Z = 'c'.repeat(64);
 const INSC = normalizeInscriptionId(`${'d'.repeat(64)}i0`);
 const CAT = parseCatId('e'.repeat(64));
-const NOTHING: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false };
+const NOTHING: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false };
 const inscriptionAt = (txid: string, offset: number): CatUtxoAsset => ({ kind: 'inscription', inscriptionId: INSC, number: 1, satpoint: `${txid}:0:${offset}`, sat: null });
 const catAt = (txid: string, offset: number): CatUtxoAsset => ({ kind: 'cat', catId: CAT, number: 9, satpoint: `${txid}:0:${offset}`, sat: null });
 const reading = (answers: Record<string, CatUtxoAsset[]>): CatUtxoContentPort => ({

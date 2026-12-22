@@ -8,8 +8,7 @@ import {
 import {
   Cat21OrdOutputResponse,
   OrdOutputResponse,
-  RARE_SAT_MAX_HITS,
-  RARE_SAT_MAX_RANGES,
+  RARE_SAT_MAX_LISTED,
 } from './utxo-content.types.js';
 import { cleanOutputFixture } from './utxo-content.fixtures.js';
 import { SCAN_WITHOUT_PALINDROMES } from '../testing/content-scan.js';
@@ -236,57 +235,56 @@ describe('every rare sat on an output is listed, with its offset', () => {
     expect(r.rareSat).toEqual({ sat: String(BLOCK2016_FIRST_SAT), block: 2016, rarity: 'rare' });
   });
 
-  it('more rare sats than RARE_SAT_MAX_HITS: the check counts as not done, never clean', async () => {
-    // One range spanning RARE_SAT_MAX_HITS + 1 epoch-0 block starts.
+  it('more rare sats than RARE_SAT_MAX_LISTED: checked, the first ones listed, told that there are more, never clean', async () => {
+    // One range spanning RARE_SAT_MAX_LISTED + 1 epoch-0 block starts.
     const r = await classifyUtxoContent(
-      ord({ sat_ranges: [[BLOCK1_FIRST_SAT, BLOCK1_FIRST_SAT + (RARE_SAT_MAX_HITS + 1) * EPOCH0_SUBSIDY]] }),
-      cat21(), SCAN_WITHOUT_PALINDROMES,
-    );
-    expect(r.rarityChecked).toBe(false);
-    expect(r.clean).toBe(false);
-    expect(r.rareSats).toEqual([]);
-  });
-
-  it('exactly RARE_SAT_MAX_HITS rare sats are all listed', async () => {
-    const r = await classifyUtxoContent(
-      ord({ sat_ranges: [[BLOCK1_FIRST_SAT, BLOCK1_FIRST_SAT + RARE_SAT_MAX_HITS * EPOCH0_SUBSIDY]] }),
+      ord({ sat_ranges: [[BLOCK1_FIRST_SAT, BLOCK1_FIRST_SAT + (RARE_SAT_MAX_LISTED + 1) * EPOCH0_SUBSIDY]] }),
       cat21(), SCAN_WITHOUT_PALINDROMES,
     );
     expect(r.rarityChecked).toBe(true);
-    expect(r.rareSats).toHaveLength(RARE_SAT_MAX_HITS);
+    expect(r.moreRareSats).toBe(true);
+    expect(r.clean).toBe(false);
+    expect(r.rareSats.map((x) => x.sat)).toEqual(Array.from({ length: RARE_SAT_MAX_LISTED }, (_, i) => String(BLOCK1_FIRST_SAT + i * EPOCH0_SUBSIDY)));
+  });
+
+  it('exactly RARE_SAT_MAX_LISTED rare sats are all listed, and there are no more', async () => {
+    const r = await classifyUtxoContent(
+      ord({ sat_ranges: [[BLOCK1_FIRST_SAT, BLOCK1_FIRST_SAT + RARE_SAT_MAX_LISTED * EPOCH0_SUBSIDY]] }),
+      cat21(), SCAN_WITHOUT_PALINDROMES,
+    );
+    expect(r.rarityChecked).toBe(true);
+    expect(r.moreRareSats).toBe(false);
+    expect(r.rareSats).toHaveLength(RARE_SAT_MAX_LISTED);
   });
 });
 
-// Above RARE_SAT_MAX_RANGES the rare-sat check is skipped for cost. A skipped
-// check is an unknown rarity: a coin there may carry an uncommon sat, so it must
-// never be classified clean and auto-spent as fee money.
-describe('an output beyond the rare-sat range cap is never clean', () => {
+// The search reads every range, however many there are: a coin with many
+// ranges is checked like any other.
+describe('an output with many sat ranges is checked to the end', () => {
   const commonRanges = (n: number): Array<readonly [number, number]> =>
     Array.from({ length: n }, (_, i) => [BLOCK1_FIRST_SAT + 1 + i * 2, BLOCK1_FIRST_SAT + 2 + i * 2] as const);
 
-  it('501 ranges with an uncommon sat among them => NOT clean, rarity unchecked', async () => {
-    const ranges = [[BLOCK1_FIRST_SAT, BLOCK1_FIRST_SAT + 1] as const, ...commonRanges(RARE_SAT_MAX_RANGES)];
-    expect(ranges.length).toBe(501);
-
+  it('10,001 ranges with an uncommon sat in the last one => found, NOT clean', async () => {
+    const ranges = [...commonRanges(10_000), [BLOCK1_FIRST_SAT, BLOCK1_FIRST_SAT + 1] as const];
     const c = await classifyUtxoContent(ord({ sat_ranges: ranges }), cat21(), SCAN_WITHOUT_PALINDROMES);
 
-    expect(c.indexed).toBe(true);
-    expect(c.rarityChecked).toBe(false);
+    expect(c.rarityChecked).toBe(true);
+    expect(c.rareSats).toEqual([{ sat: String(BLOCK1_FIRST_SAT), offset: 10_000, block: 1, kind: 'uncommon' }]);
     expect(c.clean).toBe(false);
   });
 
-  it('501 ranges of common sats => still NOT clean: the check did not run, so rarity is unknown', async () => {
-    const c = await classifyUtxoContent(ord({ sat_ranges: commonRanges(501) }), cat21(), SCAN_WITHOUT_PALINDROMES);
-
-    expect(c.rarityChecked).toBe(false);
-    expect(c.clean).toBe(false);
-  });
-
-  it('exactly RARE_SAT_MAX_RANGES common ranges => checked and clean, so the cap is not off by one', async () => {
-    const c = await classifyUtxoContent(ord({ sat_ranges: commonRanges(500) }), cat21(), SCAN_WITHOUT_PALINDROMES);
+  it('10,000 ranges of common sats => checked and clean', async () => {
+    const c = await classifyUtxoContent(ord({ sat_ranges: commonRanges(10_000) }), cat21(), SCAN_WITHOUT_PALINDROMES);
 
     expect(c.rarityChecked).toBe(true);
     expect(c.clean).toBe(true);
+  });
+
+  it('no sat ranges => NOT clean, rarity unchecked', async () => {
+    const c = await classifyUtxoContent(ord({ sat_ranges: undefined }), cat21(), SCAN_WITHOUT_PALINDROMES);
+
+    expect(c.rarityChecked).toBe(false);
+    expect(c.clean).toBe(false);
   });
 });
 
@@ -319,16 +317,10 @@ describe('detectRareSat — rarity ladder over sat_ranges', () => {
     expect(detectRareSat(undefined)).toBeNull();
   });
 
-  it('cost tradeoff: > RARE_SAT_MAX_RANGES ranges are SKIPPED (returns null even if one is rare)', () => {
-    // A pathological UTXO with too many ranges skips the scan, so a rare sat
-    // there is NOT detected here. classifyUtxoContent compensates with
-    // `rarityChecked: false` (pinned above). Pinned so a cap change is deliberate.
-    const many: Array<readonly [number, number]> = [
-      [BLOCK1_FIRST_SAT, BLOCK1_FIRST_SAT + 1], // a genuinely uncommon range...
-    ];
-    for (let i = 0; i < RARE_SAT_MAX_RANGES; i++) many.push([i * 2, i * 2 + 1]);
-    expect(many.length).toBeGreaterThan(RARE_SAT_MAX_RANGES);
+  it('many ranges: the rare one is found wherever it is', () => {
+    const many: Array<readonly [number, number]> = Array.from({ length: 10_000 }, (_, i) => [BLOCK1_FIRST_SAT + 1 + i * 2, BLOCK1_FIRST_SAT + 2 + i * 2] as const);
     expect(detectRareSat(many)).toBeNull();
+    expect(detectRareSat([...many, [BLOCK1_FIRST_SAT, BLOCK1_FIRST_SAT + 1]])?.block).toBe(1);
   });
 });
 
@@ -347,7 +339,7 @@ describe('firstSat: the sat at offset 0 of the first range', () => {
 describe('scanOutcome does not trust `clean` alone', () => {
   const said = (over: Partial<UtxoContentClassification>): UtxoContentClassification => ({
     clean: true, indexed: true, rarityChecked: true, networkChecked: true, spent: false,
-    inscriptionIds: [], runes: null, catIds: [], rareSat: null, rareSats: [],
+    inscriptionIds: [], runes: null, catIds: [], rareSat: null, rareSats: [], moreRareSats: false,
     ...over,
   });
 
@@ -358,7 +350,7 @@ describe('scanOutcome does not trust `clean` alone', () => {
   it.each([
     ['an index that has not caught up', { indexed: false }, 'ord has not indexed x:0 yet, so its content is unknown'],
     ['no network check', { networkChecked: false }, 'the indexes gave no address for x:0, so its network cannot be checked and its content is unknown'],
-    ['no rare-sat check', { rarityChecked: false }, 'x:0 carries more sat ranges or rare sats than the rare-sat check covers, so its rarity is unknown'],
+    ['no rare-sat check', { rarityChecked: false }, 'ord gave no sat ranges for x:0, so its rare sats are unknown'],
   ] as const)('a classification that says clean but has %s is unknown', (_name, over, message) => {
     expect(scanOutcome(said(over), 'x:0')).toEqual({ kind: 'unknown', message });
   });

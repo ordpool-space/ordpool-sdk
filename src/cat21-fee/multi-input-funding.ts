@@ -11,7 +11,7 @@
  */
 
 import { dedupeUtxosByOutpoint } from '../cat21-core/dedupe-utxos.js';
-import { UtxoAssetDetail, namesAssets } from '../cat21-core/ports.js';
+import { UtxoAssetDetail, carriesManyAssets, namesAssets } from '../cat21-core/ports.js';
 import { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
 import {
   AnnotatedFundingUtxo,
@@ -121,7 +121,8 @@ export function recommendMultiInputFunding<T extends AnnotatedFundingUtxo>(
     return none('scanning');
   }
 
-  const named = largestFirst(unique.filter(isNamedAssetCoin));
+  const isMany = (c: T) => c.bucket === 'assets' && carriesManyAssets(c.assets);
+  const named = largestFirst(unique.filter((c) => isNamedAssetCoin(c) && !isMany(c)));
   const namedCover = firstCovering(clean, named, covers);
   if (namedCover) {
     return {
@@ -133,8 +134,10 @@ export function recommendMultiInputFunding<T extends AnnotatedFundingUtxo>(
     };
   }
 
-  const nonClean = largestFirst(unique.filter((c) => c.bucket === 'assets' || c.bucket === 'failed'));
-  const anyCover = firstCovering(clean, nonClean, covers);
+  // A coin with many assets joins only when every other coin together falls short.
+  const nonClean = largestFirst(unique.filter((c) => (c.bucket === 'assets' || c.bucket === 'failed') && !isMany(c)));
+  const anyCover = firstCovering(clean, nonClean, covers)
+    ?? firstCovering([...clean, ...nonClean], largestFirst(unique.filter(isMany)), covers);
   if (anyCover) {
     const assetInputs = anyCover.filter((c) => c.bucket !== 'clean');
     return {
@@ -142,8 +145,10 @@ export function recommendMultiInputFunding<T extends AnnotatedFundingUtxo>(
       inputs: anyCover,
       assetInputs,
       // A selection of named coins alone would have been found in step 3, so
-      // this one holds an unnamed, a partly checked or a failed coin.
-      cause: assetInputs.some((c) => c.bucket === 'failed' || c.assets?.incomplete) ? 'unknown-content' : 'unnamed-assets',
+      // this one holds a coin with many assets, an unnamed, a partly checked
+      // or a failed one.
+      cause: assetInputs.some((c) => c.bucket === 'failed' || c.assets?.incomplete) ? 'unknown-content'
+        : assetInputs.some(isMany) ? 'many-assets' : 'unnamed-assets',
       candidates,
     };
   }

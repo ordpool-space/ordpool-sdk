@@ -188,20 +188,21 @@ export interface RareSatHit {
  * Every uncommon-or-rarer sat (the first sat of a block) in ord's
  * `sat_ranges`, in coin order, with each sat's offset in the coin. One step
  * per block start found, never per sat. Null when there are more than
- * `limit`: the coin is then not checked, never assumed common.
+ * `limit`, so a longer list never reads as complete.
  */
 export function findRareSatsInRanges(
   ranges: ReadonlyArray<readonly [bigint | number, bigint | number]>,
   limit: number,
 ): RareSatHit[] | null {
-  return drain(rareSatSteps(ranges, limit));
+  const hits = drain(rareSatSteps(ranges, limit + 1));
+  return hits.length > limit ? null : hits;
 }
 
-/** `findRareSatsInRanges` as a search that can pause, inside a range too. */
+/** The first `maxSats` block starts in the ranges, in coin order. Pauses at each `yield`, inside a range too. */
 export function* rareSatSteps(
   ranges: ReadonlyArray<readonly [bigint | number, bigint | number]>,
-  limit: number,
-): Steps<RareSatHit[] | null> {
+  maxSats: number,
+): Steps<RareSatHit[]> {
   const hits: RareSatHit[] = [];
   let coinOffset = 0n;
   let steps = 0;
@@ -216,7 +217,7 @@ export function* rareSatSteps(
       for (let block = firstBlock; block <= lastBlock; block++) {
         const sat = firstSatOfBlock(block);
         hits.push({ sat, offset: Number(coinOffset + sat - start), block, rarity: rarityOfBlockFirstSat(block) as RareSatHit['rarity'] });
-        if (hits.length > limit) return null;
+        if (hits.length === maxSats) return hits;
         if (++steps % RANGES_PER_STEP === 0) yield;
       }
       coinOffset += end - start;

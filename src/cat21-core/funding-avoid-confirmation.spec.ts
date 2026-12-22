@@ -38,7 +38,7 @@ const Y = 'b'.repeat(64);
 const INSC_X = normalizeInscriptionId(`${'c'.repeat(64)}i0`);
 const INSC_Y = normalizeInscriptionId(`${'d'.repeat(64)}i0`);
 const CAT = parseCatId('e'.repeat(64));
-const NOTHING: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false };
+const NOTHING: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false };
 
 /** Two named-asset coins: X the better fit, Y larger. Each carries one inscription (where, the read says). */
 const utxos = { spendableUtxos: async () => [{ txid: X, vout: 0, value: 60_000 }, { txid: Y, vout: 0, value: 90_000 }] };

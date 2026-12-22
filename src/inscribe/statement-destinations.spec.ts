@@ -64,7 +64,7 @@ const build = (over: Partial<CreateInscribeTransactionsArgs> = {}) => createInsc
 });
 const ctx = (tip: string | null = null) => inscribeConsentContext({ action: 'inscribe', network: NETWORK, paymentAddress: payTr, ownAddresses: [], spentCoinScripts: [owner.script], tipAddress: tip });
 const leaving = (over: Partial<InscribeLeaving>): InscribeLeaving => ({
-  role: 'sat-source', outpoint: SOURCE, refusal: new InscribeInputError('action-input-carries-assets', 'm', 'u', {}), placed: [], rareSats: [], runes: [], unchecked: false, known: [], ...over,
+  role: 'sat-source', outpoint: SOURCE, refusal: new InscribeInputError('action-input-carries-assets', 'm', 'u', {}), placed: [], rareSats: [], moreRareSats: false, runes: [], unchecked: false, known: [], ...over,
 });
 const placed = (offset: number, kind: 'inscription' | 'cat' = 'cat', onChosenSat = false) => ({ kind, id: kind === 'cat' ? 'e'.repeat(64) : INSC, text: kind === 'cat' ? 'Cat #7' : `Inscription ${INSC}`, offset: BigInt(offset), onChosenSat });
 
@@ -90,7 +90,7 @@ describe('no statement names a destination twice', () => {
   });
 
   it('the funding coin of an inscribe (commit and reveal both pay a fee) and of a mint (one fee), unchecked and carrying', async () => {
-    const scan: ContentScanPort = { classify: async (o) => (o === `${FUNDING_TXID}:0` ? { verdict: 'has-assets', assets: { inscriptionIds: [INSC], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false } } : 'clean') };
+    const scan: ContentScanPort = { classify: async (o) => (o === `${FUNDING_TXID}:0` ? { verdict: 'has-assets', assets: { inscriptionIds: [INSC], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false } } : 'clean') };
     const unread: CatUtxoContentPort = { inspectCatUtxo: async () => { throw new Error('ord down'); } };
     const onFirst: CatUtxoContentPort = { inspectCatUtxo: async (op) => ({ indexed: true, assets: [{ kind: 'inscription', inscriptionId: INSC, number: 1, satpoint: `${op}:0`, sat: null }], runeNames: [], runeBalances: null , spent: false}) };
     const utxos = { spendableUtxos: async () => [{ txid: FUNDING_TXID, vout: 0, value: 100_000 }] };

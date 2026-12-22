@@ -171,17 +171,21 @@ function finalSignature(input: TxInput): Uint8Array | undefined {
  * only lists the coin for a person or agent to name: it throws on
  * what needs no names (unknown content, runes, nothing on it) and decides
  * nothing else. `acceptBid` always applies the whole rule.
+ *
+ * `action` is what the seller is doing, accepting a bid or listing the cat
+ * (`ask`): a spent coin is told in the words of that action.
  */
 export function readBidCatUtxo(
   params: Pick<AcceptBidCoreParams, 'expectedSellerUtxo'> & BidNamesOrPreview,
   port: CatUtxoContentPort,
+  action: 'accept' | 'ask',
 ): Promise<CatUtxoContent> {
   const { txid, vout } = params.expectedSellerUtxo;
   const outpoint = `${txid}:${vout}`;
   const names = namedCoinContentOf(params);
   return names === null
-    ? readBidAcceptContent(port, outpoint, 'accept')
-    : assertBidAcceptable(port, outpoint, names, 'accept');
+    ? readBidAcceptContent(port, outpoint, action)
+    : assertBidAcceptable(port, outpoint, names, action);
 }
 
 /**

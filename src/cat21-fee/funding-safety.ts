@@ -18,7 +18,7 @@
  */
 
 import { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
-import { namesAssets, UtxoAssetDetail } from '../cat21-core/ports.js';
+import { carriesManyAssets, namesAssets, UtxoAssetDetail } from '../cat21-core/ports.js';
 import { FundingUtxo } from './coin-selection.helper.js';
 import { selectCardinalUtxo } from './ord-coin-select.js';
 
@@ -87,11 +87,14 @@ export interface LandingCovered {
  *                          and PROCEED; do not block. Expert mode stays
  *                          available but is optional.
  *   - `expert-required`  — BLOCK until the user enters expert mode and
- *                          overrides. Three causes, told apart by
+ *                          overrides. Four causes, told apart by
  *                          `expertRequiredCause(rec)`:
  *                          `named-assets`: the same situation as `asset-notice`
  *                          on a wallet that uses ONE address for everything,
  *                          where assets and spending money share a lane.
+ *                          `many-assets`: the only covering coin carries
+ *                          more of one kind than anyone reads by name
+ *                          (`carriesManyAssets`), on ANY topology.
  *                          `unnamed-assets`: the covering coins carry assets
  *                          the scan did not name (a bare `has-assets`
  *                          verdict, or a detail that names nothing), on ANY
@@ -194,9 +197,10 @@ export function resolveFundingTopology(
  *   1. NAMED assets (bucket `assets`, `namesAssets(assets)`), because only that
  *      coin can carry a notice saying what it holds;
  *   2. UNNAMED assets (bucket `assets`, nothing named);
- *   3. scan `failed` (content unknown).
+ *   3. scan `failed` (content unknown);
+ *   4. MANY assets (`carriesManyAssets`), the last coin to point at.
  * Only a tier-1 coin on a separate-payment-address wallet yields
- * `asset-notice`; tiers 2 and 3 are `expert-required` on every topology.
+ * `asset-notice`; tiers 2 to 4 are `expert-required` on every topology.
  * `expertRequiredCause(rec)` is the fact a person's warning and an agent's
  * decision both read.
  *
@@ -287,18 +291,24 @@ export function recommendFunding<T extends AnnotatedFundingUtxo>(
   //    the funding coin's first sat, which would make it a reinscription, and
   //    those assets are the ones a person least wants to spend. The scan does
   //    not say where on the coin they sit, so any inscription or cat counts.
-  const namedAssets = covering.filter((c) => isNamedAssetCoin(c));
-  const unnamedAssets = covering.filter((c) => c.bucket === 'assets' && !isNamedAssetCoin(c));
+  //
+  //    A coin with many assets comes after everything else, a failed scan
+  //    included: that one may turn out plain on the next check, this one is
+  //    known to hold a collection.
+  const few = covering.filter((c) => !isManyAssetsCoin(c));
+  const namedAssets = few.filter((c) => isNamedAssetCoin(c));
+  const unnamedAssets = few.filter((c) => c.bucket === 'assets' && !isNamedAssetCoin(c));
   const namedWithoutInscriptionOrCat = namedAssets.filter((c) => (c.assets?.inscriptionIds.length ?? 0) + (c.assets?.catIds.length ?? 0) === 0);
   const pool =
     namedWithoutInscriptionOrCat.length > 0 ? namedWithoutInscriptionOrCat
       : namedAssets.length > 0 ? namedAssets
-        : unnamedAssets.length > 0 ? unnamedAssets : covering;
+        : unnamedAssets.length > 0 ? unnamedAssets
+          : few.length > 0 ? few : covering;
   const pick = selectCardinalUtxo(pool, targetSpendSats, false);
   if (!pick) throw new Error('recommendFunding: no covering coin selected from a non-empty covering pool');
   const recommended = annotatedFor(pick);
   const status: FundingRecommendationStatus =
-    isNamedAssetCoin(recommended) && topology === 'separate-payment-address'
+    isNamedAssetCoin(recommended) && !isManyAssetsCoin(recommended) && topology === 'separate-payment-address'
       ? 'asset-notice'
       : 'expert-required';
   return { status, recommended, candidates };
@@ -309,6 +319,11 @@ function isNamedAssetCoin(c: { bucket: UtxoScanBucket; assets?: UtxoAssetDetail 
   return c.bucket === 'assets' && namesAssets(c.assets);
 }
 
+/** A coin whose scan found more of one kind than anyone reads by name. */
+function isManyAssetsCoin(c: { bucket: UtxoScanBucket; assets?: UtxoAssetDetail }): boolean {
+  return c.bucket === 'assets' && carriesManyAssets(c.assets);
+}
+
 /**
  * The label a page shows next to the recommended coin, decided here so no
  * page phrases it: `'Recommended'` only for a clean coin the SDK picks on its
@@ -316,13 +331,15 @@ function isNamedAssetCoin(c: { bucket: UtxoScanBucket; assets?: UtxoAssetDetail 
  * notice (`asset-notice`) or as the smallest covering coin when the person
  * has to choose (`expert-required`). A coin with assets is never
  * "recommended": that word reads as an endorsement of spending it. Null when
- * there is no recommended coin.
+ * there is no recommended coin, or it carries many assets.
  */
 export function recommendationLabel(rec: {
   status: FundingRecommendationStatus;
   recommended: unknown | null;
 }): 'Recommended' | 'Best fit' | null {
   if (rec.recommended === null) return null;
+  // A coin with many assets is only pointed at as the cause, never as a fit.
+  if (carriesManyAssets((rec.recommended as { assets?: UtxoAssetDetail }).assets)) return null;
   if (rec.status === 'auto') return 'Recommended';
   if (rec.status === 'asset-notice' || rec.status === 'expert-required') return 'Best fit';
   return null;
@@ -333,6 +350,8 @@ export function recommendationLabel(rec: {
  * recommended coin:
  *   - `named-assets`: it carries assets the scan named; this blocks only on
  *     a one-address wallet (elsewhere it is `asset-notice`).
+ *   - `many-assets`: it carries more of one kind than anyone reads by name;
+ *     this blocks on every wallet.
  *   - `unnamed-assets`: the scan says it carries assets but names none.
  *   - `unknown-content`: its scan failed, so nothing is known about it.
  * `null` when there is no recommended coin, or it is clean.
@@ -340,7 +359,7 @@ export function recommendationLabel(rec: {
  * A surface picks its warning copy from this, the same fact the agent message
  * is built from, instead of re-deriving it from the bucket and the detail.
  */
-export type ExpertRequiredCause = 'named-assets' | 'unnamed-assets' | 'unknown-content';
+export type ExpertRequiredCause = 'named-assets' | 'many-assets' | 'unnamed-assets' | 'unknown-content';
 
 export function expertRequiredCause(rec: {
   recommended: { bucket: UtxoScanBucket; assets?: UtxoAssetDetail } | null;
@@ -357,6 +376,9 @@ export function expertRequiredCause(rec: {
   }
   if (r.assets?.incomplete) {
     return 'unknown-content';
+  }
+  if (carriesManyAssets(r.assets)) {
+    return 'many-assets';
   }
   return namesAssets(r.assets) ? 'named-assets' : 'unnamed-assets';
 }
@@ -379,6 +401,8 @@ export function expertRequiredMessage(rec: {
       return 'Select a funding UTXO (what the covering coins hold could not be checked)';
     case 'unnamed-assets':
       return 'Select a funding UTXO (the covering coins carry assets the scan could not name)';
+    case 'many-assets':
+      return 'Select a funding UTXO (the only covering coins carry a large number of assets)';
     default:
       return 'Select a funding UTXO (the available coins carry assets)';
   }

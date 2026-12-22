@@ -6,6 +6,9 @@ import { classifyOutpoint } from '../wallet/xpub/classify-outpoint.js';
 import { cat21OrdKeyOfCat } from './cat21-ord-cat-key.js';
 import { cat21OrdFetchReader } from './cats-at-output.js';
 
+/** How many `/inscription` reads of one coin run at the same time. */
+export const INSCRIPTION_READS_AT_ONCE = 8;
+
 /**
  * Reads a cat UTXO's content for `assertCatUtxoMovable`: both `/output`
  * answers (ord for inscriptions and runes, cat21-ord for cats), then every
@@ -43,13 +46,16 @@ export async function inspectCatUtxoViaOrd(
     // No record at all (404) is told apart from a record without a satpoint here.
     return body === null ? { number, satpoint, sat, notFound: true } : { number, satpoint, sat };
   };
+  const reads: Array<() => Promise<CatUtxoAsset>> = [
+    ...c.catIds.map((catId) => async () => ({ kind: 'cat' as const, catId, ...await read(cat21Ord, `/inscription/${cat21OrdKeyOfCat(catId)}`) })),
+    ...c.inscriptionIds.map(normalizeInscriptionId).map((inscriptionId) => async () => (
+      { kind: 'inscription' as const, inscriptionId, ...await read(ord, `/inscription/${inscriptionId}`) }
+    )),
+  ];
+  // Every asset is read, in order, a few at a time: a coin can carry hundreds.
   const assets: CatUtxoAsset[] = [];
-  for (const catId of c.catIds) {
-    assets.push({ kind: 'cat', catId, ...await read(cat21Ord, `/inscription/${cat21OrdKeyOfCat(catId)}`) });
-  }
-  for (const raw of c.inscriptionIds) {
-    const inscriptionId = normalizeInscriptionId(raw);
-    assets.push({ kind: 'inscription', inscriptionId, ...await read(ord, `/inscription/${inscriptionId}`) });
+  for (let i = 0; i < reads.length; i += INSCRIPTION_READS_AT_ONCE) {
+    assets.push(...await Promise.all(reads.slice(i, i + INSCRIPTION_READS_AT_ONCE).map((start) => start())));
   }
   return {
     indexed: c.indexed,

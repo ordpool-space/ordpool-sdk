@@ -268,7 +268,7 @@ describe('sat unit on regtest: an inscription and its cats move together through
       floorPriceSats: PRICE_SATS,
       expectedSellerPaymentAddress: toPaymentAddress(seller.payment),
     };
-    const shown = await readBidCatUtxo(acceptParams, scanner);
+    const shown = await readBidCatUtxo(acceptParams, scanner, 'accept');
     expect(new Set(shown.assets.map((a) => a.sat))).toEqual(new Set([unitSat]));
 
     const accepted = await acceptBid(acceptParams, {
@@ -346,8 +346,8 @@ describe('sat unit on regtest: an inscription and its cats move together through
     // is reported before the missing name. ord's own rule (`bidAcceptRefusal`)
     // still answers unexpected first.
     const seller0 = { txid: mergeTxid, vout: 0 };
-    const shown = await readBidCatUtxo({ expectedSellerUtxo: seller0, expectedCatIds: null, expectedInscriptionIds: null }, scanner);
-    await expect(readBidCatUtxo({ expectedSellerUtxo: seller0, expectedCatIds: [both.cats[0].catId], expectedInscriptionIds: [] }, scanner))
+    const shown = await readBidCatUtxo({ expectedSellerUtxo: seller0, expectedCatIds: null, expectedInscriptionIds: null }, scanner, 'accept');
+    await expect(readBidCatUtxo({ expectedSellerUtxo: seller0, expectedCatIds: [both.cats[0].catId], expectedInscriptionIds: [] }, scanner, 'accept'))
       .rejects.toMatchObject({ reason: 'offset-not-zero', catIds: [], inscriptionIds: [otherInscription] });
     expect(shown.assets.map(idOf).sort()).toEqual([both.cats[0].catId, otherInscription].sort());
     expect(bidAcceptRefusal(shown, { catIds: [both.cats[0].catId], inscriptionIds: [] })).toMatchObject({

@@ -17,9 +17,10 @@ describe('toFundingCoinJson', () => {
     ];
     const json = toFundingCoinJson({
       txid: 'a'.repeat(64), vout: 0, value: 10_000, bucket: 'assets',
-      assets: { inscriptionIds: [], runeNames: [], catIds: [], cats: [], catSat: null, rareSat: { sat: '5000000000', block: 1, rarity: 'uncommon' }, rareSats, incomplete: false, runeBalances: null },
+      assets: { inscriptionIds: [], runeNames: [], catIds: [], cats: [], catSat: null, rareSat: { sat: '5000000000', block: 1, rarity: 'uncommon' }, rareSats, moreRareSats: true, incomplete: false, runeBalances: null },
     });
     expect(json.assets?.rareSats).toEqual(rareSats);
+    expect(json.assets?.moreRareSats).toBe(true);
     expect(json.assets?.rareSats[0]).not.toBe(rareSats[0]);
   });
 });

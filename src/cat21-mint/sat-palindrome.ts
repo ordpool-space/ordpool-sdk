@@ -11,7 +11,7 @@
  */
 
 import { firstSatOfBlock, locateSat } from './sat-rarity.helper.js';
-import { drain, Steps } from './time-slices.js';
+import type { Steps } from './time-slices.js';
 
 export type SatPalindromeKind =
   | 'palindrome-1d'
@@ -100,20 +100,10 @@ export interface SatPalindromeHit {
 }
 
 /**
- * Every rare palindrome sat in ord's `sat_ranges` (half-open `[start, end)`,
- * in coin order), with each sat's offset in the coin. A sat of several kinds
- * is listed once per kind. Null when there are more than `limit` hits: the
- * coin is then not checked, never assumed clean.
- */
-export function findPalindromeSats(
-  ranges: ReadonlyArray<readonly [bigint | number, bigint | number]>,
-  limit: number,
-): SatPalindromeHit[] | null {
-  return drain(palindromeSatSteps(ranges, limit));
-}
-
-/**
- * `findPalindromeSats` as a search that can pause, inside a range too.
+ * The rare palindrome sats in ord's `sat_ranges` (half-open `[start, end)`,
+ * in coin order), with each sat's offset in the coin: the first `maxSats` of
+ * them, then it stops. A sat of several kinds is listed once per kind and
+ * counts as one sat. Pauses at each `yield`, inside a range too.
  *
  * Every rare form is a decimal palindrome, and the first half of its digits
  * fixes a palindrome, so only the halves between a range's bounds can give
@@ -123,12 +113,13 @@ export function findPalindromeSats(
  */
 export function* palindromeSatSteps(
   ranges: ReadonlyArray<readonly [bigint | number, bigint | number]>,
-  limit: number,
-): Steps<SatPalindromeHit[] | null> {
+  maxSats: number,
+): Steps<SatPalindromeHit[]> {
   const hits: SatPalindromeHit[] = [];
   const inPalindromicBlock = palindromicBlockCheck();
   let coinOffset = 0;
   let tried = 0;
+  let found = 0;
   for (const [from, to] of ranges) {
     const start = Number(from);
     const end = Number(to);
@@ -143,15 +134,18 @@ export function* palindromeSatSteps(
         // An odd length has a middle digit, which is not mirrored.
         const sat = half * scale + reverseDigits(length % 2 === 0 ? half : Math.floor(half / 10));
         if (sat >= lo && sat <= hi) {
-          for (const kind of rareKindsOfPalindrome(sat, inPalindromicBlock(sat))) {
-            hits.push({ sat: BigInt(sat), offset: coinOffset + sat - start, kind });
-          }
-          if (hits.length > limit) return null;
+          const kinds = rareKindsOfPalindrome(sat, inPalindromicBlock(sat));
+          for (const kind of kinds) hits.push({ sat: BigInt(sat), offset: coinOffset + sat - start, kind });
+          if (kinds.length > 0 && ++found === maxSats) return inCoinOrder(hits);
         }
         if (++tried % CANDIDATES_PER_STEP === 0) yield;
       }
     }
     coinOffset += end - start;
   }
+  return inCoinOrder(hits);
+}
+
+function inCoinOrder(hits: SatPalindromeHit[]): SatPalindromeHit[] {
   return hits.sort((a, b) => a.offset - b.offset || a.kind.localeCompare(b.kind));
 }

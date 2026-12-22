@@ -94,7 +94,7 @@ describe('an inscription /output lists that the index cannot find by id', () => 
   it('previewMint hands it back beside the coins, the coin refused outright', async () => {
     const scure = toScureNetwork(Network.Mainnet);
     const PUB = secp256k1.getPublicKey(new Uint8Array(32).fill(0xab), true);
-    const scan: ContentScanPort = { classify: async () => ({ verdict: 'has-assets', assets: { inscriptionIds: [A], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], incomplete: false } as UtxoAssetDetail }) };
+    const scan: ContentScanPort = { classify: async () => ({ verdict: 'has-assets', assets: { inscriptionIds: [A], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false } as UtxoAssetDetail }) };
     const { simulation, refusal } = await previewMint({
       walletType: KnownOrdinalWalletType.cat21wallet, network: Network.Mainnet, paymentPublicKey: PUB, paymentAddress: btc.p2wpkh(PUB, scure).address!,
       recipientAddress: btc.p2tr(hex.decode('79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798'), undefined, scure).address!,

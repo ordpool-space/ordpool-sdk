@@ -20,7 +20,7 @@ const PARENT = `${'ab'.repeat(32)}i0`;
 const OTHER = `${'cd'.repeat(32)}i0`;
 const none: UtxoAssetDetail = {
   inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null,
-  rareSat: null, rareSats: [], incomplete: false,
+  rareSat: null, rareSats: [], moreRareSats: false, incomplete: false,
 };
 const has = (over: Partial<UtxoAssetDetail>): UtxoClassification => ({ verdict: 'has-assets', assets: { ...none, ...over } });
 const rare = (offset: number) => ({ sat: String(5_000_000_000 + offset), offset, block: 1, kind: 'uncommon' as const });

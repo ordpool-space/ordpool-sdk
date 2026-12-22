@@ -1,6 +1,6 @@
 /**
  * @test-kind unit
- * Real:   findPalindromeSats, isDecimalPalindrome, locateSat, and the
+ * Real:   palindromeSatSteps, isDecimalPalindrome, locateSat, and the
  *         second search of src/testing/palindrome-reference.ts
  * Faked:  nothing
  * Proves: the five rare palindrome forms are found exactly as an independent
@@ -8,14 +8,17 @@
  *         first and the last sat of a range, with its offset in the coin, and
  *         as a second search finds them on random coins of every size; an
  *         ordinary palindrome is no hit; a 10^8-sat range is answered by
- *         generating, not walking; and more hits than the limit answer null
- *         (not checked), never a short list
+ *         generating, not walking; and with a limit, the first sats come
+ *         back, exactly as many as asked for
  */
 import { describe, expect, it } from '@jest/globals';
 
 import { palindromesBetween, referencePalindromeSats } from '../testing/palindrome-reference.js';
-import { findPalindromeSats, isDecimalPalindrome, SatPalindromeKind } from './sat-palindrome.js';
+import { isDecimalPalindrome, palindromeSatSteps, SatPalindromeKind } from './sat-palindrome.js';
+import { drain } from './time-slices.js';
 import { locateSat } from './sat-rarity.helper.js';
+
+const findPalindromeSats = (...args: Parameters<typeof palindromeSatSteps>) => drain(palindromeSatSteps(...args));
 
 /** The definitions, read straight off the mapping doc, one sat at a time. */
 function kindsOf(sat: bigint): SatPalindromeKind[] {
@@ -82,12 +85,12 @@ describe('findPalindromeSats', () => {
   });
 
   it.each(EXAMPLES)('%s on the first sat of a range', (kind, sat) => {
-    const hits = findPalindromeSats([[sat, sat + 50n]], 100)!;
+    const hits = findPalindromeSats([[sat, sat + 50n]], 100);
     expect(hits).toContainEqual({ sat, offset: 0, kind });
   });
 
   it.each(EXAMPLES)('%s on the last sat of the second range, offset counted across both', (kind, sat) => {
-    const hits = findPalindromeSats([[1_000n, 1_100n], [sat - 49n, sat + 1n]], 1_000)!;
+    const hits = findPalindromeSats([[1_000n, 1_100n], [sat - 49n, sat + 1n]], 1_000);
     expect(hits).toContainEqual({ sat, offset: 100 + 49, kind });
   });
 
@@ -113,13 +116,16 @@ describe('findPalindromeSats', () => {
 
   it('a 10^8-sat range is answered by generating, not walking', () => {
     const start = 1_234_432_100_000_000n;
-    const hits = findPalindromeSats([[start, start + 100_000_000n]], 1_000)!;
+    const hits = findPalindromeSats([[start, start + 100_000_000n]], 1_000);
     expect(hits).toContainEqual({ sat: 1_234_432_112_344_321n, offset: Number(1_234_432_112_344_321n - start), kind: 'perfect-palinception' });
     for (const h of hits) expect(kindsOf(h.sat)).toContain(h.kind);
   });
 
-  it('more hits than the limit answer null', () => {
-    expect(findPalindromeSats([[0n, 200_000n]], 5)).toBeNull();
+  it('with a limit, the hits of exactly the first sats come back', () => {
+    const all = findPalindromeSats([[0n, 200_000n]], 1_000_000);
+    const first = [...new Set(all.map((h) => h.sat))].slice(0, 5);
+    expect(new Set(all.map((h) => h.sat)).size).toBeGreaterThan(5);
+    expect(findPalindromeSats([[0n, 200_000n]], 5)).toEqual(all.filter((h) => first.includes(h.sat)));
   });
 
   it('a range starting one sat after a perfect palinception does not report it', () => {
