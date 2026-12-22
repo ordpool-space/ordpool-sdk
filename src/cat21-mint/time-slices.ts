@@ -25,16 +25,21 @@ export function drain<T>(steps: Steps<T>): T {
  * a search that was stopped never reads as one that found nothing.
  */
 export async function runInSlices<T>(steps: Steps<T>, signal?: AbortSignal): Promise<T> {
-  signal?.throwIfAborted();
+  throwIfStopped(signal);
   let pauseAt = performance.now() + SLICE_MS;
   for (;;) {
     const step = steps.next();
     if (step.done) return step.value;
     if (performance.now() < pauseAt) continue;
     await handBack();
-    signal?.throwIfAborted();
+    throwIfStopped(signal);
     pauseAt = performance.now() + SLICE_MS;
   }
+}
+
+/** `AbortSignal.throwIfAborted`, which jsdom does not have. */
+function throwIfStopped(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) throw signal.reason;
 }
 
 /**

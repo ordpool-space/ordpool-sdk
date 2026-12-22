@@ -87,6 +87,25 @@ describe('runInSlices', () => {
   });
 });
 
+describe('a host whose AbortSignal has no throwIfAborted (jsdom)', () => {
+  const withoutMethod = (signal: AbortSignal): AbortSignal => {
+    Object.defineProperty(signal, 'throwIfAborted', { value: undefined });
+    return signal;
+  };
+
+  it('a search that is not stopped finishes', async () => {
+    hostYield(async () => {});
+    await expect(runInSlices(countTo(3 * SLICE_MS), withoutMethod(new AbortController().signal))).resolves.toBe(3 * SLICE_MS);
+  });
+
+  it('a stopped one rejects with the reason, before the first step and between two slices', async () => {
+    const stop = new AbortController();
+    hostYield(async () => { stop.abort(new Error('a newer scan')); });
+    await expect(runInSlices(countTo(10 * SLICE_MS), withoutMethod(stop.signal))).rejects.toThrow('a newer scan');
+    await expect(runInSlices(countTo(0), withoutMethod(stop.signal))).rejects.toThrow('a newer scan');
+  });
+});
+
 describe('the searches pause', () => {
   const pauses = (steps: Steps<unknown>): number => {
     let n = 0;
