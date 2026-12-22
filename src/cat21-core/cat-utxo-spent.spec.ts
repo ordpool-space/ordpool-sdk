@@ -8,7 +8,8 @@
  *         /inscription answers from builtCoinAnswers
  * Proves: a cat coin already spent, in the mempool (electrs' outspend) or in a
  *         block (ord's /output), is refused as 'outpoint-spent' with the sentence
- *         of the action it was meant for; an unspent coin is read as before.
+ *         of the action it was meant for, also while the other server gives no
+ *         answer; an unspent coin is read as before.
  */
 import { afterEach, describe, expect, it } from '@jest/globals';
 
@@ -25,10 +26,12 @@ const urls = { ordApiUrl: 'https://ord.test', cat21OrdApiUrl: 'https://cat21-ord
 const original = globalThis.fetch;
 afterEach(() => { globalThis.fetch = original; });
 
-function serve(answers: CapturedCoinAnswers): CatUtxoContentPort {
+/** `down`: the server whose every request fails. */
+function serve(answers: CapturedCoinAnswers, down?: string): CatUtxoContentPort {
   const routes = routesForCoinAnswers(answers, urls);
   globalThis.fetch = (async (input: string | URL | Request) => {
     const url = String(input);
+    if (down !== undefined && url.startsWith(down)) throw new TypeError('fetch failed');
     if (!(url in routes)) return { ok: false, status: 404, json: async () => ({}), text: async () => 'not in the table' } as unknown as Response;
     const body = routes[url];
     return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) } as unknown as Response;
@@ -73,6 +76,21 @@ describe('a cat coin already spent is refused with the sentence of its action', 
       accept: { reason: 'spent', code: 'outpoint-spent', userMessage: OUTPOINT_SPENT_SENTENCES.accept },
       transferRead: { reason: 'spent', code: 'outpoint-spent', userMessage: OUTPOINT_SPENT_SENTENCES.transfer },
     });
+  });
+
+  it.each([
+    ['electrs says spent, ord is down', () => catCoin(OUTSPEND_ANSWERS.mempool), urls.ordApiUrl],
+    ['ord says spent, electrs is down', () => spentInBlock, urls.esploraApiUrl],
+  ])('%s: refused as spent, never offered as a coin that could not be read', async (_name, coin, down) => {
+    const answers = coin();
+    const port = serve(answers, down);
+    expect(await refusalOf(readCatUtxoForTransfer(port, answers.outpoint))).toEqual({ reason: 'spent', code: 'outpoint-spent', userMessage: OUTPOINT_SPENT_SENTENCES.transfer });
+  });
+
+  it.each([['ord', urls.ordApiUrl], ['electrs', urls.esploraApiUrl]])('unspent, but %s is down: the coin counts as not read', async (_name, down) => {
+    const answers = catCoin(OUTSPEND_ANSWERS.unspent);
+    const { leaving } = await readCatUtxoForTransfer(serve(answers, down), answers.outpoint);
+    expect({ reason: leaving?.refusal.reason, unchecked: leaving?.unchecked }).toEqual({ reason: 'content-unknown', unchecked: true });
   });
 
   it('unspent: the coin is read as before, its cat on it', async () => {

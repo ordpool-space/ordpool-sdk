@@ -18,21 +18,28 @@ export const INSCRIPTION_READS_AT_ONCE = 8;
  * same satpoint (`<txid>:<vout>:<offset>`), as ord's accept decides it; the sat
  * number is optional (null without `--index-sats`). An asset whose satpoint
  * is missing or names another output comes back with `satpoint: null`, so the
- * refusal can still name it. Throws when an `/inscription` read itself fails.
+ * refusal can still name it. Throws when a read fails, unless another answer
+ * already says the coin is spent.
  */
 export async function inspectCatUtxoViaOrd(
   outpoint: string,
   options: { ordApiUrl: string; cat21OrdApiUrl: string; esploraApiUrl: string; contentScan: ContentScanSetting; signal?: AbortSignal },
 ): Promise<CatUtxoContent> {
-  const [c, outspend] = await Promise.all([
+  const [output, spending] = await Promise.allSettled([
     classifyOutpoint(outpoint, { ...options, catNumbers: false }),
     readOutspendStatus(options.esploraApiUrl, outpoint, options.signal),
   ]);
-  // Spent in a block an index has seen, or in the mempool: nothing on it is read.
-  if (c.spent || outspend !== 'unspent') {
-    const inMempool = !c.spent && outspend === 'mempool';
-    return { indexed: c.indexed, assets: [], runeNames: [], runeBalances: null, spent: true, ...(inMempool ? { spentInMempool: true as const } : {}) };
+  const found = output.status === 'fulfilled' ? output.value : null;
+  const outspend = spending.status === 'fulfilled' ? spending.value : null;
+  // One answer that says spent is enough, also when the other read failed:
+  // nothing on the coin is read, and no confirmation lifts it.
+  if (found?.spent || (outspend !== null && outspend !== 'unspent')) {
+    const inMempool = !found?.spent && outspend === 'mempool';
+    return { indexed: found?.indexed ?? false, assets: [], runeNames: [], runeBalances: null, spent: true, ...(inMempool ? { spentInMempool: true as const } : {}) };
   }
+  if (output.status === 'rejected') throw output.reason;
+  if (spending.status === 'rejected') throw spending.reason;
+  const c = output.value;
   const cat21Ord = cat21OrdFetchReader(options.cat21OrdApiUrl, { signal: options.signal });
   const ord = cat21OrdFetchReader(options.ordApiUrl, { signal: options.signal });
   const read = async (reader: typeof ord, path: string): Promise<CatUtxoAssetPlacement & { number: number | null }> => {

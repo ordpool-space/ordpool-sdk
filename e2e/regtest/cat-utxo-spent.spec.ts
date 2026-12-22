@@ -4,22 +4,31 @@
  * waits in the mempool only electrs knows, after a block ord knows too, and
  * both times the coin is refused as 'outpoint-spent' with the action's
  * sentence. Before it is spent the same read lets it through.
+ *
+ * A coin no server can be asked about is confirmed as unread and signed; when
+ * a block already spent it, the node refuses the transfer and nothing goes out.
  */
 
 import { beforeAll, describe, expect, it } from '@jest/globals';
-import { secp256k1 } from '@noble/curves/secp256k1';
+import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
 import { sha256 } from '@noble/hashes/sha256';
+import { base64, hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import { randomBytes } from 'node:crypto';
 
 import { assertCatUtxoMovable, OUTPOINT_SPENT_SENTENCES, readBidAcceptContent, type CatUtxoContentPort } from '../../src/cat21-core/cat-utxo-content';
+import { broadcastVia } from '../../src/cat21-broadcast/broadcast-response';
+import { Cat21TransferOrchestrator } from '../../src/cat21-transfer/cat21-transfer-orchestrator';
 import { inspectCatUtxoViaOrd } from '../../src/cat21-ord/inspect-cat-utxo';
 import { Network, toScureNetwork } from '../../src/network';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
+import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
   ELECTRS_URL,
   ORD_STOCK_URL,
   ORD_URL,
+  fundCommonSats,
+  getUtxos,
   mineBlocks,
   postTx,
   seedCatCoin,
@@ -97,5 +106,83 @@ describe('a cat coin spent on regtest is refused by the real coin read', () => {
         createBid: { code: 'outpoint-spent', userMessage: OUTPOINT_SPENT_SENTENCES['create-bid'] },
       },
     });
+  }, 600_000);
+});
+
+describe('a cat coin no server can be asked about', () => {
+  beforeAll(async () => {
+    await waitForOrdReady();
+    await waitForOrdStockReady();
+  });
+
+  /** Nothing listens on this port: every read of the coin fails, as with all servers down. */
+  const NOBODY = 'http://127.0.0.1:1';
+  const unreachable: CatUtxoContentPort = {
+    inspectCatUtxo: (o) => inspectCatUtxoViaOrd(o, { ordApiUrl: NOBODY, cat21OrdApiUrl: NOBODY, esploraApiUrl: NOBODY, contentScan: SCAN_WITHOUT_PALINDROMES }),
+  };
+
+  it('confirmed as unread and spent in a block: the node refuses the transfer, nothing goes out, and the page says the coin is spent', async () => {
+    const keys = [sha256(randomBytes(32)), sha256(randomBytes(32))];
+    const payment = btc.p2wpkh(secp256k1.getPublicKey(keys[0], true), scure);
+    const ordinalsKey = schnorr.getPublicKey(keys[1]);
+    const holder = btc.p2tr(ordinalsKey, undefined, scure);
+    const newAddress = () => btc.p2wpkh(secp256k1.getPublicKey(sha256(randomBytes(32)), true), scure).address!;
+    const recipient = newAddress();
+    const elsewhere = newAddress();
+    const seeded = await seedCatCoin({ ordinalsAddress: holder.address!, valueSats: 10_000 });
+    await fundCommonSats(payment.address!, 0.001);
+
+    const earlier = new btc.Transaction();
+    earlier.addInput({ txid: seeded.txid, index: seeded.vout, tapInternalKey: ordinalsKey, witnessUtxo: { script: holder.script, amount: BigInt(seeded.value) } });
+    earlier.addOutputAddress(elsewhere, BigInt(seeded.value - 1_000), scure);
+    earlier.signIdx(keys[1], 0);
+    earlier.finalize();
+    await postTx(earlier.hex);
+    await waitForElectrsSync(mineBlocks(1));
+
+    const sent: string[] = [];
+    const post = broadcastVia((body) => fetch(`${ELECTRS_URL}/tx`, { method: 'POST', body }));
+    const o = new Cat21TransferOrchestrator({
+      getUtxos, scan: { classify: async () => 'clean' }, catUtxoContent: unreachable, network: Network.Regtest, fundingTopology: 'derive',
+      broadcast: (txHex) => { sent.push(btc.Transaction.fromRaw(hex.decode(txHex)).id); return post(txHex); },
+    });
+    const settled = (pred: (s: ReturnType<typeof o.getSnapshot>) => boolean) => new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`no answer; last state ${o.getSnapshot().state}, ${o.getSnapshot().errorMessage}`)), 60_000);
+      o.subscribe((s) => { if (pred(s)) { clearTimeout(timer); resolve(); } });
+    });
+    await o.setWallet({
+      type: KnownOrdinalWalletType.xpub,
+      paymentAddress: payment.address!, paymentPublicKey: hex.encode(secp256k1.getPublicKey(keys[0], true)),
+      ordinalsAddress: holder.address!, ordinalsPublicKey: hex.encode(ordinalsKey),
+    });
+    o.setCatUtxo({ txid: seeded.txid, vout: seeded.vout, value: seeded.value, catNumber: seeded.cat.catNumber });
+    o.setRecipientAddress(recipient);
+    o.setFeeRate(2);
+    await settled((s) => s.assetConsentRequest !== null);
+    const asked = o.getSnapshot();
+    o.setAssetConsents([{ token: asked.assetConsentRequest!.token }]);
+    await settled((s) => s.previewUpToDate && s.simulation !== null);
+
+    const signsBoth = async (unsigned: { base64: string }) => {
+      const tx = btc.Transaction.fromPSBT(base64.decode(unsigned.base64));
+      for (let i = 0; i < tx.inputsLength; i++) {
+        const script = tx.getInput(i).witnessUtxo?.script;
+        if (script && hex.encode(script) === hex.encode(holder.script)) tx.updateInput(i, { tapInternalKey: ordinalsKey }, true);
+      }
+      for (const key of keys) tx.sign(key, [btc.SigHash.DEFAULT, btc.SigHash.ALL]);
+      tx.finalize();
+      return base64.encode(tx.toPSBT());
+    };
+    await expect(o.transfer(signsBoth)).rejects.toThrow('bad-txns-inputs-missingorspent');
+
+    const after = o.getSnapshot();
+    expect({ asked: [asked.userMessage, asked.assetConsentGiven], after: [after.state, after.failureCode, after.userMessage, after.successTxId] }).toEqual({
+      asked: ['This coin could not be read, so we cannot say what is on it. Try again, or confirm below.', false],
+      after: ['error', 'inputs-missing-or-spent', 'A coin this transaction spends is already spent or no longer available. Nothing was sent. Refresh your wallet and try again.', null],
+    });
+    // The one transaction handed over is unknown to the node, and the recipient has nothing.
+    expect(sent).toHaveLength(1);
+    expect((await fetch(`${ELECTRS_URL}/tx/${sent[0]}`)).status).toBe(404);
+    expect(await getUtxos(recipient)).toEqual([]);
   }, 600_000);
 });
