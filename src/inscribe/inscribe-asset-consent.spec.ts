@@ -107,6 +107,16 @@ describe('an asset on the sat-source coin, followed through commit and reveal', 
     ]);
   });
 
+  it('more rare sats than the list holds: one statement for all of them, with every destination the coin\'s sats leave to', () => {
+    // The two listed ones stay home; those beyond the list may sit anywhere.
+    const rareSats = [1, 2].map((i) => ({ text: `Uncommon sat from block ${i}`, offset: BigInt(i), sat: `${i}5000000000`, onChosenSat: false }));
+    const r = inscribeConsentRequest(leaving({ rareSats, moreRareSats: true }), flow, ctx());
+    expect(r !== 'underivable' && r && { items: r.items, statements: r.statements }).toEqual({
+      items: [],
+      statements: [nb(`I know that this coin carries more than 2 rare sats, and whatever of them leaves goes to the recipient (${FOREIGN}) and the miner as fee, where it is lost.`)],
+    });
+  });
+
   it('content that could not be checked names every destination the coin\'s sats leave to', () => {
     const r = inscribeConsentRequest(leaving({ unchecked: true, refusal: new InscribeInputError('action-input-unchecked', 'u', 'u', {}) }), flow, ctx());
     expect(r !== 'underivable' && r && { reason: r.reason, statements: r.statements }).toEqual({

@@ -228,3 +228,12 @@ describe('the refusal for an asset without a position reads as a sentence', () =
     });
   });
 });
+
+it('a coin with more rare sats than the list holds is never told to come back whole, also when all listed ones are followed', () => {
+  const rareSat = { sat: '5000000000', offset: 0, block: 1, kind: 'uncommon' as const };
+  const landingCovered = { inscriptionIds: [], catIds: [], rareSats: [rareSat.sat], runeNames: [] };
+  const sentence = (moreRareSats: boolean) => fundingNoticeView({ bucket: 'assets', assets: { ...NOTHING, inscriptionIds: [INSC], rareSats: [rareSat], moreRareSats }, landingCovered })?.sentence;
+  const onlyListed = fundingNoticeView({ bucket: 'assets', assets: { ...NOTHING, rareSats: [rareSat], moreRareSats: true }, landingCovered });
+  expect(sentence(false)).toBe('They leave the coin and come back to you, so they stay yours.');
+  expect({ same: sentence(true) === sentence(false), noticeStays: onlyListed !== null }).toEqual({ same: false, noticeStays: true });
+});

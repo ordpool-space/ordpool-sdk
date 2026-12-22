@@ -1,3 +1,4 @@
+import { insufficientFundsOf, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
 import { computePsbtVsize } from '../cat21-fee/compute-psbt-vsize.helper.js';
 import { previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { resolveCatTxFee } from '../cat21-fee/resolve-cat-tx-fee.helper.js';
@@ -160,6 +161,12 @@ export interface MintSimulationResult {
    * from the requirement alone is working from half the rule.
    */
   fundingRequirementSats: number;
+  /**
+   * What to tell the person when nothing covers: the case, the amount to
+   * send and where (`insufficientFunds`). Set exactly when `status` is
+   * `insufficient` and the price is known; an agent reads the same.
+   */
+  insufficientFunds: InsufficientFunds | null;
   fundingPreferredSats: number;
   /**
    * What each candidate coin would cost as the funding input. Present so a coin
@@ -251,19 +258,10 @@ async function planMint(
   // measured from a real build (no vB estimate). The no-change form is the
   // cheapest a mint can be, so any coin >= this target can mint and any coin
   // below it cannot — the exact feasibility threshold.
-  const largest = utxos.reduce<CoreFundingUtxo | null>((a, b) => (a && a.value >= b.value ? a : b), null);
-  if (!largest || largest.value < fixedOutputs) {
-    return {
-      droppedSelection: null,
-      status: 'insufficient', recommendation: empty,
-      // Not measurable on this path: the targets come from a real build, and
-      // there is either no fee rate or no coin to build against. 0 says
-      // "unknown" honestly rather than implying a floor nobody computed.
-      requirementSats: 0, preferredSats: 0,
-      pick: null, pickCause: null, absorbedSubDustSats: null, built: null, vsize: null, buildFeeSats: null, candidateFees: [],
-    };
-  }
-  const noChangeVsize = measureVsize(buildMint(params, largest, largest.value - fixedOutputs, true));
+  // Measured on a stand-in coin: the size depends on the address types,
+  // not on the coin, so the requirement is known for an empty wallet too.
+  const measuringCoin: CoreFundingUtxo = { txid: '0'.repeat(64), vout: 0, value: fixedOutputs + 100_000_000 };
+  const noChangeVsize = measureVsize(buildMint(params, measuringCoin, measuringCoin.value - fixedOutputs, true));
   const target = fixedOutputs + feeSatsAtRate(noChangeVsize, params.feeRatePerVbyte);
   // Preferred (change-headroom) target: cat postage + tip + the WITH-CHANGE
   // miner fee + a dust floor. A coin >= this leaves an above-dust change at the
@@ -278,7 +276,7 @@ async function planMint(
   // transfer use. A flat 546 here would ask a native-segwit wallet to clear a
   // bar ~250 sats above the change its own builder would actually emit, so the
   // target and the builder would disagree about when a change output fits.
-  const withChangeVsize = measureVsize(buildMint(params, largest, 0, true));
+  const withChangeVsize = measureVsize(buildMint(params, measuringCoin, 0, true));
   const preferredTarget =
     fixedOutputs +
     feeSatsAtRate(withChangeVsize, params.feeRatePerVbyte) +
@@ -431,6 +429,7 @@ export async function previewMint(
     absorbedSubDustSats: plan.absorbedSubDustSats,
     changeSats: plan.built ? plan.built.changeSats : null,
     fundingRequirementSats: plan.requirementSats,
+    insufficientFunds: insufficientFundsOf('mint', params.paymentAddress, { status: plan.status, requiredSats: plan.requirementSats, candidates: plan.recommendation.candidates }),
     fundingPreferredSats: plan.preferredSats,
     candidateFees: plan.candidateFees,
   };

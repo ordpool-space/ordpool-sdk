@@ -1,3 +1,4 @@
+import { insufficientFunds, withInsufficientFunds, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
 import { firstValueFrom, from } from 'rxjs';
 import { hex } from '@scure/base';
 
@@ -165,6 +166,12 @@ export interface MintSnapshot extends TxFailureSnapshotFields, PreviewSnapshotFi
   resolvedFundingUtxo: (CoreFundingUtxo & AnnotatedFundingUtxo) | null;
   resolvedFundingStatus: MintStatus | null;
   /**
+   * What to tell the person when nothing covers: the case, the amount to
+   * send and where (`insufficientFunds`). Set exactly when `resolvedFundingStatus` is
+   * `insufficient` and the wallet's address is known; an agent reads the same.
+   */
+  insufficientFunds: InsufficientFunds | null;
+  /**
    * The new cat goes onto the funding coin's first sat; what already sits
    * there is stated here, to be confirmed before the click: one checkbox per
    * request, unticked at first, labelled with `statements` word for word.
@@ -251,7 +258,7 @@ export class Cat21MintOrchestrator {
     resolvedFundingUtxo: null,
     resolvedAbsorbedSubDustSats: null,
     previewUpToDate: false,
-    resolvedFundingStatus: 'scanning',
+    resolvedFundingStatus: 'scanning', insufficientFunds: null,
     assetConsentRequests: [],
     assetConsentGiven: true,
     landingInfo: [], actionInputRefusal: null,
@@ -571,7 +578,7 @@ export class Cat21MintOrchestrator {
     const seq = ++this.recomputeSeq;
     const wallet = this.wallet;
     const feeRate = this.snap.feeRate;
-    if (!wallet || !feeRate || this.utxos.length === 0) {
+    if (!wallet || !feeRate || (this.utxos.length === 0 && !this.utxosRead)) {
       // Read-and-empty is a verdict; missing wallet or fee rate is no verdict.
       const measuredEmpty = this.utxosRead && this.utxos.length === 0;
       this.patch({
@@ -580,6 +587,9 @@ export class Cat21MintOrchestrator {
         resolvedFundingUtxo: null,
         resolvedAbsorbedSubDustSats: null,
         resolvedFundingStatus: measuredEmpty ? 'insufficient' : 'scanning',
+        // The price is not known yet, so the sentence names no amount.
+        insufficientFunds: measuredEmpty && wallet ? insufficientFunds({ action: 'mint', candidates: [], requiredSats: null, paymentAddress: wallet.paymentAddress }) : null,
+       
         droppedSelection: null,
         preConnectEstimate: !wallet && feeRate ? estimateMintBeforeConnect({ feeRatePerVbyte: feeRate, network: this.deps.network }) : null,
         ...this.settle(seq),
@@ -604,6 +614,7 @@ export class Cat21MintOrchestrator {
     let resolvedAbsorbedSubDustSats: number | null = null;
     let resolvedFundingStatus: MintStatus | null = null;
     let droppedSelection: DroppedSelection | null = null;
+    let shortfall: InsufficientFunds | null = null;
     let assetConsentRequests: AssetConsentRequest[] = [];
     let landingInfo: string[] = [];
     let consentRefusal: InscribeInputError | null = null;
@@ -626,6 +637,7 @@ export class Cat21MintOrchestrator {
       resolvedFundingUtxo = mintSim.fundingUtxo;
       resolvedAbsorbedSubDustSats = mintSim.absorbedSubDustSats;
       resolvedFundingStatus = mintSim.status;
+      shortfall = mintSim.insufficientFunds;
       droppedSelection = mintSim.droppedSelection;
     } catch (err) {
       fundingRecommendation = EMPTY_RECOMMENDATION;
@@ -653,7 +665,7 @@ export class Cat21MintOrchestrator {
       simulations: recomputeError ? [] : this.rowsFrom(candidateFees),
       fundingRecommendation, candidateFees,
       fundingRequirementSats, fundingPreferredSats,
-      resolvedFundingUtxo, resolvedAbsorbedSubDustSats, resolvedFundingStatus, droppedSelection,
+      resolvedFundingUtxo, resolvedAbsorbedSubDustSats, resolvedFundingStatus, insufficientFunds: shortfall, droppedSelection,
       ...this.settle(seq),
       // Keeping the reason is not enough on its own: every consumer gates its
       // banner on `state === 'error'`, so a message written while the state
@@ -666,7 +678,7 @@ export class Cat21MintOrchestrator {
         // land on this field, and clobbering one leaves `state: 'error'` with
         // nothing to render: a dead end with no text and no CTA.
         : this.snap.state === 'error' && !wasConsentRefused ? {} : { ...NO_TX_FAILURE, ...(wasConsentRefused ? { state: 'ready' as const } : {}) }),
-      ...(consentRefusal ? { resolvedFundingStatus: null } : {}),
+      ...(consentRefusal ? { resolvedFundingStatus: null, insufficientFunds: null } : {}),
     });
   }
 
@@ -742,7 +754,7 @@ export class Cat21MintOrchestrator {
     // Whether the recommendation may be shown as the best fit follows from it,
     // so it is derived with every write of it.
     if (next.fundingRecommendation) next = { ...next, recommendedUsable: recommendedUsable(next.fundingRecommendation) };
-    this.store.patch(next);
+    this.store.patch(withInsufficientFunds(next));
   }
 }
 

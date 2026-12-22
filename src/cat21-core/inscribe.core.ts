@@ -1,3 +1,4 @@
+import { insufficientFundsOf, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
 import { firstValueFrom, from } from 'rxjs';
 
 import { AnnotatedFundingUtxo, ExpertRequiredCause, FundingRecommendation, LandingCovered, recommendFunding, WalletAddressTopology } from '../cat21-fee/funding-safety.js';
@@ -130,6 +131,12 @@ export interface InscribeSimulation {
   fundingCause: ExpertRequiredCause | null;
   /** commit output + commit fee the funding coin must cover. Null if the content is unbuildable. */
   fundingRequirementSats: number | null;
+  /**
+   * What to tell the person when nothing covers: the case, the amount to
+   * send and where (`insufficientFunds`). Set exactly when `status` is
+   * `insufficient` and the price is known; an agent reads the same.
+   */
+  insufficientFunds: InsufficientFunds | null;
   /**
    * The CHANGE-HEADROOM target: the requirement plus this payment address's
    * dust floor. Selection PREFERS a candidate clearing it whenever any
@@ -488,17 +495,17 @@ export async function previewInscribe(
   ports = { ...ports, catUtxoContent: readOncePerOutpoint(ports.catUtxoContent) };
   const planned = await planInscribe(params, ports);
   try {
-    return { simulation: simulationOf(consentedInscribe(params, planned)), refusal: null };
+    return { simulation: simulationOf(consentedInscribe(params, planned), params), refusal: null };
   } catch (err) {
     if (!(err instanceof InscribeInputError)) throw err;
     return {
-      simulation: { ...simulationOf(planned), assetConsentRequests: consentRequestsOf(err), landingInfo: [], fundingUtxo: null, fundingCause: null },
+      simulation: { ...simulationOf(planned, params), assetConsentRequests: consentRequestsOf(err), landingInfo: [], fundingUtxo: null, fundingCause: null },
       refusal: err,
     };
   }
 }
 
-function simulationOf(plan: InscribePlan): InscribeSimulation {
+function simulationOf(plan: InscribePlan, params: InscribeCoreParams): InscribeSimulation {
   return {
     assetConsentRequests: plan.assetConsentRequests,
     landingInfo: plan.landingInfo,
@@ -509,6 +516,7 @@ function simulationOf(plan: InscribePlan): InscribeSimulation {
     recommendedUsable: recommendedUsable(plan.recommendation),
     fundingCause: plan.pickCause,
     fundingRequirementSats: plan.fundingRequirementSats,
+    insufficientFunds: insufficientFundsOf('inscribe', params.paymentAddress, { status: plan.status, requiredSats: plan.fundingRequirementSats, candidates: plan.recommendation.candidates }),
     fundingPreferredSats: plan.fundingPreferredSats,
     fundingTargetError: plan.fundingTargetError,
     candidateFees: plan.candidateFees,

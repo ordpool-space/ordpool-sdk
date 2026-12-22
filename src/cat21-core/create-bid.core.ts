@@ -1,3 +1,4 @@
+import { insufficientFundsOf, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
 import { computePsbtVsize } from '../cat21-fee/compute-psbt-vsize.helper.js';
 import { resolveCatTxFee } from '../cat21-fee/resolve-cat-tx-fee.helper.js';
 import { AnnotatedFundingUtxo, ExpertRequiredCause, FundingRecommendation, recommendFunding, WalletAddressTopology } from '../cat21-fee/funding-safety.js';
@@ -138,6 +139,12 @@ export interface CreateBidSimulationResult {
    * the requirement alone is working from half the rule.
    */
   fundingRequirementSats: number;
+  /**
+   * What to tell the person when nothing covers: the case, the amount to
+   * send and where (`insufficientFunds`). Set exactly when `status` is
+   * `insufficient` and the price is known; an agent reads the same.
+   */
+  insufficientFunds: InsufficientFunds | null;
   fundingPreferredSats: number;
   /**
    * What each candidate coin would cost as the funding input. Present so a coin
@@ -276,17 +283,10 @@ async function planBidFunding(
 
   // Guess-free coverage target: price + cat value + the NO-CHANGE bid fee,
   // measured from a real build (no vB estimate).
-  const largest = utxos.reduce<CoreFundingUtxo | null>((a, b) => (a && a.value >= b.value ? a : b), null);
-  if (!largest || feeBudget(largest.value) < 0) {
-    return {
-      status: 'insufficient', droppedSelection: null, recommendation: empty, pick: null, pickCause: null, absorbedSubDustSats: null, vsize: null, feeSats: null, changeSats: null,
-      // Not measurable on this path: the targets come from a real build, and
-      // there is either no fee rate or no coin to build against. 0 says
-      // "unknown" honestly rather than implying a floor nobody computed.
-      requirementSats: 0, preferredSats: 0, candidateFees: [],
-    };
-  }
-  const noChangeVsize = bidVsize(buildBid(params, largest, feeBudget(largest.value), true));
+  // Measured on a stand-in coin: the size depends on the address types,
+  // not on the coin, so the requirement is known for an empty wallet too.
+  const measuringCoin: CoreFundingUtxo = { txid: '0'.repeat(64), vout: 0, value: params.priceSats + params.targetCat.value + 100_000_000 };
+  const noChangeVsize = bidVsize(buildBid(params, measuringCoin, feeBudget(measuringCoin.value), true));
   const target = params.priceSats + params.targetCat.value + feeSatsAtRate(noChangeVsize, params.feeRatePerVbyte);
   // Preferred (change-headroom) target: a coin >= this leaves an above-dust
   // change at the requested rate, so the realised fee-rate lands on the typed
@@ -297,7 +297,7 @@ async function planBidFunding(
   // recognised as headroom rather than excluded (which would fall back to a
   // dust-cliff coin that over-pays). selectFunding biases the auto-pick toward
   // such a coin, falling back to a tight one only when none has headroom.
-  const withChangeVsize = bidVsize(buildBid(params, largest, 0, true));
+  const withChangeVsize = bidVsize(buildBid(params, measuringCoin, 0, true));
   const preferredTarget =
     target +
     feeSatsAtRate(withChangeVsize, params.feeRatePerVbyte) -
@@ -386,6 +386,7 @@ export async function simulateCreateBid(
     absorbedSubDustSats: plan.absorbedSubDustSats,
     changeSats: plan.changeSats,
     fundingRequirementSats: plan.requirementSats,
+    insufficientFunds: insufficientFundsOf('create-bid', params.paymentAddress, { status: plan.status, requiredSats: plan.requirementSats, candidates: plan.recommendation.candidates }),
     fundingPreferredSats: plan.preferredSats,
     candidateFees: plan.candidateFees,
     catUtxoContent: plan.catUtxoContent,

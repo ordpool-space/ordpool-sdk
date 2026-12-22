@@ -1,3 +1,4 @@
+import { insufficientFunds, withInsufficientFunds, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
 import { firstValueFrom, from } from 'rxjs';
 import { hex } from '@scure/base';
 
@@ -42,7 +43,7 @@ import { OrdEnvelopeField } from './inscription-envelope.js';
 import { SimulateInscribeFeesArgs, SimulateInscribeFeesResult, simulateInscribeFees } from './inscription-fee.helper.js';
 import { assertRevealWithinStandardWeight, RevealWeightVerdict, revealWeightVerdict } from './inscription-reveal.helper.js';
 import { RevealBreakdown } from './reveal-breakdown.js';
-import { TxFailureCode, coinsUnavailableFailure, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
+import { NO_TX_FAILURE, coinsUnavailableFailure, previewFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
 import type { InscriptionPropertiesInput } from './inscription-properties.js';
 import { synthesizeEnvelopeFields, type CreateInscribeTransactionsArgs } from './inscription.service.helper.js';
 import { prepareInscribeFundingInput } from './inscription-input-adapter.js';
@@ -88,7 +89,8 @@ import {
  * vout[1]; the rest are optional ord envelope tags. `recipient` defaults to the
  * connected wallet's ordinals address when unset.
  */
-import { InscribeInputError, failInscribe, inscribeUserMessage } from './inscribe-errors.js';
+import { InscribeInputError, failInscribe } from './inscribe-errors.js';
+import { inscribeFailure, type InscribeFailureCode, type InscribeFailurePatch } from './inscribe-failure.js';
 import { selectPaddingUtxo } from './padding-utxo.js';
 import { batchParentFromInscriptionId } from './parent-resolve.js';
 import { errorMessage } from '../wallet/wallet-error.js';
@@ -395,6 +397,12 @@ export interface InscribeSnapshot extends PreviewSnapshotFields {
    */
   resolvedFundingStatus: InscribeFundingStatus | null;
   /**
+   * What to tell the person when nothing covers: the case, the amount to
+   * send and where (`insufficientFunds`). Set exactly when `resolvedFundingStatus` is
+   * `insufficient` and the wallet's address is known; an agent reads the same.
+   */
+  insufficientFunds: InsufficientFunds | null;
+  /**
    * A coin the inscription would spend for its own sake (the chosen sat's
    * coin, a satpoint or a parent coin) that may not be spent, and why
    * (`checkActionInputs`). Set together with `resolvedFundingStatus: null`, so
@@ -447,18 +455,17 @@ export interface InscribeSnapshot extends PreviewSnapshotFields {
   /** The developer-facing failure text, for logs and existing error handling. */
   errorMessage: string | null;
   /**
-   * The same failure written for the person inscribing, when the SDK has one
-   * (every `InscribeInputError` carries one). `null` whenever `errorMessage`
-   * is, and equal to it for a failure with no person-facing wording, so a
-   * screen can show this and never need a fallback.
+   * The same failure written for the person inscribing. `null` exactly when
+   * `errorMessage` is, and never the raw text, so a screen can show this and
+   * never need a fallback.
    */
   userMessage: string | null;
   /**
-   * `'coins-unavailable'` when the wallet's coins could not be loaded, the same
-   * code and sentence the cat21 orchestrators give for it; `null` for every
-   * other failure, whose kind `userMessage` already words.
+   * The kind of failure, set exactly when `errorMessage` is: the code of an
+   * `InscribeInputError`, else the code the cat21 orchestrators give for the
+   * same failure (`unknown` for a text no rule names).
    */
-  failureCode: TxFailureCode | null;
+  failureCode: InscribeFailureCode | null;
   successResult: InscribeAndBroadcastResult | null;
   /** Non-null while the wallet is being asked to sign; see `InscribeSigningStep`. */
   signing: InscribeSigningStep | null;
@@ -501,6 +508,9 @@ export interface InscribeSnapshot extends PreviewSnapshotFields {
 
 /** Shown when the failure is a defect rather than something the person entered. */
 const EMPTY_RECOMMENDATION = emptyRecommendation<TxnOutput & AnnotatedFundingUtxo>();
+/** A snapshot write: the three failure fields only together. */
+type InscribePatch = Partial<Omit<InscribeSnapshot, 'errorMessage' | 'userMessage' | 'failureCode'>> & InscribeFailurePatch;
+
 const INSUFFICIENT_RECOMMENDATION = insufficientRecommendation<TxnOutput & AnnotatedFundingUtxo>();
 
 /**
@@ -717,11 +727,9 @@ export class InscribeMintOrchestrator {
     resolvedFundingUtxo: null,
     resolvedAbsorbedSubDustSats: null,
     previewUpToDate: false,
-    resolvedFundingStatus: 'scanning', resolvedFundingCause: null, actionInputRefusal: null, assetConsentRequests: [], assetConsentGiven: true, landingInfo: [],
+    resolvedFundingStatus: 'scanning', insufficientFunds: null, resolvedFundingCause: null, actionInputRefusal: null, assetConsentRequests: [], assetConsentGiven: true, landingInfo: [],
     droppedSelection: null,
-    errorMessage: null,
-    userMessage: null,
-    failureCode: null,
+    ...NO_TX_FAILURE,
     successResult: null,
     signing: null,
     compression: null,
@@ -797,7 +805,7 @@ export class InscribeMintOrchestrator {
     this.patch({ previewUpToDate: false });
     {
       const content = this.snap.content && withoutWalletCoins(this.snap.content);
-      this.patch({ selectedUtxo: null, droppedSelection: null, content, batch: null, errorMessage: null, userMessage: null, successResult: null, compression: null, padding: null, parents: null, preConnectEstimate: null });
+      this.patch({ selectedUtxo: null, droppedSelection: null, content, batch: null, ...NO_TX_FAILURE, successResult: null, compression: null, padding: null, parents: null, preConnectEstimate: null });
     }
     if (!wallet) {
       this.utxos = [];
@@ -968,7 +976,7 @@ export class InscribeMintOrchestrator {
 
     this.patch({
       state: 'minting',
-      errorMessage: null,
+      ...NO_TX_FAILURE,
       successResult: null,
       signing: { step: 1, of: walletPromptsFor(ready), what: 'commit' },
     });
@@ -987,7 +995,7 @@ export class InscribeMintOrchestrator {
       return result;
     } catch (err) {
       if (!this.reportMintRefusal(err)) {
-        this.patch({ state: 'error', errorMessage: errorMessage(err), userMessage: inscribeUserMessage(err), signing: null });
+        this.patch({ state: 'error', ...inscribeFailure(err, sendFailure), signing: null });
       }
       throw err;
     }
@@ -1122,6 +1130,7 @@ export class InscribeMintOrchestrator {
       ...consentStateOf(err),
       errorMessage: errorMessage(err),
       userMessage: refusal.userMessage,
+      failureCode: refusal.code,
     });
     return true;
   }
@@ -1141,7 +1150,7 @@ export class InscribeMintOrchestrator {
     const prompts = (batch.parents?.length ?? batch.parentIds?.length ?? 0) > 0 || batch.mode === 'satpoints' ? 2 : 1;
     this.patch({
       state: 'minting',
-      errorMessage: null,
+      ...NO_TX_FAILURE,
       successResult: null,
       signing: { step: 1, of: prompts, what: 'commit' },
     });
@@ -1176,7 +1185,7 @@ export class InscribeMintOrchestrator {
       return result;
     } catch (err) {
       if (!this.reportMintRefusal(err)) {
-        this.patch({ state: 'error', errorMessage: errorMessage(err), userMessage: inscribeUserMessage(err), signing: null });
+        this.patch({ state: 'error', ...inscribeFailure(err, sendFailure), signing: null });
       }
       throw err;
     }
@@ -1194,8 +1203,7 @@ export class InscribeMintOrchestrator {
       resolvedFundingUtxo: null,
       resolvedFundingStatus: 'scanning', resolvedFundingCause: null, actionInputRefusal: null, assetConsentRequests: [], assetConsentGiven: true, landingInfo: [],
       droppedSelection: null,
-      errorMessage: null,
-      userMessage: null,
+      ...NO_TX_FAILURE,
       successResult: null,
       signing: null,
       compression: null,
@@ -1237,7 +1245,7 @@ export class InscribeMintOrchestrator {
   private settle(seq: number): { previewUpToDate?: true } {
     if (seq !== this.recomputeSeq) return {};
     this.settledSeq = seq;
-    if (this.snap.failureCode === 'preview-stale') this.patch({ errorMessage: null, userMessage: null });
+    if (this.snap.failureCode === 'preview-stale') this.patch(NO_TX_FAILURE);
     return { previewUpToDate: true };
   }
 
@@ -1251,7 +1259,7 @@ export class InscribeMintOrchestrator {
       await this.computePreConnectEstimate(seq, feeRate, content, batch);
       return;
     }
-    if (feeRate && batch && this.utxos.length > 0) {
+    if (feeRate && batch && (this.utxos.length > 0 || this.utxosRead)) {
       await this.recomputeBatch(seq, wallet, feeRate, batch);
       return;
     }
@@ -1273,14 +1281,17 @@ export class InscribeMintOrchestrator {
     } else if (!batch && this.snap.compression !== null) {
       this.patch({ compression: null });
     }
-    if (!wallet || !feeRate || !ready || this.utxos.length === 0) {
+    if (!wallet || !feeRate || !ready || (this.utxos.length === 0 && !this.utxosRead)) {
       // Read-and-empty is a verdict; missing wallet, rate or content is none.
       const measuredEmpty = this.utxosRead && this.utxos.length === 0;
       this.patch({
         simulations: [],
         fundingRecommendation: measuredEmpty ? INSUFFICIENT_RECOMMENDATION : EMPTY_RECOMMENDATION,
         resolvedFundingUtxo: null,
-        resolvedFundingStatus: measuredEmpty ? 'insufficient' : 'scanning', resolvedFundingCause: null, actionInputRefusal: null, assetConsentRequests: [], assetConsentGiven: true, landingInfo: [],
+        resolvedFundingStatus: measuredEmpty ? 'insufficient' : 'scanning',
+        // The price is not known yet, so the sentence names no amount.
+        insufficientFunds: measuredEmpty && wallet ? insufficientFunds({ action: 'inscribe', candidates: [], requiredSats: null, paymentAddress: wallet.paymentAddress }) : null,
+        resolvedFundingCause: null, actionInputRefusal: null, assetConsentRequests: [], assetConsentGiven: true, landingInfo: [],
         droppedSelection: null,
         revealWeight: null,
         ...this.settle(seq),
@@ -1330,7 +1341,7 @@ export class InscribeMintOrchestrator {
       this.reportTooHeavy(seq, revealWeight);
       return;
     }
-    if (this.snap.errorMessage !== null && this.snap.state !== 'error') this.patch({ errorMessage: null, userMessage: null });
+    if (this.snap.errorMessage !== null && this.snap.state !== 'error') this.patch(NO_TX_FAILURE);
 
     const simulations = fundingCandidates.map<InscribeUtxoSimulation>((utxo) => {
       try {
@@ -1361,7 +1372,8 @@ export class InscribeMintOrchestrator {
 
     let fundingRecommendation: FundingRecommendation<TxnOutput & AnnotatedFundingUtxo>;
     if (target === null) {
-      fundingRecommendation = EMPTY_RECOMMENDATION;
+      // An empty wallet stays an answer also when the price is not measurable.
+      fundingRecommendation = this.utxos.length === 0 ? INSUFFICIENT_RECOMMENDATION : EMPTY_RECOMMENDATION;
     } else {
       try {
         // `target` already reflects the WITH-CHANGE commit fee (simulated
@@ -1430,7 +1442,10 @@ export class InscribeMintOrchestrator {
       return;
     }
     this.fundingTarget = target;
-    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo: resolvedFundingUtxo ? { ...resolvedFundingUtxo, landingCovered } : null, resolvedFundingStatus, resolvedFundingCause, actionInputRefusal: null, assetConsentRequests, assetConsentGiven: true, landingInfo, droppedSelection, revealWeight, ...this.settle(seq) });
+    const shortfall = resolvedFundingStatus === 'insufficient'
+      ? insufficientFunds({ action: 'inscribe', candidates: fundingRecommendation.candidates, requiredSats: target, paymentAddress: wallet.paymentAddress })
+      : null;
+    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo: resolvedFundingUtxo ? { ...resolvedFundingUtxo, landingCovered } : null, resolvedFundingStatus, insufficientFunds: shortfall, resolvedFundingCause, actionInputRefusal: null, assetConsentRequests, assetConsentGiven: true, landingInfo, droppedSelection, revealWeight, ...this.settle(seq) });
   }
 
   /** The same grid and funding pick as a single inscription, for a batch. */
@@ -1479,7 +1494,7 @@ export class InscribeMintOrchestrator {
       this.reportTooHeavy(seq, revealWeight);
       return;
     }
-    if (this.snap.errorMessage !== null && this.snap.state !== 'error') this.patch({ errorMessage: null, userMessage: null });
+    if (this.snap.errorMessage !== null && this.snap.state !== 'error') this.patch(NO_TX_FAILURE);
 
     // The reveal spends every parent and satpoint coin, so a commit funded by
     // one of them would conflict with its own reveal.
@@ -1510,7 +1525,7 @@ export class InscribeMintOrchestrator {
       target = null;
     }
     let fundingRecommendation = target === null
-      ? EMPTY_RECOMMENDATION
+      ? (this.utxos.length === 0 ? INSUFFICIENT_RECOMMENDATION : EMPTY_RECOMMENDATION)
       : await selectFunding<TxnOutput>(
         fundingCandidates,
         target,
@@ -1558,7 +1573,10 @@ export class InscribeMintOrchestrator {
       return;
     }
     this.fundingTarget = target;
-    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo: resolvedFundingUtxo ? { ...resolvedFundingUtxo, landingCovered } : null, resolvedFundingStatus, resolvedFundingCause, actionInputRefusal: null, assetConsentRequests, assetConsentGiven: true, landingInfo, droppedSelection, revealWeight, ...this.settle(seq) });
+    const shortfall = resolvedFundingStatus === 'insufficient'
+      ? insufficientFunds({ action: 'inscribe', candidates: fundingRecommendation.candidates, requiredSats: target, paymentAddress: wallet.paymentAddress })
+      : null;
+    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo: resolvedFundingUtxo ? { ...resolvedFundingUtxo, landingCovered } : null, resolvedFundingStatus, insufficientFunds: shortfall, resolvedFundingCause, actionInputRefusal: null, assetConsentRequests, assetConsentGiven: true, landingInfo, droppedSelection, revealWeight, ...this.settle(seq) });
   }
 
   /**
@@ -1677,7 +1695,7 @@ export class InscribeMintOrchestrator {
       return;
     }
     if (simulation !== null && this.snap.errorMessage !== null && this.snap.state !== 'error') {
-      this.patch({ errorMessage: null, userMessage: null });
+      this.patch(NO_TX_FAILURE);
     }
     // Without a fee rate the content is still checked above (at 1 sat/vB), but
     // there is no price to show.
@@ -1942,24 +1960,24 @@ export class InscribeMintOrchestrator {
       ...this.settle(seq),
       // A refusal of the input says what to change; anything else is a
       // preview that could not be prepared, said as such (`preview-failed`).
-      ...(fromInput
-        ? { errorMessage: errorMessage(err), userMessage: inscribeUserMessage(err) }
-        : { ...previewFailure(errorMessage(err)), state: 'error' as const }),
+      ...inscribeFailure(err, previewFailure),
+      ...(fromInput ? {} : { state: 'error' as const }),
     });
   }
 
   /* jscpd:ignore-end */
 
-  private patchIfCurrent(seq: number, next: Partial<InscribeSnapshot>): void {
+  private patchIfCurrent(seq: number, next: InscribePatch): void {
     if (seq !== this.recomputeSeq) return;
     this.patch(next);
   }
 
   /**
-   * Every write goes through here; a failure written without a code clears
-   * the previous one, and new `simulations` bring their `candidateFees`.
+   * Every write goes through here; the failure fields are written together
+   * (`InscribeFailurePatch`), and new `simulations` bring their `candidateFees`.
    */
-  private patch(next: Partial<InscribeSnapshot>): void {
+  private patch(next: InscribePatch): void {
+    next = withInsufficientFunds(next);
     // Whether the recommendation may be shown as the best fit follows from it,
     // so it is derived with every write of it.
     if (next.fundingRecommendation) next = { ...next, recommendedUsable: recommendedUsable(next.fundingRecommendation) };
@@ -1970,7 +1988,7 @@ export class InscribeMintOrchestrator {
     const withResolved = 'resolvedFundingUtxo' in next
       ? { ...withFees, resolvedAbsorbedSubDustSats: resolvedAbsorbedOf(next.resolvedFundingUtxo ?? null, next.simulations ?? []) }
       : withFees;
-    this.store.patch('errorMessage' in withResolved && !('failureCode' in withResolved) ? { ...withResolved, failureCode: null } : withResolved);
+    this.store.patch(withResolved);
   }
 }
 

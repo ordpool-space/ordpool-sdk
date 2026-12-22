@@ -1,3 +1,4 @@
+import { insufficientFunds, withInsufficientFunds, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
 import { firstValueFrom, from } from 'rxjs';
 import {
   assertBidAcceptable,
@@ -167,6 +168,12 @@ export interface CreateBidSnapshot extends TxFailureSnapshotFields, PreviewSnaps
   resolvedFundingUtxo: (CoreFundingUtxo & AnnotatedFundingUtxo) | null;
   resolvedFundingStatus: CreateBidStatus | null;
   /**
+   * What to tell the person when nothing covers: the case, the amount to
+   * send and where (`insufficientFunds`). Set exactly when `resolvedFundingStatus` is
+   * `insufficient` and the wallet's address is known; an agent reads the same.
+   */
+  insufficientFunds: InsufficientFunds | null;
+  /**
    * Set when the coin the user PICKED is not the coin that will be spent,
    * with the reason: `gone` (no longer among the candidates) or
    * `below-requirement` (still there, no longer covers at this rate).
@@ -217,7 +224,7 @@ export class Cat21CreateBidOrchestrator {
     fundingPreferredSats: 0,
     resolvedFundingUtxo: null,
     previewUpToDate: false,
-    resolvedFundingStatus: 'scanning',
+    resolvedFundingStatus: 'scanning', insufficientFunds: null,
     droppedSelection: null,
     bid: null,
     errorMessage: null,
@@ -486,7 +493,10 @@ export class Cat21CreateBidOrchestrator {
       const measuredEmpty = this.utxosRead && this.utxos.length === 0;
       this.patch({
         simulation: null, catUtxoContent: null, fundingRecommendation: measuredEmpty ? INSUFFICIENT_RECOMMENDATION : EMPTY_RECOMMENDATION, candidateFees: [], fundingRequirementSats: 0, fundingPreferredSats: 0,
-        resolvedFundingUtxo: null, resolvedFundingStatus: measuredEmpty ? 'insufficient' : 'scanning', droppedSelection: null,
+        resolvedFundingUtxo: null, resolvedFundingStatus: measuredEmpty ? 'insufficient' : 'scanning',
+        // The price is not known yet, so the sentence names no amount.
+        insufficientFunds: measuredEmpty && this.wallet ? insufficientFunds({ action: 'create-bid', candidates: [], requiredSats: null, paymentAddress: this.wallet.paymentAddress }) : null,
+        droppedSelection: null,
         ...this.settle(seq),
       });
       return;
@@ -506,7 +516,8 @@ export class Cat21CreateBidOrchestrator {
         fundingRequirementSats: sim.fundingRequirementSats,
         fundingPreferredSats: sim.fundingPreferredSats,
         resolvedFundingUtxo: sim.buyerFundingUtxo,
-          resolvedFundingStatus: sim.status,
+        resolvedFundingStatus: sim.status,
+        insufficientFunds: sim.insufficientFunds,
         droppedSelection: sim.droppedSelection,
         ...this.settle(seq),
         // `asset-notice` is a PROCEED state: the plan is built and the coin is
@@ -581,7 +592,7 @@ export class Cat21CreateBidOrchestrator {
    * a bare `errorMessage`.
    */
   private patch(next: Omit<Partial<CreateBidSnapshot>, keyof TxFailureSnapshotFields> & TxFailurePatch): void {
-    this.store.patch(next);
+    this.store.patch(withInsufficientFunds(next));
   }
 }
 

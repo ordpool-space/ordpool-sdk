@@ -8,6 +8,7 @@
  * needs the connector graph.
  */
 export * from '../cat21-fee/candidate-fees.js';
+export { insufficientFunds, type FundedAction, type InsufficientFunds, type InsufficientFundsKind } from '../cat21-fee/insufficient-funds.js';
 export * from '../cat21-fee/coin-card.js';
 export * from '../cat21-fee/funding-notice-view.js';
 export * from '../cat21-fee/ledger-labels.js';

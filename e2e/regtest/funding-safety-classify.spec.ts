@@ -25,11 +25,14 @@ import * as btc from '@scure/btc-signer';
 import { Network, toScureNetwork } from '../../src/network';
 import { coinAssetLines } from '../../src/cat21-fee/coin-card';
 import { fundingNoticeView } from '../../src/cat21-fee/funding-notice-view';
+import { expertRequiredCause, recommendFunding } from '../../src/cat21-fee/funding-safety';
 import { assetDetailOfClassification, classifyOutpoint } from '../../src/wallet/xpub/classify-outpoint';
 import {
   ORD_STOCK_URL,
   cat21OrdKeyOfMint,
+  fundOrdStockWallet,
   mineBlocks,
+  ordStockWalletBatch,
   postTx,
   rpc,
   seedInscribedCoin,
@@ -43,6 +46,7 @@ import {
   waitForOrdSync,
   waitForTxConfirmed,
   waitForUtxoAt,
+  writeOrdStockFile,
   ORD_URL,
 } from './regtest-helpers';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
@@ -127,6 +131,7 @@ describe('funding-safety classification vs real ord (regtest)', () => {
       catIds: c.catIds,
       rareSat: c.rareSat,
       rareSats: c.rareSats,
+      moreRareSats: c.moreRareSats,
     }).toEqual({
       clean: true,
       inscriptionIds: [],
@@ -142,6 +147,28 @@ describe('funding-safety classification vs real ord (regtest)', () => {
 
     expect(c.clean).toBe(false);
     expect(c.inscriptionIds).toContain(coin.inscriptionId);
+  });
+
+  it('a coin carrying twelve inscriptions: all twelve are read, told as a count, and it is never paid with on its own', async () => {
+    const wallet = 'many-assets-seed';
+    await fundOrdStockWallet(wallet);
+    const files = Array.from({ length: 12 }, (_, i) => `/tmp/many-assets-${i}.txt`);
+    files.forEach((path, i) => writeOrdStockFile(path, new TextEncoder().encode(`one of twelve on a coin: ${i}`)));
+    const batch = ordStockWalletBatch(wallet, ['mode: shared-output', 'postage: 10000', 'inscriptions:', ...files.map((f) => `  - file: ${f}`)].join('\n'), 2);
+    const tip = mineBlocks(1);
+    await waitForElectrsSync(tip);
+    await waitForOrdSync(tip);
+    await waitForOrdStockSync(tip);
+
+    const c = await classify(batch.reveal, 0);
+    expect([...c.inscriptionIds].sort()).toEqual(batch.inscriptions.map((i) => i.id).sort());
+    expect(c.inscriptionIds).toHaveLength(12);
+
+    const assets = assetDetailOfClassification(c);
+    expect(coinAssetLines(assets)[0].text).toBe('12 inscriptions');
+    // Also on a wallet with a separate payment address: only an explicit pick spends it.
+    const rec = recommendFunding([{ txid: batch.reveal, vout: 0, value: 120_000, bucket: 'assets', assets }], 1_000, undefined, 'separate-payment-address');
+    expect({ status: rec.status, cause: expertRequiredCause(rec) }).toEqual({ status: 'expert-required', cause: 'many-assets' });
   });
 
   it('a coin really carrying a rune is refused, keyed by the rune ord spells', async () => {

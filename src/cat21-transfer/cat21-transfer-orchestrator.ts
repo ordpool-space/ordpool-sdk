@@ -1,3 +1,4 @@
+import { insufficientFunds, withInsufficientFunds, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
 import { firstValueFrom, from } from 'rxjs';
 import { catUtxoAwareFailure, CatUtxoRefusedError, preSignFailure, readCatUtxoForTransfer, type CatUtxoContent, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import { consentGiven, withConsentStale, type AssetConsent, type AssetConsentRequest, type ConsentStale } from '../cat21-core/asset-consent.js';
@@ -174,6 +175,12 @@ export interface TransferSnapshot extends TxFailureSnapshotFields, PreviewSnapsh
   resolvedFundingUtxo: (CoreFundingUtxo & AnnotatedFundingUtxo) | null;
   resolvedFundingStatus: TransferStatus | null;
   /**
+   * What to tell the person when nothing covers: the case, the amount to
+   * send and where (`insufficientFunds`). Set exactly when `resolvedFundingStatus` is
+   * `insufficient` and the wallet's address is known; an agent reads the same.
+   */
+  insufficientFunds: InsufficientFunds | null;
+  /**
    * Set when the coin the user PICKED is not the coin that will be spent,
    * with the reason: `gone` (no longer among the candidates) or
    * `below-requirement` (still there, no longer covers at this rate).
@@ -225,7 +232,7 @@ export class Cat21TransferOrchestrator {
     fundingPreferredSats: 0,
     resolvedFundingUtxo: null,
     previewUpToDate: false,
-    resolvedFundingStatus: 'scanning',
+    resolvedFundingStatus: 'scanning', insufficientFunds: null,
     droppedSelection: null,
     errorMessage: null,
     userMessage: null,
@@ -492,12 +499,15 @@ export class Cat21TransferOrchestrator {
     const feeRate = this.snap.feeRate;
     const cat = this.snap.catUtxo;
     const recipient = this.snap.recipientAddress;
-    if (!wallet || !feeRate || !cat || !recipient || this.utxos.length === 0) {
+    if (!wallet || !feeRate || !cat || !recipient || (this.utxos.length === 0 && !this.utxosRead)) {
       // Read-and-empty is a verdict; a missing input is no verdict.
       const measuredEmpty = this.utxosRead && this.utxos.length === 0;
       this.patch({
         simulation: null, catUtxoContent: null, assetConsentRequest: null, assetConsentGiven: true, fundingRecommendation: measuredEmpty ? INSUFFICIENT_RECOMMENDATION : EMPTY_RECOMMENDATION, candidateFees: [], fundingRequirementSats: 0, fundingPreferredSats: 0,
-        resolvedFundingUtxo: null, resolvedFundingStatus: measuredEmpty ? 'insufficient' : 'scanning', droppedSelection: null,
+        resolvedFundingUtxo: null, resolvedFundingStatus: measuredEmpty ? 'insufficient' : 'scanning',
+        // The price is not known yet, so the sentence names no amount.
+        insufficientFunds: measuredEmpty && wallet ? insufficientFunds({ action: 'transfer', candidates: [], requiredSats: null, paymentAddress: wallet.paymentAddress }) : null,
+        droppedSelection: null,
         ...this.settle(seq),
       });
       return;
@@ -549,6 +559,7 @@ export class Cat21TransferOrchestrator {
       fundingPreferredSats: sim.fundingPreferredSats,
       resolvedFundingUtxo: sim.fundingUtxo,
       resolvedFundingStatus: sim.status,
+      insufficientFunds: sim.insufficientFunds,
       droppedSelection: sim.droppedSelection,
       ...this.settle(seq),
       // `asset-notice` is a PROCEED state: the plan is built and the coin is
@@ -600,7 +611,7 @@ export class Cat21TransferOrchestrator {
    */
   private patch(next: Omit<Partial<TransferSnapshot>, keyof TxFailureSnapshotFields> & TxFailurePatch): void {
     next = withConsentStale(next, this.assetConsents);
-    this.store.patch(next);
+    this.store.patch(withInsufficientFunds(next));
   }
 }
 

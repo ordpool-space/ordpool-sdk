@@ -1,3 +1,4 @@
+import { insufficientFundsOf, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
 import { computePsbtVsize } from '../cat21-fee/compute-psbt-vsize.helper.js';
 import { resolveCatTxFee } from '../cat21-fee/resolve-cat-tx-fee.helper.js';
 import { AnnotatedFundingUtxo, ExpertRequiredCause, FundingRecommendation, recommendFunding, WalletAddressTopology } from '../cat21-fee/funding-safety.js';
@@ -144,6 +145,12 @@ export interface TransferSimulationResult {
    * the requirement alone is working from half the rule.
    */
   fundingRequirementSats: number;
+  /**
+   * What to tell the person when nothing covers: the case, the amount to
+   * send and where (`insufficientFunds`). Set exactly when `status` is
+   * `insufficient` and the price is known; an agent reads the same.
+   */
+  insufficientFunds: InsufficientFunds | null;
   fundingPreferredSats: number;
   /**
    * What each candidate coin would cost as the funding input. Present so a coin
@@ -289,27 +296,22 @@ async function planTransferFunding(
   const catOutputSats = params.targetPostageSats ?? params.catUtxo.value;
   const feeBudget = (coinValue: number) => coinValue + params.catUtxo.value - catOutputSats;
 
-  // Guess-free coverage target: the no-change transfer fee, measured from a real
+  // Guess-free coverage target: the no-change transfer fee plus any growth, measured from a real
   // build (vsize depends on input/output TYPES, not values).
-  const largest = utxos.reduce<CoreFundingUtxo | null>((a, b) => (a && a.value >= b.value ? a : b), null);
-  if (!largest) {
-    return {
-      status: 'insufficient', droppedSelection: null, recommendation: empty, pick: null, pickCause: null, absorbedSubDustSats: null, built: null, vsize: null, buildFeeSats: null,
-      // Not measurable on this path: the targets come from a real build, and
-      // there is either no fee rate or no coin to build against. 0 says
-      // "unknown" honestly rather than implying a floor nobody computed.
-      requirementSats: 0, preferredSats: 0, candidateFees: [],
-    };
-  }
-  const noChangeVsize = measureVsize(buildTransfer(params, largest, feeBudget(largest.value), true));
-  const target = feeSatsAtRate(noChangeVsize, params.feeRatePerVbyte);
+  // Measured on a stand-in coin: the size depends on the address types,
+  // not on the coin, so the requirement is known for an empty wallet too.
+  const measuringCoin: CoreFundingUtxo = { txid: '0'.repeat(64), vout: 0, value: params.catUtxo.value + catOutputSats + 100_000_000 };
+  const noChangeVsize = measureVsize(buildTransfer(params, measuringCoin, feeBudget(measuringCoin.value), true));
+  // GROW: the coin also pays what the cat's output gains.
+  const growthSats = Math.max(0, catOutputSats - params.catUtxo.value);
+  const target = growthSats + feeSatsAtRate(noChangeVsize, params.feeRatePerVbyte);
   // Preferred (change-headroom) target: a coin >= this leaves an above-dust
   // change at the requested rate, so the realised fee-rate lands on the typed
   // rate instead of a sub-dust leftover being absorbed into the fee. Expressed
   // as a delta over the feasibility `target` so it inherits target's exact
   // (preserve / grow / shrink) semantics. selectFunding biases the auto-pick
   // toward such a coin, falling back to a tight coin when none exists.
-  const withChangeVsize = measureVsize(buildTransfer(params, largest, 0, true));
+  const withChangeVsize = measureVsize(buildTransfer(params, measuringCoin, 0, true));
   const preferredTarget =
     target +
     feeSatsAtRate(withChangeVsize, params.feeRatePerVbyte) -
@@ -400,6 +402,7 @@ export async function simulateTransfer(
     changeSats: plan.built ? plan.built.changeSats : null,
     catOutputSats: plan.built ? plan.built.catOutputSats : null,
     fundingRequirementSats: plan.requirementSats,
+    insufficientFunds: insufficientFundsOf('transfer', params.paymentAddress, { status: plan.status, requiredSats: plan.requirementSats, candidates: plan.recommendation.candidates }),
     fundingPreferredSats: plan.preferredSats,
     candidateFees: plan.candidateFees,
     catUtxoContent: plan.catUtxoRead.content,
