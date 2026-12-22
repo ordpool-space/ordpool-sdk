@@ -312,7 +312,7 @@ jobs:
           # Every launchWalletContext writes Chrome's net log here, one file
           # per browser context.
           ORDPOOL_E2E_NET_LOG_DIR: ${{ github.workspace }}/net-log
-        run: xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" npm run test:e2e:playwright -- xverse-two-requests
+        run: xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" npm run test:e2e:playwright -- xverse-pair-probe
 
       # No test talks to a real system: fail the shard when any context's net
       # log shows a connect, a datagram or a DNS lookup leaving the runner.

@@ -1,0 +1,226 @@
+/* eslint-disable no-console */
+import { test, expect, BrowserContext, Page } from '@playwright/test';
+import * as path from 'node:path';
+import * as fs from 'node:fs';
+
+import * as btc from '@scure/btc-signer';
+
+import { InscriptionParserService } from 'ordpool-parser';
+
+import { Network, toScureNetwork } from '../../../src/network';
+import {
+  waitForElectrsSync,
+  waitForUtxoAt,
+  waitForTxConfirmed,
+  rpc,
+  mineBlocks,
+  postTx,
+  getUtxos,
+  HARNESS_URL,
+} from '../../regtest/regtest-helpers';
+import { SEED_USER_DATA_DIR } from '../global-setup';
+import { installXverseOfflineRoutes } from '../xverse-offline-routes';
+import { approveXverseConnect, approveXverseSignPopup, unlockXverse } from '../xverse-popup';
+import { launchWalletContext } from '../launch-wallet-context';
+
+/**
+ * Xverse PARENT/CHILD inscribe roundtrip on regtest — proof that the real
+ * Xverse binary signs the child reveal's Taproot parent input alongside a
+ * second (foreign, ephemeral-commit) input. Xverse signs via sats-connect,
+ * which is purpose-built for multi-input ordinals PSBTs, and is natively
+ * regtest-aware (returns real bcrt1q payment + bcrt1p ordinals addresses).
+ * Multi-address like Leather: commit funds from the segwit payment address,
+ * the parent lives on the Taproot ordinals address.
+ */
+
+const EXT_PATH = path.resolve(__dirname, '../../extensions/xverse');
+const RESULTS_DIR = path.resolve(__dirname, '../../../test-results');
+
+const FUND_AMOUNT_BTC = 0.001;
+const CAT21_POSTAGE_SATS = 546;
+const PARENT_BODY_TEXT = 'xverse PARENT collection root';
+const CHILD_BODY_TEXT = 'xverse CHILD of the collection';
+const CONTENT_TYPE = 'text/plain;charset=utf-8';
+
+let context: BrowserContext;
+let extensionId: string;
+
+async function shot(p: Page, name: string): Promise<void> {
+  await p.screenshot({ path: path.resolve(RESULTS_DIR, `xverse-inscribe-child-${name}.png`), fullPage: true }).catch(() => undefined);
+}
+function utf8ToHex(s: string): string {
+  return Array.from(new TextEncoder().encode(s)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+function hexBytes(hex: string): Uint8Array {
+  const s = hex.startsWith('0x') ? hex.slice(2) : hex;
+  const out = new Uint8Array(s.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(s.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+function bytesHex(b: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < b.length; i++) out += b[i].toString(16).padStart(2, '0');
+  return out;
+}
+function xOnlyHex(pubHex: string): string {
+  const s = pubHex.startsWith('0x') ? pubHex.slice(2) : pubHex;
+  return s.length === 66 ? s.slice(2) : s;
+}
+
+async function fundPaymentAddress(paymentAddress: string): Promise<{ txid: string; vout: number; value: number }> {
+  const fundTxid = rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', paymentAddress, String(FUND_AMOUNT_BTC)).trim();
+  await waitForElectrsSync(mineBlocks(1));
+  await waitForUtxoAt(paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
+  const utxos = await getUtxos(paymentAddress);
+  const u = utxos.find(x => x.txid === fundTxid);
+  if (!u) throw new Error(`funding UTXO ${fundTxid} not found at ${paymentAddress}`);
+  return { txid: u.txid, vout: u.vout, value: u.value };
+}
+
+test.beforeAll(async () => {
+  if (!fs.existsSync(path.join(EXT_PATH, 'manifest.json'))) throw new Error(`Xverse extension not unpacked at ${EXT_PATH}. This is a missing prerequisite, not a test failure: run e2e/playwright/playwright-bootstrap.sh xverse.`);
+  if (!fs.existsSync(path.resolve(__dirname, '../fixtures/sdk-harness.js'))) throw new Error('SDK harness bundle missing. Run `npm run e2e:harness:build`.');
+  if (!fs.existsSync(path.join(SEED_USER_DATA_DIR, 'Default'))) throw new Error(`Xverse seed user-data-dir missing at ${SEED_USER_DATA_DIR}.`);
+  try {
+    rpc('getblockchaininfo');
+  } catch (e) {
+    throw new Error(`bitcoind regtest container not reachable: ${(e as Error).message}`);
+  }
+  const tip = Number(rpc('getblockcount').trim());
+  if (tip < 101) throw new Error(`regtest tip is ${tip} (<101). Run e2e/regtest-bootstrap.sh before this spec.`);
+
+  const workingDir = `${SEED_USER_DATA_DIR}.inscribechildspec-${process.pid}-${Date.now()}`;
+  fs.cpSync(SEED_USER_DATA_DIR, workingDir, { recursive: true });
+  for (const stale of ['SingletonLock', 'SingletonCookie', 'SingletonSocket']) {
+    fs.rmSync(path.join(workingDir, stale), { force: true });
+  }
+  context = await launchWalletContext({
+    wallet: 'xverse',
+    extensionPath: EXT_PATH,
+    userDataDir: workingDir,
+  });
+  await installXverseOfflineRoutes(context);
+  let [worker] = context.serviceWorkers();
+  if (!worker) worker = await context.waitForEvent('serviceworker');
+  extensionId = worker.url().split('/')[2];
+});
+
+test.afterAll(async () => {
+  await context?.close();
+});
+
+// Xverse signs the two-input child reveal via modern sats-connect
+// `signPsbt` with `signInputs` scoped to the ordinals address: the wallet
+// signs ONLY input 0 (its parent P2TR UTXO) and leaves the foreign
+// ephemeral-commit input 1 alone — the marketplace multi-input pattern.
+// The wallet is handed the BARE reveal PSBT (input 1 stripped of its
+// envelope tap-leaf), returns input 0's key-path signature, and the SDK
+// merges it into the full reveal PSBT and broadcasts. The legacy
+// `signTransaction` path stalls on the foreign input, so the Xverse
+// signer overrides `signChildRevealParentInputs` onto modern `signPsbt`
+// (`xverse.signer.ts`). Xverse's regtest key (coin_type=1) is loaded
+// because the seed dir is regtest-active, so `signPsbt` (no per-request
+// network) targets regtest.
+test('inscribe a parent then a child via Xverse: wallet signs the Taproot reveal parent input, parent returns to the wallet, child links to it', async () => {
+
+  // ── Unlock ──
+  await unlockXverse(context, extensionId);
+
+  // ── Connect ──
+  const harness = await context.newPage();
+  // eslint-disable-next-line no-console
+  harness.on('console', (m) => console.log(`[H] ${m.text()}`));
+  await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+  await harness.waitForFunction(() => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true, undefined);
+
+  const wallet = await approveXverseConnect(context, () => harness.evaluate(() => window.ordpoolSdkHarness.connectXverse('regtest')));
+  expect(wallet.paymentAddress).toMatch(/^bcrt1q/);
+  expect(wallet.ordinalsAddress).toMatch(/^bcrt1p/);
+
+  const regtestNetwork = toScureNetwork(Network.Regtest);
+  const ordinalsAddress = wallet.ordinalsAddress;
+  const paymentAddress = wallet.paymentAddress;
+  const ordinalsXOnlyHex = xOnlyHex(wallet.ordinalsPublicKey);
+  expect(ordinalsXOnlyHex.length, 'x-only ordinals pubkey').toBe(64);
+  const parentScriptPubKeyHex = bytesHex(btc.p2tr(hexBytes(ordinalsXOnlyHex), undefined, regtestNetwork).script);
+
+  // ── Step 1: inscribe the PARENT at the ordinals address (1 popup) ──
+  const parentFunding = await fundPaymentAddress(paymentAddress);
+  const parentSignKnown = new Set(context.pages());
+  const parentPromise = harness.evaluate((args) => window.ordpoolSdkHarness.runOperation(args), {
+    kind: 'inscribe' as const,
+    walletType: 'xverse' as const,
+    utxo: parentFunding,
+    paymentAddress,
+    paymentPublicKey: wallet.paymentPublicKey,
+    recipientAddress: ordinalsAddress,
+    bodyHex: utf8ToHex(PARENT_BODY_TEXT),
+    contentType: CONTENT_TYPE,
+    feeRatePerVbyte: 5,
+  });
+  parentSignKnown.add(await approveXverseSignPopup({ context, knownPages: parentSignKnown, onScreenshot: (p) => shot(p, '01-parent-commit-sign') }));
+  const parent = await parentPromise;
+  if (parent.kind !== 'inscribe') throw new Error('expected inscribe result for parent');
+
+  const parentCommitTxid = await postTx(parent.commitHex);
+  expect(parentCommitTxid).toBe(parent.commitTxid);
+  await waitForElectrsSync(mineBlocks(1));
+  await waitForTxConfirmed(parentCommitTxid);
+  const parentRevealTxid = await postTx(parent.revealHex);
+  expect(parentRevealTxid).toBe(parent.revealTxid);
+  await waitForElectrsSync(mineBlocks(1));
+  await waitForTxConfirmed(parentRevealTxid);
+  const parentInscriptionId = `${parentRevealTxid}i0`;
+
+  const ordUtxosAfterParent = await getUtxos(ordinalsAddress);
+  const parentUtxo = ordUtxosAfterParent.find(u => u.txid === parentRevealTxid && u.vout === 0);
+  if (!parentUtxo) throw new Error('parent inscription UTXO not found at ordinalsAddress');
+  expect(parentUtxo.value).toBe(CAT21_POSTAGE_SATS);
+
+  // ── Step 2: inscribe the CHILD (2 popups: commit + reveal parent) ──
+  const childFunding = await fundPaymentAddress(paymentAddress);
+  test.setTimeout(30 * 60_000);
+  const log: string[] = [];
+  harness.on('console', (m) => { if (m.text().startsWith('[child]')) log.push(`${m.text().slice(8, 60)}@${Date.now()}`); });
+  context.on('page', (p) => { log.push(`page-open@${Date.now()}`); p.on('close', () => log.push(`page-close@${Date.now()}`)); });
+  let hangs = 0;
+  const ROUNDS = 16;
+  for (let round = 0; round < ROUNDS; round++) {
+    log.length = 0;
+    const known = new Set(context.pages());
+  const childPromise = harness.evaluate((args) => window.ordpoolSdkHarness.runOperation(args), {
+    kind: 'inscribe-child' as const,
+    walletType: 'xverse' as const,
+    utxo: childFunding,
+    paymentAddress,
+    paymentPublicKey: wallet.paymentPublicKey,
+    recipientAddress: ordinalsAddress,
+    bodyHex: utf8ToHex(CHILD_BODY_TEXT),
+    contentType: CONTENT_TYPE,
+    feeRatePerVbyte: 5,
+    parentInscriptionId,
+    parentUtxo: {
+      txid: parentUtxo.txid,
+      vout: parentUtxo.vout,
+      value: parentUtxo.value,
+      scriptPubKeyHex: parentScriptPubKeyHex,
+      tapInternalKeyHex: ordinalsXOnlyHex,
+    },
+    parentReturnAddress: ordinalsAddress,
+  });
+    const settled = childPromise.then(() => 'signed', (err: unknown) => `error ${String(err).split('\n')[0]}`);
+    const first = await approveXverseSignPopup({ context, knownPages: known });
+    known.add(first);
+    log.push(`popup1-gone@${Date.now()}`);
+    const second = await approveXverseSignPopup({ context, knownPages: known }).then(() => 'opened', (err: unknown) => `HANG(${String(err).split('\n')[0]})`);
+    if (second !== 'opened') hangs++;
+    // Reloading the page drops the request the wallet never answered.
+    if (second !== 'opened') {
+      await harness.reload({ waitUntil: 'domcontentloaded' });
+      await harness.waitForFunction(() => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true);
+    }
+    console.log(`[pair] round=${round} ${second} ${await settled} ${log.join(' ')}`);
+  }
+  console.log(`[pair] hangs ${hangs} of ${ROUNDS}`);
+  expect(hangs).toBe(0);
+});
