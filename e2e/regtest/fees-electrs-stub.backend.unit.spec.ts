@@ -12,12 +12,11 @@
 import { ChildProcess, spawn } from 'node:child_process';
 import { createServer as createHttpServer, Server } from 'node:http';
 import { createRequire } from 'node:module';
-import { createServer } from 'node:net';
 import * as path from 'node:path';
 
 import { ordpoolBlocksCapture, ordpoolWsCapture, sameJsonShape } from './ordpool-backend-captures';
+import { FEES_STUB, listenLocally, startFeesStub, UNREACHABLE_URL } from './fees-stub-process.fixtures';
 
-const STUB = path.resolve(__dirname, 'fees-electrs-stub.mjs');
 const WS_DIR = path.resolve(__dirname, '..', '..', 'node_modules', 'ws');
 /** The `ws` server the stub itself loads (a transitive dependency, no type package): the part this spec uses. */
 interface WsSocket { on(event: 'message', listener: (raw: Buffer) => void): void; send(data: string): void }
@@ -27,32 +26,7 @@ const { WebSocketServer } = createRequire(__filename)(WS_DIR) as {
 const blocksCapture = ordpoolBlocksCapture();
 const wsCapture = ordpoolWsCapture();
 
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const srv = createServer();
-    srv.once('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const address = srv.address();
-      const port = typeof address === 'object' && address ? address.port : 0;
-      srv.close(() => resolve(port));
-    });
-  });
-}
-
-async function startStub(env: Record<string, string>): Promise<{ stub: ChildProcess; base: string }> {
-  const port = await freePort();
-  const base = `http://127.0.0.1:${port}`;
-  const stub = spawn(process.execPath, [STUB], {
-    env: { ...process.env, PORT: String(port), ELECTRS_URL: 'http://127.0.0.1:9', WS_ENABLED: '1', WS_PACKAGE_DIR: WS_DIR, ...env },
-    stdio: 'ignore',
-  });
-  for (;;) {
-    const ok = await fetch(`${base}/healthz`).then((r) => r.ok, () => false);
-    if (ok) return { stub, base };
-    if (stub.exitCode !== null) throw new Error(`stub exited with ${stub.exitCode}`);
-    await new Promise((r) => setTimeout(r, 50));
-  }
-}
+const startStub = (env: Record<string, string>) => startFeesStub({ WS_ENABLED: '1', WS_PACKAGE_DIR: WS_DIR, ...env });
 
 /** A local stand-in for the ordpool backend: the captured block list on /api/v1/blocks[/<h>]. */
 let backend: Server;
@@ -60,7 +34,6 @@ let backendUrl = '';
 const stubs: ChildProcess[] = [];
 
 beforeAll(async () => {
-  const port = await freePort();
   backend = createHttpServer((req, res) => {
     if (/^\/api\/v1\/blocks(\/\d+)?$/.test(req.url ?? '')) {
       res.writeHead(200, { 'content-type': 'application/json' });
@@ -78,8 +51,7 @@ beforeAll(async () => {
       if (msg.action === 'want') socket.send(JSON.stringify({ blocks: wsCapture.frames.blocks }));
     });
   });
-  await new Promise<void>((r) => backend.listen(port, '127.0.0.1', () => r()));
-  backendUrl = `http://127.0.0.1:${port}`;
+  backendUrl = await listenLocally(backend);
 });
 
 afterAll(() => {
@@ -89,8 +61,8 @@ afterAll(() => {
 
 describe('fees-electrs-stub and the ordpool backend', () => {
   it('stops at start when ORDPOOL_BACKEND_URL is not a local address', async () => {
-    const stub = spawn(process.execPath, [STUB], {
-      env: { ...process.env, PORT: String(await freePort()), ELECTRS_URL: 'http://127.0.0.1:9', ORDPOOL_BACKEND_URL: 'https://api.ordpool.space' },
+    const stub = spawn(process.execPath, [FEES_STUB], {
+      env: { ...process.env, PORT: '0', ELECTRS_URL: UNREACHABLE_URL, ORDPOOL_BACKEND_URL: 'https://api.ordpool.space' },
       stdio: ['ignore', 'ignore', 'pipe'],
     });
     let stderr = '';
@@ -118,7 +90,7 @@ describe('fees-electrs-stub and the ordpool backend', () => {
   });
 
   it('a configured backend that does not answer fails loudly: 502 with the reason, and the WebSocket closes with an error', async () => {
-    const { stub, base } = await startStub({ ORDPOOL_BACKEND_URL: `http://127.0.0.1:${await freePort()}` });
+    const { stub, base } = await startStub({ ORDPOOL_BACKEND_URL: UNREACHABLE_URL });
     stubs.push(stub);
     const res = await fetch(`${base}/api/v1/blocks/10`);
     const text = await res.text();

@@ -8,44 +8,19 @@
  *         barrel exports the fixture with its source and date, a fresh copy per call; esplora is reachable under
  *         /api only, as on api.ordpool.space: /api/<path> reaches electrs as /<path>, /<path> answers 404
  */
-import { ChildProcess, spawn } from 'node:child_process';
+import { ChildProcess } from 'node:child_process';
 import { createServer as createHttpServer, Server } from 'node:http';
-import { createServer } from 'node:net';
 import * as path from 'node:path';
 
+import { listenLocally, startFeesStub } from './fees-stub-process.fixtures';
 import { ordpoolPricesFixture } from './ordpool-prices-fixture';
 
 const capture = ordpoolPricesFixture();
 
-const STUB = path.resolve(__dirname, 'fees-electrs-stub.mjs');
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const srv = createServer();
-    srv.once('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const address = srv.address();
-      const port = typeof address === 'object' && address ? address.port : 0;
-      srv.close(() => resolve(port));
-    });
-  });
-}
-
 let stub: ChildProcess;
 let base = '';
 
-beforeAll(async () => {
-  const port = await freePort();
-  base = `http://127.0.0.1:${port}`;
-  stub = spawn(process.execPath, [STUB], { env: { ...process.env, PORT: String(port), ELECTRS_URL: 'http://127.0.0.1:9' }, stdio: 'ignore' });
-  // Ready when /healthz answers; the stub listens within a few hundred ms.
-  for (;;) {
-    const ok = await fetch(`${base}/healthz`).then((r) => r.ok, () => false);
-    if (ok) break;
-    if (stub.exitCode !== null) throw new Error(`stub exited with ${stub.exitCode}`);
-    await new Promise((r) => setTimeout(r, 50));
-  }
-});
+beforeAll(async () => { ({ stub, base } = await startFeesStub()); });
 
 afterAll(() => { stub.kill(); });
 
@@ -109,20 +84,7 @@ describe('fees-electrs-stub serves esplora under /api only, as api.ordpool.space
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end('{"spent":false}');
     });
-    const electrsPort = await freePort();
-    await new Promise<void>((resolve) => electrs.listen(electrsPort, '127.0.0.1', resolve));
-    const port = await freePort();
-    strictBase = `http://127.0.0.1:${port}`;
-    strictStub = spawn(process.execPath, [STUB], {
-      env: { ...process.env, PORT: String(port), ELECTRS_URL: `http://127.0.0.1:${electrsPort}` },
-      stdio: 'ignore',
-    });
-    for (;;) {
-      const ok = await fetch(`${strictBase}/healthz`).then((r) => r.ok, () => false);
-      if (ok) break;
-      if (strictStub.exitCode !== null) throw new Error(`stub exited with ${strictStub.exitCode}`);
-      await new Promise((r) => setTimeout(r, 50));
-    }
+    ({ stub: strictStub, base: strictBase } = await startFeesStub({ ELECTRS_URL: await listenLocally(electrs) }));
   });
 
   afterAll(async () => {

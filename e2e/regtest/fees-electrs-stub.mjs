@@ -558,7 +558,7 @@ if (WS_ENABLED) {
 }
 
 server.listen(PORT, () => {
-  console.log(`fees-electrs-stub listening on :${PORT} → ${ELECTRS_URL}${WS_ENABLED ? ' (WS enabled)' : ''}`);
+  console.log(`fees-electrs-stub listening on :${server.address().port} → ${ELECTRS_URL}${WS_ENABLED ? ' (WS enabled)' : ''}`);
 });
 
 // Idempotent: a fast double-signal (SIGINT then SIGTERM) must not
