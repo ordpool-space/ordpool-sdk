@@ -76,6 +76,8 @@ export type InscribeErrorCode =
   | 'package-rejected'
   /** The signed pair could not be stored, so it was not sent. */
   | 'pair-not-saved'
+  /** The reveal could not be stored, so the commit was not handed out to be signed. */
+  | 'export-not-saved'
   | 'package-not-accepted'
   | 'reveal-pending';
 

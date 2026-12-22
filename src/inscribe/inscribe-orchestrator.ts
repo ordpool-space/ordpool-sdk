@@ -23,6 +23,7 @@ import type {
 } from './inscription-batch.helper.js';
 import { OrdEnvelopeField } from './inscription-envelope.js';
 import type { InscribeBroadcastTransport } from './inscribe-package-broadcast.js';
+import { keptBeforeExport } from './keep-before-export.js';
 import { holdSigned, sendPair } from './inscribe-signed-pair.js';
 import { assertInscribeConsented, inscribeConsentContext, inscribeFlowOf, type InscribeLeaving } from './inscribe-asset-consent.js';
 import type { AssetConsent } from '../cat21-core/asset-consent.js';
@@ -296,6 +297,8 @@ function signMultiInputCommitAndBroadcast(
 ): Observable<InscribeAndBroadcastResult> {
   const signer = findSignerOrThrow(args.walletType);
   const commit = holdSigned(args.onCommitSigned);
+  const whose = { inscriptionCount: recipients.length, recipients, payer: args.paymentAddress };
+  const promptForSignedPsbt = keptBeforeExport(args.promptForSignedPsbt, args.transport.history.storage, built, whose);
   const signedCommit = args.paddingUtxo !== undefined
     ? signer.signPaddedSatCommit({
       psbtBytes: built.commitPsbt,
@@ -303,7 +306,7 @@ function signMultiInputCommitAndBroadcast(
       ordinalsAddress: args.satSource?.address,
       network: args.network,
       broadcast: commit.broadcast,
-      promptForSignedPsbt: args.promptForSignedPsbt,
+      promptForSignedPsbt,
     })
     : signer.signTransfer({
       psbtBytes: built.commitPsbt,
@@ -312,10 +315,10 @@ function signMultiInputCommitAndBroadcast(
       fundingInputCount: 1,
       network: args.network,
       broadcast: commit.broadcast,
-      promptForSignedPsbt: args.promptForSignedPsbt,
+      promptForSignedPsbt,
     });
   return signedCommit.pipe(
-    switchMap(() => sendPair(args.transport, built, commit.take(), built.revealHex, { inscriptionCount: recipients.length, recipients, payer: args.paymentAddress }, args.beforeSending)),
+    switchMap(() => sendPair(args.transport, built, commit.take(), built.revealHex, whose, args.beforeSending)),
   );
 }
 
@@ -337,6 +340,7 @@ function signAndBroadcast(
 ): Observable<InscribeAndBroadcastResult> {
   const signer = findSignerOrThrow(args.walletType);
   const commit = holdSigned(args.onCommitSigned);
+  const whose = { inscriptionCount: recipients.length, recipients, payer: args.paymentAddress };
 
   return signer.signSingleFundingInput({
     psbtBytes: built.commitPsbt,
@@ -349,9 +353,9 @@ function signAndBroadcast(
     paymentPublicKey: hex.encode(args.paymentPublicKey),
     network: args.network,
     broadcast: commit.broadcast,
-    promptForSignedPsbt: args.promptForSignedPsbt,
+    promptForSignedPsbt: keptBeforeExport(args.promptForSignedPsbt, args.transport.history.storage, built, whose),
   }).pipe(
-    switchMap(() => sendPair(args.transport, built, commit.take(), built.revealHex, { inscriptionCount: recipients.length, recipients, payer: args.paymentAddress }, args.beforeSending)),
+    switchMap(() => sendPair(args.transport, built, commit.take(), built.revealHex, whose, args.beforeSending)),
   );
 }
 

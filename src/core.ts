@@ -247,6 +247,7 @@ export * from './inscribe/inscription-input-adapter.js';
 export * from './inscribe/inscription-fee.helper.js';
 export * from './inscribe/inscription.service.helper.js';
 export * from './inscribe/inscribe-package-broadcast.js';
+export { EXPORT_COMMIT_WARNING } from './inscribe/keep-before-export.js';
 export * from './inscribe/inscribe-history.js';
 export * from './history/wallet-history.js';
 export * from './history/check-history-entry.js';

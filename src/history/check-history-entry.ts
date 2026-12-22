@@ -143,10 +143,18 @@ async function whyMissing(tx: HistoryTx, ports: HistoryNodePorts): Promise<'miss
 /** The coins a signed transaction spends, `<txid>:<vout>`. */
 export function coinsOf({ hex: signed }: HistoryTx): string[] {
   if (signed === null) return [];
-  const tx = btc.Transaction.fromRaw(hex.decode(signed), { allowUnknownInputs: true, allowUnknownOutputs: true, disableScriptCheck: true });
+  return coinsSpentBy(btc.Transaction.fromRaw(hex.decode(signed), { allowUnknownInputs: true, allowUnknownOutputs: true, disableScriptCheck: true }));
+}
+
+/** The coins a transaction that is still to be signed spends, `<txid>:<vout>`. */
+export function coinsOfPsbt(psbt: Uint8Array): string[] {
+  return coinsSpentBy(btc.Transaction.fromPSBT(psbt, { allowUnknownInputs: true, allowUnknownOutputs: true, disableScriptCheck: true }));
+}
+
+function coinsSpentBy(tx: btc.Transaction): string[] {
   return Array.from({ length: tx.inputsLength }, (_, i) => {
     const { txid, index } = tx.getInput(i);
-    if (!txid || index === undefined) throw new Error('a signed transaction names every coin it spends');
+    if (!txid || index === undefined) throw new Error('a transaction names every coin it spends');
     return `${hex.encode(txid)}:${index}`;
   });
 }

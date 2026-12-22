@@ -33,7 +33,7 @@
 
 import { InscribeInputError, InscribeRevealPendingError, SignedInscribePair } from './inscribe-errors.js';
 import { coinsOf } from '../history/check-history-entry.js';
-import type { InscribeHistoryEntry } from '../history/wallet-history.js';
+import { historyEntryTxid, readWalletHistory, type InscribeHistoryEntry, type WalletHistoryEntry } from '../history/wallet-history.js';
 import { recordWalletHistory, type WalletHistoryStores } from '../history/wallet-history-store.js';
 import { parseJson } from './json-body.js';
 
@@ -156,7 +156,9 @@ export async function broadcastCommitAndReveal(
   }
 
   beforeSending(false);
+  let exported: WalletHistoryEntry | undefined;
   try {
+    exported = readWalletHistory(await storage.load()).find((e) => e.status === 'exported' && historyEntryTxid(e) === pair.commitTxId);
     await recordWalletHistory(storage, entry);
   } catch (err) {
     throw new InscribeInputError(
@@ -177,7 +179,8 @@ export async function broadcastCommitAndReveal(
   if (state === 'both') return;
   if (state === 'none') {
     // The kept entry says so too, so no page keeps waiting for a pair that never went out.
-    const unmarked = await recordWalletHistory(storage, { ...entry, status: 'not-sent' })
+    // An exported commit is also in the wallet that signed it, which may still send it, so that entry stays an export.
+    const unmarked = await recordWalletHistory(storage, exported ?? { ...entry, status: 'not-sent' })
       .then(() => '', (err: unknown) => `; the stored pair still reads as pending: ${errText(err)}`);
     throw new InscribeInputError(
       'package-not-accepted',
