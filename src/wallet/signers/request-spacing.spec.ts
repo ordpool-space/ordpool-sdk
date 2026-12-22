@@ -26,6 +26,10 @@ function setup() {
 }
 
 describe('createRequestSpacing', () => {
+  it('is 500 ms, well above the slowest window measured to close (24 ms after the answer)', () => {
+    expect(REQUEST_SPACING_MS).toBe(500);
+  });
+
   it('a reveal chained onto the commit\'s answer goes out one spacing later, and answers', () => {
     const { send, sent } = setup();
     const commit = send('commit');
