@@ -409,7 +409,8 @@ export class CatUtxoRefusedError extends Error {
    * The sentence a person reads in a confirmation dialog: the words of
    * `message`, with every number kept on one line with its neighbouring word.
    * The accept refusals differ, whose `message` keeps ord's wording and whose
-   * sentence names the cats by number.
+   * sentence names the cats by number, and unknown content that `consentRequest`
+   * lets through: only then does the sentence point to a confirmation.
    */
   readonly userMessage: string;
   /** The assets behind every count in `userMessage` (`ToldSentence.counts`); empty when it counts nothing. */
@@ -434,9 +435,22 @@ export class CatUtxoRefusedError extends Error {
     this.catIds = refusal.catIds;
     this.inscriptionIds = refusal.inscriptionIds;
     this.code = stale?.code ?? null;
-    const sentence = formatTold(toldOf(stale?.userMessage ?? catUtxoRefusalSentence(refusal) ?? message), keepNumbersOnOneLine);
+    const sentence = formatTold(toldOf(stale?.userMessage ?? (consentRequest && confirmableUnknownSentence(refusal)) ?? catUtxoRefusalSentence(refusal) ?? message), keepNumbersOnOneLine);
     this.userMessage = sentence.text;
     this.userMessageCounts = sentence.counts;
+  }
+}
+
+/** What a person reads above the checkbox for a coin whose content is unknown; null on every other reason. */
+function confirmableUnknownSentence({ unknownCause }: CatUtxoRefusal): string | null {
+  switch (unknownCause?.kind) {
+    case 'read-failed':
+    case 'http-status':
+      return 'This coin could not be read, so we cannot say what is on it. Try again, or confirm below.';
+    case 'not-indexed':
+      return 'The content of this coin is not known yet, so we cannot say what is on it. Try again once the indexes have caught up, or confirm below.';
+    default:
+      return null;
   }
 }
 

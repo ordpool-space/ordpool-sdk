@@ -23,6 +23,7 @@ import { executeTransfer, simulateTransfer, type TransferCoreParams } from './tr
 import { CatUtxoRefusedError, normalizeInscriptionId, parseCatId, type CatUtxoContent, type CatUtxoContentPort } from './cat-utxo-content.js';
 import type { AssetConsentRequest } from './asset-consent.js';
 import { keepNumbersOnOneLine as nb } from '../format/mempool-format.js';
+import { OrdHttpStatusError } from '../cat21-ord/ord-http-status-error.js';
 
 const PAYMENT_PUB = hex.decode('0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b');
 const ORDINALS_PUB = hex.decode('5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37');
@@ -150,6 +151,15 @@ describe('transfer: what leaves beyond the cat\'s sat needs a confirmation of ex
     expect({ status: result.status, indexed: result.catUtxoContent.indexed }).toEqual({ status: 'ready', indexed: false });
   });
 
+  it.each<[string, CatUtxoContent | Error, string]>([
+    ['no answer', new Error('network down'), 'This coin could not be read, so we cannot say what is on it. Try again, or confirm below.'],
+    ['an index answered 503', new OrdHttpStatusError('ord x answered 503', 503, 'x'), 'This coin could not be read, so we cannot say what is on it. Try again, or confirm below.'],
+    ['an index behind', content({ indexed: false }), 'The content of this coin is not known yet, so we cannot say what is on it. Try again once the indexes have caught up, or confirm below.'],
+  ])('unknown content (%s): the sentence above the checkbox points to it', async (_, read, userMessage) => {
+    const err = await sim(read).catch((e: unknown) => e) as CatUtxoRefusedError;
+    expect({ userMessage: err.userMessage, offered: err.consentRequest !== null }).toEqual({ userMessage: nb(userMessage), offered: true });
+  });
+
   it('to the wallet\'s own ordinals address nothing leaves: no request, it builds', async () => {
     const result = await sim(withInscriptionAt(400), { recipientAddress: ORDINALS.address! });
     expect({ status: result.status, request: result.assetConsentRequest }).toEqual({ status: 'ready', request: null });
@@ -169,7 +179,9 @@ describe('transfer: no token lifts what is not a matter of confirmation', () => 
 
   it('an asset the index cannot place on the coin', async () => {
     const unplaced = content({ assets: [...content().assets, { kind: 'inscription', inscriptionId: INSC, number: 7, satpoint: null, sat: null }] });
-    await expect(sim(unplaced, { assetConsents: anyToken })).rejects.toMatchObject({ reason: 'content-unknown', unknownCause: { kind: 'unplaced' }, consentRequest: null });
+    const err = await sim(unplaced, { assetConsents: anyToken }).catch((e: unknown) => e) as CatUtxoRefusedError;
+    expect(err).toMatchObject({ reason: 'content-unknown', unknownCause: { kind: 'unplaced' }, consentRequest: null });
+    expect(err.userMessage).toContain('so it cannot be moved safely');
   });
 });
 
