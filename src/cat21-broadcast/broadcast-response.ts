@@ -79,7 +79,7 @@ export interface BroadcastSpend {
  * again without checking can put a second transaction on the network.
  */
 export class BroadcastOutcomeUnknownError extends Error {
-  /** The raw answer: `broadcast HTTP <status>: <body>` or `... without a txid: <body>`. */
+  /** The raw answer: `broadcast HTTP <status>: <body>`, `... without a txid: <body>`, or `..., answer not readable: <why>` when it broke off. */
   readonly detail: string;
 
   /**
