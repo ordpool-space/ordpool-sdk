@@ -30,12 +30,15 @@ export interface SatPickerRow<T> {
   address: string | null;
   /**
    * The rarest sat on this coin and where it sits in it, or `null` when the
-   * coin holds only common sats. `offset` is what `satTarget` takes.
+   * coin holds only common sats (`status: 'scanned'`) or is not known
+   * (`'unknown'`). `offset` is what `satTarget` takes.
    */
   rareSat: { sat: number; offset: number; rarity: SatRarity } | null;
   /**
-   * `'scanned'` means ord answered and the row is the truth about this coin;
-   * `'unknown'` means the lookup failed and the coin was NOT ruled out.
+   * `'scanned'` means ord named the coin's sats and the row is the truth about
+   * it; `'unknown'` means the lookup failed or ord named no sats for the coin
+   * (not in a block yet, spent, an ord without a sat index). An unknown coin
+   * was NOT ruled out: a page never says it holds no rare sat.
    */
   status: 'scanned' | 'unknown';
   /**
@@ -91,9 +94,9 @@ export interface FindRareSatsOptions {
  *
  * Rows come back in the order the coins were given, one per coin. A coin whose
  * lookup fails is `status: 'unknown'` rather than "holds nothing", so a screen
- * never tells someone a rare sat is absent when it simply could not ask. An
- * ord without a sat index answers without `sat_ranges`, which reads as a coin
- * of only common sats; point this at an ord that has the index.
+ * never tells someone a rare sat is absent when it simply could not ask. ord
+ * also answers 200 without sat ranges, for a coin that is not in a block yet,
+ * and for every coin when it has no sat index: `'unknown'` too.
  *
  * Pair a picked row with {@link satPaddingRequirement} (against the row's own
  * `address`) to know whether inscribing on it needs a padding coin.
@@ -119,7 +122,9 @@ export async function findRareSatsInOutputs<T extends { txid: string; vout: numb
       });
       if (!res.ok) return;
       const out = (await res.json()) as OrdOutputResponse;
-      const rareSat = rareSatOf(out.sat_ranges);
+      const ranges = out.sat_ranges;
+      if (out.indexed === false || !Array.isArray(ranges) || ranges.length === 0) return;
+      const rareSat = rareSatOf(ranges);
       let answer: UtxoClassification | 'failed';
       try {
         answer = await options.scan.classify(`${txid}:${vout}`);
@@ -171,9 +176,8 @@ function warningOf(expected: Parameters<typeof judgeActionInput>[0], answer: Utx
 
 /** The rarest sat across an output's ranges, with its offset within the output. */
 function rareSatOf(
-  satRanges: OrdOutputResponse['sat_ranges'],
+  satRanges: NonNullable<OrdOutputResponse['sat_ranges']>,
 ): SatPickerRow<unknown>['rareSat'] {
-  if (satRanges == null || satRanges.length === 0) return null;
   // ord reports sat numbers as JSON numbers; the rarity walk is in bigint
   // because it does epoch arithmetic, the offset walk in number because that
   // is what the envelope's satpoint takes. Both are exact: the last sat ever

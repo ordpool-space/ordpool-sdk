@@ -25,6 +25,7 @@ import {
   getStockOrdSat,
   mineBlocks,
   rpc,
+  seedUnindexedCoin,
   waitForElectrsSync,
   waitForOrdStockReady,
   waitForOrdStockSync,
@@ -187,5 +188,17 @@ describe('findRareSatsInOutputs → live ord with a sat index', () => {
       });
     expect(rows.map(r => r.status)).toEqual(['unknown', 'unknown']);
     expect(rows.map(r => r.rareSat)).toEqual([null, null]);
+  });
+
+  it('a coin in the mempool is unknown, and scanned once it is in a block', async () => {
+    const address = rpc('-rpcwallet=ordpool-e2e', 'getnewaddress', '', 'bech32m').trim();
+    const coin = await seedUnindexedCoin({ address, valueSats: 20_000 });
+    const [waiting] = await findRareSatsInOutputs([coin], { ordBaseUrl: ORD_STOCK_URL, scan });
+    const tip = mineBlocks(1);
+    await waitForElectrsSync(tip);
+    await waitForOrdStockSync(tip);
+    await waitForOrdSync(tip);
+    const [mined] = await findRareSatsInOutputs([coin], { ordBaseUrl: ORD_STOCK_URL, scan });
+    expect([[waiting.status, waiting.rareSat], [mined.status, mined.address]]).toEqual([['unknown', null], ['scanned', address]]);
   });
 });

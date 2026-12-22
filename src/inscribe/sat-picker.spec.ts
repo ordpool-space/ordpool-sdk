@@ -154,15 +154,20 @@ describe('findRareSatsInOutputs', () => {
     expect(rows).toHaveLength(10);
   });
 
-  it('an ord without a sat index reports no rare sat rather than failing', async () => {
-    const outpoint = `${'f'.repeat(64)}:0`;
-    const { sat_ranges, ...withoutRanges } = ordOutput(outpoint, []);
-    expect(sat_ranges).toEqual([]);
-    const rows = await findRareSatsInOutputs([coin('f'.repeat(64))], {
+  it('an answer that names no sats is unknown, never a coin without a rare sat', async () => {
+    const answer = (c: string, change: object) => ({ [`${c.repeat(64)}:0`]: { ...ordOutput(`${c.repeat(64)}:0`, COMMON_RANGE), ...change } as ReturnType<typeof ordOutput> });
+    const rows = await findRareSatsInOutputs(['a', 'b', 'c', 'd', 'e'].map((c) => coin(c.repeat(64))), {
       ordBaseUrl: 'https://ord.example', scan: CLEAN_SCAN,
-      fetchFn: ord({ [outpoint]: withoutRanges as ReturnType<typeof ordOutput> }),
+      fetchFn: ord({
+        ...answer('a', { indexed: false, sat_ranges: null }), // in the mempool
+        ...answer('b', { sat_ranges: undefined }), // an ord without a sat index
+        ...answer('c', { spent: true, sat_ranges: null }),
+        ...answer('d', { indexed: false }), // ranges beside "not indexed" are no answer either
+        ...answer('e', { sat_ranges: [] }),
+      }),
     });
-    expect(rows[0]).toEqual({ utxo: expect.anything(), address: GENESIS_ADDR, rareSat: null, status: 'scanned', contentLines: [], refusal: null, warning: null });
+    const unknown = { utxo: expect.anything(), address: null, rareSat: null, status: 'unknown', contentLines: [], refusal: null, warning: null };
+    expect(rows).toEqual([unknown, unknown, unknown, unknown, unknown]);
   });
 });
 
