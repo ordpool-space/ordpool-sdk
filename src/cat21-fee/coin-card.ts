@@ -15,8 +15,9 @@ import type { DroppedSelection } from '../cat21-core/select-funding.js';
 import { formatRunePile } from '../cat21-mint/rune-amount.js';
 import type { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
 import { ordpoolFamilyMember } from '../family/ordpool-family.js';
-import { formatFiatAmount, formatSatAmount, NBSP } from '../format/mempool-format.js';
-import { shortenIdentifier } from '../format/short-id.js';
+import { formatCount, formatFiatAmount, formatSatAmount, NBSP } from '../format/mempool-format.js';
+import { shortenIdentifier, shortenOutpoint } from '../format/short-id.js';
+import { roundFeeRate } from './fee-rate-display.js';
 import type { FiatDisplayOptions } from '../format/mempool-format.js';
 import { CandidateFeeRow, classifyCandidateFee, outpointKey } from './candidate-fees.js';
 import { COST_LINE_LABELS } from './cost-line-labels.js';
@@ -36,14 +37,14 @@ export const COIN_LIST_ARIA_LABEL = 'Funding coin';
 /** Prefix of every reason a coin cannot be picked. Typographic apostrophe. */
 export const COIN_CANNOT_BE_PICKED_PREFIX = 'Can’t be picked: ';
 
-export { shortenIdentifier } from '../format/short-id.js';
+export { shortenIdentifier, shortenOutpoint } from '../format/short-id.js';
 
 /**
  * A fee rate as the cards name it: `5 sat/vB`, `0.5 sat/vB`, at most two
  * decimals (the min relay fee is 0.1 sat/vB, so a fraction is a real rate).
  */
 export function formatFeeRateLabel(rate: number): string {
-  return `${Number(rate.toFixed(2))}${NBSP}sat/vB`;
+  return `${roundFeeRate(rate)}${NBSP}sat/vB`;
 }
 
 /** One line of what a coin carries. `href` null renders as plain text. */
@@ -60,7 +61,7 @@ export interface CoinCardContentLine {
    */
   parts?: CoinAssetLineParts;
   /**
-   * Set on a line that counts instead of naming ("1,000 inscriptions"): the
+   * Set on a line that counts instead of naming ("1 000 inscriptions"): the
    * page shows the count and opens `items`, the full list, on demand.
    */
   collapsed?: true;
@@ -75,11 +76,11 @@ export type CoinAssetLineParts = Pick<CoinAssetPart, 'kind' | 'label' | 'id' | '
 export interface CoinCardView {
   /** `outpointKey` of the coin, for tracking and test ids. */
   outpoint: string;
-  /** `"21 000 sat"`. */
+  /** `"21 000 sats"`. */
   amountLabel: string;
   badge: 'Recommended' | 'Best fit' | 'Best fit, not picked' | null;
   /**
-   * `"Fee 954 sat"`, or with the folded change named when the coin over-pays.
+   * `"Fee 954 sats"`, or with the folded change named when the coin over-pays.
    * Null while no fee is known. Rendered as its own muted line.
    */
   feeLine: string | null;
@@ -134,8 +135,8 @@ export interface CoinCardOptions {
   /**
    * The live price of one bitcoin in the currency the page shows, with that
    * currency (and optionally the locale) as `formatFiatAmount` takes them. With
-   * it the fee line adds the fee in that currency ("Fee 2,345 sat ($1.10)",
-   * "Fee 2,345 sat (€0.97)"), the same amount the page's cost line shows for
+   * it the fee line adds the fee in that currency ("Fee 2 345 sats ($1.10)",
+   * "Fee 2 345 sats (€0.97)"), the same amount the page's cost line shows for
    * the same rate; absent or null, the line shows sats only.
    */
   fiat?: CoinCardFiat | null;
@@ -226,7 +227,7 @@ function numberedCatPart(number: number, link: CoinLinkFor): CoinAssetPart {
  * cat21.space names every cat on it. Plain text when the sat is not known.
  */
 function unnumberedCatsPart(count: number, catSat: number | null, link: CoinLinkFor): CoinAssetPart {
-  const label = count === 1 ? 'A cat, number unknown' : `${count}${NBSP}cats, numbers unknown`;
+  const label = count === 1 ? 'A cat, number unknown' : `${formatCount(count)}${NBSP}cats, numbers unknown`;
   return {
     kind: 'cat',
     label,
@@ -293,11 +294,11 @@ function rareSatParts(rareSats: RareSatEntry[], count: number, more: boolean, li
 
 /**
  * The parts of one kind as they are, or as one counted part when there are
- * too many to read by name: "1,000 inscriptions", "More than 1,000 rare sats".
+ * too many to read by name: "1 000 inscriptions", "More than 1 000 rare sats".
  */
 function countedAbove(items: CoinAssetPart[], count: number, kind: CoinAssetPart['kind'], plural: string, more = false): CoinAssetPart[] {
   if (!more && count <= NAMED_ONE_BY_ONE_MAX) return items;
-  const label = more ? keepNumbersOnOneLine(moreRareSatsThan(count).replace(/^./, (c) => c.toUpperCase())) : `${count.toLocaleString('en-US')}${NBSP}${plural}`;
+  const label = more ? keepNumbersOnOneLine(moreRareSatsThan(count).replace(/^./, (c) => c.toUpperCase())) : `${formatCount(count)}${NBSP}${plural}`;
   return [{ kind, label, id: null, short: null, href: null, title: null, items }];
 }
 
@@ -485,7 +486,7 @@ function badgeOf(key: string, assets: UtxoAssetDetail | undefined, options: Coin
  */
 export function coinCardView(candidate: CoinCardCandidate, options: CoinCardOptions): CoinCardView {
   const key = outpointKey(candidate);
-  const outpointLine = `${shortenIdentifier(candidate.txid)}:${candidate.vout}`;
+  const outpointLine = shortenOutpoint(key);
   const fee = options.fee ?? null;
   const feeState = fee ? classifyCandidateFee(fee) : null;
 

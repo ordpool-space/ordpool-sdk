@@ -79,18 +79,22 @@ describe('txToPendingMint', () => {
     });
   });
 
-  it('rounds feeRate to one decimal place', () => {
-    // weight 565 → vsize 142 (ceil). fee 999 → 7.035… → 7
+  it('gives feeRate with two decimals, so a rate near the relay minimum keeps its second one', () => {
+    // weight 565 → vsize 142 (ceil). fee 999 → 7.035… → 7.04
     expect(txToPendingMint(mintTx({ weight: 565, fee: 999 }), '2026-06-08T12:00:00.000Z'))
-      .toMatchObject({ vsize: 142, feeRate: 7 });
+      .toMatchObject({ vsize: 142, feeRate: 7.04 });
 
-    // weight 565 → vsize 142. fee 1500 → 10.56… → 10.6
+    // weight 565 → vsize 142. fee 1500 → 10.56… → 10.56
     expect(txToPendingMint(mintTx({ weight: 565, fee: 1500 }), '2026-06-08T12:00:00.000Z'))
-      .toMatchObject({ vsize: 142, feeRate: 10.6 });
+      .toMatchObject({ vsize: 142, feeRate: 10.56 });
 
-    // weight 600 → vsize 150. fee 1234 → 8.226… → 8.2
+    // weight 600 → vsize 150. fee 1234 → 8.226… → 8.23
     expect(txToPendingMint(mintTx({ weight: 600, fee: 1234 }), '2026-06-08T12:00:00.000Z'))
-      .toMatchObject({ vsize: 150, feeRate: 8.2 });
+      .toMatchObject({ vsize: 150, feeRate: 8.23 });
+
+    // weight 800 → vsize 200. fee 28 → 0.14
+    expect(txToPendingMint(mintTx({ weight: 800, fee: 28 }), '2026-06-08T12:00:00.000Z'))
+      .toMatchObject({ vsize: 200, feeRate: 0.14 });
   });
 
   it('yields a finite feeRate (0) on a degenerate weight=0 entry instead of NaN/Infinity', () => {

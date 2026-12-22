@@ -2,28 +2,14 @@ import { describe, expect, it } from '@jest/globals';
 
 import {
   formatBitcoinAmount,
+  formatCount,
+  formatSatAmount,
   formatSats,
   formatSatsWithUsd,
   formatSatsWithFiat,
   groupAddressForVerification,
   addressVerificationChunks,
   shortenId, keepNumbersOnOneLine, NBSP, formatFiatAmount } from './mempool-format.js';
-
-/**
- * Reference implementation, transcribed from mempool's own
- * `bitcoinsatoshis.pipe.ts`. If ours and theirs ever disagree, ordpool.space
- * renders two different formats on one page, so this pins the agreement
- * rather than our opinion of it.
- */
-function upstreamBitcoinsatoshis(value: string): string {
-  const numValue = parseFloat(value || '0');
-  const str = numValue.toFixed(8);
-  const [integerPart, decimalPart] = str.split('.');
-  const formattedInteger = integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-  const formattedDecimal =
-    decimalPart.slice(0, 2) + ' ' + decimalPart.slice(2, 5) + ' ' + decimalPart.slice(5);
-  return formattedInteger + '.' + formattedDecimal;
-}
 
 /** Transcribed from mempool's `shorten-string.pipe.ts`. */
 function upstreamShortenString(str: string, length = 12): string | undefined {
@@ -33,25 +19,39 @@ function upstreamShortenString(str: string, length = 12): string | undefined {
   return str.substring(0, half) + '...' + str.substring(str.length - half);
 }
 
-describe('formatBitcoinAmount groups exactly where mempool does, with U+00A0', () => {
-  it.each(['0.00299046', '1234.5', '0', '21000000', '0.00000001'])(
-    'agrees with the upstream pipe on %s',
-    value => {
-      // Upstream's output with its ordinary spaces as U+00A0: same groups, never wrapped.
-      expect(formatBitcoinAmount(value)).toBe(upstreamBitcoinsatoshis(value).replace(/ /g, '\u00a0'));
-    },
-  );
-
-  it('groups the fraction as 2 + 3 + 3, which is upstream\'s shape not ours', () => {
-    expect(formatBitcoinAmount('0.00299046')).toBe('0.00\u00a0299\u00a0046');
+describe('formatBitcoinAmount', () => {
+  it.each([
+    ['0', '0.00000000\u00a0BTC'],
+    [0.00000001, '0.00000001\u00a0BTC'],
+    ['0.00299046', '0.00299046\u00a0BTC'],
+    [0.00299046, '0.00299046\u00a0BTC'],
+    [4.68402609, '4.68402609\u00a0BTC'],
+    [999.99999999, '999.99999999\u00a0BTC'],
+    [1000, '1\u00a0000.00000000\u00a0BTC'],
+    ['1234.5', '1\u00a0234.50000000\u00a0BTC'],
+    [21_000_000, '21\u00a0000\u00a0000.00000000\u00a0BTC'],
+  ])('%s: eight decimals without gaps, a grouped whole part, and the unit', (btc, shown) => {
+    expect(formatBitcoinAmount(btc)).toBe(shown);
   });
+});
 
-  it('groups the integer part in threes', () => {
-    expect(formatBitcoinAmount(1234.5)).toBe('1\u00a0234.50\u00a0000\u00a0000');
+describe('formatSatAmount', () => {
+  it.each([
+    [0, '0\u00a0sats'],
+    [1, '1\u00a0sats'],
+    [999, '999\u00a0sats'],
+    [1_000, '1\u00a0000\u00a0sats'],
+    [468_402_609, '468\u00a0402\u00a0609\u00a0sats'],
+    [2_100_000_000, '2\u00a0100\u00a0000\u00a0000\u00a0sats'],
+    [2_100_000_000_000_000n, '2\u00a0100\u00a0000\u00a0000\u00a0000\u00a0000\u00a0sats'],
+  ])('%s: grouped, and always "sats"', (sats, shown) => {
+    expect(formatSatAmount(sats)).toBe(shown);
   });
+});
 
-  it('accepts a number as well as a string', () => {
-    expect(formatBitcoinAmount(0.00299046)).toBe(formatBitcoinAmount('0.00299046'));
+describe('formatCount', () => {
+  it.each([[0, '0'], [999, '999'], [63_786, '63\u00a0786'], [1_000_000n, '1\u00a0000\u00a0000']])('%s is grouped as an amount is', (n, shown) => {
+    expect(formatCount(n)).toBe(shown);
   });
 });
 
@@ -85,29 +85,29 @@ describe('formatSats', () => {
 describe('formatSatsWithUsd', () => {
   it('appends the current-USD equivalent for a real amount', () => {
     // 3000 sat = 0.00003 BTC; at $65 000/BTC that is exactly $1.95.
-    expect(formatSatsWithUsd(3000, 65000)).toBe('3\u00a0000\u00a0sat ($1.95)');
+    expect(formatSatsWithUsd(3000, 65000)).toBe('3\u00a0000\u00a0sats ($1.95)');
   });
 
   it('drops the USD suffix entirely when there is no live price', () => {
     // null = regtest / failed fetch / cold-start sentinel. The sat count is
     // still honest, so it stands alone rather than showing a fake $0.
-    expect(formatSatsWithUsd(3000, null)).toBe('3\u00a0000\u00a0sat');
+    expect(formatSatsWithUsd(3000, null)).toBe('3\u00a0000\u00a0sats');
   });
 
   it('shows a real $0.00 for zero sats, not the sub-cent bucket', () => {
-    expect(formatSatsWithUsd(0, 65000)).toBe('0\u00a0sat ($0.00)');
+    expect(formatSatsWithUsd(0, 65000)).toBe('0\u00a0sats ($0.00)');
   });
 
   it('uses the <$0.01 bucket only for a positive value under a cent', () => {
     // 10 sat = 1e-7 BTC; at $65 000 that is $0.0065, under a cent.
-    expect(formatSatsWithUsd(10, 65000)).toBe('10\u00a0sat (<$0.01)');
+    expect(formatSatsWithUsd(10, 65000)).toBe('10\u00a0sats (<$0.01)');
     // 16 sat = $0.0104 — over a cent, so it rounds to a cent.
-    expect(formatSatsWithUsd(16, 65000)).toBe('16\u00a0sat ($0.01)');
+    expect(formatSatsWithUsd(16, 65000)).toBe('16\u00a0sats ($0.01)');
   });
 
   it('groups the dollar figure in thousands', () => {
     // 1 BTC at $100 000 -> $100,000.00, comma-grouped (en-US), sat still space-grouped.
-    expect(formatSatsWithUsd(100_000_000, 100_000)).toBe('100\u00a0000\u00a0000\u00a0sat ($100,000.00)');
+    expect(formatSatsWithUsd(100_000_000, 100_000)).toBe('100\u00a0000\u00a0000\u00a0sats ($100,000.00)');
   });
 
   it('accepts bigint sats identically to number', () => {
@@ -209,28 +209,28 @@ describe('formatSatsWithFiat', () => {
 
   it('gives a currency with no minor unit no decimal places', () => {
     // JPY has none. Two decimals here would be wrong by two orders of magnitude.
-    expect(formatSatsWithFiat(3000, LIVE.JPY, { currency: 'JPY' })).toBe('3\u00a0000\u00a0sat (¥359)');
-    expect(formatSatsWithFiat(0, LIVE.JPY, { currency: 'JPY' })).toBe('0\u00a0sat (¥0)');
+    expect(formatSatsWithFiat(3000, LIVE.JPY, { currency: 'JPY' })).toBe('3\u00a0000\u00a0sats (¥359)');
+    expect(formatSatsWithFiat(0, LIVE.JPY, { currency: 'JPY' })).toBe('0\u00a0sats (¥0)');
   });
 
   it('sets the "less than" bucket from the currency\'s smallest unit, not from a hardcoded cent', () => {
     // 1 sat is a fraction of a cent, and also a fraction of a yen.
-    expect(formatSatsWithFiat(1, LIVE.USD, { currency: 'USD' })).toBe('1\u00a0sat (<$0.01)');
-    expect(formatSatsWithFiat(1, LIVE.EUR, { currency: 'EUR' })).toBe('1\u00a0sat (<€0.01)');
-    expect(formatSatsWithFiat(1, LIVE.JPY, { currency: 'JPY' })).toBe('1\u00a0sat (<¥1)');
+    expect(formatSatsWithFiat(1, LIVE.USD, { currency: 'USD' })).toBe('1\u00a0sats (<$0.01)');
+    expect(formatSatsWithFiat(1, LIVE.EUR, { currency: 'EUR' })).toBe('1\u00a0sats (<€0.01)');
+    expect(formatSatsWithFiat(1, LIVE.JPY, { currency: 'JPY' })).toBe('1\u00a0sats (<¥1)');
     // 10 sat IS more than a yen at this rate, so it is a real figure.
-    expect(formatSatsWithFiat(10, LIVE.JPY, { currency: 'JPY' })).toBe('10\u00a0sat (¥1)');
+    expect(formatSatsWithFiat(10, LIVE.JPY, { currency: 'JPY' })).toBe('10\u00a0sats (¥1)');
   });
 
   it('drops the suffix entirely when there is no rate', () => {
     for (const c of ['USD', 'EUR', 'JPY']) {
-      expect(formatSatsWithFiat(3000, null, { currency: c })).toBe('3\u00a0000\u00a0sat');
+      expect(formatSatsWithFiat(3000, null, { currency: c })).toBe('3\u00a0000\u00a0sats');
     }
   });
 
   it('takes a locale, and leaves the grouping of the sat count alone', () => {
     const de = formatSatsWithFiat(100_000_000, LIVE.EUR, { currency: 'EUR', locale: 'de-DE' });
-    expect(de.startsWith('100\u00a0000\u00a0000\u00a0sat (')).toBe(true); // sats grouped the family way
+    expect(de.startsWith('100\u00a0000\u00a0000\u00a0sats (')).toBe(true); // sats grouped the family way
     expect(de).toContain('€');
   });
 
@@ -265,8 +265,8 @@ describe('formatFiatAmount', () => {
   });
 
   it('is the fiat half of formatSatsWithFiat and formatSatsWithUsd', () => {
-    expect(formatSatsWithFiat(5_800, 65_000, { currency: 'EUR' })).toBe(`5\u00a0800\u00a0sat (${formatFiatAmount(5_800, 65_000, { currency: 'EUR' })})`);
-    expect(formatSatsWithUsd(5_800, 65_000)).toBe('5\u00a0800\u00a0sat ($3.77)');
+    expect(formatSatsWithFiat(5_800, 65_000, { currency: 'EUR' })).toBe(`5\u00a0800\u00a0sats (${formatFiatAmount(5_800, 65_000, { currency: 'EUR' })})`);
+    expect(formatSatsWithUsd(5_800, 65_000)).toBe('5\u00a0800\u00a0sats ($3.77)');
   });
 });
 

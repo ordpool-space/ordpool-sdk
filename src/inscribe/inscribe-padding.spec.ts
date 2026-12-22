@@ -312,7 +312,7 @@ describe('InscribeMintOrchestrator: the person-facing failure text', () => {
     // The developer string names the internal concept; the user string does not.
     expect(s.errorMessage).toContain('padding input of at least 230 sats');
     expect(s.userMessage).toBe(
-      'This sat sits\u00a0100\u00a0sats into its coin, so it needs a second coin of at least\u00a0230\u00a0sats to go with it, and none of your coins can be used for that.',
+      'This sat sits at offset\u00a0100\u00a0in its coin, so it needs a second coin of at least\u00a0230\u00a0sats to go with it, and none of your coins can be used for that.',
     );
     expect(s.userMessage).not.toContain('padding input');
   });

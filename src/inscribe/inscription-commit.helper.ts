@@ -2,6 +2,7 @@ import * as btc from '@scure/btc-signer';
 import type { P2TROut, TaprootScriptList } from '@scure/btc-signer/payment';
 import type { TransactionInputUpdate } from '@scure/btc-signer/psbt';
 
+import { formatCount, formatSatAmount } from '../format/mempool-format.js';
 import { getMinimumUtxoSize } from '../cat21-script/address-format.js';
 
 import { CAT21_LOCK_TIME, assertCat21LockTime } from '../cat21-protocol/cat21-lock-time.js';
@@ -379,7 +380,7 @@ export function buildInscribeCommitPsbt(args: InscribeCommitArgs): InscribeCommi
     failInscribe(
       'sat-offset-outside-utxo',
       `satOffset ${satOffset} is outside the ${satInputValue}-sat ${source ? 'sat source' : 'funding input'}`,
-      `That sat is not in this coin: the coin holds ${satInputValue} sats, and the sat asked for sits ${satOffset} sats in.`,
+      `That sat is not in this coin: the coin holds ${formatSatAmount(satInputValue)}, and the sat asked for would sit at offset ${formatCount(satOffset)}.`,
       { satOffset, utxoValue: satInputValue },
     );
   }
@@ -402,8 +403,8 @@ export function buildInscribeCommitPsbt(args: InscribeCommitArgs): InscribeCommi
         `satOffset ${satOffset} would make a padding output below the ${paddingDust}-sat dust limit ` +
         `of ${paddingAddress}; pass a paddingInput of at least ${paddingDust - satOffset} sats, ` +
         'as ord pads it with a further wallet input',
-        `This sat sits only ${satOffset} sats into its coin, below the ${paddingDust}-sat minimum for an output. ` +
-        `Add a second coin of at least ${paddingDust - satOffset} sats to pad it.`,
+        `This sat sits at offset ${formatCount(satOffset)} in its coin, below the minimum of ${formatSatAmount(paddingDust)} for an output. ` +
+        `Add a second coin of at least ${formatSatAmount(paddingDust - satOffset)} to pad it.`,
         { satOffset, dustLimit: paddingDust, neededPaddingSats: paddingDust - satOffset },
       );
     }

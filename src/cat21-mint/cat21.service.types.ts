@@ -107,7 +107,7 @@ export interface PendingMint {
   txid: string;
   vsize: number;
   fee: number;
-  feeRate: number; // sat/vB, rounded to one decimal
+  feeRate: number; // sat/vB, as `roundFeeRate` gives it
   recipientAddress: string; // vout[0].scriptpubkey_address
   seenAt: string; // ISO timestamp
 }

@@ -1,4 +1,5 @@
 import { secp256k1 } from '@noble/curves/secp256k1';
+import { formatSatAmount } from '../format/mempool-format.js';
 import { encodeInscriptionProperties } from './inscription-properties.js';
 import type { InscriptionPropertiesInput } from './inscription-properties.js';
 import * as btc from '@scure/btc-signer';
@@ -706,7 +707,7 @@ export function planInscribeCommit(
     // (same translation pattern cat21's createTransaction uses).
     if (err instanceof Error && /Funding insufficient/.test(err.message)) {
       failInscribe('insufficient-funds', 'Insufficient funds for inscribe',
-        `This coin (${args.paymentOutput.value} sats) does not cover the inscription and its fees.`,
+        `This coin (${formatSatAmount(args.paymentOutput.value)}) does not cover the inscription and its fees.`,
         { availableSats: args.paymentOutput.value });
     }
     throw err;
@@ -732,7 +733,7 @@ export function planInscribeCommit(
       `sats, need ${fees.fundingRequirementSats} ` +
       `(commit fee ${fees.commitFeeSats} + commit output value ` +
       `${fees.commitOutputValueSats})`,
-      `This coin holds ${args.paymentOutput.value} sats; this inscription needs ${fees.fundingRequirementSats} at the chosen fee rate.`,
+      `This coin holds ${formatSatAmount(args.paymentOutput.value)}; this inscription needs ${formatSatAmount(fees.fundingRequirementSats)} at the chosen fee rate.`,
       { availableSats: args.paymentOutput.value, requiredSats: fees.fundingRequirementSats },
     );
   }

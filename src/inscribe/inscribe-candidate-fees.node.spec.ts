@@ -136,8 +136,8 @@ describe('inscribe candidateFees: the card fee is the signed fee', () => {
     // signature on the commit saves.
     for (const r of [b, c]) expect(r.vsizeOver >= 0 && r.vsizeOver <= 1).toBe(true);
     // The card's own text carries the signed number.
-    expect(b.card).toBe(`Fee\u00a0${String(b.signed).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0')}\u00a0sat`);
-    expect(c.card?.startsWith(`Fee\u00a0${String(c.signed).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0')}\u00a0sat, including\u00a0`)).toBe(true);
+    expect(b.card).toBe(`Fee\u00a0${String(b.signed).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0')}\u00a0sats`);
+    expect(c.card?.startsWith(`Fee\u00a0${String(c.signed).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0')}\u00a0sats, including\u00a0`)).toBe(true);
   });
 
   it('a coin too small at the rate is unavailable, with no fee', async () => {

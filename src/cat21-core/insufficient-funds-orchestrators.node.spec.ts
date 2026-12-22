@@ -17,7 +17,7 @@ import type { InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
 import { Cat21MintOrchestrator } from '../cat21-mint/cat21-mint-orchestrator.js';
 import type { TxnOutput } from '../cat21-mint/cat21.service.types.js';
 import { Cat21TransferOrchestrator } from '../cat21-transfer/cat21-transfer-orchestrator.js';
-import { formatSats } from '../format/mempool-format.js';
+import { formatSatAmount } from '../format/mempool-format.js';
 import { InscribeMintOrchestrator } from '../inscribe/inscribe-mint-orchestrator.js';
 import { Network } from '../network.js';
 import { recordingInscribeTransport } from '../testing/inscribe-transport.js';
@@ -113,7 +113,7 @@ describe.each(ACTIONS)('%s nothing pays for', (_name, subject, start) => {
     const n = await needed();
     expect(await answerFor()).toMatchObject({ resolvedFundingStatus: 'insufficient', insufficientFunds: {
       code: 'insufficient-funds', kind: 'no-coins', requiredSats: n, paymentAddress: PAYMENT_ADDR,
-      userMessage: `There is no bitcoin in your wallet to pay with. Send at least ${formatSats(n)} sats to ${PAYMENT_ADDR} to continue.`,
+      userMessage: `There is no bitcoin in your wallet to pay with. Send at least ${formatSatAmount(n)} to ${PAYMENT_ADDR} to continue.`,
     } });
   });
 
@@ -122,7 +122,7 @@ describe.each(ACTIONS)('%s nothing pays for', (_name, subject, start) => {
     expect(await answerFor(n)).toMatchObject({ resolvedFundingStatus: 'ready', insufficientFunds: null });
     expect(await answerFor(n - 1)).toMatchObject({ resolvedFundingStatus: 'insufficient', insufficientFunds: {
       kind: 'too-little', requiredSats: n,
-      userMessage: `There is not enough bitcoin in your wallet to pay for ${subject} at this fee rate. Send at least ${formatSats(n)} sats to ${PAYMENT_ADDR}, or lower the fee rate.`,
+      userMessage: `There is not enough bitcoin in your wallet to pay for ${subject} at this fee rate. Send at least ${formatSatAmount(n)} to ${PAYMENT_ADDR}, or lower the fee rate.`,
     } });
   });
 
@@ -130,7 +130,7 @@ describe.each(ACTIONS)('%s nothing pays for', (_name, subject, start) => {
     const n = await needed();
     expect(await answerFor(n - 1, 1)).toMatchObject({ resolvedFundingStatus: 'insufficient', insufficientFunds: {
       kind: 'no-single-coin', requiredSats: n,
-      userMessage: `No single coin in your wallet is large enough to pay for ${subject} at this fee rate. Send at least ${formatSats(n)} sats to ${PAYMENT_ADDR} in one payment, or lower the fee rate.`,
+      userMessage: `No single coin in your wallet is large enough to pay for ${subject} at this fee rate. Send at least ${formatSatAmount(n)} to ${PAYMENT_ADDR} in one payment, or lower the fee rate.`,
     } });
   });
 

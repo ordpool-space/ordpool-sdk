@@ -75,10 +75,10 @@ describe('a coin with more rare sats than the list holds', () => {
     const c = coin('a', 100_000, 'assets', assets);
     const [line, ...rest] = coinCardView(c, { feeRate: null, recommendation: null, pickedOutpoint: null }).contentLines;
     expect(rest).toEqual([]);
-    expect(plain(line.text)).toBe('More than 1,000 rare sats');
+    expect(plain(line.text)).toBe('More than 1 000 rare sats');
     expect(line.collapsed).toBe(true);
     expect(line.items).toHaveLength(RARE_SAT_MAX_LISTED);
-    expect(fundingNoticeView(c, { status: 'asset-notice' })?.assetLines.map((l) => plain(l.text))).toEqual(['More than 1,000 rare sats']);
+    expect(fundingNoticeView(c, { status: 'asset-notice' })?.assetLines.map((l) => plain(l.text))).toEqual(['More than 1 000 rare sats']);
   });
 });
 
@@ -138,7 +138,7 @@ describe('the confirmation for many assets', () => {
 
   it('is one statement per destination, with the count', () => {
     expect(request([...items(1_000, fee), ...items(12, foreign)]).statements.map(plain)).toEqual([
-      'I know that 1,000 inscriptions on this coin go to the miner as fee and are lost.',
+      'I know that 1 000 inscriptions on this coin go to the miner as fee and are lost.',
       `I know that 12 inscriptions on this coin go to an address that is not yours (${ADDRESS}).`,
     ]);
   });
@@ -157,7 +157,7 @@ describe('the confirmation for many assets', () => {
 
   it('rare sats beyond the list have a statement of their own, naming every destination', () => {
     expect(request([], { items: rareSats(RARE_SAT_MAX_LISTED), destinations: [foreign, fee] }).statements.map(plain)).toEqual([
-      `I know that this coin carries more than 1,000 rare sats, and whatever of them leaves goes to an address that is not yours (${ADDRESS}) and the miner as fee, where it is lost.`,
+      `I know that this coin carries more than 1 000 rare sats, and whatever of them leaves goes to an address that is not yours (${ADDRESS}) and the miner as fee, where it is lost.`,
     ]);
   });
 });
@@ -170,6 +170,6 @@ it('a sentence names up to ten of a kind and counts more, kind by kind', () => {
 });
 
 it('rare sats beyond the list are never counted from zero, in a sentence and on the card', () => {
-  expect([0, 1, 2, 1_000].map(moreRareSatsThan)).toEqual(['rare sats', 'more than 1 rare sat', 'more than 2 rare sats', 'more than 1,000 rare sats']);
+  expect([0, 1, 2, 1_000].map(moreRareSatsThan)).toEqual(['rare sats', 'more than 1 rare sat', 'more than 2 rare sats', 'more than 1\u00a0000 rare sats']);
   expect(coinAssetLines(detail({ moreRareSats: true })).map((l) => plain(l.text))).toEqual(['Rare sats']);
 });

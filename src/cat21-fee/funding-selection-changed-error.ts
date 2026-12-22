@@ -20,7 +20,7 @@
  * `postMessage` boundary through `toJSON()` with nothing lost.
  */
 
-import { shortenId } from '../format/mempool-format.js';
+import { shortenOutpoint } from '../format/short-id.js';
 import { describeFundingPick, type DroppedSelection } from '../cat21-core/select-funding.js';
 import { AnnotatedFundingUtxo, FundingRecommendation } from './funding-safety.js';
 import type { FundingBlockedCoin } from './funding-blocked-error.js';
@@ -70,7 +70,7 @@ export class FundingSelectionChangedError extends Error {
 
   constructor(droppedSelection: DroppedSelection, rec: FundingRecommendation<AnnotatedFundingUtxo>) {
     super(
-      `The selected funding UTXO ${shortenId(`${droppedSelection.txid}:${droppedSelection.vout}`)} ${DROP_REASON_TEXT[droppedSelection.reason]}. Confirm a funding UTXO again.`,
+      `The selected funding UTXO ${shortenOutpoint(`${droppedSelection.txid}:${droppedSelection.vout}`)} ${DROP_REASON_TEXT[droppedSelection.reason]}. Confirm a funding UTXO again.`,
     );
     this.name = 'FundingSelectionChangedError';
     this.droppedSelection = { ...droppedSelection };

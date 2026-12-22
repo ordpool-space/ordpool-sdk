@@ -24,32 +24,23 @@
  */
 export const NBSP = '\u00a0';
 
-/**
- * Upstream groups Bitcoin amounts with a space, never a locale separator. The
- * space is {@link NBSP}, so a grouped number never wraps between its groups.
- */
-const GROUP = NBSP;
+/** A whole number in groups of three, given as its digits. The space is {@link NBSP}, so the number never wraps between its groups. */
+const grouped = (digits: string): string => digits.replace(/\B(?=(\d{3})+(?!\d))/g, NBSP);
 
 /** The gap between the four-character blocks of an address: an ordinary space, so a long address can wrap. */
 const ADDRESS_GAP = ' ';
 
 /**
- * A BTC amount, grouped exactly as mempool's `bitcoinsatoshis` pipe does:
- * eight decimals, the integer part grouped in threes from the right, and
- * the fraction grouped as 2 + 3 + 3.
+ * A BTC amount with its unit: eight decimals, a point, and no gaps in the
+ * fraction, as mempool's `app-amount` writes it. The whole part is grouped in
+ * threes like {@link formatSats}, and the unit sits on a no-break space.
  *
- *   0.00299046  ->  "0.00 299 046"
- *   1234.5      ->  "1 234.50 000 000"
- *
- * The pipe additionally dims the leading zeros in its own markup. That is
- * presentation, not format, so it stays with the consumer.
+ *   0.00299046  ->  "0.00299046 BTC"
+ *   1234.5      ->  "1 234.50000000 BTC" (both spaces U+00A0)
  */
 export function formatBitcoinAmount(btc: number | string): string {
-  const fixed = (typeof btc === 'string' ? parseFloat(btc || '0') : btc).toFixed(8);
-  const [whole, fraction] = fixed.split('.');
-  const groupedWhole = whole.replace(/\B(?=(\d{3})+(?!\d))/g, GROUP);
-  const groupedFraction = `${fraction.slice(0, 2)}${GROUP}${fraction.slice(2, 5)}${GROUP}${fraction.slice(5)}`;
-  return `${groupedWhole}.${groupedFraction}`;
+  const [whole, fraction] = (typeof btc === 'string' ? parseFloat(btc || '0') : btc).toFixed(8).split('.');
+  return `${grouped(whole)}.${fraction}${NBSP}BTC`;
 }
 
 /**
@@ -57,16 +48,10 @@ export function formatBitcoinAmount(btc: number | string): string {
  *
  *   1234567  ->  "1 234 567"
  *
- * **Upstream is inconsistent here and this follows the safer half.** mempool
- * groups BTC amounts with a space (`bitcoinsatoshis`, above) but renders raw
- * sat counts through Angular's `number` pipe, which uses the ACTIVE LOCALE.
- * On a German locale that yields "21.000", which an English reader takes for
- * twenty-one: a spending prompt wrong by three orders of magnitude, and the
- * exact defect this ecosystem shipped and then fixed in cat21-wallet.
- *
- * A space cannot be read as a decimal point in any locale, and it is already
- * upstream's choice for the other Bitcoin amount, so it is the one grouping
- * that is both faithful and unambiguous.
+ * mempool renders sat counts through Angular's `number` pipe, which uses the
+ * ACTIVE LOCALE. On a German locale that yields "21.000", which an English reader takes for
+ * twenty-one: a spending prompt wrong by three orders of magnitude. A space
+ * cannot be read as a decimal point in any locale.
  *
  * Every family surface, ordpool.space included, writes sat amounts with this
  * formatter (through {@link formatSatAmount}), so the same amount reads the
@@ -74,19 +59,65 @@ export function formatBitcoinAmount(btc: number | string): string {
  */
 export function formatSats(sats: number | bigint): string {
   const negative = sats < 0;
-  const digits = (negative ? -sats : sats).toString();
-  return (negative ? '-' : '') + digits.replace(/\B(?=(\d{3})+(?!\d))/g, GROUP);
+  return (negative ? '-' : '') + grouped((negative ? -sats : sats).toString());
+}
+
+/**
+ * How many of something there are ("63 786" cats, "400 000" weight units), or
+ * a position: grouped exactly as {@link formatSats}. A number that names a
+ * thing (a block height, a sat number, a cat number) is written without groups.
+ */
+export function formatCount(count: number | bigint): string {
+  return formatSats(count);
 }
 
 /**
  * A sat amount as every family surface writes it: groups of three, then the
- * unit, all joined by no-break spaces so it never wraps. One formatter for
+ * unit, all joined by no-break spaces so it never wraps. The unit is "sats"
+ * for every amount, 1 included, as mempool writes it. One formatter for
  * the coin cards, the cost line and the button.
  *
- *   formatSatAmount(21000)  ->  "21 000 sat" (both spaces U+00A0)
+ *   formatSatAmount(21000)  ->  "21 000 sats" (both spaces U+00A0)
  */
 export function formatSatAmount(sats: number | bigint): string {
-  return `${formatSats(sats)}${NBSP}sat`;
+  return `${formatSats(sats)}${NBSP}sats`;
+}
+
+const twoDigits = (n: number): string => String(n).padStart(2, '0');
+
+/**
+ * A day as every family page shows it, in the visitor's time zone and never in
+ * their locale's order: `2026-11-04`.
+ *
+ * @throws When `date` is not a valid date, rather than showing "NaN".
+ */
+export function formatDate(date: Date): string {
+  if (Number.isNaN(date.getTime())) throw new RangeError('formatDate: not a valid date');
+  return `${String(date.getFullYear()).padStart(4, '0')}-${twoDigits(date.getMonth() + 1)}-${twoDigits(date.getDate())}`;
+}
+
+/** A moment as a page shows it: `text`, and the full date and time for its `title`. */
+export interface ShownDateTime {
+  text: string;
+  title: string;
+}
+
+/**
+ * A moment in 24 hours, in the visitor's time zone: `today 14:32` on the
+ * calendar day of `now`, `2026-11-04 14:32` on every other day. `title` always
+ * has the date. The spaces are no-break spaces.
+ *
+ * `text` holds for the day of `now` only: a page that stays open past midnight
+ * calls this again with the new `now`, or it goes on saying "today" about
+ * yesterday.
+ *
+ * @throws When either is not a valid date.
+ */
+export function formatDateTime(date: Date, now: Date): ShownDateTime {
+  const day = formatDate(date);
+  const time = `${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;
+  const title = `${day}${NBSP}${time}`;
+  return { text: day === formatDate(now) ? `today${NBSP}${time}` : title, title };
 }
 
 /**
@@ -97,10 +128,10 @@ export function formatSatAmount(sats: number | bigint): string {
  * mempool/ordpool present fiat. The fiat half carries no "~": the sats are
  * exact and the fiat is that exact amount at the live rate.
  *
- *   formatSatsWithUsd(3000, 65000)  ->  "3 000 sat ($1.95)"
- *   formatSatsWithUsd(0, 65000)     ->  "0 sat ($0.00)"
- *   formatSatsWithUsd(10, 65000)    ->  "10 sat (<$0.01)"
- *   formatSatsWithUsd(3000, null)   ->  "3 000 sat"
+ *   formatSatsWithUsd(3000, 65000)  ->  "3 000 sats ($1.95)"
+ *   formatSatsWithUsd(0, 65000)     ->  "0 sats ($0.00)"
+ *   formatSatsWithUsd(10, 65000)    ->  "10 sats (<$0.01)"
+ *   formatSatsWithUsd(3000, null)   ->  "3 000 sats"
  *
  * `usdPerBtc == null` (no live price: regtest, a failed fetch, or the
  * backend's cold-start sentinel) drops the USD suffix entirely rather than
@@ -129,10 +160,10 @@ export interface FiatDisplayOptions {
  * A sat amount with a CURRENT fiat equivalent appended, in whichever currency
  * the caller asks for.
  *
- *   formatSatsWithFiat(3000, 65000, { currency: 'USD' })  ->  "3 000 sat ($1.95)"
- *   formatSatsWithFiat(3000, 60000, { currency: 'EUR' })  ->  "3 000 sat (€1.80)"
- *   formatSatsWithFiat(3000, 11962841, { currency: 'JPY' }) -> "3 000 sat (¥359)"
- *   formatSatsWithFiat(3000, null,  { currency: 'EUR' })  ->  "3 000 sat"
+ *   formatSatsWithFiat(3000, 65000, { currency: 'USD' })  ->  "3 000 sats ($1.95)"
+ *   formatSatsWithFiat(3000, 60000, { currency: 'EUR' })  ->  "3 000 sats (€1.80)"
+ *   formatSatsWithFiat(3000, 11962841, { currency: 'JPY' }) -> "3 000 sats (¥359)"
+ *   formatSatsWithFiat(3000, null,  { currency: 'EUR' })  ->  "3 000 sats"
  *
  * The currency decides its own symbol, grouping and number of decimal places,
  * via `Intl.NumberFormat`, rather than any of those being assumed. That is not
@@ -207,6 +238,9 @@ export function formatSatsWithUsd(sats: number | bigint, usdPerBtc: number | nul
 }
 
 /**
+ * @deprecated Use `shortenIdentifier` ("6fb976ab…bba1d897"), the one form every
+ * family page shows.
+ *
  * Shorten a txid, address or inscription id for display, matching mempool's
  * `shortenString` pipe: half the budget from each end, an ellipsis between.
  *

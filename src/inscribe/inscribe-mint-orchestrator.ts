@@ -1,3 +1,4 @@
+import { formatCount, formatSatAmount } from '../format/mempool-format.js';
 import { insufficientFunds, withInsufficientFunds, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
 import { OpenSignature, type OpenSignatureFields } from '../cat21-core/open-signature.js';
 import { landingInfoFields, type LandingInfoFields, type SentenceCount, type ToldSentence } from '../cat21-core/asset-names.js';
@@ -1902,7 +1903,7 @@ export class InscribeMintOrchestrator {
         this.patch({ padding: null });
         failInscribe('sat-offset-needs-padding',
           `the given padding coin holds ${content.paddingUtxo.value} sats, short of the ${chosen.shortfallSats} needed`,
-          `The coin you chose to pad with is too small: it needs to hold at least ${chosen.shortfallSats} sats.`,
+          `The coin you chose to pad with is too small: it needs to hold at least ${formatSatAmount(chosen.shortfallSats)}.`,
           { shortfallSats: chosen.shortfallSats, satOffset: target.offset });
       }
       this.patchIfCurrent(seq, { padding: { utxo: content.paddingUtxo, shortfallSats: chosen.shortfallSats, automatic: false } });
@@ -1926,7 +1927,7 @@ export class InscribeMintOrchestrator {
       this.patch({ padding: null });
       failInscribe('no-padding-coin-available',
         `the chosen sat needs a padding input of at least ${needed.shortfallSats} sats and no spendable coin covers it`,
-        `This sat sits ${target.offset} sats into its coin, so it needs a second coin of at least ${needed.shortfallSats} sats to go with it, and none of your coins can be used for that.`,
+        `This sat sits at offset ${formatCount(target.offset)} in its coin, so it needs a second coin of at least ${formatSatAmount(needed.shortfallSats)} to go with it, and none of your coins can be used for that.`,
         { shortfallSats: needed.shortfallSats, satOffset: target.offset });
     }
     this.patchIfCurrent(seq, { padding: { utxo: picked.utxo, shortfallSats: picked.shortfallSats, automatic: true } });

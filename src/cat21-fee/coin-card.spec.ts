@@ -29,6 +29,7 @@ import {
   expertRequiredListDetails,
   expertRequiredListLine,
   formatFeeRateLabel,
+  shortenOutpoint,
   shortenIdentifier,
 } from './coin-card.js';
 
@@ -60,10 +61,10 @@ const detail = (over: Partial<UtxoAssetDetail> = {}): UtxoAssetDetail => ({
 
 describe('number and identifier formatting', () => {
   it.each([
-    [21_000, '21\u00a0000\u00a0sat'],
-    [1_583, '1\u00a0583\u00a0sat'],
-    [546, '546\u00a0sat'],
-    [1_234_567n, '1\u00a0234\u00a0567\u00a0sat'],
+    [21_000, '21\u00a0000\u00a0sats'],
+    [1_583, '1\u00a0583\u00a0sats'],
+    [546, '546\u00a0sats'],
+    [1_234_567n, '1\u00a0234\u00a0567\u00a0sats'],
   ])('formatSatAmount(%p) = %p', (sats, expected) => {
     expect(formatSatAmount(sats)).toBe(expected);
   });
@@ -74,7 +75,11 @@ describe('number and identifier formatting', () => {
     expect(shortenIdentifier('a'.repeat(17))).toBe('aaaaaaaa…aaaaaaaa');
   });
 
-  it.each([[5, '5\u00a0sat/vB'], [0.1, '0.1\u00a0sat/vB'], [1.25, '1.25\u00a0sat/vB'], [2.5, '2.5\u00a0sat/vB']])(
+  it('an outpoint keeps its output index whole', () => {
+    expect(shortenOutpoint(`1a2b3c4d${'0'.repeat(48)}9e8f7a6b:12`)).toBe('1a2b3c4d…9e8f7a6b:12');
+  });
+
+  it.each([[5, '5\u00a0sat/vB'], [0.1, '0.1\u00a0sat/vB'], [1.25, '1.25\u00a0sat/vB'], [2.5, '2.5\u00a0sat/vB'], [2.675, '2.68\u00a0sat/vB'], [0.14, '0.14\u00a0sat/vB']])(
     'formatFeeRateLabel(%p) = %p', (rate, expected) => {
       expect(formatFeeRateLabel(rate)).toBe(expected);
     });
@@ -84,9 +89,9 @@ describe('coinCardView', () => {
   it('a clean, recommended, picked, confirmed coin with a normal fee', () => {
     expect(coinCardView(coin(), opts())).toEqual({
       outpoint: KEY,
-      amountLabel: '21\u00a0000\u00a0sat',
+      amountLabel: '21\u00a0000\u00a0sats',
       badge: 'Recommended',
-      feeLine: 'Fee\u00a0954\u00a0sat',
+      feeLine: 'Fee\u00a0954\u00a0sats',
       outpointLine: SHORT,
       outpointTitle: KEY,
       contentLines: [{ text: 'Plain bitcoin', title: null, href: null }],
@@ -99,37 +104,37 @@ describe('coinCardView', () => {
 
   it('names the change folded into the fee when the coin over-pays', () => {
     const view = coinCardView(coin(), opts({ fee: feeRow({ finalFeeSats: 1_200, absorbedSubDustSats: 246 }) }));
-    expect(view.feeLine).toBe('Fee\u00a01\u00a0200\u00a0sat, including\u00a0246\u00a0sat of change too small to send back');
+    expect(view.feeLine).toBe('Fee\u00a01\u00a0200\u00a0sats, including\u00a0246\u00a0sats of change too small to send back');
   });
 
   it('adds the fee in dollars after the sats when a USD rate is given', () => {
     const view = coinCardView(coin(), opts({ fee: feeRow({ absorbedSubDustSats: null }), fiat: { rate: 100_000, currency: 'USD' } }));
-    expect(view.feeLine).toBe('Fee\u00a0954\u00a0sat\u00a0($0.95)');
+    expect(view.feeLine).toBe('Fee\u00a0954\u00a0sats\u00a0($0.95)');
   });
 
   it('puts the dollars on the fee, before the folded change', () => {
     const view = coinCardView(coin(), opts({ fee: feeRow({ finalFeeSats: 1_200, absorbedSubDustSats: 246 }), fiat: { rate: 100_000, currency: 'USD' } }));
-    expect(view.feeLine).toBe('Fee\u00a01\u00a0200\u00a0sat\u00a0($1.20), including\u00a0246\u00a0sat of change too small to send back');
+    expect(view.feeLine).toBe('Fee\u00a01\u00a0200\u00a0sats\u00a0($1.20), including\u00a0246\u00a0sats of change too small to send back');
   });
 
   it('shows the fee in the currency the page shows, as formatFiatAmount writes it for the cost line', () => {
     const eur = { rate: 92_000, currency: 'EUR' };
     expect(coinCardView(coin(), opts({ fee: feeRow({ absorbedSubDustSats: null }), fiat: eur })).feeLine)
-      .toBe(`Fee\u00a0954\u00a0sat\u00a0(${formatFiatAmount(954, eur.rate, eur)})`);
-    expect(coinCardView(coin(), opts({ fee: feeRow({ absorbedSubDustSats: null }), fiat: eur })).feeLine).toBe('Fee\u00a0954\u00a0sat\u00a0(€0.88)');
+      .toBe(`Fee\u00a0954\u00a0sats\u00a0(${formatFiatAmount(954, eur.rate, eur)})`);
+    expect(coinCardView(coin(), opts({ fee: feeRow({ absorbedSubDustSats: null }), fiat: eur })).feeLine).toBe('Fee\u00a0954\u00a0sats\u00a0(€0.88)');
     expect(coinCardView(coin(), opts({ fee: feeRow({ absorbedSubDustSats: null }), fiat: { ...eur, locale: 'de-DE' } })).feeLine)
-      .toBe('Fee\u00a0954\u00a0sat\u00a0(0,88\u00a0€)');
+      .toBe('Fee\u00a0954\u00a0sats\u00a0(0,88\u00a0€)');
     expect(coinCardView(coin(), opts({ fee: feeRow({ absorbedSubDustSats: null }), fiat: { rate: 15_000_000, currency: 'JPY' } })).feeLine)
-      .toBe('Fee\u00a0954\u00a0sat\u00a0(¥143)');
+      .toBe('Fee\u00a0954\u00a0sats\u00a0(¥143)');
   });
 
   it('shows sats only without a rate', () => {
-    expect(coinCardView(coin(), opts({ fee: feeRow({ absorbedSubDustSats: null }), fiat: null })).feeLine).toBe('Fee\u00a0954\u00a0sat');
+    expect(coinCardView(coin(), opts({ fee: feeRow({ absorbedSubDustSats: null }), fiat: null })).feeLine).toBe('Fee\u00a0954\u00a0sats');
   });
 
   it('claims nothing about over-pay when the fold is not reported', () => {
     const view = coinCardView(coin(), opts({ fee: feeRow({ absorbedSubDustSats: null }) }));
-    expect(view.feeLine).toBe('Fee\u00a0954\u00a0sat');
+    expect(view.feeLine).toBe('Fee\u00a0954\u00a0sats');
   });
 
   it('has no fee line without a fee row, and the outpoint line always', () => {

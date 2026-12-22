@@ -5,3 +5,4 @@
  * barrel, which reaches the wallet connectors and their dependency cluster.
  */
 export * from './mempool-format.js';
+export * from './short-id.js';

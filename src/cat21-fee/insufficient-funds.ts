@@ -4,7 +4,7 @@
  * send where, and the sentence. The SDK pays an action from one coin, never
  * from several, so the amount is the value of one new coin.
  */
-import { formatSats } from '../format/mempool-format.js';
+import { formatSatAmount } from '../format/mempool-format.js';
 import type { AnnotatedFundingUtxo } from './funding-safety.js';
 
 type PayingCoin = Pick<AnnotatedFundingUtxo, 'value' | 'bucket'>;
@@ -57,7 +57,7 @@ export function insufficientFunds(args: {
 }
 
 function sentence(kind: InsufficientFundsKind, subject: string, requiredSats: number | null, address: string): string {
-  const send = requiredSats === null ? `Send bitcoin to ${address}` : `Send at least ${formatSats(requiredSats)} sats to ${address}`;
+  const send = requiredSats === null ? `Send bitcoin to ${address}` : `Send at least ${formatSatAmount(requiredSats)} to ${address}`;
   switch (kind) {
     case 'no-coins':
       return `There is no bitcoin in your wallet to pay with. ${send} to continue.`;

@@ -227,7 +227,7 @@ describe('FundingSelectionChangedError as data', () => {
     expect(json).toEqual({
       name: 'FundingSelectionChangedError',
       code: 'funding-selection-changed',
-      message: 'The selected funding UTXO 012345...cdef:0 is no longer available. Confirm a funding UTXO again.',
+      message: 'The selected funding UTXO 01234567…89abcdef:0 is no longer available. Confirm a funding UTXO again.',
       droppedSelection: dropped,
       recommendation: expectedRecommendation,
     });
@@ -256,6 +256,6 @@ describe('FundingSelectionChangedError names why the pin was dropped', () => {
     ['not-scanned', 'has not been checked for assets yet'],
   ] as const)('%s', (reason, text) => {
     const err = new FundingSelectionChangedError({ txid: '0'.repeat(64), vout: 0, reason }, { status: 'scanning', recommended: null, candidates: [] });
-    expect(err.message).toBe(`The selected funding UTXO 000000...0000:0 ${text}. Confirm a funding UTXO again.`);
+    expect(err.message).toBe(`The selected funding UTXO 00000000…00000000:0 ${text}. Confirm a funding UTXO again.`);
   });
 });

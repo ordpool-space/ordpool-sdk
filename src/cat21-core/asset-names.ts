@@ -1,8 +1,11 @@
 /**
  * How a sentence lists assets: by name while a person can read them, as a
  * count with its list once there are too many. The count and the list come
- * from the same entries. No imports, so every subpath can load it.
+ * from the same entries. Imports only the formatter, which imports nothing, so
+ * every subpath can load it.
  */
+
+import { formatCount } from '../format/mempool-format.js';
 
 /** Up to this many assets of one kind are named one by one; more are told as a count. */
 export const NAMED_ONE_BY_ONE_MAX = 10;
@@ -11,13 +14,13 @@ export type AssetKind = 'inscription' | 'cat' | 'rune' | 'rare-sat';
 
 const PLURAL: Record<AssetKind, string> = { inscription: 'inscriptions', cat: 'cats', rune: 'runes', 'rare-sat': 'rare sats' };
 
-/** "1,000 inscriptions", "12 cats". */
+/** "1 000 inscriptions", "12 cats". */
 export function assetCount(count: number, kind: AssetKind): string {
-  return `${count.toLocaleString('en-US')} ${PLURAL[kind]}`;
+  return `${formatCount(count)} ${PLURAL[kind]}`;
 }
 
 /**
- * Rare sats beyond the `listed` ones: "more than 1,000 rare sats", and just
+ * Rare sats beyond the `listed` ones: "more than 1 000 rare sats", and just
  * "rare sats" when none is listed, so no sentence counts from zero.
  */
 export function moreRareSatsThan(listed: number): string {
@@ -45,7 +48,7 @@ export interface NamedAsset {
 
 /** One count inside a sentence, with the assets it stands for. */
 export interface SentenceCount {
-  /** The words of the count exactly as `text` holds them: "12 inscriptions", "more than 1,000 rare sats". */
+  /** The words of the count exactly as `text` holds them: "12 inscriptions", "more than 1 000 rare sats". */
   label: string;
   kind: AssetKind;
   /** Every asset counted, in the order of the coin read. */

@@ -2,6 +2,7 @@
 // service so the filter + dedupe logic is testable without HTTP mocks
 // or fake timers.
 
+import { roundFeeRate } from '../cat21-fee/fee-rate-display.js';
 import { MempoolTx, PendingMint } from './cat21.service.types.js';
 
 /**
@@ -36,7 +37,7 @@ export function txToPendingMint(tx: MempoolTx, seenAt: string): PendingMint {
     // NaN (fee 0) or Infinity (fee > 0). Real mempool txs always have
     // positive weight, so this only shields a malformed entry from
     // poisoning the pending-mints list with a non-finite feeRate.
-    feeRate: vsize > 0 ? Math.round((tx.fee / vsize) * 10) / 10 : 0,
+    feeRate: vsize > 0 ? roundFeeRate(tx.fee / vsize) : 0,
     // A CAT-21 mint's vout[0] is the recipient address output, but an
     // OP_RETURN vout[0] (or an empty vout) has no address; fall back to
     // '' rather than assert non-null.

@@ -9,6 +9,8 @@ describe('roundFeeRate', () => {
     expect(roundFeeRate(0.698)).toBe(0.7);
     expect(roundFeeRate(0.2)).toBe(0.2);
     expect(roundFeeRate(3)).toBe(3);
+    expect(roundFeeRate(2.675)).toBe(2.68);
+    expect(roundFeeRate(0.14)).toBe(0.14);
   });
 
   it('rounds 1.005 up, where binary rate * 100 would round it down', () => {

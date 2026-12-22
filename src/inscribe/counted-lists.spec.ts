@@ -51,8 +51,8 @@ const input = (over: Partial<AssetConsentRequestInput>): AssetConsentRequestInpu
   network: NETWORK, action: 'mint', role: 'funding', outpoint: `${TXID}:0`, reason: 'funding-assets', items: [], unchecked: null, moreRareSats: null, reinscription: null, ...over,
 });
 
-/** The number a count's words say, the non-breaking spaces and thousands separators aside. */
-const saidIn = (label: string) => Number(/[\d,]+/.exec(label)?.[0].replace(/,/g, ''));
+/** The number a count's words say, without the no-break spaces between its groups. */
+const saidIn = (label: string) => Number(/\d{1,3}(?:\u00a0\d{3})*/.exec(label)?.[0].replace(/\u00a0/g, ''));
 /** What each count of a sentence says and lists, after checking that the two agree. */
 function listsOf(told: ToldSentence): Array<{ said: number; kind: AssetKind; ids: string[]; complete: boolean }> {
   return told.counts.map((c) => {

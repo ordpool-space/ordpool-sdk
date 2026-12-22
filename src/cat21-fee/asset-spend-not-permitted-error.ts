@@ -16,7 +16,7 @@
  * `postMessage` boundary through `toJSON()` with nothing lost.
  */
 
-import { shortenId } from '../format/mempool-format.js';
+import { shortenOutpoint } from '../format/short-id.js';
 import { AnnotatedFundingUtxo, FundingRecommendation } from './funding-safety.js';
 import type { FundingBlockedCoin } from './funding-blocked-error.js';
 import { toFundingCoinJson } from './funding-coin-json.js';
@@ -61,7 +61,7 @@ export class AssetSpendNotPermittedError extends Error {
 
   constructor(coin: AnnotatedFundingUtxo, rec: FundingRecommendation<AnnotatedFundingUtxo>) {
     super(
-      `The funding UTXO ${shortenId(`${coin.txid}:${coin.vout}`)} carries assets, and this caller may not spend an asset coin. ` +
+      `The funding UTXO ${shortenOutpoint(`${coin.txid}:${coin.vout}`)} carries assets, and this caller may not spend an asset coin. ` +
         'Nothing was signed.',
     );
     this.name = 'AssetSpendNotPermittedError';

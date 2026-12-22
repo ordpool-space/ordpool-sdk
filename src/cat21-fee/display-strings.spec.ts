@@ -126,6 +126,6 @@ describe('SDK display strings', () => {
   });
 
   it('write the thousands groups and the unit gap of a sat amount as U+00A0', () => {
-    expect(formatSatAmount(198_689)).toBe('198\u00a0689\u00a0sat');
+    expect(formatSatAmount(198_689)).toBe('198\u00a0689\u00a0sats');
   });
 });
