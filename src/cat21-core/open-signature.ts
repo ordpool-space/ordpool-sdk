@@ -1,3 +1,5 @@
+import { defer, firstValueFrom, from, Observable, Subscription, take } from 'rxjs';
+
 import { NO_TX_FAILURE, WALLET_LEFT, WALLET_LEFT_UNPUBLISHED } from '../cat21-broadcast/tx-failure-message.js';
 import type { WalletIdentityFields } from '../wallet/wallet-identity.js';
 import { dropWalletWaiting } from '../wallet/wallet-waiting.js';
@@ -62,6 +64,9 @@ export interface OpenSignatureFields {
   requestLeftOpen: string | null;
 }
 
+/** What `work` calls right before the first thing leaves; see `OpenSignature.run`. */
+export type BeforeSending = (alreadyOut?: boolean) => void;
+
 export class OpenSignature {
   private open: { wallet: WalletIdentityFields; sending: boolean; disconnected: boolean; abandon: (err: WalletLeftError) => void } | null = null;
 
@@ -83,32 +88,60 @@ export class OpenSignature {
    */
   async run<T>(
     wallet: WalletIdentityFields,
-    work: (beforeSending: (alreadyOut?: boolean) => void, beforeNextRequest: () => void) => Promise<T>,
+    work: (beforeSending: BeforeSending, beforeNextRequest: () => void) => Promise<T>,
   ): Promise<T> {
-    if (!stillConnected(this.connected(), wallet)) throw new WalletLeftError(this.result);
-    let abandon!: (err: WalletLeftError) => void; // why: the Promise constructor runs its executor at once
-    const abandoned = new Promise<never>((_resolve, reject) => { abandon = reject; });
-    const mine = { wallet, sending: false, disconnected: false, abandon };
-    this.open = mine;
-    const assertOpen = () => {
-      if (this.open !== mine || !stillConnected(this.connected(), wallet)) throw new WalletLeftError(this.result);
-    };
-    try {
-      return await Promise.race([
-        work((alreadyOut = false) => {
-          if (!alreadyOut) assertOpen();
-          mine.sending = true;
-        }, assertOpen),
-        abandoned,
-      ]);
-    } finally {
-      if (this.open === mine) this.open = null;
-    }
+    return firstValueFrom(this.run$(wallet, (beforeSending, beforeNextRequest) => from(work(beforeSending, beforeNextRequest))));
+  }
+
+  /**
+   * `run` for a page that works with Observables: the same promises, started
+   * by the subscription. The first value of `work` is the result; the request
+   * is closed before that value or an error is handed on, so a snapshot written
+   * for it goes through.
+   *
+   * Unsubscribing before `beforeSending` ends the request like nobody asked:
+   * `work` is unsubscribed and a late signature sends nothing. Unsubscribing
+   * after it does not stop `work`, because a cancelled request can still have
+   * reached the server: it runs to its result, and the request stays open until
+   * then. Nobody is told that result, so whatever must happen with it belongs
+   * into `work`.
+   */
+  run$<T>(
+    wallet: WalletIdentityFields,
+    work: (beforeSending: BeforeSending, beforeNextRequest: () => void) => Observable<T>,
+  ): Observable<T> {
+    return new Observable<T>((page) => {
+      if (!stillConnected(this.connected(), wallet)) {
+        page.error(new WalletLeftError(this.result));
+        return undefined;
+      }
+      const mine = { wallet, sending: false, disconnected: false, abandon: (err: WalletLeftError) => page.error(err) };
+      this.open = mine;
+      const close = () => { if (this.open === mine) this.open = null; };
+      const assertOpen = () => {
+        if (this.open !== mine || !stillConnected(this.connected(), wallet)) throw new WalletLeftError(this.result);
+      };
+      const running = new Subscription();
+      page.add(() => {
+        if (mine.sending) return;
+        close();
+        running.unsubscribe();
+      });
+      running.add(defer(() => work((alreadyOut = false) => {
+        if (!alreadyOut) assertOpen();
+        mine.sending = true;
+      }, assertOpen)).pipe(take(1)).subscribe({
+        next: (result) => { close(); page.next(result); },
+        error: (err: unknown) => { close(); page.error(err); },
+        complete: () => { close(); page.complete(); },
+      }));
+      return undefined;
+    });
   }
 
   /**
    * Ends a request whose wallet is gone, so a page is not held by a wallet that
-   * never answers. A later signature is thrown away. Does nothing, and answers
+   * never answers. The work of `run$` is unsubscribed, and a later signature is thrown away. Does nothing, and answers
    * `false`, without an open request, with its wallet still connected, or once
    * something is on its way.
    */
