@@ -17,6 +17,7 @@ import {
   readInscribeHistory,
   readInscribeHistoryRecord,
   recordInscribe,
+  inscribeStatusSentence,
   refreshInscribeHistory,
   resumePendingReveal,
   statusAfter,
@@ -462,5 +463,26 @@ describe('esploraTxStatus', () => {
 
   it('refuses to exist without an endpoint', () => {
     expect(() => esploraTxStatus([])).toThrow('esploraTxStatus needs at least one endpoint');
+  });
+});
+
+describe('inscribeStatusSentence', () => {
+  it.each([
+    ['pending', 'Your inscription was sent. Waiting for it to be confirmed in a block.'],
+    ['commit-only', 'The first transaction is out, the second is not yet. Sending it again.'],
+    ['commit-missing', 'The network does not know these transactions. Check your wallet before you try again.'],
+    ['confirmed', 'Your inscription is confirmed.'],
+    ['not-sent', 'The network did not accept these transactions, so nothing was sent.'],
+  ] as const)('%s', (status, sentence) => {
+    expect(inscribeStatusSentence({ status }, undefined)).toBe(sentence);
+  });
+
+  it('a check without an answer says so, and one with an answer does not', () => {
+    const unanswered = { decision: { action: 'wait', why: 'status-unavailable' }, reason: 'fetch failed' } as const;
+    const inMempool = { decision: { action: 'wait', why: 'reveal-in-mempool' } } as const;
+    expect([unanswered, inMempool].map((result) => inscribeStatusSentence({ status: 'pending' }, result))).toEqual([
+      'We could not check your inscription just now. We will ask again.',
+      'Your inscription was sent. Waiting for it to be confirmed in a block.',
+    ]);
   });
 });

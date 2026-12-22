@@ -227,6 +227,27 @@ export function statusAfter(previous: InscribeHistoryStatus, result: PendingReve
   }
 }
 
+const STATUS_SENTENCES: Record<InscribeHistoryStatus, string> = {
+  'pending': 'Your inscription was sent. Waiting for it to be confirmed in a block.',
+  'commit-only': 'The first transaction is out, the second is not yet. Sending it again.',
+  'commit-missing': 'The network does not know these transactions. Check your wallet before you try again.',
+  'confirmed': 'Your inscription is confirmed.',
+  'not-sent': 'The network did not accept these transactions, so nothing was sent.',
+};
+
+/**
+ * What a page says about a record. `result` is the record's entry in the last
+ * refresh's `results`, `undefined` when it has none (a confirmed record is not
+ * asked for): a check that got no answer says so instead of repeating the last
+ * known status as if it were the current one.
+ */
+export function inscribeStatusSentence(record: Pick<InscribeHistoryRecord, 'status'>, result: PendingRevealResult | undefined): string {
+  if (result?.decision.action === 'wait' && result.decision.why === 'status-unavailable') {
+    return 'We could not check your inscription just now. We will ask again.';
+  }
+  return STATUS_SENTENCES[record.status];
+}
+
 /** Where the consumer keeps the history (localStorage, IndexedDB, a file). */
 export interface InscribeHistoryStorage {
   /** The stored value as it was saved, or `undefined`/`null` when there is none. */
