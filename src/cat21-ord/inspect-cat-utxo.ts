@@ -24,12 +24,15 @@ export async function inspectCatUtxoViaOrd(
   outpoint: string,
   options: { ordApiUrl: string; cat21OrdApiUrl: string; esploraApiUrl: string; contentScan: ContentScanSetting; signal?: AbortSignal },
 ): Promise<CatUtxoContent> {
-  const [c, mempoolSpent] = await Promise.all([
+  const [c, outspend] = await Promise.all([
     classifyOutpoint(outpoint, { ...options, catNumbers: false }),
-    readOutspend(options.esploraApiUrl, outpoint, options.signal),
+    readOutspendStatus(options.esploraApiUrl, outpoint, options.signal),
   ]);
   // Spent in a block an index has seen, or in the mempool: nothing on it is read.
-  if (c.spent || mempoolSpent) return { indexed: c.indexed, assets: [], runeNames: [], runeBalances: null, spent: true };
+  if (c.spent || outspend !== 'unspent') {
+    const inMempool = !c.spent && outspend === 'mempool';
+    return { indexed: c.indexed, assets: [], runeNames: [], runeBalances: null, spent: true, ...(inMempool ? { spentInMempool: true as const } : {}) };
+  }
   const cat21Ord = cat21OrdFetchReader(options.cat21OrdApiUrl, { signal: options.signal });
   const ord = cat21OrdFetchReader(options.ordApiUrl, { signal: options.signal });
   const read = async (reader: typeof ord, path: string): Promise<CatUtxoAssetPlacement & { number: number | null }> => {
@@ -66,18 +69,26 @@ export async function inspectCatUtxoViaOrd(
   };
 }
 
+/** `readOutspendStatus` as a yes or no. */
+export async function readOutspend(esploraApiUrl: string, outpoint: string, signal?: AbortSignal): Promise<boolean> {
+  return (await readOutspendStatus(esploraApiUrl, outpoint, signal)) !== 'unspent';
+}
+
 /**
  * Whether electrs knows a transaction spending `outpoint`, in a block or in
  * the mempool (`GET /tx/<txid>/outspend/<vout>`). Throws when the answer is
  * not a readable yes or no, so the read fails closed and never reads as
- * "not spent".
+ * "not spent". 'spent' stands for a spender whose own state the answer does
+ * not say.
  */
-export async function readOutspend(esploraApiUrl: string, outpoint: string, signal?: AbortSignal): Promise<boolean> {
+export async function readOutspendStatus(esploraApiUrl: string, outpoint: string, signal?: AbortSignal): Promise<'unspent' | 'mempool' | 'block' | 'spent'> {
   const [txid, vout] = outpoint.split(':');
   const url = `${esploraApiUrl.replace(/\/+$/, '')}/tx/${txid}/outspend/${vout}`;
   const response = await fetch(url, { headers: { Accept: 'application/json' }, signal });
   if (!response.ok) throw new Error(`electrs ${url} answered ${response.status}`);
-  const body = (await response.json()) as { spent?: unknown };
+  const body = (await response.json()) as { spent?: unknown; status?: { confirmed?: unknown } };
   if (typeof body?.spent !== 'boolean') throw new Error(`electrs ${url} gave no spent flag`);
-  return body.spent;
+  if (!body.spent) return 'unspent';
+  if (typeof body.status?.confirmed !== 'boolean') return 'spent';
+  return body.status.confirmed ? 'block' : 'mempool';
 }

@@ -591,9 +591,10 @@ describe('InscribeMintOrchestrator: a coin the inscription spends for its own sa
       return { o, s: await failed(o) };
     };
     const content = { indexed: true, assets: [], runeNames: [], runeBalances: null };
+    const UNCHECKED = 'We could not check where the parent inscription is just now, so nothing was signed. Try again in a moment.';
 
-    it('already spent: refused with its own sentence, nothing is priced', async () => {
-      const { s } = await withPort({ inspectCatUtxo: async () => ({ ...content, spent: true }) });
+    it('being moved in the mempool: refused with its own sentence, nothing is priced', async () => {
+      const { s } = await withPort({ inspectCatUtxo: async () => ({ ...content, spent: true, spentInMempool: true as const }) });
       expect({ refusal: s.actionInputRefusal, priced: s.simulations.length }).toEqual({
         refusal: { role: 'parent', outpoint: `${parent.txid}:0`, code: 'outpoint-spent', userMessage: OUTPOINT_SPENT_SENTENCES.parent, userMessageCounts: [], assets: null },
         priced: 0,
@@ -602,12 +603,62 @@ describe('InscribeMintOrchestrator: a coin the inscription spends for its own sa
 
     it('not readable: refused as unchecked, never taken for unspent', async () => {
       const { s } = await withPort(unreadCatUtxoPort);
-      expect([s.actionInputRefusal?.code, s.actionInputRefusal?.role, s.simulations.length]).toEqual(['action-input-unchecked', 'parent', 0]);
+      expect([s.actionInputRefusal?.code, s.actionInputRefusal?.role, s.userMessage, s.simulations.length]).toEqual(['action-input-unchecked', 'parent', UNCHECKED, 0]);
+    });
+
+    it('spent in a block: a parent handed over with its coin has to be chosen again', async () => {
+      const { s } = await withPort({ inspectCatUtxo: async () => ({ ...content, spent: true }) });
+      expect([s.actionInputRefusal?.code, s.userMessage]).toEqual(['parent-not-found', 'The parent inscription is no longer on the coin it was found on. Choose the parent again.']);
+    });
+
+    describe('found by its id', () => {
+      const NEW_TXID = 'c'.repeat(64);
+      const original = globalThis.fetch;
+      afterEach(() => { globalThis.fetch = original; });
+      /** An ord that names `place.txid`, and a coin read that knows `place.spent` as spent in a block. */
+      const byId = async () => {
+        const place = { txid: parent.txid, spent: '' };
+        globalThis.fetch = (async (input: RequestInfo | URL) => ({
+          ok: true, status: 200,
+          json: async () => (String(input).includes('/inscription/')
+            ? { address: satTr.address, satpoint: `${place.txid}:0:0`, value: parent.value }
+            : { address: satTr.address, value: parent.value }),
+        })) as unknown as typeof fetch;
+        const o = new InscribeMintOrchestrator({
+          ...depsAnswering({ [`${parent.txid}:0`]: detail({ inscriptionIds: [parentId] }), [`${NEW_TXID}:0`]: detail({ inscriptionIds: [parentId] }) }),
+          ordBaseUrl: 'https://ord.example',
+          catUtxoContent: { inspectCatUtxo: async (outpoint) => ({ ...content, spent: outpoint === place.spent }) },
+        });
+        await o.setWallet({ ...wallet, ordinalsPublicKey: hex.encode(satXonly) });
+        o.setFeeRate(10);
+        o.setBatch({ mode: 'separate-outputs', inscriptions: [{ source: { kind: 'file' as const, body: new TextEncoder().encode('child'), contentType: 'text/plain' } }], parentIds: [parentId] });
+        await waitFor(o, (x) => x.fundingRecommendation.status === 'auto');
+        const again = async () => {
+          o.setFeeRate(o.getSnapshot().feeRate! + 1);
+          const s = await waitFor(o, (x) => x.previewUpToDate);
+          return { at: s.parents?.[0]?.outpoint, told: s.userMessage, priced: s.simulations.length > 0 };
+        };
+        return { place, again };
+      };
+
+      it('moved by a block: its new coin is found without a word', async () => {
+        const { place, again } = await byId();
+        Object.assign(place, { txid: NEW_TXID, spent: `${parent.txid}:0` });
+        expect(await again()).toEqual({ at: `${NEW_TXID}:0`, told: null, priced: true });
+      });
+
+      it('moved by a block ord has not read yet: not checked, never told as unconfirmed; found once ord has it', async () => {
+        const { place, again } = await byId();
+        place.spent = `${parent.txid}:0`;
+        expect(await again()).toMatchObject({ told: UNCHECKED, priced: false });
+        place.txid = NEW_TXID;
+        expect(await again()).toEqual({ at: `${NEW_TXID}:0`, told: null, priced: true });
+      });
     });
 
     it('spent after a clean preview: mint refuses before the wallet is asked', async () => {
       let spent = false;
-      const { o } = await withPort({ inspectCatUtxo: async () => ({ ...content, spent }) });
+      const { o } = await withPort({ inspectCatUtxo: async () => ({ ...content, spent, ...(spent ? { spentInMempool: true as const } : {}) }) });
       await waitFor(o, (x) => x.fundingRecommendation.status === 'auto');
       spent = true;
       const asked: string[] = [];

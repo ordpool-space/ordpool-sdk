@@ -22,7 +22,7 @@ export interface ServerAnswer {
   /** For an answer a server gives only while its index contradicts itself: the unit test that builds it. */
   contradiction?: { file: string; title: string };
   /** For a server that is not part of the SDK's regtest stack: the repository whose tests ask it. */
-  askedIn?: 'cat21-indexer';
+  askedIn?: { repo: 'cat21-indexer'; file: string; title: string };
 }
 
 export interface ServerCall {
@@ -54,6 +54,9 @@ const AT_OUTPUT = { file: 'e2e/chain/cats-at-output.chain.spec.ts', title: 'read
 
 const esploraTest = (title: string) => ({ file: 'e2e/chain/server-calls-esplora.chain.spec.ts', title });
 const ordTest = (title: string) => ({ file: 'e2e/chain/server-calls-ord.chain.spec.ts', title });
+
+/** The indexer's own controller over HTTP against a real MariaDB. */
+const indexerTest = (title: string) => ({ repo: 'cat21-indexer' as const, file: 'backend/src/modules/cats/cats.http.regtest.spec.ts', title });
 
 export const SERVER_CALLS: ServerCall[] = [
   {
@@ -107,11 +110,11 @@ export const SERVER_CALLS: ServerCall[] = [
     ],
   },
   {
-    file: 'src/cat21-ord/inspect-cat-utxo.ts', by: 'readOutspend', server: 'electrs', method: 'GET', path: '/tx/*/outspend/*',
+    file: 'src/cat21-ord/inspect-cat-utxo.ts', by: 'readOutspendStatus, readOutspend', server: 'electrs', method: 'GET', path: '/tx/*/outspend/*',
     answers: [
       { when: 'the output is unspent', reads: 'not spent', test: SPENT_CAT },
-      { when: 'a transaction in the mempool spends it', reads: 'spent', test: SPENT_CAT },
-      { when: 'a transaction in a block spends it', reads: 'spent', test: SPENT_CAT },
+      { when: 'a transaction in the mempool spends it', reads: 'spent, in the mempool', test: SPENT_CAT },
+      { when: 'a transaction in a block spends it', reads: 'spent, in a block', test: SPENT_CAT },
       { when: 'the transaction is unknown', reads: 'not spent when the server answers 200 with spent false, otherwise throws', test: esploraTest('readOutspend of an unknown transaction never says spent') },
       { when: 'the transaction is known and has no such output', reads: 'not spent when the server answers 200 with spent false, otherwise throws', test: esploraTest('readOutspend of an output the transaction does not have says not spent') },
     ],
@@ -292,8 +295,8 @@ export const SERVER_CALLS: ServerCall[] = [
     file: 'src/cat21-mint/cat21-api.service.ts', by: `Cat21ApiService.${by} (the page loads it as an image)`, server: 'cat21-indexer', method: 'GET', path: `/api/cat/*/image.${kind}`,
     neverMalformed: 'takes a number',
     answers: [
-      { when: 'the cat exists', reads: 'the image', test: null, askedIn: 'cat21-indexer' },
-      { when: 'the cat does not exist', reads: 'no image', test: null, askedIn: 'cat21-indexer' },
+      { when: 'the cat exists', reads: 'the image', test: null, askedIn: indexerTest(kind === 'svg' ? 'GET /api/cat/0/image.svg: the parser\'s own image' : 'GET /api/cat/0/image.webp: a WebP of 440 by 440 px') },
+      { when: 'the cat does not exist', reads: 'no image', test: null, askedIn: indexerTest(`GET /api/cat/3/image.${kind}: 404 for a cat nobody minted, never cached`) },
     ],
   }))),
   ...(['src/cat21-mint/cat21-api.service.ts', 'src/cat21-mint/cat21-api.fetch.ts'].flatMap((file): ServerCall[] => {
@@ -303,16 +306,17 @@ export const SERVER_CALLS: ServerCall[] = [
         file, by: isService ? 'Cat21ApiService.getStatus' : 'fetchCat21Status', server: 'cat21-indexer', method: 'GET', path: '/api/status',
         neverMalformed: 'takes no value',
         answers: [
-          { when: 'the indexer has cats', reads: 'the status', test: null, askedIn: 'cat21-indexer' },
-          { when: 'the indexer has no cats yet', reads: 'the status', test: null, askedIn: 'cat21-indexer' },
+          { when: 'the indexer has cats', reads: 'the status', test: null, askedIn: indexerTest('GET /api/status: their count, the last number and the fees they paid') },
+          { when: 'the indexer has no cats yet', reads: 'the status, -1 as the last cat number', test: null, askedIn: indexerTest('GET /api/status: no cats, and -1 as the last cat number') },
         ],
       },
       {
         file, by: isService ? 'Cat21ApiService.getLatestCatNumbers' : 'fetchLatestCatNumbers', server: 'cat21-indexer', method: 'GET', path: '/api/cats/numbers/*/1',
         answers: [
-          { when: 'the indexer has cats', reads: 'the newest numbers', test: null, askedIn: 'cat21-indexer' },
-          { when: 'the indexer has no cats yet', reads: 'an empty page', test: null, askedIn: 'cat21-indexer' },
-          { when: 'the page size is not allowed', reads: 'an error with the server\'s text', test: null, askedIn: 'cat21-indexer' },
+          { when: 'the indexer has cats', reads: 'the newest numbers', test: null, askedIn: indexerTest('GET /api/cats/numbers/2/1: the newest cats first') },
+          { when: 'the indexer has no cats yet', reads: 'an empty page', test: null, askedIn: indexerTest('GET /api/cats/numbers/48/1: an empty page') },
+          { when: 'the page size is out of range', reads: 'a page of 1 or 100, itemsPerPage names the size used', test: null, askedIn: indexerTest('GET /api/cats/numbers/101/1: a size out of range is answered with 100') },
+          { when: 'the page size is no whole number', reads: 'an error with the server\'s text', test: null, askedIn: indexerTest('GET /api/cats/numbers/abc/1: 400, never cached') },
         ],
       },
     ];

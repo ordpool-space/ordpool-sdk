@@ -98,8 +98,8 @@ import { batchParentFromInscriptionId } from './parent-resolve.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { PreviewSnapshotFields, refuseStalePreview, sameInput } from '../cat21-core/orchestrator-support.js';
-import { ActionInputExpectation, ActionInputRefusal, actionInputRefusalOf } from './action-input-check.js';
-import { assertInscribeConsented, consentedLanding, consentRequestsOf, type ChosenRareSat, type ConsentedLanding, inscribeConsentContext, inscribeFlowOf, inscribeLandingCovered, landingInfoOf, landingRefusalOf, nothingLands, readActionInputs, readFundingLanding, type InscribeConsentContext, type InscribeFlow, type InscribeLeaving } from './inscribe-asset-consent.js';
+import { ActionInputExpectation, ActionInputRefusal, actionInputRefusalOf, parentUncheckedError } from './action-input-check.js';
+import { assertInscribeConsented, consentedLanding, consentRequestsOf, type ChosenRareSat, type ConsentedLanding, inscribeConsentContext, inscribeFlowOf, inscribeLandingCovered, landingInfoOf, landingRefusalOf, nothingLands, readActionInputs, readFundingLanding, type ActionInputsRead, type InscribeConsentContext, type InscribeFlow, type InscribeLeaving } from './inscribe-asset-consent.js';
 import type { AssetConsent, AssetConsentRequest } from '../cat21-core/asset-consent.js';
 import type { CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 
@@ -1165,8 +1165,9 @@ export class InscribeMintOrchestrator {
       const result = await this.signature.run(wallet, async (beforeSending, beforeNextRequest) => {
         await this.ensureBatchBrotli(batch);
         let ready = await this.resolveBatchCompression(batch, this.recomputeSeq);
-        ready = await this.resolveBatchParents(ready, wallet, this.recomputeSeq);
-        const { leavings } = await readActionInputs(this.deps.scan, this.deps.catUtxoContent, batchActionInputs(ready));
+        const inputs = await this.readBatchInputs(ready, wallet, this.recomputeSeq);
+        ready = inputs.ready;
+        const { leavings } = inputs;
         const args = batchArgs(ready, wallet, feeRate, this.deps.network, selected);
         // Once the commit is signed the wallet is asked for the reveal's own
         // inputs; nothing is sent until both are signed. Marking the step on the
@@ -1503,8 +1504,7 @@ export class InscribeMintOrchestrator {
     try {
       await this.ensureBatchBrotli(batch);
       ready = await this.resolveBatchCompression(batch, seq);
-      ready = await this.resolveBatchParents(ready, wallet, seq);
-      ({ leavings, chosenRareSat } = await readActionInputs(this.deps.scan, this.deps.catUtxoContent, batchActionInputs(ready)));
+      ({ ready, leavings, chosenRareSat } = await this.readBatchInputs(ready, wallet, seq));
       // Measured with noLimit so the weight is known even when it is over the
       // limit: the page shows it against the limit either way.
       probe = simulateFor({ txid: '0'.repeat(64), vout: 0, value: 100_000_000, status: { confirmed: true } }, true);
@@ -1604,6 +1604,35 @@ export class InscribeMintOrchestrator {
       ? insufficientFunds({ action: 'inscribe', candidates: fundingRecommendation.candidates, requiredSats: target, paymentAddress: wallet.paymentAddress })
       : null;
     this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo: resolvedFundingUtxo ? { ...resolvedFundingUtxo, landingCovered } : null, resolvedFundingStatus, insufficientFunds: shortfall, resolvedFundingCause, actionInputRefusal: null, assetConsentRequests, assetConsentGiven: true, ...landing, droppedSelection, revealWeight, ...this.settle(seq) });
+  }
+
+  /**
+   * A batch with its parents found and every coin it spends read. A parent
+   * found by id that is no longer on its coin is looked up once more, since
+   * it was found before a block moved it; when ord has not read that block
+   * yet, its place is told as not checked.
+   */
+  private async readBatchInputs(batch: InscribeBatchContent, wallet: InscribeWalletContext, seq: number): Promise<ActionInputsRead & { ready: InscribeBatchContent }> {
+    const read = async () => {
+      const ready = await this.resolveBatchParents(batch, wallet, seq);
+      return { ready, ...await readActionInputs(this.deps.scan, this.deps.catUtxoContent, batchActionInputs(ready)) };
+    };
+    const lostParent = (err: unknown) => {
+      const refusal = err instanceof InscribeInputError ? actionInputRefusalOf(err) : null;
+      return batch.parents === undefined && refusal?.role === 'parent' && refusal.code !== 'outpoint-spent' ? refusal : null;
+    };
+    try {
+      return await read();
+    } catch (first) {
+      if (lostParent(first) === null) throw first;
+      this.resolvedParents.clear();
+      try {
+        return await read();
+      } catch (second) {
+        const lost = lostParent(second);
+        throw lost === null ? second : parentUncheckedError(lost.outpoint);
+      }
+    }
   }
 
   /**

@@ -157,6 +157,11 @@ export interface CatUtxoContent {
    * anything else is read into it.
    */
   spent: boolean;
+  /**
+   * True when the spending transaction is known to be unconfirmed. Absent on
+   * a coin spent in a block, and when nothing says which of the two it is.
+   */
+  spentInMempool?: true;
 }
 
 /** The satpoint of the moved unit: the cats' satpoint. Null when there is no cat. */
@@ -374,7 +379,7 @@ export const OUTPOINT_SPENT_SENTENCES: Record<OutpointSpentAction, string> = {
   ask: "This cat's coin has already been spent, so it cannot be listed for sale. Load the cat again.",
   'create-bid': "This cat's coin has already been spent, so no bid can be made on it. Load the cat again.",
   funding: 'This coin has already been spent, so it is not used.',
-  parent: 'The parent inscription is on its way to another coin: the coin it was found on has already been spent. Try again once that transaction is confirmed.',
+  parent: 'The parent inscription is being moved in a transaction that is not confirmed yet. Try again once it is confirmed.',
 };
 
 /** The error for a spent coin: the refusal, its code and the action's sentence. */

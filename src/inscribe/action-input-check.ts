@@ -110,6 +110,12 @@ const ROLE_NOUN: Record<ActionInputRole, string> = {
   'padding': 'The padding coin',
 };
 
+/** The refusal of a parent whose place could not be read, or is not indexed yet after a move. */
+export function parentUncheckedError(outpoint: string): InscribeInputError {
+  return new InscribeInputError('action-input-unchecked', `parent ${outpoint}: where the inscription is could not be checked`,
+    'We could not check where the parent inscription is just now, so nothing was signed. Try again in a moment.', { role: 'parent', outpoint });
+}
+
 /** Throws an `InscribeInputError` naming the problem unless the verdict is ok. */
 export function assertActionInput(expected: ActionInputExpectation, verdict: ActionInputVerdict): void {
   if (verdict.ok) return;
@@ -118,6 +124,9 @@ export function assertActionInput(expected: ActionInputExpectation, verdict: Act
   const details = { role: expected.role, outpoint };
   switch (verdict.reason) {
     case 'unknown-content':
+      if (expected.role === 'parent') {
+        throw parentUncheckedError(outpoint);
+      }
       failInscribe('action-input-unchecked', `${expected.role} ${outpoint}: what the coin holds could not be checked`,
         `${noun} could not be checked for other assets, so it is not used. Try again in a moment.`, details);
     case 'unnamed-assets':

@@ -71,6 +71,7 @@ describe('a cat coin spent on regtest is refused by the real coin read', () => {
       await new Promise((r) => setTimeout(r, 100));
     }
     const inMempool = {
+      content: await port.inspectCatUtxo(outpoint).then(({ spent, spentInMempool }) => ({ spent, spentInMempool })),
       transfer: await refusalOf(assertCatUtxoMovable(port, outpoint, 'transfer')),
       accept: await refusalOf(readBidAcceptContent(port, outpoint, 'accept')),
     };
@@ -79,15 +80,22 @@ describe('a cat coin spent on regtest is refused by the real coin read', () => {
     await waitForElectrsSync(tip);
     await waitForOrdSync(tip);
     await waitForOrdStockSync(tip);
-    const inBlock = await refusalOf(assertCatUtxoMovable(port, outpoint, 'create-bid'));
+    const inBlock = {
+      content: await port.inspectCatUtxo(outpoint).then(({ spent, spentInMempool }) => ({ spent, spentInMempool })),
+      createBid: await refusalOf(assertCatUtxoMovable(port, outpoint, 'create-bid')),
+    };
 
     expect({ before: { spent: before.spent, cat: before.assets.map((a) => a.kind) }, inMempool, inBlock }).toEqual({
       before: { spent: false, cat: ['cat'] },
       inMempool: {
+        content: { spent: true, spentInMempool: true },
         transfer: { code: 'outpoint-spent', userMessage: OUTPOINT_SPENT_SENTENCES.transfer },
         accept: { code: 'outpoint-spent', userMessage: OUTPOINT_SPENT_SENTENCES.accept },
       },
-      inBlock: { code: 'outpoint-spent', userMessage: OUTPOINT_SPENT_SENTENCES['create-bid'] },
+      inBlock: {
+        content: { spent: true, spentInMempool: undefined },
+        createBid: { code: 'outpoint-spent', userMessage: OUTPOINT_SPENT_SENTENCES['create-bid'] },
+      },
     });
   }, 600_000);
 });

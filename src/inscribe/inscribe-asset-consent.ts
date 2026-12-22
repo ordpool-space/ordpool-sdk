@@ -720,7 +720,11 @@ export async function readActionInputs(
   return { leavings, chosenRareSat };
 }
 
-/** Refuses a parent whose coin is already spent, or whose spending could not be read. */
+/**
+ * Refuses a parent whose coin is already spent, or whose spending could not be
+ * read. Only a spender still in the mempool is told as a move under way; after
+ * a block the parent is somewhere else, and this coin is the wrong one.
+ */
 async function assertParentUnspent(e: ActionInputExpectation, port: CatUtxoContentPort): Promise<void> {
   let content;
   try {
@@ -730,6 +734,10 @@ async function assertParentUnspent(e: ActionInputExpectation, port: CatUtxoConte
     return;
   }
   if (!content.spent) return;
+  if (!content.spentInMempool) {
+    assertActionInput(e, { ok: false, reason: 'parent-missing' });
+    return;
+  }
   const outpoint = `${e.txid}:${e.vout}`;
   throw new InscribeInputError('outpoint-spent', `parent ${outpoint}: already spent`, OUTPOINT_SPENT_SENTENCES.parent, { role: 'parent', outpoint });
 }

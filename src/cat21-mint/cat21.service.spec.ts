@@ -301,6 +301,17 @@ describe('Cat21Service.pendingMints$', () => {
     expect(await promise).toMatchObject({ complete: false, mints: [{ recipientAddress: PAYMENT }] });
   });
 
+  it('the very first reading fails: an empty list that says it is not read, not that nothing waits', async () => {
+    const { service, fetchMock } = buildService();
+    fetchMock.mockResolvedValueOnce(httpFail('electrs down')).mockResolvedValueOnce(jsonOk([]));
+    const readings: unknown[] = [];
+    const sub = service.pendingMints$([ORDINALS]).subscribe((r) => readings.push(r));
+    await jest.advanceTimersByTimeAsync(0);
+    await jest.advanceTimersByTimeAsync(30_000);
+    sub.unsubscribe();
+    expect(readings).toEqual([{ mints: [], complete: false }, { mints: [], complete: true }]);
+  });
+
   it('a waiting mint stays while its address cannot be read, and goes once a reading without it succeeds', async () => {
     const { service, fetchMock } = buildService();
     fetchMock.mockResolvedValueOnce(jsonOk([sampleMint()])).mockResolvedValueOnce(httpFail('electrs down')).mockResolvedValueOnce(jsonOk([]));
