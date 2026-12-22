@@ -1406,10 +1406,10 @@ export class InscribeMintOrchestrator {
     }
     // One read per coin for this recompute: the pick and its check below.
     const landingPort = readOncePerOutpoint(this.deps.catUtxoContent);
-    // Without an explicit pick, a coin whose landing sat would need a
-    // checkbox or be refused is never taken automatically while another
-    // covers (as in the core, `recommendAvoidingConfirmation`).
-    if (target !== null && !this.snap.selectedUtxo) {
+    // A coin whose landing sat would need a checkbox or be refused is never
+    // recommended while another covers, also beside an explicit pick (as in
+    // the core, `recommendAvoidingConfirmation`).
+    if (target !== null) {
       fundingRecommendation = await recommendAvoidingConfirmation(
         fundingRecommendation, target, target + changeDustFloor(wallet.paymentAddress), resolveFundingTopology(this.deps.fundingTopology, wallet),
         async (coin) => {
@@ -1540,7 +1540,7 @@ export class InscribeMintOrchestrator {
         resolveFundingTopology(this.deps.fundingTopology, wallet),
       ).catch(() => EMPTY_RECOMMENDATION);
     const landingPort = readOncePerOutpoint(this.deps.catUtxoContent);
-    if (target !== null && !this.snap.selectedUtxo) {
+    if (target !== null) {
       fundingRecommendation = await recommendAvoidingConfirmation(
         fundingRecommendation, target, target + changeDustFloor(wallet.paymentAddress), resolveFundingTopology(this.deps.fundingTopology, wallet),
         async (coin) => {

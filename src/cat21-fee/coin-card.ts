@@ -460,15 +460,16 @@ function contentLinesOf(candidate: CoinCardCandidate, options: CoinCardOptions):
  * has picked another one: "Recommended" for a clean coin, "Best fit" for one
  * with assets behind a notice. On `expert-required` it reads "Best fit, not
  * picked", a hint for the deliberate choice that goes away once a coin is
- * picked: the choice it pointed at has been made. A coin with many assets
- * never carries a label.
+ * picked: the choice it pointed at has been made. A coin with many assets, or
+ * one the landing check refuses outright, never carries a label.
  */
 function badgeOf(key: string, assets: UtxoAssetDetail | undefined, options: CoinCardOptions): CoinCardView['badge'] {
   const rec = options.recommendation;
   if (!rec?.recommended || outpointKey(rec.recommended) !== key) return null;
   if (carriesManyAssets(assets)) return null;
-  if (rec.status === 'expert-required') return options.pickedOutpoint === null ? 'Best fit, not picked' : null;
-  return recommendationLabel(rec);
+  const label = recommendationLabel(rec);
+  if (label !== null && rec.status === 'expert-required') return options.pickedOutpoint === null ? 'Best fit, not picked' : null;
+  return label;
 }
 
 /**

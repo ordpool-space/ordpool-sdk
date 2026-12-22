@@ -423,10 +423,10 @@ async function planInscribeFunding(params: InscribeCoreParams, ports: InscribePl
   // to a tight coin when none has headroom — never a false insufficient.
   const preferredTarget = target + changeDustFloor(params.paymentAddress);
   const scanned = await selectFunding(utxos, target, ports.scan, preferredTarget, params.fundingTopology);
-  // Without an explicit pick or a sat source, a coin whose landing sat would
-  // need a checkbox or be refused is never taken automatically while another
-  // covers. Asked on the real build, without confirmations.
-  const recommendation = params.selectedFundingUtxo || params.satSource ? scanned : await recommendAvoidingConfirmation(
+  // Without a sat source, a coin whose landing sat would need a checkbox or be
+  // refused is never recommended while another covers. Asked on the real build,
+  // without confirmations, and also beside an explicit pick, as for a mint.
+  const recommendation = params.satSource ? scanned : await recommendAvoidingConfirmation(
     scanned, target, preferredTarget, params.fundingTopology,
     async (coin) => {
       try {

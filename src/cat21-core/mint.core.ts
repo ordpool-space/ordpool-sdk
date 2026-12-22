@@ -286,11 +286,11 @@ async function planMint(
     changeDustFloor(params.paymentAddress);
 
   const scanned = await selectFunding(utxos, target, ports.scan, preferredTarget, params.fundingTopology);
-  // Without an explicit pick, a coin whose first sat would need a checkbox
-  // or be refused is never taken automatically while another covers: it is
-  // set aside and the pick made again. Asked on the real mint build, without
-  // confirmations.
-  const recommendation = params.selectedFundingUtxo ? scanned : await recommendAvoidingConfirmation(
+  // A coin whose first sat would need a checkbox or be refused is never
+  // recommended while another covers: it is set aside and the pick made
+  // again. Asked on the real mint build, without confirmations, and also when
+  // the person picked a coin: the recommendation says the same beside a pick.
+  const recommendation = await recommendAvoidingConfirmation(
     scanned, target, preferredTarget, params.fundingTopology,
     async (coin) => {
       try {

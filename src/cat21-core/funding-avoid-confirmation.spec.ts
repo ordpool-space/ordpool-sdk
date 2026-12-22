@@ -9,7 +9,9 @@
  *         would need a checkbox or be refused while another coin needs
  *         nothing, only a deliberate pick does; with no such coin left the
  *         original recommendation stands with its request; each coin is read
- *         once per call, and a failed read counts as unchecked.
+ *         once per call, and a failed read counts as unchecked. A pick that no
+ *         longer holds shows the coin that needs nothing and says the pick was
+ *         dropped; executing with it signs and sends nothing.
  */
 import { describe, expect, it } from '@jest/globals';
 import { secp256k1, schnorr } from '@noble/curves/secp256k1';
@@ -20,8 +22,9 @@ import { Network, toScureNetwork } from '../network.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { normalizeInscriptionId, parseCatId, type CatUtxoAsset, type CatUtxoContentPort } from './cat-utxo-content.js';
 import type { ContentScanPort, UtxoAssetDetail } from './ports.js';
-import { previewMint, type MintCoreParams } from './mint.core.js';
-import { previewInscribe, type InscribeCoreParams } from './inscribe.core.js';
+import { executeMint, previewMint, type MintCoreParams } from './mint.core.js';
+import { executeInscribe, previewInscribe, type InscribeCoreParams } from './inscribe.core.js';
+import { recordingInscribeTransport } from '../testing/inscribe-transport.js';
 import * as core from '../core.js';
 import * as main from '../index.js';
 
@@ -39,6 +42,10 @@ const INSC_X = normalizeInscriptionId(`${'c'.repeat(64)}i0`);
 const INSC_Y = normalizeInscriptionId(`${'d'.repeat(64)}i0`);
 const CAT = parseCatId('e'.repeat(64));
 const NOTHING: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false };
+
+/** X as a person picks it: with what its card showed, and as a card showed it while it was clean. */
+const SHOWN_X = { txid: X, vout: 0, value: 60_000, bucket: 'assets' as const, assets: { ...NOTHING, inscriptionIds: [INSC_X] } };
+const SHOWN_CLEAN_X = { txid: X, vout: 0, value: 60_000, bucket: 'clean' as const };
 
 /** Two named-asset coins: X the better fit, Y larger. Each carries one inscription (where, the read says). */
 const utxos = { spendableUtxos: async () => [{ txid: X, vout: 0, value: 60_000 }, { txid: Y, vout: 0, value: 90_000 }] };
@@ -96,8 +103,35 @@ describe('the automatic pick never takes a coin that would need a checkbox or be
 
   it('a deliberate pick of X stays X, with its refusal', async () => {
     const port = reading({ [`${X}:0`]: [catAt0(X)], ...yElsewhere });
-    const { simulation, refusal } = await previewMint(mintParams({ selectedFundingUtxo: { txid: X, vout: 0, value: 60_000 } }), { utxos, scan, catUtxoContent: port });
-    expect({ code: refusal?.code, fundingUtxo: simulation.fundingUtxo, candidates: simulation.recommendation.candidates.length }).toEqual({ code: 'funding-sat-unconfirmed', fundingUtxo: null, candidates: 2 });
+    const { simulation, refusal } = await previewMint(mintParams({ selectedFundingUtxo: SHOWN_X }), { utxos, scan, catUtxoContent: port });
+    expect({ code: refusal?.code, fundingUtxo: simulation.fundingUtxo, dropped: simulation.droppedSelection, candidates: simulation.recommendation.candidates.length })
+      .toEqual({ code: 'funding-sat-unconfirmed', fundingUtxo: null, dropped: null, candidates: 2 });
+  });
+
+  // X was shown clean when it was picked; its scan now names an inscription.
+  const dropped = { txid: X, vout: 0, reason: 'contents-changed' };
+  it.each([
+    ['mint', () => previewMint(mintParams({ selectedFundingUtxo: SHOWN_CLEAN_X }), { utxos, scan, catUtxoContent: reading({ [`${X}:0`]: [catAt0(X)], ...yElsewhere }) })],
+    ['inscribe', () => previewInscribe(inscribeParams({ selectedFundingUtxo: SHOWN_CLEAN_X }), { utxos, scan, catUtxoContent: reading({ [`${X}:0`]: [{ ...inscription(X, INSC_X, 0), satpoint: null }], ...yElsewhere }) })],
+  ])('%s, a pick of X that no longer holds: the preview shows Y and says X was dropped, and why', async (_name, run) => {
+    const { simulation, refusal } = await run();
+    expect({ refusal, shown: simulation.fundingUtxo?.txid, dropped: simulation.droppedSelection }).toEqual({ refusal: null, shown: Y, dropped });
+  });
+
+  it('executing with that same pick stops with funding-selection-changed, nothing signed, nothing sent, for a mint and an inscribe', async () => {
+    const calls: string[] = [];
+    const transport = recordingInscribeTransport();
+    const codeOf = (run: Promise<unknown>) => run.then(() => 'executed', (err: unknown) => (err as { code?: string }).code ?? String(err));
+    const mint = await codeOf(executeMint(mintParams({ selectedFundingUtxo: SHOWN_CLEAN_X }), {
+      utxos, scan, catUtxoContent: reading({ [`${X}:0`]: [catAt0(X)], ...yElsewhere }),
+      sign: { sign: async () => { calls.push('mint signed'); return { hex: '00', weight: 600 }; } },
+      broadcast: { broadcast: async () => { calls.push('mint sent'); return { txid: 't', channel: 'mempool' as const }; } },
+    }, { assetSpend: 'after-notice' }));
+    const inscribe = await codeOf(executeInscribe(inscribeParams({ selectedFundingUtxo: SHOWN_CLEAN_X }), {
+      utxos, scan, catUtxoContent: reading({ [`${X}:0`]: [{ ...inscription(X, INSC_X, 0), satpoint: null }], ...yElsewhere }),
+      transport, promptForSignedPsbt: async () => { calls.push('inscribe signed'); return 'signed'; },
+    }, { assetSpend: 'after-notice' }));
+    expect({ mint, inscribe, calls: [...calls, ...transport.calls] }).toEqual({ mint: 'funding-selection-changed', inscribe: 'funding-selection-changed', calls: [] });
   });
 
   it('each coin is read once per call, though X is checked for the pick and again for the preview', async () => {

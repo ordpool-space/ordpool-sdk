@@ -334,7 +334,8 @@ function isManyAssetsCoin(c: { bucket: UtxoScanBucket; assets?: UtxoAssetDetail 
  * notice (`asset-notice`) or as the smallest covering coin when the person
  * has to choose (`expert-required`). A coin with assets is never
  * "recommended": that word reads as an endorsement of spending it. Null when
- * there is no recommended coin, or it carries many assets.
+ * there is no recommended coin, it carries many assets, or the landing check
+ * refuses it outright.
  */
 export function recommendationLabel(rec: {
   status: FundingRecommendationStatus;
@@ -342,7 +343,10 @@ export function recommendationLabel(rec: {
 }): 'Recommended' | 'Best fit' | null {
   if (rec.recommended === null) return null;
   // A coin with many assets is only pointed at as the cause, never as a fit.
-  if (carriesManyAssets((rec.recommended as { assets?: UtxoAssetDetail }).assets)) return null;
+  const coin = rec.recommended as { assets?: UtxoAssetDetail; landingRefusal?: LandingRefusal | null };
+  if (carriesManyAssets(coin.assets)) return null;
+  // Neither is a coin the landing check refuses outright: no pick spends it.
+  if (coin.landingRefusal?.kind === 'hard') return null;
   if (rec.status === 'auto') return 'Recommended';
   if (rec.status === 'asset-notice' || rec.status === 'expert-required') return 'Best fit';
   return null;
