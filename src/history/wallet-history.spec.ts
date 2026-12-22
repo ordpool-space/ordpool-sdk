@@ -1,0 +1,99 @@
+/**
+ * @test-kind unit
+ * Real:   the history format, txids computed from transactions built here
+ * Faked:  nothing
+ * Proves: what counts as an entry, that nothing else is dropped, what a confirmed entry keeps, which entries fall
+ *         out at the limits, and whose an entry is
+ */
+import { describe, expect, it } from '@jest/globals';
+import * as btc from '@scure/btc-signer';
+
+import {
+  addToWalletHistory, confirmedHistoryEntry, entryBelongsTo, historyEntryTxid, MAX_CONFIRMED_ENTRIES, MAX_NOT_SENT_ENTRIES,
+  readWalletHistory, readWalletHistoryEntry, unreadableWalletHistoryEntries, type CatMintHistoryEntry, type InscribeHistoryEntry,
+} from './wallet-history.js';
+
+/** A small transaction of its own per `n`. */
+const tx = (n: number) => {
+  const t = new btc.Transaction({ allowUnknownOutputs: true });
+  t.addOutput({ script: new Uint8Array([0x51]), amount: 1_000n });
+  t.addInput({ txid: 'ab'.repeat(32), index: n, finalScriptSig: new Uint8Array([0x51]) });
+  return { txid: t.id, hex: t.hex };
+};
+const [COMMIT, REVEAL, MINT] = [tx(1), tx(2), tx(3)];
+const COIN = `${'cd'.repeat(32)}:0`;
+const base = { v: 2 as const, createdAt: 5, recipients: ['bc1pmine'], payer: 'bc1qmine' };
+const inscribe: InscribeHistoryEntry = { ...base, kind: 'inscribe', commit: COMMIT, reveal: REVEAL, inscriptionIds: [`${REVEAL.txid}i0`], commitInputs: [COIN], status: 'pending' };
+const mint: CatMintHistoryEntry = { ...base, kind: 'cat-mint', tx: MINT, status: 'pending' };
+const exported: InscribeHistoryEntry = { ...inscribe, status: 'exported', commit: { txid: COMMIT.txid, hex: null } };
+
+describe('reading an entry', () => {
+  it.each([
+    ['an inscribe', inscribe],
+    ['an inscribe whose coins are not known', { ...inscribe, commitInputs: null }],
+    ['an exported commit', exported],
+    ['a confirmed inscribe', confirmedHistoryEntry(inscribe)],
+    ['a cat mint', mint],
+    ['a cat mint the node lost', { ...mint, status: 'missing' }],
+    ['a confirmed cat mint', confirmedHistoryEntry(mint)],
+    ['one without a known address', { ...mint, recipients: [], payer: null }],
+  ])('%s comes back from JSON as it was', (_, entry) => {
+    expect(readWalletHistoryEntry(JSON.parse(JSON.stringify(entry)))).toEqual(entry);
+  });
+
+  it.each([
+    ['an entry of format 1', { ...inscribe, v: 1 }],
+    ['an unknown kind', { ...mint, kind: 'transfer' }],
+    ['a status of the other kind', { ...mint, status: 'commit-only' }],
+    ['a hex that is another transaction', { ...mint, tx: { txid: MINT.txid, hex: REVEAL.hex } }],
+    ['a hex that is no transaction', { ...mint, tx: { txid: MINT.txid, hex: 'zz' } }],
+    ['a waiting mint without its transaction', { ...mint, tx: { txid: MINT.txid, hex: null } }],
+    ['a waiting inscribe without its commit', { ...inscribe, commit: { txid: COMMIT.txid, hex: null } }],
+    ['an exported commit without its reveal', { ...exported, reveal: { txid: REVEAL.txid, hex: null } }],
+    ['an exported commit without its coins', { ...exported, commitInputs: null }],
+    ['an empty list of coins', { ...inscribe, commitInputs: [] }],
+    ['no recipients field', { ...mint, recipients: undefined }],
+    ['no payer field', { ...mint, payer: undefined }],
+    ['no time', { ...mint, createdAt: 'yesterday' }],
+    ['an inscription id that is none', { ...inscribe, inscriptionIds: ['x'] }],
+    ['text', 'broken'],
+  ])('%s is no entry, and is handed on as it is', (_, stored) => {
+    expect([readWalletHistory([mint, stored]), unreadableWalletHistoryEntries([mint, stored])]).toEqual([[mint], [stored]]);
+  });
+
+  it('nothing stored is an empty history, and a value that is no list is one unreadable entry', () => {
+    expect([readWalletHistory(null), unreadableWalletHistoryEntries(undefined), unreadableWalletHistoryEntries('{"cut')]).toEqual([[], [], ['{"cut']]);
+  });
+});
+
+describe('keeping entries', () => {
+  it('a confirmed entry keeps the ids and drops the transactions', () => {
+    expect([confirmedHistoryEntry(inscribe), confirmedHistoryEntry(mint)]).toEqual([
+      { ...inscribe, status: 'confirmed', commit: { txid: COMMIT.txid, hex: null }, reveal: { txid: REVEAL.txid, hex: null } },
+      { ...mint, status: 'confirmed', tx: { txid: MINT.txid, hex: null } },
+    ]);
+  });
+
+  it('newest first, and an entry for the same transaction is replaced', () => {
+    const newer = { ...mint, createdAt: 9 };
+    const again = { ...inscribe, status: 'commit-only' as const };
+    expect(addToWalletHistory(addToWalletHistory([inscribe], newer), again)).toEqual([newer, again]);
+  });
+
+  it('only settled entries fall out, the oldest first', () => {
+    const many = (count: number, status: 'confirmed' | 'not-sent' | 'missing') =>
+      Array.from({ length: count }, (_, i): CatMintHistoryEntry => ({ ...mint, createdAt: i, status, tx: { txid: `${status.length}${i}`.padStart(64, '0'), hex: null } }));
+    const history = [...many(MAX_CONFIRMED_ENTRIES + 3, 'confirmed'), ...many(MAX_NOT_SENT_ENTRIES + 3, 'not-sent'), ...many(600, 'missing')];
+    const kept = addToWalletHistory(history, inscribe);
+    const of = (status: string) => kept.filter((e) => e.status === status).map((e) => e.createdAt);
+    expect([of('confirmed').length, Math.min(...of('confirmed')), of('not-sent').length, Math.min(...of('not-sent')), of('missing').length, kept.some((e) => historyEntryTxid(e) === COMMIT.txid)])
+      .toEqual([MAX_CONFIRMED_ENTRIES, 3, MAX_NOT_SENT_ENTRIES, 3, 600, true]);
+  });
+});
+
+it('an entry is the wallet\'s when it paid or receives, and when nobody is named as the payer', () => {
+  const wallet = { paymentAddress: 'bc1qmine', ordinalsAddress: 'bc1pmine' };
+  const of = (payer: string | null, ...recipients: string[]) => entryBelongsTo({ payer, recipients }, wallet);
+  expect([of('bc1qmine', 'bc1pother'), of('bc1pmine'), of('bc1qother', 'bc1pother', 'bc1pmine'), of(null, 'bc1pother'), of('bc1qother', 'bc1pother')])
+    .toEqual([true, true, true, true, false]);
+});

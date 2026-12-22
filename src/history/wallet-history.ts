@@ -1,0 +1,185 @@
+/**
+ * The format in which a page keeps what a person inscribed and minted: one list
+ * for both, from the moment a transaction is signed.
+ *
+ * While a transaction is unconfirmed its entry holds the signed hex, so it can
+ * be sent again without the wallet. Once it is in a block the entry keeps only
+ * the ids. Reading is strict: a stored value that is not an entry is kept as it
+ * is (`unreadableWalletHistoryEntries`), because it may hold the only copy of a
+ * signed transaction.
+ *
+ * The payer's address stays in the browser: it is only compared with the
+ * connected wallet (`entryBelongsTo`).
+ */
+import { txidOf } from '../inscribe/wire-txid.js';
+
+/** A transaction by its id; `hex` is null where the entry does not need it or does not have it. */
+export interface HistoryTx {
+  txid: string;
+  hex: string | null;
+}
+
+interface HistoryEntryBase {
+  v: 2;
+  /** Milliseconds since the epoch. */
+  createdAt: number;
+  /** Where the inscriptions or the cat go. Empty when not known. */
+  recipients: string[];
+  /** The payment address of the wallet that paid. Null when not known. */
+  payer: string | null;
+}
+
+/**
+ * - `exported`: the commit was handed out to be signed elsewhere and the node has not seen it;
+ * - `pending`: sent, the reveal is in the mempool or not checked yet;
+ * - `commit-only`: the commit is out and the reveal is not;
+ * - `commit-missing`: the node knows neither;
+ * - `not-sent`: the node refused both, nothing went out;
+ * - `confirmed`: the reveal is in a block.
+ */
+export type InscribeEntryStatus = 'exported' | 'pending' | 'commit-only' | 'commit-missing' | 'not-sent' | 'confirmed';
+
+export interface InscribeHistoryEntry extends HistoryEntryBase {
+  kind: 'inscribe';
+  /** `hex` is null while `exported` and once `confirmed`, otherwise the signed transaction. */
+  commit: HistoryTx;
+  /** `hex` is null once `confirmed`, otherwise the signed transaction. */
+  reveal: HistoryTx;
+  /** `<revealTxId>i<n>`, one per inscription the reveal creates. */
+  inscriptionIds: string[];
+  /** The coins the commit spends, `<txid>:<vout>`. Null when not known; an `exported` entry always names them. */
+  commitInputs: string[] | null;
+  status: InscribeEntryStatus;
+}
+
+/**
+ * - `pending`: sent, or sent with an unknown outcome;
+ * - `missing`: the node does not know it any more;
+ * - `not-sent`: the node clearly refused it, nothing went out;
+ * - `confirmed`: it is in a block.
+ */
+export type CatMintEntryStatus = 'pending' | 'missing' | 'not-sent' | 'confirmed';
+
+/** A page draws a cat that waits for its block with the parser's own `MooncatParser.parsePlaceholder()`. */
+export interface CatMintHistoryEntry extends HistoryEntryBase {
+  kind: 'cat-mint';
+  /** `hex` is null once `confirmed`, otherwise the signed transaction. */
+  tx: HistoryTx;
+  status: CatMintEntryStatus;
+}
+
+export type WalletHistoryEntry = InscribeHistoryEntry | CatMintHistoryEntry;
+
+/** How many confirmed entries a history keeps. They hold no transaction, so they are small. */
+export const MAX_CONFIRMED_ENTRIES = 500;
+/** How many entries that were never sent a history keeps. */
+export const MAX_NOT_SENT_ENTRIES = 10;
+
+const TXID = /^[0-9a-f]{64}$/;
+const INSCRIPTION_ID = /^[0-9a-f]{64}i\d+$/;
+const OUTPOINT = /^[0-9a-f]{64}:\d+$/;
+const INSCRIBE_STATUSES: readonly string[] = ['exported', 'pending', 'commit-only', 'commit-missing', 'not-sent', 'confirmed'] satisfies InscribeEntryStatus[];
+const CAT_MINT_STATUSES: readonly string[] = ['pending', 'missing', 'not-sent', 'confirmed'] satisfies CatMintEntryStatus[];
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+const isListOf = (value: unknown, pattern: RegExp): value is string[] => Array.isArray(value) && value.every((v) => typeof v === 'string' && pattern.test(v));
+
+/** A stored transaction; a hex counts only when it is the transaction the txid names, and null only where `mayLackHex`. */
+function readTx(value: unknown, mayLackHex: boolean): HistoryTx | null {
+  if (!isObject(value)) return null;
+  const { txid, hex } = value;
+  if (typeof txid !== 'string' || !TXID.test(txid)) return null;
+  if (hex === null) return mayLackHex ? { txid, hex } : null;
+  if (typeof hex !== 'string') return null;
+  try {
+    return txidOf(hex) === txid ? { txid, hex } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A stored value read back as an entry, or null when it is not one. */
+export function readWalletHistoryEntry(value: unknown): WalletHistoryEntry | null {
+  if (!isObject(value) || value['v'] !== 2) return null;
+  const { createdAt, recipients, payer, status } = value;
+  if (typeof createdAt !== 'number' || !Number.isFinite(createdAt)) return null;
+  if (!isListOf(recipients, /./) || (payer !== null && (typeof payer !== 'string' || payer === ''))) return null;
+  if (typeof status !== 'string') return null;
+  const base = { v: 2 as const, createdAt, recipients: [...recipients], payer };
+  const confirmed = status === 'confirmed';
+
+  if (value['kind'] === 'cat-mint') {
+    const tx = readTx(value['tx'], confirmed);
+    if (!tx || !CAT_MINT_STATUSES.includes(status)) return null;
+    return { ...base, kind: 'cat-mint', tx, status: status as CatMintEntryStatus };
+  }
+  if (value['kind'] !== 'inscribe' || !INSCRIBE_STATUSES.includes(status)) return null;
+  const exported = status === 'exported';
+  const commit = readTx(value['commit'], confirmed || exported);
+  const reveal = readTx(value['reveal'], confirmed);
+  const { inscriptionIds, commitInputs } = value;
+  if (!commit || !reveal || !isListOf(inscriptionIds, INSCRIPTION_ID)) return null;
+  if (commitInputs === null ? exported : !isListOf(commitInputs, OUTPOINT) || commitInputs.length === 0) return null;
+  return {
+    ...base, kind: 'inscribe', commit, reveal, inscriptionIds: [...inscriptionIds],
+    commitInputs: commitInputs === null ? null : [...commitInputs as string[]], status: status as InscribeEntryStatus,
+  };
+}
+
+/** A stored value that is no list counts as one entry. */
+function storedEntries(value: unknown): unknown[] {
+  if (value === undefined || value === null) return [];
+  return Array.isArray(value) ? value : [value];
+}
+
+/** The entries of a stored history, as they are stored. */
+export function readWalletHistory(value: unknown): WalletHistoryEntry[] {
+  return storedEntries(value).flatMap((stored) => readWalletHistoryEntry(stored) ?? []);
+}
+
+/** What is stored beside the entries and is none. It is stored again as it is and never dropped. */
+export function unreadableWalletHistoryEntries(value: unknown): unknown[] {
+  return storedEntries(value).filter((stored) => readWalletHistoryEntry(stored) === null);
+}
+
+/** The transaction an entry is known by: the commit of an inscribe, the mint of a cat. */
+export function historyEntryTxid(entry: WalletHistoryEntry): string {
+  return entry.kind === 'inscribe' ? entry.commit.txid : entry.tx.txid;
+}
+
+/** The entry once its transaction is in a block: the ids stay, the signed transactions go. */
+export function confirmedHistoryEntry(entry: WalletHistoryEntry): WalletHistoryEntry {
+  const idOnly = ({ txid }: HistoryTx): HistoryTx => ({ txid, hex: null });
+  return entry.kind === 'inscribe'
+    ? { ...entry, status: 'confirmed', commit: idOnly(entry.commit), reveal: idOnly(entry.reveal) }
+    : { ...entry, status: 'confirmed', tx: idOnly(entry.tx) };
+}
+
+/**
+ * The history with `entry` added: newest first, an entry for the same
+ * transaction replaced. Only settled entries ever fall out, the oldest first
+ * (`MAX_CONFIRMED_ENTRIES`, `MAX_NOT_SENT_ENTRIES`); any other may hold the
+ * only copy of a transaction that is still needed.
+ */
+export function addToWalletHistory(history: readonly WalletHistoryEntry[], entry: WalletHistoryEntry): WalletHistoryEntry[] {
+  const room: Partial<Record<WalletHistoryEntry['status'], number>> = { 'confirmed': MAX_CONFIRMED_ENTRIES, 'not-sent': MAX_NOT_SENT_ENTRIES };
+  return [entry, ...history.filter((e) => historyEntryTxid(e) !== historyEntryTxid(entry))]
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .filter(({ status }) => {
+      const left = room[status];
+      if (left === undefined) return true;
+      room[status] = left - 1;
+      return left > 0;
+    });
+}
+
+/**
+ * Whether an entry is the connected wallet's: it paid, or something goes to
+ * one of its addresses. An entry that does not say who paid counts too, since
+ * hiding it could hide a transaction its owner still has to send.
+ */
+export function entryBelongsTo(entry: Pick<WalletHistoryEntry, 'recipients' | 'payer'>, wallet: { paymentAddress: string; ordinalsAddress: string }): boolean {
+  if (entry.payer === null) return true;
+  const own = [wallet.paymentAddress, wallet.ordinalsAddress];
+  return own.includes(entry.payer) || entry.recipients.some((address) => own.includes(address));
+}
