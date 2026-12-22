@@ -184,9 +184,21 @@ test('inscribe a parent then a child via Xverse: wallet signs the Taproot reveal
   harness.on('console', (m) => { if (m.text().startsWith('[child]')) log.push(`${m.text().slice(8, 60)}@${Date.now()}`); });
   context.on('page', (p) => { log.push(`page-open@${Date.now()}`); p.on('close', () => log.push(`page-close@${Date.now()}`)); });
   let hangs = 0;
-  const ROUNDS = 16;
+  // Wait between the commit's answer and the reveal request, interleaved so drift hits every mode alike.
+  const WAITS = [0, 50, 150, 400];
+  const ROUNDS = WAITS.length * 12;
+  const hung: Record<number, number> = { 0: 0, 50: 0, 150: 0, 400: 0 };
   for (let round = 0; round < ROUNDS; round++) {
     log.length = 0;
+    const wait = WAITS[round % WAITS.length];
+    await harness.evaluate((ms) => {
+      const w = window as unknown as { __ordpoolRevealGate?: unknown; probeEvents?: true };
+      w.__ordpoolRevealGate = { wait: () => new Promise<void>((done) => { if (ms === 0) done(); else setTimeout(done, ms); }) };
+      if (w.probeEvents) return;
+      w.probeEvents = true;
+      for (const e of ['focus', 'blur']) window.addEventListener(e, () => console.log(`[child] ${e}`));
+      document.addEventListener('visibilitychange', () => console.log(`[child] ${document.visibilityState}`));
+    }, wait);
     const known = new Set(context.pages());
   const childPromise = harness.evaluate((args) => window.ordpoolSdkHarness.runOperation(args), {
     kind: 'inscribe-child' as const,
@@ -213,14 +225,14 @@ test('inscribe a parent then a child via Xverse: wallet signs the Taproot reveal
     known.add(first);
     log.push(`popup1-gone@${Date.now()}`);
     const second = await approveXverseSignPopup({ context, knownPages: known }).then(() => 'opened', (err: unknown) => `HANG(${String(err).split('\n')[0]})`);
-    if (second !== 'opened') hangs++;
+    if (second !== 'opened') { hangs++; hung[wait]++; }
     // Reloading the page drops the request the wallet never answered.
     if (second !== 'opened') {
       await harness.reload({ waitUntil: 'domcontentloaded' });
       await harness.waitForFunction(() => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true);
     }
-    console.log(`[pair] round=${round} ${second} ${await settled} ${log.join(' ')}`);
+    console.log(`[pair] round=${round} wait=${wait} ${second} ${await settled} ${log.join(' ')}`);
   }
-  console.log(`[pair] hangs ${hangs} of ${ROUNDS}`);
+  console.log(`[pair] hangs ${hangs} of ${ROUNDS} by wait ${JSON.stringify(hung)}`);
   expect(hangs).toBe(0);
 });
