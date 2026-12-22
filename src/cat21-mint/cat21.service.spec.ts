@@ -3,6 +3,8 @@ import { firstValueFrom, of } from 'rxjs';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
+import { BroadcastOutcomeUnknownError } from '../cat21-broadcast/broadcast-response.js';
+import { READ_TIMEOUT_MS } from '../cat21-core/request-limit.js';
 import { Network } from '../network.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { Cat21SdkConfig } from './cat21-sdk-config.js';
@@ -16,7 +18,7 @@ const cat21ApiUrl = 'https://api.cat21.test';
 const config: Cat21SdkConfig = { mempoolApiUrl, cat21ApiUrl, ordApiUrl: '', cat21OrdApiUrl: '', contentScan: { network: Network.Mainnet } };
 
 // Response factories for the mocked `fetch`. `http-fetch.helper` reads
-// `res.ok`, then `res.json()` (fetchJson) or `res.text()` (fetchText/postText);
+// `res.ok`, then `res.json()` (fetchJson) or `res.text()` (fetchText/postTxHex);
 // a non-ok response makes the helper throw with the body text (electrs's
 // rejection reason), which the callers' `catchError` chains read.
 const jsonOk = (data: unknown) => ({
@@ -160,7 +162,7 @@ describe('Cat21Service.postTransaction', () => {
 
   it('POSTs to /api/tx with the raw hex payload', async () => {
     const { service, fetchMock } = buildService();
-    fetchMock.mockResolvedValue(textOk('returned-txid'));
+    fetchMock.mockResolvedValue(textOk('ab'.repeat(32)));
 
     const result = await firstValueFrom(service.postTransaction('0200beef'));
 
@@ -168,7 +170,48 @@ describe('Cat21Service.postTransaction', () => {
       `${mempoolApiUrl}/api/tx`,
       expect.objectContaining({ method: 'POST', body: '0200beef' }),
     );
-    expect(result).toBe('returned-txid');
+    expect(result).toBe('ab'.repeat(32));
+  });
+
+  it.each([
+    ['a server that never answers', neverAnswers],
+    ['a server that breaks off', async () => { throw new TypeError('Failed to fetch'); }],
+    ['an edge error page', async () => httpFail('upstream timed out')],
+    ['a page instead of a txid', async () => textOk('<!doctype html>')],
+  ])('%s: the transaction may have been sent', async (_name, answer) => {
+    jest.useFakeTimers();
+    try {
+      const { service, fetchMock } = buildService();
+      fetchMock.mockImplementation(answer);
+      const sent = firstValueFrom(service.postTransaction('0200beef')).catch((e: unknown) => e);
+      await jest.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+      expect(await sent).toBeInstanceOf(BroadcastOutcomeUnknownError);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('a server that never answers is waited for until the limit, then the request ends', async () => {
+    jest.useFakeTimers();
+    try {
+      const { service, fetchMock } = buildService();
+      fetchMock.mockImplementation(neverAnswers);
+      let outcome = 'open';
+      service.postTransaction('0200beef').subscribe({ error: (e: Error) => { outcome = e.message; } });
+      await jest.advanceTimersByTimeAsync(READ_TIMEOUT_MS - 1);
+      const before = outcome;
+      await jest.advanceTimersByTimeAsync(1);
+      expect([before, outcome]).toEqual(['open', expect.stringContaining(`no complete answer within ${READ_TIMEOUT_MS} ms`)]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('a refusal keeps the reason of the node and is not called unknown', async () => {
+    const { service, fetchMock } = buildService();
+    fetchMock.mockResolvedValue({ ...httpFail('sendrawtransaction RPC error: {"code":-26,"message":"min relay fee not met"}'), status: 400 } as Response);
+    const err = await firstValueFrom(service.postTransaction('0200beef')).catch((e: unknown) => e) as Error;
+    expect([err.message, err instanceof BroadcastOutcomeUnknownError]).toEqual([expect.stringContaining('min relay fee not met'), false]);
   });
 });
 

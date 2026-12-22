@@ -26,7 +26,7 @@ import { findSignerOrThrow } from '../wallet/signers/index.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { roundRecommendedFees } from '../cat21-fee/fee-rate-display.js';
 import { Cat21SdkConfig } from './cat21-sdk-config.js';
-import { fetchJson, fetchText, postText } from './http-fetch.helper.js';
+import { fetchJson, fetchText, postTxHex } from './http-fetch.helper.js';
 import {
   createTransaction,
   getDummyKeypair,
@@ -195,11 +195,12 @@ export class Cat21Service {
    * POST /tx
    * Broadcast a raw transaction to the network.
    * @param hexPayload The transaction should be provided as hex in the request body.
-   * @returns The txid will be returned on success.
+   * @returns The txid. An error says that nothing was sent, except a `BroadcastOutcomeUnknownError`: then the
+   * transaction may be out, and it is looked up before anything is sent again.
    * @see https://github.com/Blockstream/esplora/blob/master/API.md#post-tx
    */
   postTransaction(hexPayload: string): Observable<string> {
-    return postText(`${this.mempoolApiUrl}/api/tx`, hexPayload);
+    return postTxHex(`${this.mempoolApiUrl}/api/tx`, hexPayload);
   }
 
   /**

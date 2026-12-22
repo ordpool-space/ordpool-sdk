@@ -59,8 +59,8 @@ describe('Cat21Service.createCat21Transaction (injected browser-wallet path)', (
   it('builds a real lockTime=21 mint PSBT, hands the signer paymentAddress + hex paymentPublicKey + network, and wires broadcast to POST /api/tx', async () => {
     const fetchMock = jest.fn(async () => ({
       ok: true, status: 200,
-      json: () => Promise.resolve('BROADCAST-TXID'),
-      text: () => Promise.resolve('BROADCAST-TXID'),
+      json: () => Promise.resolve('cd'.repeat(32)),
+      text: () => Promise.resolve('cd'.repeat(32)),
     }) as unknown as Response) as jest.MockedFunction<typeof fetch>;
     globalThis.fetch = fetchMock;
 
@@ -97,7 +97,7 @@ describe('Cat21Service.createCat21Transaction (injected browser-wallet path)', (
     // signer contract wraps it — here we assert the raw emission since the
     // fake signer returns the broadcast stream directly.
     const txId = await firstValueFrom(result$ as unknown as Observable<string>);
-    expect(txId).toBe('BROADCAST-TXID');
+    expect(txId).toBe('cd'.repeat(32));
 
     // The signer registry was asked for the RIGHT wallet.
     expect(findSignerOrThrow).toHaveBeenCalledWith(KnownOrdinalWalletType.cat21wallet);

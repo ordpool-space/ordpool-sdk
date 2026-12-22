@@ -18,7 +18,7 @@ const ROOT = path.resolve(__dirname, '..', '..');
 
 /** What reaches the network: the platform's own, and the SDK's wrappers around `fetch`. */
 const PRIMITIVES = new Set(['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'sendBeacon']);
-const WRAPPERS = new Set(['fetchJson', 'fetchJsonAsync', 'fetchText', 'postText', 'cat21OrdFetchReader', 'resolveOrdFetchParams']);
+const WRAPPERS = new Set(['fetchJson', 'fetchJsonAsync', 'fetchText', 'postTxHex', 'cat21OrdFetchReader', 'resolveOrdFetchParams']);
 /** Define wrappers and name no path of their own. */
 const WRAPPER_FILES = new Set(['src/cat21-mint/http-fetch.helper.ts', 'src/inscribe/ord-fetch-params.ts']);
 

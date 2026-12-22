@@ -1,5 +1,6 @@
 import { Observable, from } from 'rxjs';
 
+import { broadcastVia } from '../cat21-broadcast/broadcast-response.js';
 import { withinReadLimit, type ReadLimit } from '../cat21-core/request-limit.js';
 
 /**
@@ -42,8 +43,11 @@ export function fetchText(url: string): Observable<string> {
   return from(withinReadLimit({}, async (signal) => (await fetchOk(url, { signal })).text()));
 }
 
-/** `POST <url>` with a raw string body → text response (e.g. esplora `/tx`
- * returning the broadcast txid). */
-export function postText(url: string, body: string): Observable<string> {
-  return from(fetchOk(url, { method: 'POST', body }).then((r) => r.text()));
+/**
+ * `POST <url>` with a signed transaction as hex → its txid (esplora `/tx`), read as `broadcastVia` reads it:
+ * a refusal is an error with the server's reason, and an answer that does not show whether the transaction went
+ * out, none within `READ_TIMEOUT_MS` included, is a `BroadcastOutcomeUnknownError`.
+ */
+export function postTxHex(url: string, txHex: string): Observable<string> {
+  return from(withinReadLimit({}, (signal) => broadcastVia((body) => fetch(url, { method: 'POST', body, signal }))(txHex)));
 }
