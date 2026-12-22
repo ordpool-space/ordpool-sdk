@@ -172,6 +172,7 @@ export * from './cat21-ord/cat21-ord-cat-key.js';
 export * from './cat21-core/select-funding.js';
 export * from './cat21-core/dedupe-utxos.js';
 export * from './cat21-core/transfer.core.js';
+export * from './fee-bump/index.js';
 export * from './cat21-core/mint.core.js';
 export * from './cat21-core/create-bid.core.js';
 export * from './cat21-core/inscribe.core.js';

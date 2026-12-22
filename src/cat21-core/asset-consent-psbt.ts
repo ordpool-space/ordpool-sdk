@@ -14,7 +14,6 @@ const ADDRESS_TYPES = new Set(['pkh', 'sh', 'wpkh', 'wsh', 'tr']);
 
 export function flowTxOfPsbt(psbt: Uint8Array, network: Network): FlowTx {
   const tx = btc.Transaction.fromPSBT(psbt, { allowUnknownInputs: true, allowUnknownOutputs: true });
-  const scure = toScureNetwork(network);
   const inputValues = Array.from({ length: tx.inputsLength }, (_, i) => {
     const input = tx.getInput(i);
     const amount = input.witnessUtxo?.amount
@@ -25,12 +24,15 @@ export function flowTxOfPsbt(psbt: Uint8Array, network: Network): FlowTx {
   const outputs = Array.from({ length: tx.outputsLength }, (_, i) => {
     const output = tx.getOutput(i);
     if (output.script === undefined || output.amount === undefined) throw new Error(`Internal error: output ${i} of the PSBT is incomplete`);
-    // OP_RETURN, bare multisig and non-standard scripts have no address.
-    const decoded = btc.OutScript.decode(output.script);
-    const address = ADDRESS_TYPES.has(decoded.type) ? btc.Address(scure).encode(decoded) : null;
-    return { value: output.amount, script: hex.encode(output.script), address };
+    return { value: output.amount, script: hex.encode(output.script), address: addressOfScript(output.script, network) };
   });
   return { inputValues, outputs };
+}
+
+/** The address of an output script, null for OP_RETURN, bare multisig and non-standard scripts. */
+export function addressOfScript(script: Uint8Array, network: Network): string | null {
+  const decoded = btc.OutScript.decode(script);
+  return ADDRESS_TYPES.has(decoded.type) ? btc.Address(toScureNetwork(network)).encode(decoded) : null;
 }
 
 /** The output script (hex) of `address` on `network`. */

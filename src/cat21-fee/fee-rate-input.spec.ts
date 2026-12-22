@@ -30,6 +30,7 @@ describe('formatFeeRateInput', () => {
 describe('feeRateInputError', () => {
   it('names each refusal in the words every page shows', () => {
     expect(feeRateInputError(null)).toBe('Enter a fee rate.');
+    expect(feeRateInputError(Number.NaN)).toBe('Enter a fee rate.');
     expect(feeRateInputError(0.09)).toBe('Enter at least 0.1 sat/vB; lower rates do not relay.');
     expect(feeRateInputError(1000.01)).toBe('Enter at most 1000 sat/vB.');
   });

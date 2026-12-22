@@ -33,7 +33,7 @@ export function formatFeeRateInput(rate: number): string {
  * usable. Every page shows these words; none writes its own.
  */
 export function feeRateInputError(rate: number | null): string | null {
-  if (rate === null) return 'Enter a fee rate.';
+  if (rate === null || Number.isNaN(rate)) return 'Enter a fee rate.';
   if (rate < BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE) {
     return `Enter at least ${BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE} sat/vB; lower rates do not relay.`;
   }

@@ -95,7 +95,8 @@ export function vsizeWithMaxSignatures(tx: btc.Transaction): number {
  * signs later" case (bid create).
  */
 export function computePsbtVsize(args: ComputePsbtVsizeArgs): number {
-  const tx = btc.Transaction.fromPSBT(args.psbt);
+  // An OP_RETURN output is measured like any other.
+  const tx = btc.Transaction.fromPSBT(args.psbt, { allowUnknownOutputs: true });
   const { dummyPrivateKey } = getDummyKeypair(args.network);
   const nonSignable = args.nonSignableInputs ? new Set(args.nonSignableInputs) : null;
   for (let i = 0; i < tx.inputsLength; i++) {
