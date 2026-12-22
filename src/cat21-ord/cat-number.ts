@@ -1,4 +1,5 @@
 import { isCatId, type CatId } from '../cat21-core/cat-id.js';
+import { type ReadLimit, withinReadLimit } from '../cat21-core/request-limit.js';
 import { cat21OrdKeyOfCat } from './cat21-ord-cat-key.js';
 
 /**
@@ -19,7 +20,7 @@ import { cat21OrdKeyOfCat } from './cat21-ord-cat-key.js';
 export async function lookupCatNumber(
   cat21OrdApiUrl: string,
   catId: CatId,
-  opts: { signal?: AbortSignal } = {},
+  opts: ReadLimit = {},
 ): Promise<number | null> {
   return (await lookupCatRecord(cat21OrdApiUrl, catId, opts))?.number ?? null;
 }
@@ -39,16 +40,17 @@ export interface CatRecord {
 export async function lookupCatRecord(
   cat21OrdApiUrl: string,
   catId: CatId,
-  opts: { signal?: AbortSignal } = {},
+  opts: ReadLimit = {},
 ): Promise<CatRecord | null> {
   if (!isCatId(catId)) return null;
   const key = cat21OrdKeyOfCat(catId);
   const url = `${cat21OrdApiUrl.replace(/\/+$/, '')}/inscription/${key}`;
   try {
-    const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: opts.signal });
-    if (!response.ok) return null;
-    const body = (await response.json()) as { id?: unknown; number?: unknown; satpoint?: unknown; sat?: unknown };
-    if (body.id !== key) return null;
+    const body = await withinReadLimit(opts, async (signal) => {
+      const response = await fetch(url, { headers: { Accept: 'application/json' }, signal });
+      return response.ok ? (await response.json()) as { id?: unknown; number?: unknown; satpoint?: unknown; sat?: unknown } : null;
+    });
+    if (body?.id !== key) return null;
     return {
       number: typeof body.number === 'number' && Number.isSafeInteger(body.number) ? body.number : null,
       satpoint: typeof body.satpoint === 'string' ? body.satpoint : null,

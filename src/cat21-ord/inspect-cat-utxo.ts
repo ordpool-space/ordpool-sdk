@@ -1,5 +1,6 @@
 import type { CatUtxoAsset, CatUtxoAssetPlacement, CatUtxoContent } from '../cat21-core/cat-utxo-content.js';
 import type { ContentScanSetting } from '../cat21-mint/content-scan-setting.js';
+import { type ReadLimit, withinReadLimit } from '../cat21-core/request-limit.js';
 import { normalizeInscriptionId } from '../cat21-core/inscription-id.js';
 import { readRuneBalances } from '../cat21-mint/rune-amount.js';
 import { classifyOutpoint } from '../wallet/xpub/classify-outpoint.js';
@@ -19,15 +20,16 @@ export const INSCRIPTION_READS_AT_ONCE = 8;
  * number is optional (null without `--index-sats`). An asset whose satpoint
  * is missing or names another output comes back with `satpoint: null`, so the
  * refusal can still name it. Throws when a read fails, unless another answer
- * already says the coin is spent.
+ * already says the coin is spent. The time limit is one per request, so a coin
+ * with many assets is read to the end however long that takes.
  */
 export async function inspectCatUtxoViaOrd(
   outpoint: string,
-  options: { ordApiUrl: string; cat21OrdApiUrl: string; esploraApiUrl: string; contentScan: ContentScanSetting; signal?: AbortSignal },
+  options: { ordApiUrl: string; cat21OrdApiUrl: string; esploraApiUrl: string; contentScan: ContentScanSetting } & ReadLimit,
 ): Promise<CatUtxoContent> {
   const [output, spending] = await Promise.allSettled([
     classifyOutpoint(outpoint, { ...options, catNumbers: false }),
-    readOutspendStatus(options.esploraApiUrl, outpoint, options.signal),
+    readOutspendStatus(options.esploraApiUrl, outpoint, options.signal, options.timeoutMs),
   ]);
   const found = output.status === 'fulfilled' ? output.value : null;
   const outspend = spending.status === 'fulfilled' ? spending.value : null;
@@ -41,8 +43,8 @@ export async function inspectCatUtxoViaOrd(
   if (output.status === 'rejected') throw output.reason;
   if (spending.status === 'rejected') throw spending.reason;
   const c = output.value;
-  const cat21Ord = cat21OrdFetchReader(options.cat21OrdApiUrl, { signal: options.signal });
-  const ord = cat21OrdFetchReader(options.ordApiUrl, { signal: options.signal });
+  const cat21Ord = cat21OrdFetchReader(options.cat21OrdApiUrl, { signal: options.signal, timeoutMs: options.timeoutMs });
+  const ord = cat21OrdFetchReader(options.ordApiUrl, { signal: options.signal, timeoutMs: options.timeoutMs });
   const read = async (reader: typeof ord, path: string): Promise<CatUtxoAssetPlacement & { number: number | null }> => {
     const body = await reader.getJson(path) as { satpoint?: unknown; sat?: unknown; number?: unknown } | null;
     // A satpoint on this output places the asset; anything else (missing, or
@@ -89,12 +91,14 @@ export async function readOutspend(esploraApiUrl: string, outpoint: string, sign
  * "not spent". 'spent' stands for a spender whose own state the answer does
  * not say.
  */
-export async function readOutspendStatus(esploraApiUrl: string, outpoint: string, signal?: AbortSignal): Promise<'unspent' | 'mempool' | 'block' | 'spent'> {
+export async function readOutspendStatus(esploraApiUrl: string, outpoint: string, signal?: AbortSignal, timeoutMs?: number): Promise<'unspent' | 'mempool' | 'block' | 'spent'> {
   const [txid, vout] = outpoint.split(':');
   const url = `${esploraApiUrl.replace(/\/+$/, '')}/tx/${txid}/outspend/${vout}`;
-  const response = await fetch(url, { headers: { Accept: 'application/json' }, signal });
-  if (!response.ok) throw new Error(`electrs ${url} answered ${response.status}`);
-  const body = (await response.json()) as { spent?: unknown; status?: { confirmed?: unknown } };
+  const body = await withinReadLimit({ signal, timeoutMs }, async (own) => {
+    const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: own });
+    if (!response.ok) throw new Error(`electrs ${url} answered ${response.status}`);
+    return (await response.json()) as { spent?: unknown; status?: { confirmed?: unknown } };
+  });
   if (typeof body?.spent !== 'boolean') throw new Error(`electrs ${url} gave no spent flag`);
   if (!body.spent) return 'unspent';
   if (typeof body.status?.confirmed !== 'boolean') return 'spent';

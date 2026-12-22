@@ -22,6 +22,7 @@
  */
 
 import type { CatId } from '../cat21-core/cat-id.js';
+import { type ReadLimit, withinReadLimit } from '../cat21-core/request-limit.js';
 import { cat21OrdKeyOfCat, catIdOfCat21OrdKey } from './cat21-ord-cat-key.js';
 import { OrdHttpStatusError } from './ord-http-status-error.js';
 
@@ -38,21 +39,23 @@ export interface Cat21OrdReader {
  * A {@link Cat21OrdReader} over `fetch`. `baseUrl` is the caller's cat21-ord
  * (a trailing slash is tolerated); `fetch` defaults to the global one.
  * cat21-ord answers only a JSON `Accept` (`--disable-html` sends 406
- * otherwise), so every request asks for JSON.
+ * otherwise), so every request asks for JSON. Each request has its own time limit.
  */
 export function cat21OrdFetchReader(
   baseUrl: string,
-  opts: { fetch?: typeof fetch; signal?: AbortSignal } = {},
+  opts: { fetch?: typeof fetch } & ReadLimit = {},
 ): Cat21OrdReader {
   const base = baseUrl.replace(/\/+$/, '');
   const fetchImpl = opts.fetch ?? fetch;
   return {
-    async getJson(path: string): Promise<unknown> {
+    getJson(path: string): Promise<unknown> {
       const url = `${base}${path}`;
-      const response = await fetchImpl(url, { headers: { Accept: 'application/json' }, signal: opts.signal });
-      if (response.status === 404) return null;
-      if (!response.ok) throw new OrdHttpStatusError(`cat21-ord ${url} answered ${response.status}`, response.status, url);
-      return response.json();
+      return withinReadLimit(opts, async (signal) => {
+        const response = await fetchImpl(url, { headers: { Accept: 'application/json' }, signal });
+        if (response.status === 404) return null;
+        if (!response.ok) throw new OrdHttpStatusError(`cat21-ord ${url} answered ${response.status}`, response.status, url);
+        return await response.json() as unknown;
+      });
     },
   };
 }

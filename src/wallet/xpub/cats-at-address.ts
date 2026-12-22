@@ -30,6 +30,8 @@
  * `AbortSignal`, no axios.
  */
 
+import { withinReadLimit } from '../../cat21-core/request-limit.js';
+
 export interface CatsAtAddressOptions {
   /**
    * Base URL of a cat21-ord instance (`--index-cat21 --index-addresses`),
@@ -38,6 +40,8 @@ export interface CatsAtAddressOptions {
   cat21OrdApiUrl: string;
   /** Optional signal to cancel the request. */
   signal?: AbortSignal;
+  /** The time limit of the request (`READ_TIMEOUT_MS` when not given). */
+  timeoutMs?: number;
 }
 
 /** The shape we read off cat21-ord's `/address/{address}` response. */
@@ -66,22 +70,18 @@ export async function catsAtAddress(
   const base = options.cat21OrdApiUrl.replace(/\/+$/, '');
   const url = `${base}/address/${encodeURIComponent(address)}`;
 
-  const response = await fetch(url, {
+  const info = await withinReadLimit(options, async (signal) => {
     // cat21-ord runs with --disable-html: it answers only when the caller
     // asks for JSON, otherwise 406 before any index read.
-    headers: { Accept: 'application/json' },
-    signal: options.signal,
+    const response = await fetch(url, { headers: { Accept: 'application/json' }, signal });
+    if (response.status === 404) {
+      throw new Error(`catsAtAddress: ${url} returned 404, cat21-ord has no address index`);
+    }
+    if (!response.ok) {
+      throw new Error(`catsAtAddress: ${url} returned ${response.status}`);
+    }
+    return (await response.json()) as Cat21OrdAddressInfo;
   });
-
-  if (response.status === 404) {
-    throw new Error(`catsAtAddress: ${url} returned 404, cat21-ord has no address index`);
-  }
-
-  if (!response.ok) {
-    throw new Error(`catsAtAddress: ${url} returned ${response.status}`);
-  }
-
-  const info = (await response.json()) as Cat21OrdAddressInfo;
   if (!Array.isArray(info.cat_numbers)) {
     throw new Error(`catsAtAddress: ${url} has no cat_numbers, cat21-ord has no inscription index`);
   }

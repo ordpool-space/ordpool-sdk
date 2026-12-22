@@ -100,13 +100,17 @@ describe('catsAtAddress', () => {
       .rejects.toThrow(/returned 502/);
   });
 
-  it('forwards the AbortSignal to fetch', async () => {
-    const spy = mockFetch(() => new Response(JSON.stringify(REAL_ADDRESS_INFO), { status: 200 }));
+  it('the caller\'s AbortSignal ends the request', async () => {
+    const spy = jest.fn((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+    }));
+    (globalThis as unknown as { fetch: typeof fetch }).fetch = spy as unknown as typeof fetch;
     const controller = new AbortController();
+    const read = catsAtAddress('bc1pcat', { cat21OrdApiUrl: ORD, signal: controller.signal });
+    controller.abort(new Error('closed'));
 
-    await catsAtAddress('bc1pcat', { cat21OrdApiUrl: ORD, signal: controller.signal });
-
-    expect((spy.mock.calls[0] as [string, RequestInit])[1].signal).toBe(controller.signal);
+    await expect(read).rejects.toThrow('closed');
+    expect(spy).toHaveBeenCalledTimes(1);
   });
 });
 

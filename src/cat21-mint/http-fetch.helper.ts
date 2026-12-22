@@ -1,5 +1,7 @@
 import { Observable, from } from 'rxjs';
 
+import { withinReadLimit } from '../cat21-core/request-limit.js';
+
 /**
  * Native-`fetch` HTTP primitives for the SDK's stateful clients
  * (`Cat21Service`, `Cat21ApiService`, `UtxoContentScanner`). They load and run
@@ -23,9 +25,10 @@ async function fetchOk(url: string, init?: RequestInit): Promise<Response> {
 
 /** `GET <url>` → parsed JSON, Promise form. Sends `Accept: application/json`
  * (the ord hosts gate HTML behind it). The framework-agnostic form used by
- * plain-async consumers (the `cat21-api.fetch` twin, bots, CLIs). */
+ * plain-async consumers (the `cat21-api.fetch` twin, bots, CLIs). A server
+ * that stops answering fails the read after `READ_TIMEOUT_MS`. */
 export function fetchJsonAsync<T>(url: string): Promise<T> {
-  return fetchOk(url, { headers: { Accept: 'application/json' } }).then((r) => r.json() as Promise<T>);
+  return withinReadLimit({}, async (signal) => await (await fetchOk(url, { headers: { Accept: 'application/json' }, signal })).json() as T);
 }
 
 /** `GET <url>` → parsed JSON, Observable form. Thin RxJS wrapper over

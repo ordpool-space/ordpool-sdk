@@ -25,6 +25,7 @@ import { assertAddressOnScanNetwork, type ContentScanSetting } from '../../cat21
 import { dedupeUtxosByOutpoint } from '../../cat21-core/dedupe-utxos.js';
 import { catsAtAddress } from './cats-at-address.js';
 import { classifyOutpoint } from './classify-outpoint.js';
+import { type ReadLimit, withinReadLimit } from '../../cat21-core/request-limit.js';
 import { AddressProbe } from './scan-watch-only.js';
 
 export interface WatchOnlyProbeConfig {
@@ -40,6 +41,8 @@ export interface WatchOnlyProbeConfig {
   /** The network those ords index (`ContentScanSetting`). Required. */
   contentScan: ContentScanSetting;
   signal?: AbortSignal;
+  /** The time limit of each single request (`READ_TIMEOUT_MS` when not given). */
+  timeoutMs?: number;
 }
 
 interface EsploraUtxo {
@@ -59,8 +62,8 @@ export function makeWatchOnlyProbe(
   return async (address: string): Promise<AddressProbe> => {
     assertAddressOnScanNetwork(config.contentScan, address, 'makeWatchOnlyProbe');
     const [utxos, cats] = await Promise.all([
-      fetchUtxos(config.esploraApiUrl, address, config.signal),
-      catsAtAddress(address, { cat21OrdApiUrl: config.cat21OrdApiUrl, signal: config.signal }),
+      fetchUtxos(config.esploraApiUrl, address, config),
+      catsAtAddress(address, { cat21OrdApiUrl: config.cat21OrdApiUrl, signal: config.signal, timeoutMs: config.timeoutMs }),
     ]);
 
     const classified = await Promise.all(
@@ -71,6 +74,7 @@ export function makeWatchOnlyProbe(
             cat21OrdApiUrl: config.cat21OrdApiUrl,
             contentScan: config.contentScan,
             signal: config.signal,
+            timeoutMs: config.timeoutMs,
             catNumbers: false,
           });
           return { value: u.value, clean: c.clean };
@@ -91,13 +95,15 @@ export function makeWatchOnlyProbe(
   };
 }
 
-async function fetchUtxos(esploraApiUrl: string, address: string, signal?: AbortSignal): Promise<EsploraUtxo[]> {
+function fetchUtxos(esploraApiUrl: string, address: string, limit: ReadLimit): Promise<EsploraUtxo[]> {
   const url = `${esploraApiUrl.replace(/\/+$/, '')}/address/${encodeURIComponent(address)}/utxo`;
-  const response = await fetch(url, { headers: { Accept: 'application/json' }, signal });
-  if (response.status === 404) return []; // address never seen -> no UTXOs
-  if (!response.ok) {
-    throw new Error(`makeWatchOnlyProbe: ${url} returned ${response.status}`);
-  }
-  return dedupeUtxosByOutpoint((await response.json()) as EsploraUtxo[]);
+  return withinReadLimit(limit, async (signal) => {
+    const response = await fetch(url, { headers: { Accept: 'application/json' }, signal });
+    if (response.status === 404) return []; // address never seen -> no UTXOs
+    if (!response.ok) {
+      throw new Error(`makeWatchOnlyProbe: ${url} returned ${response.status}`);
+    }
+    return dedupeUtxosByOutpoint((await response.json()) as EsploraUtxo[]);
+  });
 }
 

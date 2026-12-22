@@ -51,6 +51,7 @@ export * from './wallet/wallet-deeplink.js';
 export * from './wallet/xpub/derive-watch-only.js';
 export * from './wallet/xpub/scan-watch-only.js';
 export * from './wallet/xpub/cats-at-address.js';
+export { READ_TIMEOUT_MS } from './cat21-core/request-limit.js';
 export * from './cat21-ord/cats-at-output.js';
 export * from './cat21-ord/ord-http-status-error.js';
 export * from './wallet/xpub/classify-outpoint.js';
