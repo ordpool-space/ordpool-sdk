@@ -13,7 +13,8 @@ import { describe, expect, it } from '@jest/globals';
 import { memoryWalletHistory } from '../testing/inscribe-transport.js';
 import type { WalletHistoryEntry } from '../history/wallet-history.js';
 import { HISTORY_PARENT_TXID, historyTx } from '../history/history-tx.fixtures.js';
-import { InscribeInputError, InscribeRevealPendingError } from './inscribe-errors.js';
+import type { TxChainStatus } from './inscribe-history.js';
+import { inscribeSentNothing, InscribeInputError, InscribeRevealPendingError } from './inscribe-errors.js';
 import {
   InscribeBroadcastTransport,
   PackageAcceptResult,
@@ -63,7 +64,7 @@ const result = (packageMsg: string, commitError: string | null, revealError: str
 });
 const SUCCESS = result('success', null, null);
 const COMMIT_ONLY = result('transaction failed', null, 'min relay fee not met, 0 < 12');
-const NEITHER = result('transaction failed', 'bad-txns-inputs-missingorspent', 'bad-txns-inputs-missingorspent');
+const NEITHER = result('transaction failed', 'mempool min fee not met, 0 < 12', 'bad-txns-inputs-missingorspent');
 const NETWORK_FAILED: PackageSubmitOutcome = { endpoint: 'https://api.example', kind: 'failed', status: -1, body: 'ECONNRESET' };
 
 /** A scripted transport: `log` holds every call to the node, in order, with its argument; `steps` also what was kept in between. */
@@ -72,6 +73,7 @@ function scripted(script: {
   submit?: () => Promise<readonly PackageSubmitOutcome[]>;
   send?: (attempt: number) => Promise<string>;
   save?: (history: WalletHistoryEntry[]) => void;
+  status?: () => Promise<TxChainStatus>;
 }): InscribeBroadcastTransport & { log: string[]; steps: string[] } {
   const log: string[] = [];
   const steps: string[] = [];
@@ -85,6 +87,7 @@ function scripted(script: {
     testPackage: async (hexes) => { node(`test ${hexes.map(short).join(',')}`); return (script.test ?? (async () => BOTH_ALLOWED))(); },
     submitPackage: async (hexes) => { node(`submit ${hexes.map(short).join(',')}`); return (script.submit ?? (async () => [SUCCESS]))(); },
     sendTransaction: async (h) => { node(`send ${short(h)}`); return (script.send ?? (async () => REVEAL_TXID))(++sends); },
+    txStatus: async (txid) => { steps.push(`ask ${txid === COMMIT_TXID ? 'c0' : 'e7'}`); return (script.status ?? (async () => 'missing' as const))(); },
   };
 }
 
@@ -247,6 +250,91 @@ describe('broadcastCommitAndReveal, retrying after the commit already went out',
     expect(err).toBeInstanceOf(InscribeRevealPendingError);
     expect(err.details.reason).toBe('mandatory-script-verify-flag-failed');
     expect(t.log).toEqual(['test c0,e7', 'test e7']);
+  });
+});
+
+describe('broadcastCommitAndReveal, when the commit went out by another way', () => {
+  const refusedAs = (reason: string) => {
+    let tests = 0;
+    return async (): Promise<PackageAcceptResult[]> => (++tests === 1
+      ? [{ txid: COMMIT_TXID, allowed: false, 'reject-reason': reason }, { txid: REVEAL_TXID, allowed: null, 'reject-reason': null }]
+      : [{ txid: REVEAL_TXID, allowed: true, 'reject-reason': null }]);
+  };
+  const FINISHED = ['keep pending', 'test e7', 'send e7'];
+
+  it.each(['txn-already-in-mempool', 'txn-same-nonwitness-data-in-mempool', 'txn-already-known'])('%s: the reveal follows', async (reason) => {
+    const t = scripted({ test: refusedAs(reason) });
+    await broadcastCommitAndReveal(t, PAIR);
+    expect(t.steps).toEqual(['test c0,e7', ...FINISHED]);
+  });
+
+  it.each(['missing-inputs', 'bad-txns-inputs-missingorspent'])('%s, and the node has the commit: the reveal follows', async (reason) => {
+    for (const status of ['mempool', 'confirmed'] as const) {
+      const t = scripted({ test: refusedAs(reason), status: async () => status });
+      await broadcastCommitAndReveal(t, PAIR);
+      expect(t.steps).toEqual(['test c0,e7', 'ask c0', ...FINISHED]);
+    }
+  });
+
+  const GONE = 'The coin that pays for this is already spent. If you sent the first transaction from your wallet, ';
+  const AGAIN = ' If you did not, refresh your wallet and start again.';
+  it.each<[string, () => Promise<TxChainStatus>]>([
+    ['the node does not have the commit', async () => 'missing'],
+    ['the node does not answer', async () => { throw new Error('unavailable'); }],
+  ])('the coin is gone and %s: the pair is kept and nothing is claimed', async (_, status) => {
+    const t = scripted({ test: refusedAs('missing-inputs'), status });
+    const err = await broadcastCommitAndReveal(t, PAIR).catch((e) => e);
+    expect([err.code, err.userMessage, inscribeSentNothing(err)]).toEqual([
+      'commit-outcome-unknown', `${GONE}keep this page open or come back in this browser, so the second one can follow.${AGAIN}`, false,
+    ]);
+    expect(t.steps).toEqual(['test c0,e7', 'ask c0', 'keep pending']);
+  });
+
+  it('the same without room to keep the pair: the person is told to copy it', async () => {
+    const t = scripted({ test: refusedAs('missing-inputs'), save: () => { throw new Error('quota'); } });
+    const err = await broadcastCommitAndReveal(t, PAIR).catch((e) => e);
+    expect([err.code, err.userMessage, err.signedPair.reveal.hex]).toEqual([
+      'commit-outcome-unknown', `${GONE}do not close this page before you have copied the second one: your browser could not keep it.${AGAIN}`, REVEAL.hex,
+    ]);
+  });
+
+  it('another pending transaction spends the coin: refused, and nothing was sent', async () => {
+    const t = scripted({ test: refusedAs('bip125-replacement-disallowed') });
+    const err = await broadcastCommitAndReveal(t, PAIR).catch((e) => e);
+    expect([err.code, inscribeSentNothing(err), t.steps]).toEqual(['package-rejected', true, ['test c0,e7']]);
+  });
+
+  it('a reveal that is in a block already is done, also when its coin reads as gone', async () => {
+    for (const reason of ['txn-already-known', 'missing-inputs']) {
+      let tests = 0;
+      const t = scripted({
+        test: async () => [{ txid: ++tests === 1 ? COMMIT_TXID : REVEAL_TXID, allowed: false, 'reject-reason': tests === 1 ? 'txn-already-known' : reason }],
+        status: async () => 'confirmed',
+      });
+      await broadcastCommitAndReveal(t, PAIR);
+      expect(t.log).toEqual(['test c0,e7', 'test e7']);
+    }
+  });
+
+  it.each(['txn-already-known', 'bad-txns-inputs-missingorspent'])('a package refused with %s for the commit is not read as nothing sent', (error) => {
+    const outcome: PackageSubmitOutcome = {
+      endpoint: 'node', kind: 'result', result: { package_msg: 'transaction failed', 'tx-results': { a: { txid: COMMIT_TXID, error }, b: { txid: REVEAL_TXID, error: 'bad-txns-inputs-missingorspent' } } },
+    };
+    expect(packageState([outcome], COMMIT_TXID, REVEAL_TXID)).toBe('unknown');
+  });
+});
+
+describe('inscribeSentNothing', () => {
+  it.each<[string, unknown, boolean]>([
+    ['the wallet declined', new Error('User rejected request'), true],
+    ['a stale preview', Object.assign(new Error('changed'), { name: 'FundingPreviewStaleError' }), true],
+    ['the check refused the pair', new InscribeInputError('package-rejected', 'x', 'y'), true],
+    ['the reveal is still to be sent', new InscribeRevealPendingError({ ...PAIR, reason: 'x' }), false],
+    ['the connection broke', new Error('Failed to fetch'), false],
+    ['a failure nobody has seen', new Error('something'), false],
+    ['no error at all', undefined, false],
+  ])('%s: %s', (_, err, sure) => {
+    expect(inscribeSentNothing(err)).toBe(sure);
   });
 });
 

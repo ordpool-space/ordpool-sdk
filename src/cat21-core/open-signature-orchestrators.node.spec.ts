@@ -208,8 +208,11 @@ const FLOWS: Flow[] = [
             earlier: null,
             storage: {
               load: () => transport.history.storage.load(),
-              // A stored pair is sent again later, so storing it counts as sending.
-              save: async (h) => { await transport.history.storage.save(h); out.sent.push('stored'); },
+              // A stored pair is sent again later, so storing it counts as sending. An export is not: its reveal goes out only after its commit.
+              save: async (h) => {
+                await transport.history.storage.save(h);
+                if (transport.history.entries.some((e) => e.status !== 'exported')) out.sent.push('stored');
+              },
             },
           },
           submitPackage: async (hexes) => { out.sent.push(...hexes); await out.beforeAnswer; return transport.submitPackage(hexes); },

@@ -24,17 +24,20 @@
  *     reveal is sent on its own. Only if that fails too does the caller get the
  *     recovery data, as an {@link InscribeRevealPendingError}.
  *
- * A retry after an earlier attempt that left the commit out meets a dry run
- * that refuses the commit with `txn-already-in-mempool` (and leaves the reveal
- * unvalidated), while `submitpackage` would accept the pair. That case is
- * recognised and finished by checking and sending the reveal alone, also when
- * it cannot be stored: the commit is out, so sending is what saves it.
+ * The commit can be out before step 1: an earlier attempt sent it, or a wallet
+ * outside the browser did. The dry run then refuses it (and leaves the reveal
+ * unvalidated) with one of `ALREADY_OUT`, or as missing or spent, which is also
+ * what a coin spent by someone else gives, so the node is asked for the commit.
+ * A commit that is out is finished by checking and sending the reveal alone,
+ * also when the pair cannot be stored: sending is what saves it. When it cannot
+ * be told, the pair is kept and nothing is claimed (`commit-outcome-unknown`).
  */
 
 import { InscribeInputError, InscribeRevealPendingError, SignedInscribePair } from './inscribe-errors.js';
 import { coinsOf } from '../history/check-history-entry.js';
 import { historyEntryTxid, readWalletHistory, type InscribeHistoryEntry, type WalletHistoryEntry } from '../history/wallet-history.js';
 import { recordWalletHistory, type WalletHistoryStores } from '../history/wallet-history-store.js';
+import { esploraTxStatus, type TxChainStatus } from './inscribe-history.js';
 import { parseJson } from './json-body.js';
 
 /** One entry of Core's `testmempoolaccept`, as electrs `POST /txs/test` returns it. */
@@ -79,6 +82,8 @@ export interface InscribeBroadcastTransport {
   submitPackage(hexes: readonly string[]): Promise<readonly PackageSubmitOutcome[]>;
   /** Core `sendrawtransaction` for one tx: resolves to its txid or rejects with the node's reason. */
   sendTransaction(hex: string): Promise<string>;
+  /** Where a transaction is. Rejects when no node gives a readable answer (`esploraTxStatus`). */
+  txStatus(txid: string): Promise<TxChainStatus>;
 }
 
 /** The signed pair plus what a recovery needs if only the commit gets out. */
@@ -100,14 +105,32 @@ export interface SignedCommitAndReveal {
 /** Reveal resends after a submission that may have left the commit alone. */
 const REVEAL_RESENDS = 3;
 
-/** Core's reject reason for a transaction that is already in the mempool. */
-const ALREADY_IN_MEMPOOL = 'txn-already-in-mempool';
+/**
+ * Core's reject reasons for a transaction the node has: in the mempool, in the
+ * mempool with another signature, in a block (validation.cpp:829-866, v30.2).
+ */
+const ALREADY_OUT: readonly string[] = ['txn-already-in-mempool', 'txn-same-nonwitness-data-in-mempool', 'txn-already-known'];
+
+/**
+ * Core's reasons for a coin that is not there. A transaction in a block gives
+ * them too once its outputs are spent or out of the node's coin cache
+ * (validation.cpp:855-870), so on their own they do not say whose spend it was.
+ */
+const COIN_GONE: readonly string[] = ['missing-inputs', 'bad-txns-inputs-missingorspent'];
+
+/** Whether the node has a transaction it refused with `reason`; null when that cannot be told. */
+async function isOut(transport: InscribeBroadcastTransport, txid: string, reason: string | null | undefined): Promise<boolean | null> {
+  if (!reason) return false;
+  if (ALREADY_OUT.includes(reason)) return true;
+  if (!COIN_GONE.includes(reason)) return false;
+  return transport.txStatus(txid).then((status) => status !== 'missing' || null, () => null);
+}
 
 /**
  * Validate, store, then send, the commit and reveal of one inscribe. Resolves once
  * both are in a mempool. Throws an {@link InscribeInputError} when nothing was
  * sent (`package-check-unavailable`, `package-rejected`, `pair-not-saved`,
- * `package-not-accepted`), and an {@link InscribeRevealPendingError} when the
+ * `package-not-accepted`) or when that cannot be told (`commit-outcome-unknown`), and an {@link InscribeRevealPendingError} when the
  * commit may be out but the reveal could not be sent. `beforeSending`: see
  * `InscribeAndBroadcastArgs.beforeSending`; what it throws comes out unchanged.
  */
@@ -137,8 +160,21 @@ export async function broadcastCommitAndReveal(
       signedPair,
     );
   }
-  if (checks[0]?.['reject-reason'] === ALREADY_IN_MEMPOOL) {
-    // An earlier attempt put the commit out; only the reveal is missing.
+  const commitIsOut = await isOut(transport, pair.commitTxId, checks[0]?.['reject-reason']);
+  if (commitIsOut === null) {
+    const kept = await recordWalletHistory(storage, entry).then(() => true, () => false);
+    throw new InscribeInputError(
+      'commit-outcome-unknown',
+      `testmempoolaccept: ${checks[0]?.['reject-reason']}, and the node does not say whether it has ${pair.commitTxId}${kept ? '' : '; the pair could not be stored'}`,
+      'The coin that pays for this is already spent. If you sent the first transaction from your wallet, '
+        + (kept ? 'keep this page open or come back in this browser, so the second one can follow.' : 'do not close this page before you have copied the second one: your browser could not keep it.')
+        + ' If you did not, refresh your wallet and start again.',
+      { checks, kept },
+      signedPair,
+    );
+  }
+  if (commitIsOut) {
+    // Only the reveal is missing.
     beforeSending(true);
     const unsaved = await recordWalletHistory(storage, entry).then(() => '', (err: unknown) => `; the pair could not be stored: ${errText(err)}`);
     return finishRevealAfterCommit(transport, pair, unsaved);
@@ -213,7 +249,7 @@ async function finishRevealAfterCommit(
   } catch (err) {
     throw new InscribeRevealPendingError({ ...pair, reason: `commit already in mempool; reveal check unavailable: ${errText(err)}${unsaved}` });
   }
-  if (check?.['reject-reason'] === ALREADY_IN_MEMPOOL) return;
+  if (await isOut(transport, pair.revealTxId, check?.['reject-reason'])) return;
   if (check?.allowed !== true) {
     throw new InscribeRevealPendingError({ ...pair, reason: `${check?.['reject-reason'] || 'reveal not validated'}${unsaved}` });
   }
@@ -263,7 +299,8 @@ export function packageState(
     const reveal = entries.find(e => e.txid === revealTxId);
     if (commit && !commit.error) commitIn = true;
     if (reveal && !reveal.error) revealIn = true;
-    if (!commit || !commit.error) allAnsweredCommitRefused = false;
+    // A commit the node has, or whose coin is gone, may have gone out by another way.
+    if (!commit?.error || [...ALREADY_OUT, ...COIN_GONE].some((reason) => commit.error?.includes(reason))) allAnsweredCommitRefused = false;
   }
   if (commitIn && revealIn) return 'both';
   if (commitIn) return 'commit-only';
@@ -328,6 +365,7 @@ export function esploraInscribeTransport(
     },
 
     sendTransaction: esploraSendTransaction(endpoints, options),
+    txStatus: esploraTxStatus(endpoints, options),
   };
 }
 

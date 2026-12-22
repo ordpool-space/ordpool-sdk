@@ -370,4 +370,28 @@ export const CORE_POLICY_MAPPING: readonly MappingRow[] = [
     note: 'Verifier row (core-policy.verify1 missing row 1). A commit that replaces an earlier stuck commit is always refused in the dry run although submitpackage might take it, and a cheap commit cannot be carried by its reveal. Reachability of the replacement case is UNBELEGT',
     tests: [],
   },
+  {
+    id: 'ERR-01',
+    source: 'A transaction the node has: "txn-already-in-mempool", "txn-same-nonwitness-data-in-mempool" (same txid, another witness), "txn-already-known" (an output of it is in the coin cache), validation.cpp:829,833,866',
+    code: 'ALREADY_OUT and isOut (inscribe/inscribe-package-broadcast.ts); PATTERNS already-sent (cat21-broadcast/tx-failure-message.ts)',
+    variants: 'inscribe commit, reveal; any sent transaction',
+    status: 'match',
+    note: 'Each means the commit is out, so only the reveal is checked and sent',
+    tests: [
+      { file: 'e2e/regtest/inscribe-package-broadcast.spec.ts', title: 'a commit sent before with another signature: the reveal follows' },
+      { file: 'e2e/regtest/inscribe-package-broadcast.spec.ts', title: 'a commit that is in a block already, %s: %s, and the reveal follows' },
+    ],
+  },
+  {
+    id: 'ERR-02',
+    source: '"bad-txns-inputs-missingorspent", validation.cpp:855-870, reported by testmempoolaccept as "missing-inputs", rpc/mempool.cpp:247-248; "txn-already-known" looks only into the coin cache, so a transaction in a block can give it too',
+    code: 'COIN_GONE and isOut ask the node for the txid (inscribe/inscribe-package-broadcast.ts)',
+    variants: 'inscribe commit, reveal',
+    status: 'match',
+    note: 'Without an answer, or when the node does not know the commit, the pair is kept and nothing is claimed (commit-outcome-unknown)',
+    tests: [
+      { file: 'e2e/regtest/inscribe-package-broadcast.spec.ts', title: 'a commit that is in a block already, %s: %s, and the reveal follows' },
+      { file: 'e2e/regtest/inscribe-package-broadcast.spec.ts', title: 'a coin spent by another transaction: refused while that one is pending, kept and not claimed as unsent once it is in a block' },
+    ],
+  },
 ];

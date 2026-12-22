@@ -15,6 +15,8 @@ import { BROADCAST_NOT_SENT_LEAD, BROADCAST_OUTCOME_UNKNOWN_LEAD } from './broad
  *     replacements", "bad-txns-inputs-missingorspent",
  *     "bad-txns-spends-conflicting-tx", "txn-mempool-conflict",
  *     "txn-already-in-mempool", "txn-already-known", "too-long-mempool-chain",
+ *     "txn-same-nonwitness-data-in-mempool", "bip125-replacement-disallowed",
+ *     "replacement-adds-unconfirmed" (both: another pending transaction spends the coin),
  *     "bad-txns-nonstandard-inputs", "max feerate exceeded", "non-final";
  *   - src/policy/policy.cpp: "version", "tx-size", "scriptpubkey",
  *     "bare-multisig", "dust";
@@ -155,8 +157,9 @@ const PATTERNS: ReadonlyArray<[TxFailureCode, ReadonlyArray<string>]> = [
   ['inputs-missing-or-spent', [
     'bad-txns-inputs-missingorspent', 'missing-inputs', 'inputs missing or spent',
     'bad-txns-spends-conflicting-tx', 'txn-mempool-conflict',
+    'bip125-replacement-disallowed', 'replacement-adds-unconfirmed',
   ]],
-  ['already-sent', ['txn-already-in-mempool', 'txn-already-known', 'transaction outputs already in utxo set']],
+  ['already-sent', ['txn-already-in-mempool', 'txn-already-known', 'txn-same-nonwitness-data-in-mempool', 'transaction outputs already in utxo set']],
   ['unconfirmed-chain-too-long', ['too-long-mempool-chain']],
   ['fee-above-node-maximum', ['max-fee-exceeded', 'max feerate exceeded', 'fee exceeds maximum configured by user']],
   ['not-standard', ['bad-txns-nonstandard-inputs', 'non-mandatory-script-verify-flag', 'mandatory-script-verify-flag-failed']],

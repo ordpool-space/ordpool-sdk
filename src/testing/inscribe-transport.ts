@@ -67,5 +67,6 @@ export function recordingInscribeTransport(options: {
       calls.push('sendTransaction');
       return txidOf(h);
     },
+    txStatus: async () => 'missing',
   };
 }

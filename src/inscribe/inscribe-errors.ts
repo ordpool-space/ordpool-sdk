@@ -9,6 +9,8 @@
  */
 
 import type { SignedTxHex } from '../cat21-broadcast/broadcast-response.js';
+import { describeTxFailure, type TxFailureCode } from '../cat21-broadcast/tx-failure-message.js';
+import { errorMessage } from '../wallet/wallet-error.js';
 import { formatTold, toldOf, type SentenceCount, type ToldSentence } from '../cat21-core/asset-names.js';
 import { keepNumbersOnOneLine } from '../format/mempool-format.js';
 
@@ -79,7 +81,54 @@ export type InscribeErrorCode =
   /** The reveal could not be stored, so the commit was not handed out to be signed. */
   | 'export-not-saved'
   | 'package-not-accepted'
+  /** The coin that pays is spent, and whether by this very commit could not be told; the pair is kept. */
+  | 'commit-outcome-unknown'
   | 'reveal-pending';
+
+/**
+ * For each code, whether the page surely sent neither transaction. A wallet
+ * outside the browser can still have sent the commit by itself; that case is
+ * what an `exported` history entry is for.
+ */
+const NOTHING_SENT: Record<InscribeErrorCode, boolean> = {
+  'insufficient-funds': true, 'invalid-inscription-id': true, 'duplicate-gallery-item': true, 'duplicate-trait': true,
+  'invalid-trait-value': true, 'invalid-json-metadata': true, 'properties-conflict': true, 'body-or-delegate-required': true,
+  'output-below-dust': true, 'envelope-field-not-allowed': true, 'sat-offset-outside-utxo': true, 'sat-offset-needs-padding': true,
+  'padding-not-needed': true, 'sat-utxo-must-be-taproot': true, 'sat-utxo-key-mismatch': true, 'no-padding-coin-available': true,
+  'parent-not-found': true, 'parent-not-owned': true, 'parent-must-be-taproot': true, 'action-input-carries-assets': true,
+  'action-input-unchecked': true, 'funding-sat-unconfirmed': true, 'funding-assets-leave': true, 'funding-sat-position-unknown': true,
+  'funding-inscription-not-found': true, 'asset-consent-stale': true, 'outpoint-spent': true, 'reveal-too-heavy': true,
+  'properties-too-large': true, 'property-compression-ratio': true, 'brotli-wasm-missing': true, 'sat-utxo-must-be-selected': true,
+  'batch-empty': true, 'batch-destination-not-allowed': true, 'batch-satpoint-required': true, 'batch-satpoint-not-allowed': true,
+  'batch-duplicate-satpoint': true, 'batch-postage-not-allowed': true, 'batch-sat-offset-not-allowed': true,
+  'unsupported-payment-address': true, 'export-not-saved': true, 'package-check-unavailable': true, 'package-rejected': true,
+  'pair-not-saved': true, 'package-not-accepted': true,
+  'commit-outcome-unknown': false, 'reveal-pending': false,
+};
+
+/** Codes of `describeTxFailure` that stand for a signature that was never given or never used. */
+const NOTHING_SIGNED: ReadonlySet<string> = new Set<TxFailureCode>([
+  'wallet-declined', 'wallet-left', 'wallet-changed-transaction', 'wallet-signed-partly',
+  'signed-psbt-unreadable', 'signed-psbt-unsigned', 'signed-psbt-different', 'coins-unavailable', 'preview-failed', 'preview-stale',
+]);
+
+/** The names of the errors that refuse an action before the wallet is asked. */
+const REFUSED_BEFORE_SIGNING: ReadonlySet<string> = new Set([
+  'FundingPreviewStaleError', 'FundingBlockedError', 'FundingSelectionChangedError', 'AssetSpendNotPermittedError', 'WatchOnlyDeriveError',
+]);
+
+/**
+ * Whether an inscribe that failed with `err` surely sent nothing, so the
+ * person can start again without a second payment. Only failures known to
+ * happen before anything is sent, or to be a refusal of everything, count; any
+ * other answer is false.
+ */
+export function inscribeSentNothing(err: unknown): boolean {
+  if (err instanceof InscribeRevealPendingError) return false;
+  if (err instanceof InscribeInputError) return NOTHING_SENT[err.code];
+  if (err instanceof Error && REFUSED_BEFORE_SIGNING.has(err.name)) return true;
+  return NOTHING_SIGNED.has(describeTxFailure(errorMessage(err)).code);
+}
 
 export class InscribeInputError extends Error {
   readonly code: InscribeErrorCode;
