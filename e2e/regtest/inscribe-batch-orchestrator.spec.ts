@@ -41,6 +41,7 @@ import { ORD_TAGS } from '../../src/inscribe/inscription-envelope';
 import {
   fundUninscribed,
   getStockOrdInscription,
+  waitForAddressTxIndexed,
   waitForTxConfirmed,
   getStockOrdContent,
   mineBlocks,
@@ -339,6 +340,42 @@ describe('InscribeMintOrchestrator.setBatch → live commit + reveal', () => {
     const parentAfter = await getStockOrdInscription(parentId);
     expect(parentAfter.address).toBe(home.address);
     expect(parentAfter.satpoint).toBe(`${result.revealTxId}:0:0`);
+  });
+
+  it('a parent on its way to another coin is refused, and found there once that is confirmed', async () => {
+    const home = newWalletTaproot();
+    const { parentId, parentRevealTxid, parentBefore } = await inscribeParentAt(home, 'moving parent');
+    const { o } = await orchestratorFor({
+      mode: 'separate-outputs',
+      parentIds: [parentId],
+      inscriptions: [{ source: { kind: 'file', body: enc('child of a moving parent'), contentType: 'text/plain' } }],
+    }, await fundUninscribed(), {
+      ordBaseUrl: ORD_STOCK_URL, ordinalsPublicKey: hex.encode(home.internalKey), ordinalsAddress: home.address,
+    });
+    const reread = async () => {
+      await o.refreshUtxos();
+      return o.getSnapshot();
+    };
+    const view = (s: InscribeSnapshot) => ({ refused: s.actionInputRefusal?.code ?? null, outpoint: s.parents?.[0]?.outpoint ?? null, priced: s.simulations.length > 0 });
+    expect(view(await reread())).toEqual({ refused: null, outpoint: `${parentRevealTxid}:0`, priced: true });
+
+    // The parent goes back to the same address, first output, on a coin of the same value.
+    const { psbt } = JSON.parse(rpc(
+      '-rpcwallet=ordpool-e2e', '-named', 'walletcreatefundedpsbt',
+      `inputs=${JSON.stringify([{ txid: parentRevealTxid, vout: 0 }])}`,
+      `outputs=${JSON.stringify([{ [home.address]: (parentBefore.value / 1e8).toFixed(8) }])}`,
+      `options=${JSON.stringify({ add_inputs: true, changePosition: 1, fee_rate: FEE_RATE })}`,
+    )) as { psbt: string };
+    const signed = JSON.parse(rpc('-rpcwallet=ordpool-e2e', '-named', 'walletprocesspsbt', `psbt=${psbt}`, 'sign=true', 'finalize=true')) as { hex: string };
+    const moved = await postTx(signed.hex);
+    await waitForAddressTxIndexed(home.address, moved);
+    expect(view(await reread())).toMatchObject({ refused: 'outpoint-spent', priced: false });
+
+    const tip = mineBlocks(1);
+    await waitForElectrsSync(tip);
+    await waitForOrdStockSync(tip);
+    await waitForOrdSync(tip);
+    expect(view(await reread())).toEqual({ refused: null, outpoint: `${moved}:0`, priced: true });
   });
 
   it('the preview priced what the wallet actually spent', async () => {

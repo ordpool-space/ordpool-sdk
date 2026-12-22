@@ -829,6 +829,7 @@ export class InscribeMintOrchestrator {
     // seq, land afterwards, and patch stale rows over an emptied utxo set.
     this.recomputeSeq++;
     this.patch({ state: 'loading-utxos' });
+    this.resolvedParents.clear();
     try {
       // Deduped here, not only in the SDK's own electrs readers: `getUtxos` is a
       // CONSUMER-supplied port, and electrs can list the same outpoint twice around
@@ -1122,6 +1123,7 @@ export class InscribeMintOrchestrator {
   private reportMintRefusal(err: unknown): boolean {
     const refusal = err instanceof InscribeInputError ? actionInputRefusalOf(err) : null;
     if (refusal === null) return false;
+    if (refusal.role === 'parent') this.resolvedParents.clear();
     this.patch({
       state: 'ready',
       signing: null,
@@ -1190,6 +1192,7 @@ export class InscribeMintOrchestrator {
           }),
         );
       });
+      this.resolvedParents.clear(); // the reveal moved every parent to a new coin
       this.patch({ state: 'success', successResult: result, signing: null });
       return result;
     } catch (err) {
@@ -1971,6 +1974,7 @@ export class InscribeMintOrchestrator {
     priced: Pick<InscribeSnapshot, 'simulations' | 'fundingRecommendation'> | null = null,
   ): void {
     const fromInput = err instanceof InscribeInputError;
+    if (fromInput && actionInputRefusalOf(err)?.role === 'parent') this.resolvedParents.clear();
     this.patchIfCurrent(seq, {
       simulations: priced?.simulations ?? [],
       fundingRecommendation: priced?.fundingRecommendation ?? EMPTY_RECOMMENDATION,

@@ -26,7 +26,8 @@ import { scanWithParents } from '../testing/parent-scan.js';
 import type { UtxoAssetDetail, UtxoClassification } from '../cat21-core/ports.js';
 import { parseCatId } from '../cat21-core/cat-id.js';
 import { normalizeInscriptionId } from '../cat21-core/inscription-id.js';
-import { unreadCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
+import { OUTPOINT_SPENT_SENTENCES } from '../cat21-core/cat-utxo-content.js';
+import { nothingOnCoinPort, unreadCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 import { keepNumbersOnOneLine as nb } from '../format/mempool-format.js';
 
 
@@ -273,7 +274,7 @@ describe('InscribeMintOrchestrator: resolving batch parents by id', () => {
   });
 
   it('an explicit parents list is used as given, without asking ord', async () => {
-    const o = new InscribeMintOrchestrator({ ...baseDeps, scan: scanWithParents([{ id: parentId, utxo: { txid: 'b'.repeat(64), vout: 0 } }]) });
+    const o = new InscribeMintOrchestrator({ ...baseDeps, catUtxoContent: nothingOnCoinPort, scan: scanWithParents([{ id: parentId, utxo: { txid: 'b'.repeat(64), vout: 0 } }]) });
     await o.setWallet(wallet);
     o.setFeeRate(10);
     o.setBatch({
@@ -445,7 +446,7 @@ describe('InscribeMintOrchestrator: a coin the inscription already spends never 
 
   it('a parent coin is no funding row and no candidate of the batch', async () => {
     const parentCoin = coin('b', 200_000);
-    const o = new InscribeMintOrchestrator({ ...deps([parentCoin, funding]), scan: scanWithParents([{ id: `${'ab'.repeat(32)}i0`, utxo: { txid: parentCoin.txid, vout: 0 } }]) });
+    const o = new InscribeMintOrchestrator({ ...deps([parentCoin, funding]), catUtxoContent: nothingOnCoinPort, scan: scanWithParents([{ id: `${'ab'.repeat(32)}i0`, utxo: { txid: parentCoin.txid, vout: 0 } }]) });
     await o.setWallet(wallet);
     o.setFeeRate(10);
     o.setBatch({
@@ -557,7 +558,7 @@ describe('InscribeMintOrchestrator: a coin the inscription spends for its own sa
     const parentCoin = coin('b', 10_000);
     const parentId = `${'ab'.repeat(32)}i0`;
     const other = `${'cd'.repeat(32)}i0`;
-    const o = new InscribeMintOrchestrator(depsAnswering({ [`${parentCoin.txid}:0`]: detail({ inscriptionIds: [parentId, other] }) }));
+    const o = new InscribeMintOrchestrator({ ...depsAnswering({ [`${parentCoin.txid}:0`]: detail({ inscriptionIds: [parentId, other] }) }), catUtxoContent: nothingOnCoinPort });
     await o.setWallet(wallet);
     o.setFeeRate(10);
     o.setBatch({
@@ -573,6 +574,46 @@ describe('InscribeMintOrchestrator: a coin the inscription spends for its own sa
     expect(s.userMessage).toBeNull();
     expect(s.actionInputRefusal).toBeNull();
     expect(s.simulations.length).toBeGreaterThan(0);
+  });
+
+  describe('a parent coin and whether it is still unspent', () => {
+    const parentId = `${'ab'.repeat(32)}i0`;
+    const parent = { txid: 'b'.repeat(64), vout: 0, value: 10_000, scriptPubKey: satTr.script, tapInternalKey: satXonly };
+    const withPort = async (catUtxoContent: InscribeOrchestratorDeps['catUtxoContent']) => {
+      const o = new InscribeMintOrchestrator({ ...depsAnswering({ [`${parent.txid}:0`]: detail({ inscriptionIds: [parentId] }) }), catUtxoContent });
+      await o.setWallet(wallet);
+      o.setFeeRate(10);
+      o.setBatch({
+        mode: 'separate-outputs',
+        inscriptions: [{ source: { kind: 'file' as const, body: new TextEncoder().encode('child'), contentType: 'text/plain' } }],
+        parents: [{ id: parentId, utxo: parent, returnAddress: satTr.address! }],
+      });
+      return { o, s: await failed(o) };
+    };
+    const content = { indexed: true, assets: [], runeNames: [], runeBalances: null };
+
+    it('already spent: refused with its own sentence, nothing is priced', async () => {
+      const { s } = await withPort({ inspectCatUtxo: async () => ({ ...content, spent: true }) });
+      expect({ refusal: s.actionInputRefusal, priced: s.simulations.length }).toEqual({
+        refusal: { role: 'parent', outpoint: `${parent.txid}:0`, code: 'outpoint-spent', userMessage: OUTPOINT_SPENT_SENTENCES.parent, userMessageCounts: [], assets: null },
+        priced: 0,
+      });
+    });
+
+    it('not readable: refused as unchecked, never taken for unspent', async () => {
+      const { s } = await withPort(unreadCatUtxoPort);
+      expect([s.actionInputRefusal?.code, s.actionInputRefusal?.role, s.simulations.length]).toEqual(['action-input-unchecked', 'parent', 0]);
+    });
+
+    it('spent after a clean preview: mint refuses before the wallet is asked', async () => {
+      let spent = false;
+      const { o } = await withPort({ inspectCatUtxo: async () => ({ ...content, spent }) });
+      await waitFor(o, (x) => x.fundingRecommendation.status === 'auto');
+      spent = true;
+      const asked: string[] = [];
+      await expect(o.mint(async ({ base64 }) => { asked.push(base64); return base64; })).rejects.toMatchObject({ code: 'outpoint-spent' });
+      expect({ asked, code: o.getSnapshot().actionInputRefusal?.code }).toEqual({ asked: [], code: 'outpoint-spent' });
+    });
   });
 
   it('a refusal turns the CTA off in the snapshot itself, carries what was found, and clears once the coin is fine', async () => {

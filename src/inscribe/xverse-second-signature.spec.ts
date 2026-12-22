@@ -20,7 +20,7 @@ jest.mock('sats-connect', () => ({
 }));
 import { request, signTransaction } from 'sats-connect';
 
-import { unreadCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
+import { nothingOnCoinPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 import { Network } from '../network.js';
 import { recordingInscribeTransport } from '../testing/inscribe-transport.js';
 import { scanWithParents } from '../testing/parent-scan.js';
@@ -62,7 +62,7 @@ function xverse(commit: Answer, reveal: Answer): void {
 async function readyBatch() {
   const transport = recordingInscribeTransport();
   const o = new InscribeMintOrchestrator({
-    catUtxoContent: unreadCatUtxoPort,
+    catUtxoContent: nothingOnCoinPort,
     getUtxos: async () => [{ txid: 'c'.repeat(64), vout: 0, status: { confirmed: true }, value: 100_000 }],
     scan: scanWithParents([{ id: PARENT_ID, utxo: PARENT }]),
     transport, network: Network.Mainnet,

@@ -365,7 +365,7 @@ function refusal(
 export type CatUtxoRefusalCode = ConsentStale | { code: 'outpoint-spent'; userMessage: string };
 
 /** The action a spent coin was meant for, and its sentence for it. */
-export type OutpointSpentAction = 'transfer' | 'accept' | 'ask' | 'create-bid' | 'funding';
+export type OutpointSpentAction = 'transfer' | 'accept' | 'ask' | 'create-bid' | 'funding' | 'parent';
 
 /** What each action tells a person when its coin is already spent. */
 export const OUTPOINT_SPENT_SENTENCES: Record<OutpointSpentAction, string> = {
@@ -374,6 +374,7 @@ export const OUTPOINT_SPENT_SENTENCES: Record<OutpointSpentAction, string> = {
   ask: "This cat's coin has already been spent, so it cannot be listed for sale. Load the cat again.",
   'create-bid': "This cat's coin has already been spent, so no bid can be made on it. Load the cat again.",
   funding: 'This coin has already been spent, so it is not used.',
+  parent: 'The parent inscription is on its way to another coin: the coin it was found on has already been spent. Try again once that transaction is confirmed.',
 };
 
 /** The error for a spent coin: the refusal, its code and the action's sentence. */

@@ -88,6 +88,7 @@ describe('a cat coin already spent is refused with the sentence of its action', 
       ask: "This cat's coin has already been spent, so it cannot be listed for sale. Load the cat again.",
       'create-bid': "This cat's coin has already been spent, so no bid can be made on it. Load the cat again.",
       funding: 'This coin has already been spent, so it is not used.',
+      parent: 'The parent inscription is on its way to another coin: the coin it was found on has already been spent. Try again once that transaction is confirmed.',
     });
   });
 });

@@ -216,7 +216,7 @@ export const SERVER_CALLS: ServerCall[] = [
     answers: [
       { when: 'the coin of the parent is indexed', reads: 'its value and address', test: ordTest('names the coin the parent sits on, follows it, and refuses it once it belongs to someone else') },
       { when: 'the coin is unknown, or the server answers with an error', reads: 'value and address from the record of the parent', test: null },
-      { when: 'the coin is spent in the mempool, ord still names the old place', reads: 'the old coin, as if unspent', test: ordTest('names the coin the parent sits on, follows it, and refuses it once it belongs to someone else') },
+      { when: 'the coin is spent in the mempool, ord still names the old place', reads: 'the old coin; the orchestrator then reads it as spent and refuses (outpoint-spent)', test: ordTest('names the coin the parent sits on, follows it, and refuses it once it belongs to someone else') },
     ],
   },
   {

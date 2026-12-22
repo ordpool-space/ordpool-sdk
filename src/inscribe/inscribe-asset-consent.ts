@@ -683,7 +683,9 @@ export interface ActionInputsRead {
 /**
  * Scan every action input; refuse what no confirmation lifts, and return
  * what leaves with each consentable one (`sat-source`, `satpoint`,
- * `padding`). A `parent` keeps its own rule and refuses as before.
+ * `padding`). A `parent` keeps its own rule, and its coin is also read for
+ * whether a transaction already spends it: the reveal spends that coin, and
+ * ord names it until the spending transaction is in a block.
  */
 export async function readActionInputs(
   scan: ContentScanPort,
@@ -702,7 +704,10 @@ export async function readActionInputs(
       chosenRareSat = { outpoint: `${e.txid}:${e.vout}`, offset: BigInt(e.offset), text: rareSatGroupInSentence(chosenEntries) };
     }
     const verdict = judgeActionInput(e, scanned);
-    if (verdict.ok) continue;
+    if (verdict.ok) {
+      if (e.role === 'parent') await assertParentUnspent(e, catUtxoContent);
+      continue;
+    }
     if (e.role === 'parent' || verdict.reason === 'parent-missing') {
       assertActionInput(e, verdict);
       continue;
@@ -713,6 +718,20 @@ export async function readActionInputs(
     leavings.push(read);
   }
   return { leavings, chosenRareSat };
+}
+
+/** Refuses a parent whose coin is already spent, or whose spending could not be read. */
+async function assertParentUnspent(e: ActionInputExpectation, port: CatUtxoContentPort): Promise<void> {
+  let content;
+  try {
+    content = await port.inspectCatUtxo(`${e.txid}:${e.vout}`);
+  } catch {
+    assertActionInput(e, { ok: false, reason: 'unknown-content' });
+    return;
+  }
+  if (!content.spent) return;
+  const outpoint = `${e.txid}:${e.vout}`;
+  throw new InscribeInputError('outpoint-spent', `parent ${outpoint}: already spent`, OUTPOINT_SPENT_SENTENCES.parent, { role: 'parent', outpoint });
 }
 
 /** The error `assertActionInput` throws for this verdict, as a value. */
