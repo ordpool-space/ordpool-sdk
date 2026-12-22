@@ -13,6 +13,7 @@
  * runs rather than a test-only shortcut.
  */
 
+import { memoryInscribeHistory } from '../../src/testing/inscribe-transport';
 import { describe, expect, it, beforeAll } from '@jest/globals';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
@@ -109,7 +110,7 @@ async function orchestratorFor(batch: Parameters<InscribeMintOrchestrator['setBa
     getUtxos: async () => [{ ...f.utxo, status: { confirmed: true } }],
     scan: { classify: (outpoint) => (outpoint === fundingOutpoint ? Promise.resolve('clean' as const) : realScan.classify(outpoint)) },
     catUtxoContent: realScan,
-    transport: esploraInscribeTransport([ELECTRS_URL]),
+    transport: esploraInscribeTransport([ELECTRS_URL], { history: memoryInscribeHistory() }),
     network: Network.Regtest,
     ordBaseUrl: extra.ordBaseUrl,
   };

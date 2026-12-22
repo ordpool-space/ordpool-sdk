@@ -1,9 +1,8 @@
 import { Observable, from, map, of } from 'rxjs';
-import { hex } from '@scure/base';
-import * as btc from '@scure/btc-signer';
 
 import type { CreateInscribeTransactionsResult } from './inscription.service.helper.js';
 import { InscribeBroadcastTransport, broadcastCommitAndReveal } from './inscribe-package-broadcast.js';
+import { txidOf } from './wire-txid.js';
 
 /*
  * Internal to the inscribe orchestrators and re-exported by no barrel: how they
@@ -45,16 +44,7 @@ export function holdSigned(onSigned?: (signedHex: string) => void): {
   };
 }
 
-/** The txid of a wire-format transaction (witness excluded, as Core computes it). */
-export function txidOf(wireHex: string): string {
-  return btc.Transaction.fromRaw(hex.decode(wireHex), {
-    allowUnknownOutputs: true,
-    allowUnknownInputs: true,
-    disableScriptCheck: true,
-  }).id;
-}
-
-/** Send an inscribe's signed commit and reveal, then report both txids. */
+/** Keep and send an inscribe's signed commit and reveal, then report both txids. */
 export function sendPair<B extends {
   commitAddress: string;
   ephemeral: CreateInscribeTransactionsResult['ephemeral'];
@@ -64,6 +54,7 @@ export function sendPair<B extends {
   built: B,
   commitHex: string,
   revealHex: string,
+  inscriptionCount: number,
 ): Observable<SentInscribePair & { fees: B['fees'] }> {
   const commitTxId = txidOf(commitHex);
   const revealTxId = txidOf(revealHex);
@@ -74,6 +65,7 @@ export function sendPair<B extends {
     revealTxId,
     commitAddress: built.commitAddress,
     ephemeral: built.ephemeral,
+    inscriptionCount,
   })).pipe(
     map(() => ({
       commitTxId,

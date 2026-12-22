@@ -7,6 +7,7 @@
  * transaction lands and the output holds both, the old one and the new one.
  */
 
+import { memoryInscribeHistory } from '../../src/testing/inscribe-transport';
 import { beforeAll, describe, expect, it } from '@jest/globals';
 import { secp256k1 } from '@noble/curves/secp256k1';
 import { sha256 } from '@noble/hashes/sha256';
@@ -137,7 +138,7 @@ describe('the funding coin\'s first sat already carries something', () => {
 
     const result = await executeInscribe(params({ assetConsents: [{ token: request.token }] }), {
       ...ports,
-      transport: esploraInscribeTransport([ELECTRS_URL]),
+      transport: esploraInscribeTransport([ELECTRS_URL], { history: memoryInscribeHistory() }),
       promptForSignedPsbt: async (unsigned) => {
         const psbt = btc.Transaction.fromPSBT(base64.decode(unsigned.base64));
         psbt.signIdx(p.priv, 0);
@@ -327,7 +328,7 @@ describe('the funding coin\'s first sat already carries something', () => {
 
     const result = await executeInscribe(params, {
       ...ports,
-      transport: esploraInscribeTransport([ELECTRS_URL]),
+      transport: esploraInscribeTransport([ELECTRS_URL], { history: memoryInscribeHistory() }),
       promptForSignedPsbt: async (unsigned) => {
         const psbt = btc.Transaction.fromPSBT(base64.decode(unsigned.base64));
         psbt.signIdx(p.priv, 0);

@@ -13,6 +13,7 @@
  * the node's own vsize.
  */
 
+import { memoryInscribeHistory } from '../../src/testing/inscribe-transport';
 import { describe, expect, it, beforeAll } from '@jest/globals';
 import { secp256k1, schnorr } from '@noble/curves/secp256k1';
 import { base58, base64 } from '@scure/base';
@@ -131,13 +132,14 @@ describe('fractional fee rates on regtest (bitcoind v30.2)', () => {
       )) as { complete: boolean; hex: string };
       expect(processed.complete).toBe(true);
 
-      await broadcastCommitAndReveal(esploraInscribeTransport([ELECTRS_URL]), {
+      await broadcastCommitAndReveal(esploraInscribeTransport([ELECTRS_URL], { history: memoryInscribeHistory() }), {
         commitHex: processed.hex,
         revealHex: built.revealHex,
         commitTxId: built.commitTxid,
         revealTxId: built.revealTxid,
         commitAddress: built.commitAddress,
         ephemeral: built.ephemeral,
+        inscriptionCount: 1,
       });
 
       const commit = mempoolEntry(built.commitTxid);
