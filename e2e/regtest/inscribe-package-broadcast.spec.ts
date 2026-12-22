@@ -7,6 +7,8 @@
  * the network and the funding coin unspent. Bare `submitpackage` would have
  * kept the commit on its own, which is the reason the dry run exists.
  */
+import { esploraTxStatus, inscribeHistoryRecord, recordInscribe, refreshInscribeHistory } from '../../src/inscribe/inscribe-history';
+import { memoryInscribeHistory } from '../../src/testing/inscribe-transport';
 import { describe, expect, it, beforeAll } from '@jest/globals';
 import { schnorr } from '@noble/curves/secp256k1';
 import { base64, hex } from '@scure/base';
@@ -30,7 +32,7 @@ import {
 } from './regtest-helpers';
 
 const scureRegtest = toScureNetwork(Network.Regtest);
-const transport = esploraInscribeTransport([ELECTRS_URL]);
+const transport = esploraInscribeTransport([ELECTRS_URL], { history: memoryInscribeHistory() });
 
 /** A funded inscribe whose commit is signed by the regtest wallet; nothing sent. */
 async function signedInscribe(label: string) {
@@ -57,6 +59,7 @@ async function signedInscribe(label: string) {
     revealTxId: built.revealTxid,
     commitAddress: built.commitAddress,
     ephemeral: built.ephemeral,
+    inscriptionCount: 1,
   };
   return { f, built, pair };
 }
@@ -133,5 +136,35 @@ describe('inscribe package broadcast on regtest (bitcoind behind electrs)', () =
     expect(inMempool(pair.revealTxId)).toBe(true);
     const tip = mineBlocks(1);
     await waitForElectrsSync(tip);
+  });
+
+  it('a reveal that was held back is seen as missing and sent by the next refresh', async () => {
+    const txStatus = esploraTxStatus([ELECTRS_URL]);
+    const { pair } = await signedInscribe('held back');
+    const history = memoryInscribeHistory();
+    await recordInscribe(history, inscribeHistoryRecord(
+      { commit: { txid: pair.commitTxId, hex: pair.commitHex }, reveal: { txid: pair.revealTxId, hex: pair.revealHex } },
+      [`${pair.revealTxId}i0`], Date.now(),
+    ));
+    const refresh = async () => {
+      const { history: records, results } = await refreshInscribeHistory(history, { txStatus, sendTransaction: (h) => transport.sendTransaction(h) });
+      return [records[0].status, results[pair.commitTxId]?.decision.action];
+    };
+    const states = () => Promise.all([txStatus(pair.commitTxId), txStatus(pair.revealTxId)]);
+
+    expect(await states()).toEqual(['missing', 'missing']);
+    expect(await refresh()).toEqual(['commit-missing', 'check-wallet']);
+
+    await transport.sendTransaction(pair.commitHex);
+    expect(await states()).toEqual(['mempool', 'missing']);
+    expect(await refresh()).toEqual(['pending', 'resend']);
+    expect(inMempool(pair.revealTxId)).toBe(true);
+    expect(await states()).toEqual(['mempool', 'mempool']);
+    expect(await refresh()).toEqual(['pending', 'wait']);
+
+    const tip = mineBlocks(1);
+    await waitForElectrsSync(tip);
+    expect(await states()).toEqual(['confirmed', 'confirmed']);
+    expect(await refresh()).toEqual(['confirmed', 'done']);
   });
 });

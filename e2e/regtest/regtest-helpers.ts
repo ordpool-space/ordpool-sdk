@@ -403,12 +403,6 @@ export async function postTx(hexPayload: string): Promise<string> {
   return body;
 }
 
-export async function getTxStatus(txid: string): Promise<{ confirmed: boolean; block_height?: number; block_hash?: string }> {
-  const res = await fetch(`${ELECTRS_URL}/tx/${txid}/status`);
-  if (!res.ok) throw new Error(`tx status fetch failed: ${res.status}`);
-  return res.json() as Promise<{ confirmed: boolean; block_height?: number; block_hash?: string }>;
-}
-
 /**
  * Full Esplora-format transaction record. Includes the fields the
  * `ordpool-parser` Cat21ParserService consumes: `locktime`, `weight`,

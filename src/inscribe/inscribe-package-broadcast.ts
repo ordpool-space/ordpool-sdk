@@ -14,20 +14,25 @@
  *
  *  1. `testmempoolaccept` over the pair. It validates both together and sends
  *     nothing; any refusal stops here with the funds untouched.
- *  2. `submitpackage`. Success is `package_msg === "success"`, never the HTTP
+ *  2. The signed pair goes into the inscribe history (`transport.history`).
+ *     Without the reveal a commit is lost, and a closed tab forgets it, so a
+ *     pair that cannot be stored is not sent.
+ *  3. `submitpackage`. Success is `package_msg === "success"`, never the HTTP
  *     status.
- *  3. If the commit may be in the mempool without the reveal (the mempool
- *     changed between 1 and 2, or an endpoint failed mid-request), the signed
+ *  4. If the commit may be in the mempool without the reveal (the mempool
+ *     changed between 1 and 3, or an endpoint failed mid-request), the signed
  *     reveal is sent on its own. Only if that fails too does the caller get the
  *     recovery data, as an {@link InscribeRevealPendingError}.
  *
  * A retry after an earlier attempt that left the commit out meets a dry run
  * that refuses the commit with `txn-already-in-mempool` (and leaves the reveal
  * unvalidated), while `submitpackage` would accept the pair. That case is
- * recognised and finished by checking and sending the reveal alone.
+ * recognised and finished by checking and sending the reveal alone, also when
+ * it cannot be stored: the commit is out, so sending is what saves it.
  */
 
 import { InscribeInputError, InscribeRevealPendingError, SignedInscribePair } from './inscribe-errors.js';
+import { inscribeHistoryRecord, recordInscribe, type InscribeHistoryStorage } from './inscribe-history.js';
 import { parseJson } from './json-body.js';
 
 /** One entry of Core's `testmempoolaccept`, as electrs `POST /txs/test` returns it. */
@@ -61,6 +66,11 @@ export type PackageSubmitOutcome =
  * expose all three; {@link esploraInscribeTransport} builds one from base URLs.
  */
 export interface InscribeBroadcastTransport {
+  /**
+   * Where the consumer keeps its inscribes. The SDK stores every signed pair
+   * here before it sends it; the consumer calls `refreshInscribeHistory` on load.
+   */
+  readonly history: InscribeHistoryStorage;
   /** Core `testmempoolaccept` over the whole package. Validates; sends nothing. */
   testPackage(hexes: readonly string[]): Promise<readonly PackageAcceptResult[]>;
   /** Core `submitpackage`. One outcome per endpoint the transport talks to. */
@@ -77,6 +87,8 @@ export interface SignedCommitAndReveal {
   revealTxId: string;
   commitAddress: string;
   ephemeral: { privKey: Uint8Array; pubkeyXonly: Uint8Array };
+  /** How many inscriptions the reveal creates: `<revealTxId>i0` and up. */
+  inscriptionCount: number;
 }
 
 /** Reveal resends after a submission that may have left the commit alone. */
@@ -86,9 +98,9 @@ const REVEAL_RESENDS = 3;
 const ALREADY_IN_MEMPOOL = 'txn-already-in-mempool';
 
 /**
- * Validate, then send, the commit and reveal of one inscribe. Resolves once
+ * Validate, store, then send, the commit and reveal of one inscribe. Resolves once
  * both are in a mempool. Throws an {@link InscribeInputError} when nothing was
- * sent (`package-check-unavailable`, `package-rejected`,
+ * sent (`package-check-unavailable`, `package-rejected`, `pair-not-saved`,
  * `package-not-accepted`), and an {@link InscribeRevealPendingError} when the
  * commit may be out but the reveal could not be sent.
  */
@@ -98,6 +110,8 @@ export async function broadcastCommitAndReveal(
 ): Promise<void> {
   const hexes = [pair.commitHex, pair.revealHex];
   const signedPair = signedPairOf(pair);
+  const ids = Array.from({ length: pair.inscriptionCount }, (_, i) => `${pair.revealTxId}i${i}`);
+  const record = inscribeHistoryRecord(signedPair, ids, Date.now());
 
   let checks: readonly PackageAcceptResult[];
   try {
@@ -113,7 +127,8 @@ export async function broadcastCommitAndReveal(
   }
   if (checks[0]?.['reject-reason'] === ALREADY_IN_MEMPOOL) {
     // An earlier attempt put the commit out; only the reveal is missing.
-    return finishRevealAfterCommit(transport, pair);
+    const unsaved = await recordInscribe(transport.history, record).then(() => '', (err: unknown) => `; the pair could not be stored: ${errText(err)}`);
+    return finishRevealAfterCommit(transport, pair, unsaved);
   }
   const refused = checks.filter(c => c.allowed !== true);
   if (checks.length !== hexes.length || refused.length > 0) {
@@ -127,6 +142,18 @@ export async function broadcastCommitAndReveal(
     );
   }
 
+  try {
+    await recordInscribe(transport.history, record);
+  } catch (err) {
+    throw new InscribeInputError(
+      'pair-not-saved',
+      `the signed pair could not be stored: ${errText(err)}`,
+      'Your browser could not save the second transaction, so nothing was sent. Free up storage for this site or leave private browsing, then try again.',
+      {},
+      signedPair,
+    );
+  }
+
   // A transport that throws instead of reporting may have sent the package
   // before failing, so the throw counts as an unanswered endpoint, never as
   // "nothing sent".
@@ -135,9 +162,12 @@ export async function broadcastCommitAndReveal(
   const state = packageState(outcomes, pair.commitTxId, pair.revealTxId);
   if (state === 'both') return;
   if (state === 'none') {
+    // The kept record says so too, so no page keeps waiting for a pair that never went out.
+    const unmarked = await recordInscribe(transport.history, { ...record, status: 'not-sent' })
+      .then(() => '', (err: unknown) => `; the stored pair still reads as pending: ${errText(err)}`);
     throw new InscribeInputError(
       'package-not-accepted',
-      `submitpackage accepted neither transaction: ${describeOutcomes(outcomes)}`,
+      `submitpackage accepted neither transaction: ${describeOutcomes(outcomes)}${unmarked}`,
       'The transactions passed the check but were not accepted when sent. Nothing went out and your funds were not touched; try again.',
       { outcomes },
       signedPair,
@@ -158,18 +188,19 @@ function signedPairOf(pair: SignedCommitAndReveal): SignedInscribePair {
 async function finishRevealAfterCommit(
   transport: InscribeBroadcastTransport,
   pair: SignedCommitAndReveal,
+  unsaved: string,
 ): Promise<void> {
   let check: PackageAcceptResult | undefined;
   try {
     [check] = await transport.testPackage([pair.revealHex]);
   } catch (err) {
-    throw new InscribeRevealPendingError({ ...pair, reason: `commit already in mempool; reveal check unavailable: ${errText(err)}` });
+    throw new InscribeRevealPendingError({ ...pair, reason: `commit already in mempool; reveal check unavailable: ${errText(err)}${unsaved}` });
   }
   if (check?.['reject-reason'] === ALREADY_IN_MEMPOOL) return;
   if (check?.allowed !== true) {
-    throw new InscribeRevealPendingError({ ...pair, reason: check?.['reject-reason'] || 'reveal not validated' });
+    throw new InscribeRevealPendingError({ ...pair, reason: `${check?.['reject-reason'] || 'reveal not validated'}${unsaved}` });
   }
-  return resendReveal(transport, pair, 'commit already in mempool');
+  return resendReveal(transport, pair, 'commit already in mempool', unsaved);
 }
 
 /** Send the signed reveal on its own, a few times, before handing out the recovery data. */
@@ -177,6 +208,7 @@ async function resendReveal(
   transport: InscribeBroadcastTransport,
   pair: SignedCommitAndReveal,
   reason: string,
+  unsaved = '',
 ): Promise<void> {
   let last = reason;
   for (let attempt = 0; attempt < REVEAL_RESENDS; attempt++) {
@@ -187,7 +219,7 @@ async function resendReveal(
       last = errText(err);
     }
   }
-  throw new InscribeRevealPendingError({ ...pair, reason: last });
+  throw new InscribeRevealPendingError({ ...pair, reason: `${last}${unsaved}` });
 }
 
 /**
@@ -224,6 +256,8 @@ export function packageState(
 
 /** Options for {@link esploraInscribeTransport}. */
 export interface EsploraInscribeTransportOptions {
+  /** See {@link InscribeBroadcastTransport.history}. */
+  history: InscribeHistoryStorage;
   /** Per-request timeout in milliseconds. Default 15s. */
   timeoutMs?: number;
   /** For tests and environments without a global fetch. */
@@ -238,7 +272,7 @@ export interface EsploraInscribeTransportOptions {
  */
 export function esploraInscribeTransport(
   endpoints: ReadonlyArray<string>,
-  options: EsploraInscribeTransportOptions = {},
+  options: EsploraInscribeTransportOptions,
 ): InscribeBroadcastTransport {
   if (endpoints.length === 0) throw new Error('esploraInscribeTransport needs at least one endpoint');
   const bases = endpoints.map(e => e.replace(/\/+$/, ''));
@@ -262,6 +296,7 @@ export function esploraInscribeTransport(
   };
 
   return {
+    history: options.history,
     async testPackage(hexes) {
       const failures: string[] = [];
       for (const base of bases) {

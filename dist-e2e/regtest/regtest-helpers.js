@@ -60,7 +60,6 @@ exports.sendFromWalletChangeFirst = sendFromWalletChangeFirst;
 exports.getCat21OrdOutputCats = getCat21OrdOutputCats;
 exports.fundCommonSats = fundCommonSats;
 exports.postTx = postTx;
-exports.getTxStatus = getTxStatus;
 exports.waitForTxConfirmed = waitForTxConfirmed;
 exports.getTx = getTx;
 exports.cat21OrdKeyOfMint = cat21OrdKeyOfMint;
@@ -418,12 +417,6 @@ async function postTx(hexPayload) {
     if (!res.ok)
         throw new Error(`broadcast failed (${res.status}): ${body}`);
     return body;
-}
-async function getTxStatus(txid) {
-    const res = await fetch(`${exports.ELECTRS_URL}/tx/${txid}/status`);
-    if (!res.ok)
-        throw new Error(`tx status fetch failed: ${res.status}`);
-    return res.json();
 }
 /**
  * Wait until electrs has CONFIRMED `txid` — i.e. the per-tx status

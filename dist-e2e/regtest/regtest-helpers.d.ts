@@ -187,11 +187,6 @@ export declare function getCat21OrdOutputCats(outpoint: string): Promise<string[
  */
 export declare function fundCommonSats(paymentAddress: string, amountBtc: number): Promise<void>;
 export declare function postTx(hexPayload: string): Promise<string>;
-export declare function getTxStatus(txid: string): Promise<{
-    confirmed: boolean;
-    block_height?: number;
-    block_hash?: string;
-}>;
 /**
  * Full Esplora-format transaction record. Includes the fields the
  * `ordpool-parser` Cat21ParserService consumes: `locktime`, `weight`,
