@@ -1,6 +1,6 @@
 import { Observable, from } from 'rxjs';
 
-import { withinReadLimit } from '../cat21-core/request-limit.js';
+import { withinReadLimit, type ReadLimit } from '../cat21-core/request-limit.js';
 
 /**
  * Native-`fetch` HTTP primitives for the SDK's stateful clients
@@ -26,20 +26,20 @@ async function fetchOk(url: string, init?: RequestInit): Promise<Response> {
 /** `GET <url>` → parsed JSON, Promise form. Sends `Accept: application/json`
  * (the ord hosts gate HTML behind it). The framework-agnostic form used by
  * plain-async consumers (the `cat21-api.fetch` twin, bots, CLIs). A server
- * that stops answering fails the read after `READ_TIMEOUT_MS`. */
-export function fetchJsonAsync<T>(url: string): Promise<T> {
-  return withinReadLimit({}, async (signal) => await (await fetchOk(url, { headers: { Accept: 'application/json' }, signal })).json() as T);
+ * that stops answering fails the read after `limit.timeoutMs`, or `READ_TIMEOUT_MS`. */
+export function fetchJsonAsync<T>(url: string, limit: ReadLimit = {}): Promise<T> {
+  return withinReadLimit(limit, async (signal) => await (await fetchOk(url, { headers: { Accept: 'application/json' }, signal })).json() as T);
 }
 
 /** `GET <url>` → parsed JSON, Observable form. Thin RxJS wrapper over
  * `fetchJsonAsync` for the stateful clients' `.pipe(catchError)` chains. */
-export function fetchJson<T>(url: string): Observable<T> {
-  return from(fetchJsonAsync<T>(url));
+export function fetchJson<T>(url: string, limit: ReadLimit = {}): Observable<T> {
+  return from(fetchJsonAsync<T>(url, limit));
 }
 
-/** `GET <url>` → raw text (e.g. an esplora `/tx/:id/hex` response). */
+/** `GET <url>` → raw text (e.g. an esplora `/tx/:id/hex` response), under `READ_TIMEOUT_MS`. */
 export function fetchText(url: string): Observable<string> {
-  return from(fetchOk(url).then((r) => r.text()));
+  return from(withinReadLimit({}, async (signal) => (await fetchOk(url, { signal })).text()));
 }
 
 /** `POST <url>` with a raw string body → text response (e.g. esplora `/tx`

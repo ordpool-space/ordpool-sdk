@@ -1,15 +1,17 @@
 /**
  * @test-kind unit
  * Real:   every reader of a coin: classifyOutpoint, inspectCatUtxoViaOrd, getCatsAtOutput over cat21OrdFetchReader,
- *         catsAtAddress, makeWatchOnlyProbe, fetchJsonAsync
+ *         catsAtAddress, makeWatchOnlyProbe, fetchJsonAsync, fetchText
  * Faked:  the clock, and fetch: the servers in captured shapes, each answer after a set time, ended by its signal
  * Proves: a server that stops answering, before or in the middle of its answer, fails the read after the limit of
  *         one request; a coin that takes many requests is read to the end, however long all of them take together
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
+import { firstValueFrom } from 'rxjs';
+
 import { READ_TIMEOUT_MS } from '../cat21-core/request-limit.js';
-import { fetchJsonAsync } from '../cat21-mint/http-fetch.helper.js';
+import { fetchJsonAsync, fetchText } from '../cat21-mint/http-fetch.helper.js';
 import { cleanOutputFixture } from '../cat21-mint/utxo-content.fixtures.js';
 import { SCAN_WITHOUT_PALINDROMES } from '../testing/content-scan.js';
 import { catsAtAddress } from '../wallet/xpub/cats-at-address.js';
@@ -45,7 +47,8 @@ function serve(time: (url: string) => { head?: number; body?: number }) {
     const signal = init?.signal as AbortSignal;
     const { head = 1, body = 1 } = time(url);
     await wait(head, signal);
-    return { ok: true, status: 200, json: async () => { await wait(body, signal); return answer(url); } } as Response;
+    const json = async () => { await wait(body, signal); return answer(url); };
+    return { ok: true, status: 200, json, text: async () => JSON.stringify(await json()) } as Response;
   });
 }
 
@@ -68,6 +71,7 @@ const READERS: Array<[string, string, () => Promise<unknown>]> = [
   ['catsAtAddress', '/address/', () => catsAtAddress('bc1pcat', HOSTS)],
   ['makeWatchOnlyProbe, electrs', '/utxo', () => makeWatchOnlyProbe(OPTIONS)('bcrt1qw5pw5evmamu6dm5qze7a8yg07wmamvzpq3huc3')],
   ['fetchJsonAsync (the scanner)', '/output/', () => fetchJsonAsync(`${HOSTS.ordApiUrl}/output/${OUTPOINT}`)],
+  ['fetchText (a transaction as hex)', '/hex', () => firstValueFrom(fetchText(`${HOSTS.esploraApiUrl}/tx/${TXID}/hex`))],
 ];
 
 describe.each(READERS)('%s', (_name, stops, read) => {

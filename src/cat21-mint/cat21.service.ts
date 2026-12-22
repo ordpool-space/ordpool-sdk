@@ -72,6 +72,14 @@ const PENDING_MINTS_POLL_MS = 30_000;
  */
 const RECOMMENDED_FEES_POLL_MS = 30_000;
 
+/**
+ * The time limit of a request that is asked again every `pollMs`. It ends well
+ * before the next turn: a poll drops the running request when its turn comes,
+ * so a limit as long as the turn would leave a server that stopped answering
+ * unreported.
+ */
+const polledReadLimit = (pollMs: number): { timeoutMs: number } => ({ timeoutMs: pollMs * 2 / 3 });
+
 
 /**
  * Stateful `Observable`-returning client for the CAT-21 mint flow (utxo
@@ -111,7 +119,7 @@ export class Cat21Service {
     // first — field initializers would run before the constructor sets it.
     this.recommendedFees$ = interval(RECOMMENDED_FEES_POLL_MS).pipe(
       startWith(0),
-      switchMap(() => fetchJson<RecommendedFees>(`${this.mempoolApiUrl}/api/v1/fees/precise`)
+      switchMap(() => fetchJson<RecommendedFees>(`${this.mempoolApiUrl}/api/v1/fees/precise`, polledReadLimit(RECOMMENDED_FEES_POLL_MS))
         // A reading that fails gives no value: the last one stays, and the next one is asked for as usual.
         .pipe(catchError(() => EMPTY))),
       map(roundRecommendedFees),
@@ -355,7 +363,7 @@ export class Cat21Service {
       startWith(0),
       switchMap(() => {
         const requests = addresses.map((addr) =>
-          fetchJson<MempoolTx[]>(`${this.mempoolApiUrl}/api/address/${addr}/txs/mempool`)
+          fetchJson<MempoolTx[]>(`${this.mempoolApiUrl}/api/address/${addr}/txs/mempool`, polledReadLimit(PENDING_MINTS_POLL_MS))
             .pipe(
               tap((txs) => lastRead.set(addr, txs)),
               map(() => true),

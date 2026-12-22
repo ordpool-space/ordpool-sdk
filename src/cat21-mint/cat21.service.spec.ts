@@ -323,8 +323,25 @@ describe('Cat21Service.pendingMints$', () => {
     sub.unsubscribe();
     expect(readings).toEqual([[1, true], [1, false], [0, true]]);
   });
+
+  it('a server that stops answering: every turn says so well before the next one starts, and the mint stays', async () => {
+    const { service, fetchMock } = buildService();
+    fetchMock.mockResolvedValueOnce(jsonOk([sampleMint()])).mockImplementation(neverAnswers);
+    const start = Date.now();
+    const readings: Array<[number, number, boolean]> = [];
+    const sub = service.pendingMints$([ORDINALS]).subscribe(({ mints, complete }) => readings.push([(Date.now() - start) / 1000, mints.length, complete]));
+    await jest.advanceTimersByTimeAsync(119_000);
+    sub.unsubscribe();
+    expect(readings).toEqual([[0, 1, true], [50, 1, false], [80, 1, false], [110, 1, false]]);
+  });
 });
 
+
+/** A server that takes the request and never answers it; the request ends with its signal, as fetch does. */
+function neverAnswers(_url: unknown, init?: unknown): Promise<never> {
+  const signal = (init as RequestInit).signal!; // why: every read of the service carries one
+  return new Promise((_resolve, reject) => { signal.addEventListener('abort', () => reject(signal.reason)); });
+}
 
 describe('Cat21Service.recommendedFees$', () => {
 
@@ -356,6 +373,18 @@ describe('Cat21Service.recommendedFees$', () => {
       economyFee: 2,
       minimumFee: 1,
     });
+  });
+
+  it('a server that stops answering: the request ends well before the next one starts', async () => {
+    const { service, fetchMock } = buildService();
+    fetchMock.mockImplementation(neverAnswers);
+    const sub = service.recommendedFees$.subscribe();
+    const signal = (fetchMock.mock.calls[0] as unknown as [string, { signal: AbortSignal }])[1].signal;
+    await jest.advanceTimersByTimeAsync(19_999);
+    const before = signal.aborted;
+    await jest.advanceTimersByTimeAsync(1);
+    sub.unsubscribe();
+    expect([before, signal.aborted, fetchMock.mock.calls.length]).toEqual([false, true, 1]);
   });
 
   it('rounds each precise tier to the two decimals every family page shows', async () => {
