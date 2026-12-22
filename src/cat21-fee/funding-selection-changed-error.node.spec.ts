@@ -228,6 +228,11 @@ describe('FundingSelectionChangedError as data', () => {
       name: 'FundingSelectionChangedError',
       code: 'funding-selection-changed',
       message: 'The selected funding UTXO 01234567…89abcdef:0 is no longer available. Confirm a funding UTXO again.',
+      messageParts: {
+        before: 'The selected funding UTXO ',
+        outpoint: { txid: '0123456789abcdef'.repeat(4), vout: 0 },
+        after: ' is no longer available. Confirm a funding UTXO again.',
+      },
       droppedSelection: dropped,
       recommendation: expectedRecommendation,
     });

@@ -46,12 +46,15 @@ export interface NamedAsset {
   link: AssetLink | null;
 }
 
-/** One count inside a sentence, with the assets it stands for. */
+/**
+ * Words inside a sentence that say less than what they stand for, with the
+ * assets behind them: a count, or one inscription by its shortened id.
+ */
 export interface SentenceCount {
-  /** The words of the count exactly as `text` holds them: "12 inscriptions", "more than 1 000 rare sats". */
+  /** The words exactly as `text` holds them: "12 inscriptions", "more than 1 000 rare sats", "Inscription 6fb976ab…442799i0". */
   label: string;
   kind: AssetKind;
-  /** Every asset counted, in the order of the coin read. */
+  /** Every asset counted, in the order of the coin read; the one asset, with its full id, behind a shortened name. */
   items: NamedAsset[];
   /** False when the coin carries more of the kind than `items` lists: `label` then says "more than". */
   complete: boolean;
@@ -59,9 +62,9 @@ export interface SentenceCount {
 
 /**
  * A sentence and its counts, in the order they appear in it. `counts` is
- * empty when everything is named. A page shows the list of every count next
- * to the sentence, so nobody confirms or reads about assets they cannot look
- * up.
+ * empty when everything is named in full. A page shows the list of every
+ * count next to the sentence, so nobody confirms or reads about assets they
+ * cannot look up, and a shortened id is never the only one shown.
  */
 export interface ToldSentence {
   text: string;
@@ -124,7 +127,8 @@ export function countAssets(kind: AssetKind, items: NamedAsset[], complete = tru
 
 /**
  * The names joined for a sentence, in the order given. A kind with more than
- * `NAMED_ONE_BY_ONE_MAX` entries is one count, where its first name would be.
+ * `NAMED_ONE_BY_ONE_MAX` entries is one count, where its first name would be;
+ * an inscription named by a shortened id brings the full one along.
  */
 export function joinAssetNames(entries: ReadonlyArray<AssetMention>, separator = ' and '): ToldSentence {
   const byKind = new Map<AssetKind, NamedAsset[]>();
@@ -132,7 +136,10 @@ export function joinAssetNames(entries: ReadonlyArray<AssetMention>, separator =
   const told = new Set<AssetKind>();
   return joinTold(entries.flatMap(({ name, asset }) => {
     const items = byKind.get(asset.kind)!;
-    if (items.length <= NAMED_ONE_BY_ONE_MAX) return [{ text: name, counts: [] }];
+    if (items.length <= NAMED_ONE_BY_ONE_MAX) {
+      const shortened = asset.kind === 'inscription' && !name.includes(asset.id);
+      return [{ text: name, counts: shortened ? [{ label: name, kind: asset.kind, items: [asset], complete: true }] : [] }];
+    }
     if (told.has(asset.kind)) return [];
     told.add(asset.kind);
     return [countAssets(asset.kind, items)];

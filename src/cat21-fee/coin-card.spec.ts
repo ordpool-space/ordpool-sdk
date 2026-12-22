@@ -71,6 +71,7 @@ describe('number and identifier formatting', () => {
 
   it('shortens to 8 + 8 around one ellipsis and leaves a short value whole', () => {
     expect(shortenIdentifier(INSCRIPTION)).toBe('6fb976ab…442799i0');
+    expect([shortenIdentifier(''), shortenIdentifier('abc')]).toEqual(['', 'abc']);
     expect(shortenIdentifier('a'.repeat(16))).toBe('a'.repeat(16));
     expect(shortenIdentifier('a'.repeat(17))).toBe('aaaaaaaa…aaaaaaaa');
   });

@@ -20,11 +20,13 @@
  * `postMessage` boundary through `toJSON()` with nothing lost.
  */
 
-import { shortenOutpoint } from '../format/short-id.js';
+import { coinSentenceText, type CoinSentenceParts } from './coin-sentence.js';
 import { describeFundingPick, type DroppedSelection } from '../cat21-core/select-funding.js';
 import { AnnotatedFundingUtxo, FundingRecommendation } from './funding-safety.js';
 import type { FundingBlockedCoin } from './funding-blocked-error.js';
 import { toFundingCoinJson } from './funding-coin-json.js';
+
+export type { CoinSentenceParts } from './coin-sentence.js';
 
 const DROP_REASON_TEXT: Record<DroppedSelection['reason'], string> = {
   'gone': 'is no longer available',
@@ -50,6 +52,8 @@ export interface FundingSelectionChangedErrorJson {
   name: 'FundingSelectionChangedError';
   code: FundingSelectionChangedErrorCode;
   message: string;
+  /** `message` in parts, so a page can link the coin it names or show its full outpoint. */
+  messageParts: CoinSentenceParts;
   droppedSelection: DroppedSelection;
   recommendation: FundingSelectionChangedRecommendation;
 }
@@ -65,13 +69,19 @@ export interface FundingSelectionChangedErrorJson {
  */
 export class FundingSelectionChangedError extends Error {
   readonly code: FundingSelectionChangedErrorCode = 'funding-selection-changed';
+  /** `message` in parts, so a page can link the coin it names or show its full outpoint. */
+  readonly messageParts: CoinSentenceParts;
   readonly droppedSelection: DroppedSelection;
   readonly recommendation: FundingSelectionChangedRecommendation;
 
   constructor(droppedSelection: DroppedSelection, rec: FundingRecommendation<AnnotatedFundingUtxo>) {
-    super(
-      `The selected funding UTXO ${shortenOutpoint(`${droppedSelection.txid}:${droppedSelection.vout}`)} ${DROP_REASON_TEXT[droppedSelection.reason]}. Confirm a funding UTXO again.`,
-    );
+    const messageParts: CoinSentenceParts = {
+      before: 'The selected funding UTXO ',
+      outpoint: { txid: droppedSelection.txid, vout: droppedSelection.vout },
+      after: ` ${DROP_REASON_TEXT[droppedSelection.reason]}. Confirm a funding UTXO again.`,
+    };
+    super(coinSentenceText(messageParts));
+    this.messageParts = messageParts;
     this.name = 'FundingSelectionChangedError';
     this.droppedSelection = { ...droppedSelection };
     this.recommendation = {
@@ -87,6 +97,7 @@ export class FundingSelectionChangedError extends Error {
       name: 'FundingSelectionChangedError',
       code: this.code,
       message: this.message,
+      messageParts: this.messageParts,
       droppedSelection: this.droppedSelection,
       recommendation: this.recommendation,
     };

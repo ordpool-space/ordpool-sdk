@@ -174,6 +174,11 @@ describe.each(FLOWS.map((f) => [f.name, f] as const))('%s under assetSpend', (_n
       name: 'AssetSpendNotPermittedError',
       code: 'asset-spend-not-permitted',
       message: 'The funding UTXO fedcba98…76543210:1 carries assets, and this caller may not spend an asset coin. Nothing was signed.',
+      messageParts: {
+        before: 'The funding UTXO ',
+        outpoint: { txid: 'fedcba9876543210'.repeat(4), vout: 1 },
+        after: ' carries assets, and this caller may not spend an asset coin. Nothing was signed.',
+      },
       coin,
       recommendation: { status: 'asset-notice', recommended: coin, candidates: [coin] },
     });

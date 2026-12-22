@@ -16,7 +16,7 @@
  * `postMessage` boundary through `toJSON()` with nothing lost.
  */
 
-import { shortenOutpoint } from '../format/short-id.js';
+import { coinSentenceText, type CoinSentenceParts } from './coin-sentence.js';
 import { AnnotatedFundingUtxo, FundingRecommendation } from './funding-safety.js';
 import type { FundingBlockedCoin } from './funding-blocked-error.js';
 import { toFundingCoinJson } from './funding-coin-json.js';
@@ -44,6 +44,8 @@ export interface AssetSpendNotPermittedErrorJson {
   name: 'AssetSpendNotPermittedError';
   code: AssetSpendNotPermittedErrorCode;
   message: string;
+  /** `message` in parts, so a page can link the coin it names or show its full outpoint. */
+  messageParts: CoinSentenceParts;
   /** The coin the flow would have spent, with what the scan named on it. */
   coin: FundingBlockedCoin;
   recommendation: {
@@ -56,14 +58,19 @@ export interface AssetSpendNotPermittedErrorJson {
 /** Thrown before signing when `assetSpend` is `'refuse'` and the coin to spend is not clean. */
 export class AssetSpendNotPermittedError extends Error {
   readonly code: AssetSpendNotPermittedErrorCode = 'asset-spend-not-permitted';
+  /** `message` in parts, so a page can link the coin it names or show its full outpoint. */
+  readonly messageParts: CoinSentenceParts;
   readonly coin: FundingBlockedCoin;
   readonly recommendation: AssetSpendNotPermittedErrorJson['recommendation'];
 
   constructor(coin: AnnotatedFundingUtxo, rec: FundingRecommendation<AnnotatedFundingUtxo>) {
-    super(
-      `The funding UTXO ${shortenOutpoint(`${coin.txid}:${coin.vout}`)} carries assets, and this caller may not spend an asset coin. ` +
-        'Nothing was signed.',
-    );
+    const messageParts: CoinSentenceParts = {
+      before: 'The funding UTXO ',
+      outpoint: { txid: coin.txid, vout: coin.vout },
+      after: ' carries assets, and this caller may not spend an asset coin. Nothing was signed.',
+    };
+    super(coinSentenceText(messageParts));
+    this.messageParts = messageParts;
     this.name = 'AssetSpendNotPermittedError';
     this.coin = toFundingCoinJson(coin);
     this.recommendation = {
@@ -79,6 +86,7 @@ export class AssetSpendNotPermittedError extends Error {
       name: 'AssetSpendNotPermittedError',
       code: this.code,
       message: this.message,
+      messageParts: this.messageParts,
       coin: this.coin,
       recommendation: this.recommendation,
     };
