@@ -9,12 +9,15 @@ import { firstValueFrom } from 'rxjs';
 
 import { Cat21Service } from '../../src/cat21-mint/cat21.service';
 import { readOutspend } from '../../src/cat21-ord/inspect-cat-utxo';
+import { checkHistoryEntry } from '../../src/history/check-history-entry';
+import { esploraHistoryNode } from '../../src/history/esplora-history-node';
 import { esploraTxStatus } from '../../src/inscribe/inscribe-history';
 import { esploraInscribeTransport } from '../../src/inscribe/inscribe-package-broadcast';
 import { Network } from '../../src/network';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import { memoryInscribeHistory } from '../../src/testing/inscribe-transport';
 import { makeWatchOnlyProbe } from '../../src/wallet/xpub/make-watch-only-probe';
+import { e2eTimeoutMs } from '../e2e-timeout';
 import {
   ELECTRS_URL, MEMPOOL_API_URL, ORD_STOCK_URL, ORD_URL,
   fundCommonSats, mineBlocks, rpc, seedListedCat, waitForElectrsSync, waitForOrdReady, waitForOrdStockReady, waitForUtxoMatching,
@@ -159,6 +162,65 @@ describe.each(SERVERS)('esplora answers of $name', ({ url, mempoolApiUrl }) => {
       inABlock: expect.stringContaining('already'),
       postedInABlock: { rejected: true },
     });
+  });
+
+  it('esploraHistoryNode reads an unspent coin, the hex and the tip', async () => {
+    const node = esploraHistoryNode([url]);
+    const before = Number(rpc('getblockcount'));
+    const read = [await node.tipHeight(), await node.spenderOf(`${inBlock}:${(await waitForUtxoMatching(holder, (u) => u.txid === inBlock, 'the confirmed coin')).vout}`), await node.txHex(inBlock)];
+    await waitForElectrsSync(mineBlocks(1));
+    expect([...read, await node.tipHeight()]).toEqual([before, { by: null }, (JSON.parse(wallet('gettransaction', inBlock)) as { hex: string }).hex, before + 1]);
+  });
+
+  it('esploraHistoryNode of an unknown and of a malformed transaction', async () => {
+    const node = esploraHistoryNode([url]);
+    const { status } = await fetch(`${url}/tx/${UNKNOWN_TXID}/outspend/0`);
+    expect({
+      spender: await outcome(node.spenderOf(`${UNKNOWN_TXID}:0`)), hex: await outcome(node.txHex(UNKNOWN_TXID)),
+      badSpender: await outcome(node.spenderOf('not-a-txid:0')), badHex: await outcome(node.txHex('not-a-txid')),
+    }).toEqual({
+      spender: status === 200 ? { value: { by: null } } : { rejected: true }, hex: { rejected: true },
+      badSpender: { rejected: true }, badHex: { rejected: true },
+    });
+  });
+
+  it('a replaced transaction: unknown itself, its coin names the one that took its place, in the mempool and in a block', async () => {
+    const node = esploraHistoryNode([url]);
+    const { txid, hex } = signedUnsent(newAddress());
+    await transport.sendTransaction(hex);
+    const entry = { v: 2 as const, kind: 'cat-mint' as const, createdAt: 1, recipients: [], payer: null, tx: { txid, hex }, status: 'pending' as const };
+    const finding = async () => (await checkHistoryEntry(entry, node)).finding;
+    const waiting = await finding();
+    // The same coins at a higher fee: every coin of the first one is spent by the second.
+    const { vin } = JSON.parse(rpc('decoderawtransaction', hex)) as { vin: Array<{ txid: string; vout: number }> };
+    const by = (JSON.parse(wallet('-named', 'bumpfee', `txid=${txid}`, 'options={"fee_rate":20}')) as { txid: string }).txid;
+    const coin = `${vin[0].txid}:${vin[0].vout}`;
+    const readUntil = async (done: (s: Awaited<ReturnType<typeof node.spenderOf>>) => boolean) => {
+      const deadline = Date.now() + e2eTimeoutMs();
+      for (;;) {
+        const spender = await node.spenderOf(coin);
+        if (done(spender)) return spender;
+        if (Date.now() > deadline) throw new Error(`the spender of ${coin} stays ${JSON.stringify(spender)}`);
+        await new Promise((r) => setTimeout(r, 300));
+      }
+    };
+    const inPool = await readUntil((s) => s.by === by);
+    const replaced = await finding();
+    const height = mineBlocks(1);
+    await waitForElectrsSync(height);
+    const mined = await readUntil((s) => s.by === by && s.height !== null);
+    expect({ waiting, inPool, replaced, mined, gone: await finding() }).toEqual({
+      waiting: 'waiting', inPool: { by, height: null }, replaced: 'replaced-unconfirmed', mined: { by, height }, gone: 'replaced-confirmed',
+    });
+  });
+
+  it('a transaction the node never saw is missing, and is waiting once it is sent again', async () => {
+    const node = esploraHistoryNode([url]);
+    const { txid, hex } = signedUnsent(newAddress());
+    const entry = { v: 2 as const, kind: 'cat-mint' as const, createdAt: 1, recipients: [], payer: null, tx: { txid, hex }, status: 'pending' as const };
+    const before = (await checkHistoryEntry(entry, node)).finding;
+    await node.sendTransaction(hex);
+    expect([before, (await checkHistoryEntry(entry, node)).finding]).toEqual(['missing', 'waiting']);
   });
 
   it('a package with an entry that is no transaction is refused by the check and by the send', async () => {

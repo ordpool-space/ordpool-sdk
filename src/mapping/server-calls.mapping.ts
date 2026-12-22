@@ -137,6 +137,32 @@ export const SERVER_CALLS: ServerCall[] = [
     ],
   },
   {
+    file: 'src/history/esplora-history-node.ts', by: 'esploraHistoryNode.spenderOf', server: 'electrs', method: 'GET', path: '/tx/*/outspend/*',
+    answers: [
+      { when: 'a transaction in the mempool spends it, also one that replaced another', reads: 'that transaction, no height', test: esploraTest('a replaced transaction: unknown itself, its coin names the one that took its place, in the mempool and in a block') },
+      { when: 'a transaction in a block spends it', reads: 'that transaction and its height', test: esploraTest('a replaced transaction: unknown itself, its coin names the one that took its place, in the mempool and in a block') },
+      { when: 'the output is unspent', reads: 'nobody', test: esploraTest('esploraHistoryNode reads an unspent coin, the hex and the tip') },
+      { when: 'the transaction is unknown', reads: 'nobody when the server answers 200 with spent false, otherwise throws', test: esploraTest('esploraHistoryNode of an unknown and of a malformed transaction') },
+      { when: 'the text is no txid', reads: 'throws', test: esploraTest('esploraHistoryNode of an unknown and of a malformed transaction') },
+    ],
+  },
+  {
+    file: 'src/history/esplora-history-node.ts', by: 'esploraHistoryNode.txHex', server: 'electrs', method: 'GET', path: '/tx/*/hex',
+    answers: [
+      { when: 'the transaction is known', reads: 'its hex', test: esploraTest('esploraHistoryNode reads an unspent coin, the hex and the tip') },
+      { when: 'the transaction is unknown', reads: 'throws', test: esploraTest('esploraHistoryNode of an unknown and of a malformed transaction') },
+      { when: 'the text is no txid', reads: 'throws', test: esploraTest('esploraHistoryNode of an unknown and of a malformed transaction') },
+    ],
+  },
+  {
+    file: 'src/history/esplora-history-node.ts', by: 'esploraHistoryNode.tipHeight', server: 'electrs', method: 'GET', path: '/blocks/tip/height',
+    neverMalformed: 'takes no value',
+    answers: [
+      { when: 'the server has a tip', reads: 'its height', test: esploraTest('esploraHistoryNode reads an unspent coin, the hex and the tip') },
+      { when: 'a block was mined', reads: 'the new height', test: esploraTest('esploraHistoryNode reads an unspent coin, the hex and the tip') },
+    ],
+  },
+  {
     file: 'src/inscribe/inscribe-package-broadcast.ts', by: 'esploraInscribeTransport.testPackage', server: 'electrs', method: 'POST', path: '/txs/test',
     answers: [
       { when: 'the node would take both', reads: 'both allowed', test: SENDS_PAIR },
@@ -154,7 +180,7 @@ export const SERVER_CALLS: ServerCall[] = [
     ],
   },
   {
-    file: 'src/inscribe/inscribe-package-broadcast.ts', by: 'esploraInscribeTransport.sendTransaction', server: 'electrs', method: 'POST', path: '/tx',
+    file: 'src/inscribe/inscribe-package-broadcast.ts', by: 'esploraSendTransaction', server: 'electrs', method: 'POST', path: '/tx',
     answers: [
       { when: 'the node takes the transaction', reads: 'the txid', test: RESENDS },
       { when: 'the node has it already, in the mempool', reads: 'the txid again, as if sent just now', test: esploraTest('the same transaction sent again, in the mempool and in a block') },

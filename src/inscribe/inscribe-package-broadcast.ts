@@ -280,24 +280,7 @@ export function esploraInscribeTransport(
 ): InscribeBroadcastTransport {
   if (endpoints.length === 0) throw new Error('esploraInscribeTransport needs at least one endpoint');
   const bases = endpoints.map(e => e.replace(/\/+$/, ''));
-  const fetchImpl = options.fetchImpl ?? fetch;
-  const timeoutMs = options.timeoutMs ?? 15_000;
-
-  const post = async (url: string, body: string, contentType: string) => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const res = await fetchImpl(url, {
-        method: 'POST',
-        headers: { 'content-type': contentType },
-        body,
-        signal: controller.signal,
-      });
-      return { status: res.status, ok: res.ok, text: await res.text() };
-    } finally {
-      clearTimeout(timer);
-    }
-  };
+  const post = poster(options);
 
   return {
     history: options.history,
@@ -331,19 +314,50 @@ export function esploraInscribeTransport(
       }));
     },
 
-    async sendTransaction(hex) {
-      const results = await Promise.all(bases.map(async base => {
-        try {
-          const r = await post(`${base}/tx`, hex, 'text/plain');
-          return r.ok ? { txid: r.text.trim() } : { error: `${base}: HTTP ${r.status} ${r.text.slice(0, 200)}` };
-        } catch (err) {
-          return { error: `${base}: ${errText(err)}` };
-        }
-      }));
-      const accepted = results.find((r): r is { txid: string } => 'txid' in r);
-      if (accepted) return accepted.txid;
-      throw new Error(results.map(r => ('error' in r ? r.error : '')).join(' | '));
-    },
+    sendTransaction: esploraSendTransaction(endpoints, options),
+  };
+}
+
+/** POST a text and read the whole answer within the timeout. */
+function poster(options: Pick<EsploraInscribeTransportOptions, 'timeoutMs' | 'fetchImpl'>) {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const timeoutMs = options.timeoutMs ?? 15_000;
+  return async (url: string, body: string, contentType: string) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetchImpl(url, {
+        method: 'POST',
+        headers: { 'content-type': contentType },
+        body,
+        signal: controller.signal,
+      });
+      return { status: res.status, ok: res.ok, text: await res.text() };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+}
+
+/** Send one transaction to every endpoint; resolves to the txid once one takes it, rejects with every reason otherwise. */
+export function esploraSendTransaction(
+  endpoints: ReadonlyArray<string>,
+  options: Pick<EsploraInscribeTransportOptions, 'timeoutMs' | 'fetchImpl'> = {},
+): (hex: string) => Promise<string> {
+  const bases = endpoints.map(e => e.replace(/\/+$/, ''));
+  const post = poster(options);
+  return async (hex) => {
+    const results = await Promise.all(bases.map(async base => {
+      try {
+        const r = await post(`${base}/tx`, hex, 'text/plain');
+        return r.ok ? { txid: r.text.trim() } : { error: `${base}: HTTP ${r.status} ${r.text.slice(0, 200)}` };
+      } catch (err) {
+        return { error: `${base}: ${errText(err)}` };
+      }
+    }));
+    const accepted = results.find((r): r is { txid: string } => 'txid' in r);
+    if (accepted) return accepted.txid;
+    throw new Error(results.map(r => ('error' in r ? r.error : '')).join(' | '));
   };
 }
 
