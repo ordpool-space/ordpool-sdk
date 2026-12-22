@@ -143,7 +143,7 @@ describe('inscribeChildAndBroadcast orchestrator', () => {
     const result = await run();
     expect(transport.calls).toEqual(['testPackage', 'submitPackage']);
     expect(transport.submitted).toEqual([signedCommitHex, signedRevealHex]);
-    expect(transport.history.records).toMatchObject([{ status: 'pending', commit: { hex: signedCommitHex }, reveal: { hex: signedRevealHex }, inscriptionIds: [result.childInscriptionId] }]);
+    expect(transport.history.entries).toMatchObject([{ status: 'pending', commit: { hex: signedCommitHex }, reveal: { hex: signedRevealHex }, inscriptionIds: [result.childInscriptionId] }]);
     const commitTx = btc.Transaction.fromRaw(hex.decode(signedCommitHex));
     const revealTx = btc.Transaction.fromRaw(hex.decode(signedRevealHex), { allowUnknownInputs: true });
     expect(result.commitTxId).toBe(commitTx.id);

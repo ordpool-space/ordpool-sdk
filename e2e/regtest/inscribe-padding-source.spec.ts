@@ -8,7 +8,7 @@
  * only thing that proves the padded commit was built right.
  */
 
-import { memoryInscribeHistory } from '../../src/testing/inscribe-transport';
+import { memoryWalletHistory } from '../../src/testing/inscribe-transport';
 import { describe, expect, it, beforeAll, afterAll } from '@jest/globals';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
@@ -161,7 +161,7 @@ describe('a sat below the dust floor of its coin, padded by a coin the SDK sourc
       catUtxoContent: new UtxoContentScanner({
         mempoolApiUrl: MEMPOOL_API_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES,
       }),
-      transport: esploraInscribeTransport([ELECTRS_URL], { history: memoryInscribeHistory() }),
+      transport: esploraInscribeTransport([ELECTRS_URL], { history: memoryWalletHistory() }),
       network: Network.Regtest,
     };
     const o = new InscribeMintOrchestrator(deps);

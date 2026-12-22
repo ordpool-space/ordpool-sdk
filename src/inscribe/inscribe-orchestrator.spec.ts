@@ -101,7 +101,7 @@ describe('inscribeAndBroadcast orchestrator', () => {
     // Two broadcasts in order: commit, then reveal.
     expect(broadcasts.length).toBe(2);
     expect(broadcasts[0]).toBe(capturedSignedCommit);
-    expect(transport.history.records).toMatchObject([{ status: 'pending', commit: { hex: broadcasts[0] }, reveal: { hex: broadcasts[1] }, inscriptionIds: [`${result.revealTxId}i0`] }]);
+    expect(transport.history.entries).toMatchObject([{ status: 'pending', commit: { hex: broadcasts[0] }, reveal: { hex: broadcasts[1] }, inscriptionIds: [`${result.revealTxId}i0`] }]);
 
     // The orchestrator's commitTxId must equal the txid of the
     // signed commit hex it broadcast.
@@ -245,7 +245,7 @@ describe('inscribeBatchAndBroadcast orchestrator', () => {
     expect(hex.encode(revealTx.getInput(0).txid!)).toBe(result.commitTxId);
     expect(revealTx.getInput(0).index).toBe(0);
 
-    expect(transport.history.records).toMatchObject([{ status: 'pending', commit: { hex: broadcasts[0] }, reveal: { hex: broadcasts[1] }, inscriptionIds: [`${result.revealTxId}i0`, `${result.revealTxId}i1`] }]);
+    expect(transport.history.entries).toMatchObject([{ status: 'pending', commit: { hex: broadcasts[0] }, reveal: { hex: broadcasts[1] }, inscriptionIds: [`${result.revealTxId}i0`, `${result.revealTxId}i1`] }]);
     expect(result.inscriptions.map(l => l.vout)).toEqual([0, 1]);
     const witness = revealTx.getInput(0).finalScriptWitness!.map(w => hex.encode(w));
     const parsed = InscriptionParserService.parse({ txid: revealTx.id, vin: [{ witness }] });
@@ -304,7 +304,7 @@ describe('inscribeBatchAndBroadcast with parents', () => {
     expect(reveal.id).toBe(result.revealTxId);
     expect(hex.encode(reveal.getInput(2).txid!)).toBe(result.commitTxId);
     expect([0, 1, 2].map(i => reveal.getInput(i).finalScriptWitness!.length)).toEqual([1, 1, 3]);
-    expect(transport.history.records).toMatchObject([{ status: 'pending', commit: { hex: broadcasts[0] }, reveal: { hex: broadcasts[1] }, inscriptionIds: [`${result.revealTxId}i0`, `${result.revealTxId}i1`] }]);
+    expect(transport.history.entries).toMatchObject([{ status: 'pending', commit: { hex: broadcasts[0] }, reveal: { hex: broadcasts[1] }, inscriptionIds: [`${result.revealTxId}i0`, `${result.revealTxId}i1`] }]);
     expect(result.inscriptions.map(l => [l.vout, l.offset])).toEqual([[2, 0], [2, 546]]);
   });
 

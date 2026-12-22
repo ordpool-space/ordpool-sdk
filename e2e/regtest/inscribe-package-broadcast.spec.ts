@@ -7,8 +7,12 @@
  * the network and the funding coin unspent. Bare `submitpackage` would have
  * kept the commit on its own, which is the reason the dry run exists.
  */
-import { esploraTxStatus, inscribeHistoryRecord, recordInscribe, refreshInscribeHistory } from '../../src/inscribe/inscribe-history';
-import { memoryInscribeHistory } from '../../src/testing/inscribe-transport';
+import { coinsOf } from '../../src/history/check-history-entry';
+import { esploraHistoryNode } from '../../src/history/esplora-history-node';
+import type { InscribeHistoryEntry } from '../../src/history/wallet-history';
+import { recordWalletHistory, refreshWalletHistory } from '../../src/history/wallet-history-store';
+import { esploraTxStatus, inscribeHistoryRecord, recordInscribe, refreshInscribeHistory, type InscribeHistoryStorage } from '../../src/inscribe/inscribe-history';
+import { memoryWalletHistory } from '../../src/testing/inscribe-transport';
 import { describe, expect, it, beforeAll } from '@jest/globals';
 import { schnorr } from '@noble/curves/secp256k1';
 import { base64, hex } from '@scure/base';
@@ -32,7 +36,7 @@ import {
 } from './regtest-helpers';
 
 const scureRegtest = toScureNetwork(Network.Regtest);
-const transport = esploraInscribeTransport([ELECTRS_URL], { history: memoryInscribeHistory() });
+const transport = esploraInscribeTransport([ELECTRS_URL], { history: memoryWalletHistory() });
 
 /** A funded inscribe whose commit is signed by the regtest wallet; nothing sent. */
 async function signedInscribe(label: string) {
@@ -60,6 +64,8 @@ async function signedInscribe(label: string) {
     commitAddress: built.commitAddress,
     ephemeral: built.ephemeral,
     inscriptionCount: 1,
+    recipients: [],
+    payer: built.commitAddress,
   };
   return { f, built, pair };
 }
@@ -140,8 +146,44 @@ describe('inscribe package broadcast on regtest (bitcoind behind electrs)', () =
 
   it('a reveal that was held back is seen as missing and sent by the next refresh', async () => {
     const txStatus = esploraTxStatus([ELECTRS_URL]);
+    const node = esploraHistoryNode([ELECTRS_URL]);
     const { pair } = await signedInscribe('held back');
-    const history = memoryInscribeHistory();
+    const history = memoryWalletHistory();
+    const [commit, reveal] = [{ txid: pair.commitTxId, hex: pair.commitHex }, { txid: pair.revealTxId, hex: pair.revealHex }];
+    const entry: InscribeHistoryEntry = {
+      v: 2, kind: 'inscribe', createdAt: Date.now(), recipients: [], payer: null, commit, reveal,
+      inscriptionIds: [`${pair.revealTxId}i0`], commitInputs: coinsOf(commit), status: 'pending',
+    };
+    await recordWalletHistory(history.storage, entry);
+    const refresh = async () => {
+      const { entries, checked } = await refreshWalletHistory(history, node);
+      return [entries[0].status, checked[pair.commitTxId]?.finding];
+    };
+    const states = () => Promise.all([txStatus(pair.commitTxId), txStatus(pair.revealTxId)]);
+
+    expect(await states()).toEqual(['missing', 'missing']);
+    expect(await refresh()).toEqual(['commit-missing', 'missing']);
+
+    await transport.sendTransaction(pair.commitHex);
+    expect(await states()).toEqual(['mempool', 'missing']);
+    expect(await refresh()).toEqual(['pending', 'waiting']);
+    expect(inMempool(pair.revealTxId)).toBe(true);
+    expect(await states()).toEqual(['mempool', 'mempool']);
+    expect(await refresh()).toEqual(['pending', 'waiting']);
+
+    const tip = mineBlocks(1);
+    await waitForElectrsSync(tip);
+    expect(await states()).toEqual(['confirmed', 'confirmed']);
+    expect(await refresh()).toEqual(['confirmed', 'confirmed']);
+    // From then on only the ids are kept.
+    expect(history.entries).toEqual([{ ...entry, status: 'confirmed', commit: { ...commit, hex: null }, reveal: { ...reveal, hex: null } }]);
+  });
+
+  it('the same from a record in the earlier list', async () => {
+    const txStatus = esploraTxStatus([ELECTRS_URL]);
+    const { pair } = await signedInscribe('held back');
+    let stored: unknown = null;
+    const history: InscribeHistoryStorage = { load: () => stored, save: (list) => { stored = list; } };
     await recordInscribe(history, inscribeHistoryRecord(
       { commit: { txid: pair.commitTxId, hex: pair.commitHex }, reveal: { txid: pair.revealTxId, hex: pair.revealHex } },
       [`${pair.revealTxId}i0`], Date.now(),

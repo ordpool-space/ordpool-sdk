@@ -204,9 +204,12 @@ const FLOWS: Flow[] = [
         transport: {
           ...transport,
           history: {
-            load: () => transport.history.load(),
-            // A stored pair is sent again later, so storing it counts as sending.
-            save: async (h) => { await transport.history.save(h); out.sent.push('stored'); },
+            earlier: null,
+            storage: {
+              load: () => transport.history.storage.load(),
+              // A stored pair is sent again later, so storing it counts as sending.
+              save: async (h) => { await transport.history.storage.save(h); out.sent.push('stored'); },
+            },
           },
           submitPackage: async (hexes) => { out.sent.push(...hexes); await out.beforeAnswer; return transport.submitPackage(hexes); },
         },

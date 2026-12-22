@@ -166,7 +166,9 @@ export function inscribeChildAndBroadcast(
           promptForSignedPsbt: args.promptForSignedPsbt,
         }),
       ),
-      switchMap(() => sendPair(args.transport, built, commit.take(), reveal.take(), 1, args.beforeSending)),
+      switchMap(() => sendPair(args.transport, built, commit.take(), reveal.take(), {
+        inscriptionCount: 1, recipients: [args.recipientAddress], payer: args.paymentAddress,
+      }, args.beforeSending)),
       map((result) => ({ ...result, childInscriptionId: `${result.revealTxId}i0` })),
     );
   });

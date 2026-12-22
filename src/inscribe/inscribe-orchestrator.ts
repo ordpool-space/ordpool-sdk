@@ -274,9 +274,9 @@ export function inscribeAndBroadcast(
       return throwError(() => err);
     }
     if (args.satSource !== undefined || args.paddingUtxo !== undefined) {
-      return signMultiInputCommitAndBroadcast(built, args, 1);
+      return signMultiInputCommitAndBroadcast(built, args, [args.recipientAddress]);
     }
-    return signAndBroadcast(built, args, 1);
+    return signAndBroadcast(built, args, [args.recipientAddress]);
   });
 }
 
@@ -291,7 +291,8 @@ export function inscribeAndBroadcast(
 function signMultiInputCommitAndBroadcast(
   built: CreateInscribeTransactionsResult,
   args: SignAndBroadcastArgs & { satSource?: InscribeSatSource; paddingUtxo?: TxnOutput },
-  inscriptionCount: number,
+  /** One per inscription. */
+  recipients: readonly string[],
 ): Observable<InscribeAndBroadcastResult> {
   const signer = findSignerOrThrow(args.walletType);
   const commit = holdSigned(args.onCommitSigned);
@@ -314,7 +315,7 @@ function signMultiInputCommitAndBroadcast(
       promptForSignedPsbt: args.promptForSignedPsbt,
     });
   return signedCommit.pipe(
-    switchMap(() => sendPair(args.transport, built, commit.take(), built.revealHex, inscriptionCount, args.beforeSending)),
+    switchMap(() => sendPair(args.transport, built, commit.take(), built.revealHex, { inscriptionCount: recipients.length, recipients, payer: args.paymentAddress }, args.beforeSending)),
   );
 }
 
@@ -331,7 +332,8 @@ type SignAndBroadcastArgs = Pick<InscribeAndBroadcastArgs,
 function signAndBroadcast(
   built: CreateInscribeTransactionsResult,
   args: SignAndBroadcastArgs,
-  inscriptionCount: number,
+  /** One per inscription. */
+  recipients: readonly string[],
 ): Observable<InscribeAndBroadcastResult> {
   const signer = findSignerOrThrow(args.walletType);
   const commit = holdSigned(args.onCommitSigned);
@@ -349,7 +351,7 @@ function signAndBroadcast(
     broadcast: commit.broadcast,
     promptForSignedPsbt: args.promptForSignedPsbt,
   }).pipe(
-    switchMap(() => sendPair(args.transport, built, commit.take(), built.revealHex, inscriptionCount, args.beforeSending)),
+    switchMap(() => sendPair(args.transport, built, commit.take(), built.revealHex, { inscriptionCount: recipients.length, recipients, payer: args.paymentAddress }, args.beforeSending)),
   );
 }
 
@@ -434,7 +436,7 @@ export function inscribeBatchAndBroadcast(
     } catch (err) {
       return throwError(() => err);
     }
-    return signAndBroadcast(built, args, built.inscriptions.length).pipe(
+    return signAndBroadcast(built, args, built.inscriptions.map((i) => i.destination)).pipe(
       map((result) => ({ ...result, inscriptions: built.inscriptions })),
     );
   });
@@ -503,7 +505,9 @@ function inscribeBatchWithWalletInputs(
           promptForSignedPsbt: args.promptForSignedPsbt,
         }),
       ),
-      switchMap(() => sendPair(args.transport, built, commit.take(), reveal.take(), built.inscriptions.length, args.beforeSending)),
+      switchMap(() => sendPair(args.transport, built, commit.take(), reveal.take(), {
+        inscriptionCount: built.inscriptions.length, recipients: built.inscriptions.map((i) => i.destination), payer: args.paymentAddress,
+      }, args.beforeSending)),
       map((result) => ({ ...result, inscriptions: built.inscriptions })),
     );
   });

@@ -47,7 +47,7 @@ describe('cat21OrdKeyOfCat and catIdOfCat21OrdKey', () => {
 const INSCRIPTION_ID_SITES: Array<{ file: string; line: string; forms: string }> = [
   { file: 'src/cat21-core/inscription-id.ts', line: 'return `${m[1].toLowerCase()}i${index}` as InscriptionId;', forms: 'an ord inscription id in ord\'s spelling' },
   { file: 'src/inscribe/inscribe-child-orchestrator.ts', line: 'map((result) => ({ ...result, childInscriptionId: `${result.revealTxId}i0` })),', forms: 'the child inscription the reveal creates' },
-  { file: 'src/inscribe/inscribe-package-broadcast.ts', line: 'const ids = Array.from({ length: pair.inscriptionCount }, (_, i) => `${pair.revealTxId}i${i}`);', forms: 'the inscriptions a reveal creates, for its history record' },
+  { file: 'src/inscribe/inscribe-package-broadcast.ts', line: 'const ids = Array.from({ length: pair.inscriptionCount }, (_, i) => `${pair.revealTxId}i${i}`);', forms: 'the inscriptions a reveal creates, for its history entry' },
   { file: 'e2e/playwright/fixtures/sdk-harness.ts', line: 'childInscriptionId: `${built.revealTxid}i0`,', forms: 'the child inscription the reveal creates' },
   { file: 'e2e/regtest/regtest-helpers.ts', line: 'return `${txid}i${index}`;', forms: 'a stock-ord inscription id' },
   { file: 'e2e/regtest/regtest-helpers.ts', line: 'const inscriptionId = `${reveal}i0`;', forms: 'the stock-ord inscription a reveal creates' },

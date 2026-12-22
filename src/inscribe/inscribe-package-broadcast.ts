@@ -14,7 +14,7 @@
  *
  *  1. `testmempoolaccept` over the pair. It validates both together and sends
  *     nothing; any refusal stops here with the funds untouched.
- *  2. The signed pair goes into the inscribe history (`transport.history`).
+ *  2. The signed pair goes into the wallet history (`transport.history`).
  *     Without the reveal a commit is lost, and a closed tab forgets it, so a
  *     pair that cannot be stored is not sent.
  *  3. `submitpackage`. Success is `package_msg === "success"`, never the HTTP
@@ -32,7 +32,9 @@
  */
 
 import { InscribeInputError, InscribeRevealPendingError, SignedInscribePair } from './inscribe-errors.js';
-import { inscribeHistoryRecord, recordInscribe, type InscribeHistoryStorage } from './inscribe-history.js';
+import { coinsOf } from '../history/check-history-entry.js';
+import type { InscribeHistoryEntry } from '../history/wallet-history.js';
+import { recordWalletHistory, type WalletHistoryStores } from '../history/wallet-history-store.js';
 import { parseJson } from './json-body.js';
 
 /** One entry of Core's `testmempoolaccept`, as electrs `POST /txs/test` returns it. */
@@ -70,7 +72,7 @@ export interface InscribeBroadcastTransport {
    * Where the consumer keeps its inscribes. The SDK stores every signed pair
    * here before it sends it; the consumer calls `refreshInscribeHistory` on load.
    */
-  readonly history: InscribeHistoryStorage;
+  readonly history: WalletHistoryStores;
   /** Core `testmempoolaccept` over the whole package. Validates; sends nothing. */
   testPackage(hexes: readonly string[]): Promise<readonly PackageAcceptResult[]>;
   /** Core `submitpackage`. One outcome per endpoint the transport talks to. */
@@ -89,6 +91,10 @@ export interface SignedCommitAndReveal {
   ephemeral: { privKey: Uint8Array; pubkeyXonly: Uint8Array };
   /** How many inscriptions the reveal creates: `<revealTxId>i0` and up. */
   inscriptionCount: number;
+  /** Where the inscriptions go. */
+  recipients: readonly string[];
+  /** The payment address of the wallet that signed the commit. */
+  payer: string;
 }
 
 /** Reveal resends after a submission that may have left the commit alone. */
@@ -113,7 +119,11 @@ export async function broadcastCommitAndReveal(
   const hexes = [pair.commitHex, pair.revealHex];
   const signedPair = signedPairOf(pair);
   const ids = Array.from({ length: pair.inscriptionCount }, (_, i) => `${pair.revealTxId}i${i}`);
-  const record = inscribeHistoryRecord(signedPair, ids, Date.now());
+  const entry: InscribeHistoryEntry = {
+    v: 2, kind: 'inscribe', createdAt: Date.now(), recipients: [...new Set(pair.recipients)], payer: pair.payer, ...signedPair,
+    inscriptionIds: ids, commitInputs: coinsOf(signedPair.commit), status: 'pending',
+  };
+  const { storage } = transport.history;
 
   let checks: readonly PackageAcceptResult[];
   try {
@@ -130,7 +140,7 @@ export async function broadcastCommitAndReveal(
   if (checks[0]?.['reject-reason'] === ALREADY_IN_MEMPOOL) {
     // An earlier attempt put the commit out; only the reveal is missing.
     beforeSending(true);
-    const unsaved = await recordInscribe(transport.history, record).then(() => '', (err: unknown) => `; the pair could not be stored: ${errText(err)}`);
+    const unsaved = await recordWalletHistory(storage, entry).then(() => '', (err: unknown) => `; the pair could not be stored: ${errText(err)}`);
     return finishRevealAfterCommit(transport, pair, unsaved);
   }
   const refused = checks.filter(c => c.allowed !== true);
@@ -147,7 +157,7 @@ export async function broadcastCommitAndReveal(
 
   beforeSending(false);
   try {
-    await recordInscribe(transport.history, record);
+    await recordWalletHistory(storage, entry);
   } catch (err) {
     throw new InscribeInputError(
       'pair-not-saved',
@@ -166,8 +176,8 @@ export async function broadcastCommitAndReveal(
   const state = packageState(outcomes, pair.commitTxId, pair.revealTxId);
   if (state === 'both') return;
   if (state === 'none') {
-    // The kept record says so too, so no page keeps waiting for a pair that never went out.
-    const unmarked = await recordInscribe(transport.history, { ...record, status: 'not-sent' })
+    // The kept entry says so too, so no page keeps waiting for a pair that never went out.
+    const unmarked = await recordWalletHistory(storage, { ...entry, status: 'not-sent' })
       .then(() => '', (err: unknown) => `; the stored pair still reads as pending: ${errText(err)}`);
     throw new InscribeInputError(
       'package-not-accepted',
@@ -261,7 +271,7 @@ export function packageState(
 /** Options for {@link esploraInscribeTransport}. */
 export interface EsploraInscribeTransportOptions {
   /** See {@link InscribeBroadcastTransport.history}. */
-  history: InscribeHistoryStorage;
+  history: WalletHistoryStores;
   /** Per-request timeout in milliseconds. Default 15s. */
   timeoutMs?: number;
   /** For tests and environments without a global fetch. */

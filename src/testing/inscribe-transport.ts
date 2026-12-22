@@ -3,13 +3,14 @@ import type {
   PackageAcceptResult,
   PackageSubmitOutcome,
 } from '../inscribe/inscribe-package-broadcast.js';
-import { readInscribeHistory, type InscribeHistoryRecord, type InscribeHistoryStorage } from '../inscribe/inscribe-history.js';
+import { readWalletHistory, type WalletHistoryEntry } from '../history/wallet-history.js';
+import type { WalletHistoryStores } from '../history/wallet-history-store.js';
 import { txidOf } from '../inscribe/wire-txid.js';
 
-/** An inscribe history in memory, for specs; `records` is what is stored now. */
-export function memoryInscribeHistory(): InscribeHistoryStorage & { readonly records: InscribeHistoryRecord[] } {
-  let records: InscribeHistoryRecord[] = [];
-  return { get records() { return records; }, load: () => records, save: (history) => { records = readInscribeHistory(history); } };
+/** A wallet history in memory, for specs; `entries` is what is stored now. */
+export function memoryWalletHistory(): WalletHistoryStores & { readonly entries: WalletHistoryEntry[] } {
+  let entries: WalletHistoryEntry[] = [];
+  return { get entries() { return entries; }, storage: { load: () => entries, save: (history) => { entries = readWalletHistory(history); } }, earlier: null };
 }
 
 /**
@@ -26,7 +27,7 @@ export function memoryInscribeHistory(): InscribeHistoryStorage & { readonly rec
 export interface RecordingInscribeTransport extends InscribeBroadcastTransport {
   readonly submitted: string[];
   readonly calls: string[];
-  readonly history: ReturnType<typeof memoryInscribeHistory>;
+  readonly history: ReturnType<typeof memoryWalletHistory>;
 }
 
 export function recordingInscribeTransport(options: {
@@ -36,7 +37,7 @@ export function recordingInscribeTransport(options: {
   const submitted: string[] = [];
   const calls: string[] = [];
   return {
-    history: memoryInscribeHistory(),
+    history: memoryWalletHistory(),
     submitted,
     calls,
     async testPackage(hexes): Promise<PackageAcceptResult[]> {

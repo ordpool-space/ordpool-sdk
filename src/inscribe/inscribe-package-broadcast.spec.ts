@@ -4,14 +4,15 @@
  *
  * The node answers use the shapes ordpool-electrs returns for `POST /txs/test`
  * and `POST /txs/package`, as bitcoind v30.2 produced them on regtest for a
- * parent P (34958184…) and a child C (e71ff0ce…) paying no fee: `allowed` is
+ * parent P and a child C paying no fee: `allowed` is
  * `null` for P because C failed first, and `submitpackage` kept P alone while
  * answering HTTP 200.
  */
 import { describe, expect, it } from '@jest/globals';
 
-import { memoryInscribeHistory } from '../testing/inscribe-transport.js';
-import type { InscribeHistoryRecord } from './inscribe-history.js';
+import { memoryWalletHistory } from '../testing/inscribe-transport.js';
+import type { WalletHistoryEntry } from '../history/wallet-history.js';
+import { HISTORY_PARENT_TXID, historyTx } from '../history/history-tx.fixtures.js';
 import { InscribeInputError, InscribeRevealPendingError } from './inscribe-errors.js';
 import {
   InscribeBroadcastTransport,
@@ -23,17 +24,21 @@ import {
   packageState,
 } from './inscribe-package-broadcast.js';
 
-const COMMIT_TXID = '34958184fcdfa5bffd0eec0d2fa83c738b108e441744fe771e8c64f5ce74188b';
-const REVEAL_TXID = 'e71ff0ced3838ace36e87e616831ee041de911920dfafc58800abbdffbfdda74';
+const [COMMIT, REVEAL] = [historyTx(1), historyTx(2)];
+const [COMMIT_TXID, REVEAL_TXID] = [COMMIT.txid, REVEAL.txid];
+/** The log names the two transactions `c0` and `e7`. */
+const short = (h: string) => ({ [COMMIT.hex]: 'c0', [REVEAL.hex]: 'e7' })[h] ?? h;
 
 const PAIR: SignedCommitAndReveal = {
-  commitHex: 'c0',
-  revealHex: 'e7',
+  commitHex: COMMIT.hex,
+  revealHex: REVEAL.hex,
   commitTxId: COMMIT_TXID,
   revealTxId: REVEAL_TXID,
   commitAddress: 'bcrt1pcommit',
   ephemeral: { privKey: new Uint8Array(32).fill(7), pubkeyXonly: new Uint8Array(32).fill(8) },
   inscriptionCount: 2,
+  recipients: ['bcrt1pto', 'bcrt1pto'],
+  payer: 'bcrt1qpayer',
 };
 
 const BOTH_ALLOWED: PackageAcceptResult[] = [
@@ -66,20 +71,20 @@ function scripted(script: {
   test?: () => Promise<readonly PackageAcceptResult[]>;
   submit?: () => Promise<readonly PackageSubmitOutcome[]>;
   send?: (attempt: number) => Promise<string>;
-  save?: (history: InscribeHistoryRecord[]) => void;
+  save?: (history: WalletHistoryEntry[]) => void;
 }): InscribeBroadcastTransport & { log: string[]; steps: string[] } {
   const log: string[] = [];
   const steps: string[] = [];
-  let stored: InscribeHistoryRecord[] = [];
+  let stored: WalletHistoryEntry[] = [];
   const node = (call: string) => { log.push(call); steps.push(call); };
   let sends = 0;
   return {
     log,
     steps,
-    history: { load: () => stored, save: (saved) => { const h = saved as InscribeHistoryRecord[]; steps.push(`keep ${h[0].status}`); script.save?.(h); stored = h; } },
-    testPackage: async (hexes) => { node(`test ${hexes.join(',')}`); return (script.test ?? (async () => BOTH_ALLOWED))(); },
-    submitPackage: async (hexes) => { node(`submit ${hexes.join(',')}`); return (script.submit ?? (async () => [SUCCESS]))(); },
-    sendTransaction: async (h) => { node(`send ${h}`); return (script.send ?? (async () => REVEAL_TXID))(++sends); },
+    history: { earlier: null, storage: { load: () => stored, save: (saved) => { const h = saved as WalletHistoryEntry[]; steps.push(`keep ${h[0].status}`); script.save?.(h); stored = h; } } },
+    testPackage: async (hexes) => { node(`test ${hexes.map(short).join(',')}`); return (script.test ?? (async () => BOTH_ALLOWED))(); },
+    submitPackage: async (hexes) => { node(`submit ${hexes.map(short).join(',')}`); return (script.submit ?? (async () => [SUCCESS]))(); },
+    sendTransaction: async (h) => { node(`send ${short(h)}`); return (script.send ?? (async () => REVEAL_TXID))(++sends); },
   };
 }
 
@@ -156,7 +161,7 @@ describe('broadcastCommitAndReveal', () => {
     expect(err.code).toBe('reveal-pending');
     expect(err.commitTxId).toBe(COMMIT_TXID);
     expect(err.revealTxId).toBe(REVEAL_TXID);
-    expect(err.revealHex).toBe('e7');
+    expect(err.revealHex).toBe(REVEAL.hex);
     expect(err.commitAddress).toBe('bcrt1pcommit');
     expect(err.ephemeral.privKey).toBe(PAIR.ephemeral.privKey);
     expect(err.details).toEqual({ commitTxId: COMMIT_TXID, revealTxId: REVEAL_TXID, reason: 'min relay fee not met, 0 < 12' });
@@ -177,7 +182,7 @@ describe('broadcastCommitAndReveal', () => {
 });
 
 describe('broadcastCommitAndReveal: every error after signing carries the signed pair', () => {
-  const SIGNED_PAIR = { commit: { txid: COMMIT_TXID, hex: 'c0' }, reveal: { txid: REVEAL_TXID, hex: 'e7' } };
+  const SIGNED_PAIR = { commit: { txid: COMMIT_TXID, hex: COMMIT.hex }, reveal: { txid: REVEAL_TXID, hex: REVEAL.hex } };
 
   it.each([
     ['package-check-unavailable', { test: async () => { throw new Error('ECONNREFUSED'); } }],
@@ -281,7 +286,7 @@ describe('esploraInscribeTransport', () => {
   it('asks the dry-run endpoints in order and uses the first that answers', async () => {
     const seen: string[] = [];
     const t = esploraInscribeTransport(['https://a.example/api/', 'https://b.example/api'], {
-      history: memoryInscribeHistory(),
+      history: memoryWalletHistory(),
       fetchImpl: fakeFetch({
         'https://a.example/api/txs/test': new Error('ECONNREFUSED'),
         'https://b.example/api/txs/test': { status: 200, body: JSON.stringify(REVEAL_REFUSED) },
@@ -296,7 +301,7 @@ describe('esploraInscribeTransport', () => {
 
   it('does not take a 200 that is not a result list as a dry-run answer', async () => {
     const t = esploraInscribeTransport(['https://a.example'], {
-      history: memoryInscribeHistory(),
+      history: memoryWalletHistory(),
       fetchImpl: fakeFetch({ 'https://a.example/txs/test': { status: 200, body: '{"error":"maintenance"}' } }, []),
     });
     await expect(t.testPackage(['c0'])).rejects.toThrow('https://a.example: HTTP 200 {"error":"maintenance"}');
@@ -304,7 +309,7 @@ describe('esploraInscribeTransport', () => {
 
   it('rejects the dry run when no endpoint answers, naming each failure', async () => {
     const t = esploraInscribeTransport(['https://a.example'], {
-      history: memoryInscribeHistory(),
+      history: memoryWalletHistory(),
       fetchImpl: fakeFetch({ 'https://a.example/txs/test': { status: 400, body: 'Invalid transaction size for item 0' } }, []),
     });
     await expect(t.testPackage(['00'])).rejects.toThrow('https://a.example: HTTP 400 Invalid transaction size for item 0');
@@ -313,7 +318,7 @@ describe('esploraInscribeTransport', () => {
   it('submits to every endpoint and reads package_msg from a 200, not the status', async () => {
     const seen: string[] = [];
     const t = esploraInscribeTransport(['https://a.example', 'https://b.example'], {
-      history: memoryInscribeHistory(),
+      history: memoryWalletHistory(),
       fetchImpl: fakeFetch({
         'https://a.example/txs/package': { status: 200, body: JSON.stringify(COMMIT_ONLY.kind === 'result' ? COMMIT_ONLY.result : null) },
         'https://b.example/txs/package': { status: 200, body: 'not json' },
@@ -334,7 +339,7 @@ describe('esploraInscribeTransport', () => {
   it('sends one transaction as text to /tx and resolves with the first txid an endpoint returns', async () => {
     const seen: string[] = [];
     const t = esploraInscribeTransport(['https://a.example', 'https://b.example'], {
-      history: memoryInscribeHistory(),
+      history: memoryWalletHistory(),
       fetchImpl: fakeFetch({
         'https://a.example/tx': { status: 400, body: 'sendrawtransaction RPC error: {"code":-25,"message":"bad-txns-inputs-missingorspent"}' },
         'https://b.example/tx': { status: 200, body: `${REVEAL_TXID}\n` },
@@ -346,14 +351,14 @@ describe('esploraInscribeTransport', () => {
 
   it('rejects a send that no endpoint accepted', async () => {
     const t = esploraInscribeTransport(['https://a.example'], {
-      history: memoryInscribeHistory(),
+      history: memoryWalletHistory(),
       fetchImpl: fakeFetch({ 'https://a.example/tx': { status: 400, body: 'min relay fee not met' } }, []),
     });
     await expect(t.sendTransaction('e7')).rejects.toThrow('https://a.example: HTTP 400 min relay fee not met');
   });
 
   it('refuses to exist without an endpoint', () => {
-    expect(() => esploraInscribeTransport([], { history: memoryInscribeHistory() })).toThrow('esploraInscribeTransport needs at least one endpoint');
+    expect(() => esploraInscribeTransport([], { history: memoryWalletHistory() })).toThrow('esploraInscribeTransport needs at least one endpoint');
   });
 });
 
@@ -361,14 +366,15 @@ describe('the signed pair is kept before it is sent', () => {
   const full = () => { throw new Error('QuotaExceededError'); };
   const COMMIT_OUT: PackageAcceptResult[] = [{ txid: COMMIT_TXID, allowed: false, 'reject-reason': 'txn-already-in-mempool' }];
 
-  it('after the check and before the send, as an open record with every inscription id', async () => {
-    const kept: InscribeHistoryRecord[] = [];
+  it('after the check and before the send, as an open entry with who paid, where it goes and every inscription id', async () => {
+    const kept: WalletHistoryEntry[] = [];
     const t = scripted({ save: (h) => { kept.push(h[0]); } });
     await broadcastCommitAndReveal(t, PAIR);
     expect(t.steps).toEqual(['test c0,e7', 'keep pending', 'submit c0,e7']);
     expect(kept).toEqual([{
-      v: 1, status: 'pending', createdAt: expect.any(Number),
-      commit: { txid: COMMIT_TXID, hex: 'c0' }, reveal: { txid: REVEAL_TXID, hex: 'e7' },
+      v: 2, kind: 'inscribe', status: 'pending', createdAt: expect.any(Number),
+      recipients: ['bcrt1pto'], payer: 'bcrt1qpayer', commitInputs: [`${HISTORY_PARENT_TXID}:1`],
+      commit: { txid: COMMIT_TXID, hex: COMMIT.hex }, reveal: { txid: REVEAL_TXID, hex: REVEAL.hex },
       inscriptionIds: [`${REVEAL_TXID}i0`, `${REVEAL_TXID}i1`],
     }]);
   });
@@ -386,7 +392,7 @@ describe('the signed pair is kept before it is sent', () => {
       code: 'pair-not-saved',
       message: 'the signed pair could not be stored: QuotaExceededError',
       userMessage: 'Your browser could not save the second transaction, so nothing was sent. Free up storage for this site or leave private browsing, then try again.',
-      signedPair: { commit: { hex: 'c0' }, reveal: { hex: 'e7' } },
+      signedPair: { commit: { hex: COMMIT.hex }, reveal: { hex: REVEAL.hex } },
     });
     expect(t.steps).toEqual(['test c0,e7', 'keep pending']);
   });

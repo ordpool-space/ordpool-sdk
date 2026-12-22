@@ -15,7 +15,7 @@ import { esploraTxStatus } from '../../src/inscribe/inscribe-history';
 import { esploraInscribeTransport } from '../../src/inscribe/inscribe-package-broadcast';
 import { Network } from '../../src/network';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
-import { memoryInscribeHistory } from '../../src/testing/inscribe-transport';
+import { memoryWalletHistory } from '../../src/testing/inscribe-transport';
 import { makeWatchOnlyProbe } from '../../src/wallet/xpub/make-watch-only-probe';
 import { e2eTimeoutMs } from '../e2e-timeout';
 import {
@@ -56,7 +56,7 @@ describe.each(SERVERS)('esplora answers of $name', ({ url, mempoolApiUrl }) => {
     { mempoolApiUrl, cat21ApiUrl: mempoolApiUrl, ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES },
     Network.Regtest,
   );
-  const transport = esploraInscribeTransport([url], { history: memoryInscribeHistory() });
+  const transport = esploraInscribeTransport([url], { history: memoryWalletHistory() });
   /** Holds one coin in a block and one in the mempool. */
   let holder: string;
   let inBlock: string;
