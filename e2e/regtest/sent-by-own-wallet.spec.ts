@@ -1,0 +1,244 @@
+/**
+ * @test-kind chain
+ * Real:   the mint, transfer and accept-bid orchestrators, the watch-only signer, bitcoind, electrs, cat21-ord, stock ord
+ * Faked:  the person at the wallet: signs with throwaway keys and, per case, sends the signed transaction itself first
+ * Proves: a wallet that sends what it signed leaves the page with a success and the cat where it belongs; a coin
+ *         that was spent in another transaction never counts as one
+ */
+import { beforeAll, describe, expect, it } from '@jest/globals';
+import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
+import { base64, hex } from '@scure/base';
+import * as btc from '@scure/btc-signer';
+
+import { buildCat21BidPsbt } from '../../src/cat21-bid/cat21-bid.helper';
+import { Cat21AcceptBidOrchestrator } from '../../src/cat21-bid/cat21-accept-bid-orchestrator';
+import { broadcastVia } from '../../src/cat21-broadcast/broadcast-response';
+import { COIN_SPENT_SENTENCES } from '../../src/cat21-broadcast/tx-failure-message';
+import { Cat21MintOrchestrator } from '../../src/cat21-mint/cat21-mint-orchestrator';
+import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.service';
+import { Cat21TransferOrchestrator } from '../../src/cat21-transfer/cat21-transfer-orchestrator';
+import { parseCatId } from '../../src/cat21-core/cat-id';
+import { esploraTxStatus } from '../../src/inscribe/inscribe-history';
+import { Network, toScureNetwork } from '../../src/network';
+import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
+import { memoryWalletHistory } from '../../src/testing/inscribe-transport';
+import { toPaymentAddress } from '../../src/wallet/address-types';
+import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
+import {
+  ELECTRS_URL, MEMPOOL_API_URL, ORD_STOCK_URL, ORD_URL,
+  cat21OrdKeyOfMint, fundCommonSats, getOrdInscription, getUtxos, mineBlocks, postTx, seedListedCat, waitForCatAtAddress,
+  waitForElectrsSync, waitForOrdReady, waitForOrdStockReady, waitForOrdStockSync, waitForOrdSync, waitForTxConfirmed, waitForUtxoAt,
+} from './regtest-helpers';
+
+const net = toScureNetwork(Network.Regtest);
+const PRICE_SATS = 50_000;
+
+/** A payment and an ordinals address with throwaway keys, connected as a watch-only wallet. */
+function newWallet() {
+  const payment = secp256k1.utils.randomPrivateKey();
+  const ordinals = secp256k1.utils.randomPrivateKey();
+  const paymentPublicKey = secp256k1.getPublicKey(payment, true);
+  const ordinalsPublicKey = schnorr.getPublicKey(ordinals);
+  const paymentCoin = btc.p2wpkh(paymentPublicKey, net);
+  const ordinalsCoin = btc.p2tr(ordinalsPublicKey, undefined, net);
+  if (paymentCoin.address === undefined || ordinalsCoin.address === undefined) throw new Error('no address for the generated keys');
+  return {
+    keys: [payment, ordinals], paymentPublicKey, ordinalsPublicKey, paymentScript: paymentCoin.script, ordinalsScript: ordinalsCoin.script,
+    context: {
+      type: KnownOrdinalWalletType.xpub,
+      paymentAddress: paymentCoin.address, paymentPublicKey: hex.encode(paymentPublicKey),
+      ordinalsAddress: ordinalsCoin.address, ordinalsPublicKey: hex.encode(ordinalsPublicKey),
+    },
+  };
+}
+type Wallet = ReturnType<typeof newWallet>;
+
+/** Signs every input that belongs to `w` and leaves the others alone. */
+function signAsWallet(tx: btc.Transaction, w: Wallet): void {
+  for (let i = 0; i < tx.inputsLength; i++) {
+    const script = hex.encode(tx.getInput(i).witnessUtxo?.script ?? new Uint8Array());
+    if (script === hex.encode(w.paymentScript)) tx.signIdx(w.keys[0], i, [btc.SigHash.ALL]);
+    if (script !== hex.encode(w.ordinalsScript)) continue;
+    tx.updateInput(i, { tapInternalKey: w.ordinalsPublicKey }, true);
+    tx.signIdx(w.keys[1], i, [btc.SigHash.DEFAULT, btc.SigHash.ALL]);
+  }
+}
+
+/** A signed transaction that spends `coins` of `w` into one output at `to`. */
+function spendAll(w: Wallet, coins: Array<{ txid: string; vout: number; value: number; script: Uint8Array }>, to: string): string {
+  const tx = new btc.Transaction();
+  for (const c of coins) tx.addInput({ txid: c.txid, index: c.vout, witnessUtxo: { script: c.script, amount: BigInt(c.value) } });
+  tx.addOutputAddress(to, BigInt(coins.reduce((sum, c) => sum + c.value, 0) - 1_000), net);
+  signAsWallet(tx, w);
+  tx.finalize();
+  return tx.hex;
+}
+
+async function mineAndIndex(): Promise<void> {
+  const tip = mineBlocks(1);
+  await waitForElectrsSync(tip);
+  await waitForOrdSync(tip);
+  await waitForOrdStockSync(tip);
+}
+
+/** The person at the wallet: signs, then does `before` with the signed transaction, then hands the PSBT back to the page. */
+const wallet = (w: Wallet, before: (signedHex: string) => Promise<void>) => async (unsigned: { base64: string }): Promise<string> => {
+  const tx = btc.Transaction.fromPSBT(base64.decode(unsigned.base64), { allowUnknownInputs: true, allowUnknownOutputs: true });
+  signAsWallet(tx, w);
+  tx.finalize();
+  await before(tx.hex);
+  return base64.encode(tx.toPSBT());
+};
+const sendsItself = async (signedHex: string) => { await postTx(signedHex); };
+const sendsItselfAndABlockComes = async (signedHex: string) => { await postTx(signedHex); await mineAndIndex(); };
+const SELF_SENT: Array<[string, (signedHex: string) => Promise<void>]> = [
+  ['is in the mempool', sendsItself],
+  ['is in a block', sendsItselfAndABlockComes],
+];
+
+const scanner = new UtxoContentScanner({
+  mempoolApiUrl: MEMPOOL_API_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES,
+});
+const send = broadcastVia((body) => fetch(`${ELECTRS_URL}/tx`, { method: 'POST', body }));
+const deps = () => ({
+  getUtxos: (address: string) => getUtxos(address), scan: scanner, catUtxoContent: scanner, network: Network.Regtest,
+  fundingTopology: 'derive' as const, broadcast: send, txStatus: esploraTxStatus([ELECTRS_URL]), history: memoryWalletHistory(),
+});
+
+function until<S>(o: { subscribe(l: (s: S) => void): () => void }, what: string, pred: (s: S) => boolean): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let last: S | undefined;
+    const timer = setTimeout(() => reject(new Error(`${what} not reached; last snapshot: ${JSON.stringify(last, (_, v) => (typeof v === 'bigint' ? String(v) : v))}`)), 60_000);
+    o.subscribe((s) => { last = s; if (pred(s)) { clearTimeout(timer); resolve(); } });
+  });
+}
+
+async function readyToMint(w: Wallet) {
+  await fundCommonSats(w.context.paymentAddress, 0.001);
+  const d = deps();
+  const o = new Cat21MintOrchestrator(d);
+  await o.setWallet(w.context);
+  o.setFeeRate(2);
+  await until(o, 'a coin for the mint', (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.fundingRecommendation.status === 'auto');
+  return { o, history: d.history };
+}
+
+async function readyToAccept(seller: Wallet) {
+  const cat = await seedListedCat({ ordinalsAddress: seller.context.ordinalsAddress, valueSats: 3_000 });
+  const buyer = newWallet();
+  await fundCommonSats(buyer.context.paymentAddress, 0.002);
+  const coin = await waitForUtxoAt(buyer.context.paymentAddress, 200_000);
+  const bid = buildCat21BidPsbt({
+    walletType: KnownOrdinalWalletType.xpub, network: Network.Regtest,
+    sellerInput: { txid: cat.txid, vout: cat.vout, value: cat.value, scriptPubKey: seller.ordinalsScript },
+    buyerInputs: [{ txid: coin.txid, vout: coin.vout, value: coin.value, scriptPubKey: buyer.paymentScript }],
+    destinations: {
+      buyerReceiveAddress: buyer.context.ordinalsAddress, sellerPaymentAddress: seller.context.paymentAddress, buyerChangeAddress: buyer.context.paymentAddress,
+    },
+    priceSats: PRICE_SATS, feeSats: 1_500,
+  });
+  const signed = btc.Transaction.fromPSBT(bid.psbt, { allowUnknownInputs: true });
+  signed.signIdx(buyer.keys[0], 1, [btc.SigHash.ALL]);
+
+  const o = new Cat21AcceptBidOrchestrator({ ...deps(), broadcast: async (h) => ({ txid: await send(h), channel: 'mempool' }) });
+  await o.setWallet(seller.context);
+  o.setExpectedNames({ catIds: [parseCatId(cat.txid)], inscriptionIds: [] });
+  o.setExpectedCatUtxo({ txid: cat.txid, vout: cat.vout });
+  o.setExpectedSellerPaymentAddress(toPaymentAddress(seller.context.paymentAddress));
+  o.setFloorPriceSats(PRICE_SATS);
+  o.setPastedBid(base64.encode(signed.toPSBT()));
+  expect([o.getSnapshot().state, o.getSnapshot().userMessage]).toEqual(['parsed', null]);
+  return { o, cat, buyer, coin };
+}
+
+describe('the wallet sent the signed transaction itself', () => {
+  beforeAll(async () => {
+    await waitForOrdReady();
+    await waitForOrdStockReady();
+  });
+
+  it.each(SELF_SENT)('mint: it %s, and the page reports the cat', async (_, before) => {
+    const w = newWallet();
+    const { o, history } = await readyToMint(w);
+    const { txId } = await o.mint(wallet(w, before));
+    await mineAndIndex();
+    await waitForTxConfirmed(txId);
+    const cat = await waitForCatAtAddress(cat21OrdKeyOfMint(txId), w.context.ordinalsAddress);
+    expect([cat.satpoint, o.getSnapshot().state, o.getSnapshot().userMessage]).toEqual([`${txId}:0:0`, 'success', null]);
+    expect(history.entries.map((e) => e.status)).toEqual(['pending']);
+  });
+
+  it('mint: it is in a block and all its outputs have moved on, so the node calls its coin spent; the page still reports the cat', async () => {
+    const w = newWallet();
+    const { o } = await readyToMint(w);
+    const next = newWallet().context.ordinalsAddress;
+    const { txId } = await o.mint(wallet(w, async (signedHex) => {
+      await sendsItselfAndABlockComes(signedHex);
+      const tx = btc.Transaction.fromRaw(hex.decode(signedHex));
+      await postTx(spendAll(w, [w.ordinalsScript, w.paymentScript].map((script, vout) => ({ txid: tx.id, vout, value: Number(tx.getOutput(vout).amount), script })), next));
+      await mineAndIndex();
+      await expect(postTx(signedHex)).rejects.toThrow('bad-txns-inputs-missingorspent');
+    }));
+    expect([(await waitForCatAtAddress(cat21OrdKeyOfMint(txId), next)).address, o.getSnapshot().state]).toEqual([next, 'success']);
+  });
+
+  it('mint: its coin went into another transaction, so nothing is reported as sent or as not sent', async () => {
+    const w = newWallet();
+    const { o, history } = await readyToMint(w);
+    const coin = await waitForUtxoAt(w.context.paymentAddress, 100_000);
+    await expect(o.mint(wallet(w, async () => {
+      await postTx(spendAll(w, [{ ...coin, script: w.paymentScript }], newWallet().context.paymentAddress));
+      await mineAndIndex();
+    }))).rejects.toThrow(COIN_SPENT_SENTENCES.mint);
+    const s = o.getSnapshot();
+    expect([s.state, s.failureCode, s.userMessage, s.successTxId]).toEqual(['error', 'mint-coin-spent', COIN_SPENT_SENTENCES.mint, null]);
+    expect(history.entries.map((e) => e.status)).toEqual(['pending']);
+  });
+
+  it.each(SELF_SENT)('transfer: it %s, and the same cat is at the recipient', async (_, before) => {
+    const w = newWallet();
+    const cat = await seedListedCat({ ordinalsAddress: w.context.ordinalsAddress, valueSats: 3_000 });
+    await fundCommonSats(w.context.paymentAddress, 0.001);
+    const recipient = newWallet().context.ordinalsAddress;
+    const earlier = await getOrdInscription(cat.inscriptionId);
+    const o = new Cat21TransferOrchestrator(deps());
+    await o.setWallet(w.context);
+    o.setCatUtxo({ txid: cat.txid, vout: cat.vout, value: cat.value, catNumber: cat.catNumber });
+    o.setRecipientAddress(recipient);
+    o.setFeeRate(2);
+    await until(o, 'a preview of the transfer', (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.simulation !== null);
+    const { txId } = await o.transfer(wallet(w, before));
+    await mineAndIndex();
+    const later = await waitForCatAtAddress(cat.inscriptionId, recipient);
+    expect([earlier.number, earlier.address]).toEqual([cat.catNumber, w.context.ordinalsAddress]);
+    expect([later.number, later.address, later.satpoint, later.value]).toEqual([cat.catNumber, recipient, `${txId}:0:0`, 3_000]);
+    expect([o.getSnapshot().state, o.getSnapshot().userMessage]).toEqual(['success', null]);
+  });
+
+  it.each(SELF_SENT)('accepting a bid: it %s, the cat is at the buyer and the price at the seller', async (_, before) => {
+    const seller = newWallet();
+    const { o, cat, buyer } = await readyToAccept(seller);
+    const { txid } = await o.acceptBid(wallet(seller, before));
+    await mineAndIndex();
+    const moved = await waitForCatAtAddress(cat.inscriptionId, buyer.context.ordinalsAddress);
+    const paid = (await getUtxos(seller.context.paymentAddress)).map((u) => [u.txid, u.vout, u.value]);
+    expect([moved.number, moved.satpoint, moved.value]).toEqual([cat.catNumber, `${txid}:0:0`, 3_000]);
+    expect(paid).toEqual([[txid, 1, PRICE_SATS + 3_000]]);
+    expect([o.getSnapshot().state, o.getSnapshot().userMessage]).toEqual(['success', null]);
+  });
+
+  it('accepting a bid: the buyer spent their coin elsewhere, so there is no success and the cat stays with the seller', async () => {
+    const seller = newWallet();
+    const { o, cat, buyer, coin } = await readyToAccept(seller);
+    await expect(o.acceptBid(wallet(seller, async () => {
+      await postTx(spendAll(buyer, [{ ...coin, script: buyer.paymentScript }], newWallet().context.paymentAddress));
+      await mineAndIndex();
+    }))).rejects.toThrow(COIN_SPENT_SENTENCES.accept);
+    await mineAndIndex();
+    const s = o.getSnapshot();
+    expect([s.state, s.failureCode, s.successTxId]).toEqual(['error', 'accept-coin-spent', null]);
+    const { number, address, satpoint } = await getOrdInscription(cat.inscriptionId);
+    expect([number, address, satpoint]).toEqual([cat.catNumber, seller.context.ordinalsAddress, cat.satpoint]);
+    expect(await getUtxos(seller.context.paymentAddress)).toEqual([]);
+  });
+});
