@@ -473,6 +473,26 @@ export function mergeEnvelopeFields(
   return autoFields.length === 0 ? (callerFields ?? []) : [...autoFields, ...(callerFields ?? [])];
 }
 
+/**
+ * Refuse P2PKH funding inputs. The reveal is pre-built against the commit
+ * txid from `deriveUnsignedCommitTxid`, which reconstructs the pre-signing
+ * scriptSig from the payment pubkey: empty for witness inputs (P2WPKH /
+ * P2TR) and a deterministic redeemScript push for P2SH-P2WPKH. Legacy P2PKH
+ * cannot be predicted: its scriptSig carries the actual signature, unknowable
+ * until the wallet signs. A P2PKH inscribe would land the commit but bind the
+ * reveal to a non-existent txid, locking the postage. Consumers gate the UI
+ * with `isInscribeSupportedPaymentAddress`, so this throw is unreachable there.
+ */
+function assertInscribePaymentAddress(paymentAddress: string): void {
+  if (isInscribeSupportedPaymentAddress(paymentAddress)) return;
+  failInscribe('unsupported-payment-address',
+    `Legacy P2PKH payment addresses are not supported for inscribing ` +
+    `(would lock the postage; see isInscribeSupportedPaymentAddress). ` +
+    `Switch the wallet to Native SegWit or Taproot and retry.`,
+    'This wallet pays from a legacy address, which cannot be used to inscribe. Switch it to Native SegWit or Taproot.',
+    { paymentAddress });
+}
+
 /** Validate an optional tip: a non-negative integer value and a non-empty address. */
 function assertValidTip(tip: { address: string; value: number } | undefined): void {
   if (tip === undefined) return;
@@ -615,23 +635,7 @@ export function planInscribeCommit(
   if (args.feeRatePerVbyte <= 0) {
     throw new Error('feeRatePerVbyte must be positive');
   }
-  // Refuse P2PKH funding inputs. The reveal is pre-built against the
-  // commit txid from deriveUnsignedCommitTxid, which reconstructs the
-  // pre-signing scriptSig from the payment pubkey: empty for witness
-  // inputs (P2WPKH / P2TR) and a deterministic redeemScript push for
-  // P2SH-P2WPKH. Legacy P2PKH cannot be predicted — its scriptSig carries
-  // the actual signature, unknowable until the wallet signs — so a P2PKH
-  // inscribe would land the commit but bind the reveal to a non-existent
-  // txid, locking the postage. Consumers should gate the UI with
-  // `isInscribeSupportedPaymentAddress` so this throw is unreachable.
-  if (!isInscribeSupportedPaymentAddress(args.paymentAddress)) {
-    failInscribe('unsupported-payment-address',
-      `Legacy P2PKH payment addresses are not supported for inscribing ` +
-      `(would lock the postage; see isInscribeSupportedPaymentAddress). ` +
-      `Switch the wallet to Native SegWit or Taproot and retry.`,
-      'This wallet pays from a legacy address, which cannot be used to inscribe. Switch it to Native SegWit or Taproot.',
-      { paymentAddress: args.paymentAddress });
-  }
+  assertInscribePaymentAddress(args.paymentAddress);
   assertValidTip(args.tip);
 
   const { envelope, ephemeralPubkeyXonly } = assembly;
@@ -902,13 +906,7 @@ export function createChildInscribeTransactions(
   if (args.feeRatePerVbyte <= 0) {
     throw new Error('feeRatePerVbyte must be positive');
   }
-  if (!isInscribeSupportedPaymentAddress(args.paymentAddress)) {
-    throw new Error(
-      `Legacy P2PKH payment addresses are not supported for inscribing ` +
-      `(would lock the postage; see isInscribeSupportedPaymentAddress). ` +
-      `Switch the wallet to Native SegWit or Taproot and retry.`,
-    );
-  }
+  assertInscribePaymentAddress(args.paymentAddress);
   assertValidTip(args.tip);
   if ((args.satOffset !== undefined && args.satOffset !== 0) || args.satSource !== undefined || args.paddingUtxo !== undefined) {
     throw new Error('satOffset / satSource / paddingUtxo are not supported for child inscriptions');
