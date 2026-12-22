@@ -104,7 +104,7 @@ describe.each(SERVERS)('esplora answers of $name', ({ url, mempoolApiUrl }) => {
   });
 
   it('readOutspend of an unknown transaction never says spent', async () => {
-    // Open: whether a server answers 404 here or 200 with spent false. Both must read as "not known to be spent".
+    // electrs answers 200 with spent false, rbitcoin 404; the code reads both as not known to be spent.
     const { status } = await fetch(`${url}/tx/${UNKNOWN_TXID}/outspend/0`);
     expect([200, 404]).toContain(status);
     expect(await outcome(readOutspend(url, `${UNKNOWN_TXID}:0`))).toEqual(status === 200 ? { value: false } : { rejected: true });

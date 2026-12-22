@@ -106,7 +106,7 @@ describe('server-calls.mapping.ts', () => {
   });
 
   it('every named test exists', () => {
-    const missing = SERVER_CALLS.flatMap((c) => c.answers.flatMap((a) => (a.test ? [a.test] : [])))
+    const missing = SERVER_CALLS.flatMap((c) => c.answers.flatMap((a) => ([a.test, a.recorded].filter((t) => !!t))))
       .filter((t) => !fs.existsSync(path.join(ROOT, t.file)) || !fs.readFileSync(path.join(ROOT, t.file), 'utf8').includes(t.title));
     expect(missing).toEqual([]);
   });

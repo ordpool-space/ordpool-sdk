@@ -1,10 +1,10 @@
 /**
  * @jest-environment node
  *
- * The two responses used here were captured live from ord.ordpool.space on
- * 2026-09-13: DOG•GO•TO•THE•MOON, a normally etched rune, and UNCOMMON•GOODS,
- * which the runes protocol reserves rather than etches and which ord therefore
- * reports with an all-zero etching txid. Node env because the mocks build
+ * The two responses used here were captured live from ord.ordpool.space:
+ * DOG•GO•TO•THE•MOON on 2026-09-13, a normally etched rune, shortened, and
+ * UNCOMMON•GOODS on 2026-12-22, verbatim, which the runes protocol reserves
+ * rather than etches and which ord therefore reports with an all-zero etching txid. Node env because the mocks build
  * `Response`, which jsdom does not provide.
  */
 
@@ -31,7 +31,9 @@ function ord(byName: Record<string, unknown | number>, seen: string[] = []): typ
 }
 
 const dogBody = { entry: { block: 840000, divisibility: 5, etching: DOG_ETCHING, spaced_rune: DOG }, id: '840000:3' };
-const uncommonBody = { entry: { block: 1, divisibility: 0, etching: '0'.repeat(64), spaced_rune: UNCOMMON }, id: '1:0' };
+// As text: its cap is too large for a JavaScript number.
+const UNCOMMON_ANSWER = '{"entry":{"block":1,"burned":24212,"divisibility":0,"etching":"0000000000000000000000000000000000000000000000000000000000000000","mints":185751751,"number":0,"premine":0,"spaced_rune":"UNCOMMON•GOODS","symbol":"⧉","terms":{"amount":1,"cap":340282366920938463463374607431768211455,"height":[840000,1050000],"offset":[null,null]},"timestamp":0,"turbo":true},"id":"1:0","mintable":true,"parent":null}';
+const uncommonBody = JSON.parse(UNCOMMON_ANSWER) as unknown;
 
 /** The common option shape; each test supplies its own ord. */
 const opts = (fetchFn: typeof fetch) => ({ ordBaseUrl: ORD, fetchFn });
@@ -98,7 +100,7 @@ describe('lookupRuneEtching: the cases kept apart', () => {
       .toEqual({ kind: 'etched', txid: DOG_ETCHING });
   });
 
-  it('a reserved rune reports not-etched, which is permanent and cacheable', async () => {
+  it('UNCOMMON•GOODS, as our ord answers it, is not etched: permanent and cacheable', async () => {
     expect(await lookupRuneEtching(UNCOMMON, opts(ord({ [UNCOMMON]: uncommonBody }))))
       .toEqual({ kind: 'not-etched' });
   });

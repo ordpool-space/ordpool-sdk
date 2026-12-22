@@ -87,11 +87,11 @@ describe('an output the ords do not know', () => {
 });
 
 describe('lookupRuneEtching against stock ord', () => {
-  it('an etched rune has its transaction, the reserved one has none, an unknown name is unknown', async () => {
+  it('an etched rune has its transaction, an unknown name is unknown, a text that is no name is unavailable', async () => {
     const rune = await seedRuneCoin({ address: newAddress() });
     const ask = (name: string) => lookupRuneEtching(name, { ordBaseUrl: ORD_STOCK_URL });
-    expect([await ask(rune.runeName), await ask('UNCOMMON•GOODS'), await ask('ZZZZZZZZZZZZZZZZ'), await ask('not a rune')])
-      .toEqual([{ kind: 'etched', txid: rune.etchingTxid }, { kind: 'not-etched' }, { kind: 'unknown' }, { kind: 'unavailable' }]);
+    expect([await ask(rune.runeName), await ask('ZZZZZZZZZZZZZZZZ'), await ask('not a rune')])
+      .toEqual([{ kind: 'etched', txid: rune.etchingTxid }, { kind: 'unknown' }, { kind: 'unavailable' }]);
   });
 });
 
