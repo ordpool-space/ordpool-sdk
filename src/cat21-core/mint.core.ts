@@ -31,7 +31,7 @@ import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 import { broadcastSigned, spendOfSignedTx } from './broadcast-spend.js';
 import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
 import type { CatUtxoContentPort } from './cat-utxo-content.js';
-import { assertInscribeConsented, consentedLanding, consentRequestsOf, inscribeConsentContext, inscribeLandingCovered, landingInfoOf, landingRefusalOf, type ConsentedLanding, readFundingLanding, singleTxFlowOf } from '../inscribe/inscribe-asset-consent.js';
+import { assertInscribeConsented, consentedLanding, consentRequestsOf, inscribeConsentContext, inscribeLandingCovered, landingInfoOf, landingRefusalOf, nothingLands, type ConsentedLanding, readFundingLanding, singleTxFlowOf } from '../inscribe/inscribe-asset-consent.js';
 import { InscribeInputError, isConsentRefusalCode } from '../inscribe/inscribe-errors.js';
 
 
@@ -310,7 +310,8 @@ async function planMint(
         // build has the size the target was measured with and this does not
         // occur; it is closed here all the same.
         if (!resolved) return { code: 'preview-failed', userMessage: previewFailure('no fee resolves for this funding coin').userMessage, userMessageCounts: [], kind: 'hard' };
-        return { covered: (await consentedMint({ ...params, assetConsents: [] }, coin, resolved.built.psbt, ports.catUtxoContent)).landingCovered };
+        const { landingCovered, landingFates } = await consentedMint({ ...params, assetConsents: [] }, coin, resolved.built.psbt, ports.catUtxoContent);
+        return { covered: landingCovered, fates: landingFates };
       } catch (err) {
         return landingRefusalOf(err);
       }
@@ -502,10 +503,9 @@ export async function consentedMint(
   psbt: Uint8Array | null,
   port: CatUtxoContentPort,
 ): Promise<ConsentedLanding> {
-  const none = { requests: [], ...landingInfoFields([]), landingCovered: { inscriptionIds: [], catIds: [], rareSats: [], runeNames: [] } };
-  if (!pick) return none;
+  if (!pick) return nothingLands();
   const leaving = await readFundingLanding(pick, 0, 'mint', port);
-  if (!leaving) return none;
+  if (!leaving) return nothingLands();
   if (!psbt) throw leaving.refusal;
   const flow = singleTxFlowOf(psbt, params.network);
   const ctx = inscribeConsentContext({

@@ -9,7 +9,9 @@
  *         anything elsewhere on the coin, an asset leaving, or an unchecked
  *         coin keeps the block ('expert-required', no coin resolved). A coin
  *         with many assets keeps the block on every wallet layout, also when
- *         all of them stay on the landing sat, until the person picks it.
+ *         all of them stay on the landing sat, until the person picks it. While
+ *         a coin still has to be picked, the notice says of its named assets
+ *         what the build does with them, and claims nothing it did not follow.
  */
 import { describe, expect, it } from '@jest/globals';
 import { secp256k1, schnorr } from '@noble/curves/secp256k1';
@@ -18,8 +20,9 @@ import * as btc from '@scure/btc-signer';
 
 import { Network, toScureNetwork } from '../network.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
-import { normalizeInscriptionId, type CatUtxoAsset, type CatUtxoContentPort } from './cat-utxo-content.js';
-import { expertRequiredListDetails, expertRequiredListLine } from '../cat21-fee/coin-card.js';
+import { normalizeInscriptionId, parseCatId, type CatUtxoAsset, type CatUtxoContentPort } from './cat-utxo-content.js';
+import { expertRequiredListDetails, expertRequiredListLine, shortenIdentifier } from '../cat21-fee/coin-card.js';
+import { fundingNoticeView } from '../cat21-fee/funding-notice-view.js';
 import { expertRequiredCause } from '../cat21-fee/funding-safety.js';
 import type { ContentScanPort, UtxoAssetDetail } from './ports.js';
 import { previewMint, type MintCoreParams } from './mint.core.js';
@@ -144,5 +147,93 @@ describe('the line above the coin list, from the real preview', () => {
     const refusal = refused.recommended?.landingRefusal;
     expect(refusal?.kind).toBe('hard');
     expect(expertRequiredListDetails(refused)).toEqual({ text: `${refusal?.userMessage} Send plain bitcoin to your payment address.`, counts: refusal?.userMessageCounts });
+  });
+});
+
+describe('the notice about a coin still to be picked says what happens to its assets', () => {
+  const STAY = 'They stay yours when you pay with this coin.';
+  const LEAVE = 'When you pay with this coin, they leave your wallet and go to whoever this transaction pays or to the miners. You are asked to confirm that after you pick it.';
+  const SOME = 'When you pay with this coin, some of them leave your wallet and go to whoever this transaction pays or to the miners. The others stay yours. You are asked to confirm the ones that leave after you pick it.';
+  const NOT_FOLLOWED = 'They leave the coin and go to whoever this transaction pays, back to you as change, or to the miners.';
+  /** The last sat of the coin: the inputs' surplus, so it is paid as fee. */
+  const IN_FEE = 59_999;
+  const many = (n: number, tx = 'c') => Array.from({ length: n }, (_, i) => normalizeInscriptionId(`${tx.repeat(64)}i${i}`));
+  type Read = { assets?: CatUtxoAsset[]; runeNames?: string[] };
+  const ports = (scanned: Partial<UtxoAssetDetail>, read: Read | Error) => ({
+    utxos,
+    scan: { classify: async () => ({ verdict: 'has-assets' as const, assets: { ...NOTHING, ...scanned } }) },
+    catUtxoContent: { inspectCatUtxo: async () => {
+      if (read instanceof Error) throw read;
+      return { indexed: true as const, assets: [], runeNames: [], runeBalances: null, spent: false, ...read };
+    } },
+  });
+  const FLOWS = [
+    ['mint', (p: ReturnType<typeof ports>, recipient?: string) => previewMint(mintParams(recipient ? { recipientAddress: recipient } : {}), p)],
+    ['inscribe', (p: ReturnType<typeof ports>, recipient?: string) => previewInscribe(inscribeParams(recipient ? { recipientAddress: recipient } : {}), p)],
+  ] as const;
+  const noticeOf = async (preview: Promise<{ simulation: { recommendation: Awaited<ReturnType<typeof previewMint>>['simulation']['recommendation'] } }>) => {
+    const { recommendation } = (await preview).simulation;
+    expect(recommendation.status).toBe('expert-required');
+    const view = fundingNoticeView(recommendation.recommended, { status: recommendation.status });
+    return { heading: view?.heading, sentence: view?.sentence, lines: view?.assetLines.map((l) => l.text.replace(/\u00a0/g, ' ')) };
+  };
+  const heading = 'Choose a coin for this payment';
+
+  describe.each(FLOWS)('%s', (_name, run) => {
+    it('eleven on the landing sat: all listed, all stay', async () => {
+      const ids = many(11);
+      const p = ports({ inscriptionIds: ids }, { assets: ids.map((id) => at(id, 0)) });
+      expect(await noticeOf(run(p))).toEqual({ heading, sentence: STAY, lines: ['11 inscriptions'] });
+    });
+
+    it('twelve on the landing sat and eleven in the fee: all listed, some leave', async () => {
+      const [home, lost] = [many(12), many(11, 'd')];
+      const p = ports({ inscriptionIds: [...home, ...lost] }, { assets: [...home.map((id) => at(id, 0)), ...lost.map((id) => at(id, IN_FEE))] });
+      expect(await noticeOf(run(p))).toEqual({ heading, sentence: SOME, lines: ['23 inscriptions'] });
+    });
+
+    it('one that comes back as change stays; one that goes to somebody else or into the fee leaves', async () => {
+      const of = (offset: number, recipient?: string) => noticeOf(run(ports({ inscriptionIds: [INSC] }, { assets: [at(INSC, offset)] }), recipient));
+      expect(await of(50_000)).toEqual({ heading, sentence: STAY, lines: [`Inscription ${shortenIdentifier(INSC)}`] });
+      expect(await of(IN_FEE)).toEqual({ heading, sentence: LEAVE, lines: [`Inscription ${shortenIdentifier(INSC)}`] });
+      expect(await of(0, FOREIGN)).toEqual({ heading, sentence: LEAVE, lines: [`Inscription ${shortenIdentifier(INSC)}`] });
+    });
+
+    it('cats, runes and rare sats are followed too, each by its own kind', async () => {
+      const catId = parseCatId('e'.repeat(64));
+      const cat: CatUtxoAsset = { kind: 'cat', catId, number: 9, satpoint: `${X}:0:${IN_FEE}`, sat: null };
+      const rareSat = { sat: '5000000000', offset: 50_000, block: 1, kind: 'uncommon' as const };
+      const scanned = { catIds: [catId], cats: [{ catId, number: 9, sat: null }], runeNames: ['UNCOMMON•GOODS'], rareSats: [rareSat] };
+      const all = ports(scanned, { assets: [cat], runeNames: ['UNCOMMON•GOODS'] });
+      expect((await noticeOf(run(all))).sentence).toBe(SOME);
+      const withoutCat = ports({ ...scanned, catIds: [], cats: [] }, { runeNames: ['UNCOMMON•GOODS'] });
+      expect((await noticeOf(run(withoutCat))).sentence).toBe(STAY);
+    });
+
+    it('rare sats beyond the list may leave, so nothing is claimed about them', async () => {
+      expect((await noticeOf(run(ports({ inscriptionIds: [INSC], moreRareSats: true }, { assets: [at(INSC, 0)] })))).sentence).toBe(NOT_FOLLOWED);
+    });
+
+    it('an asset the read does not know, and a coin that could not be read: nothing is claimed', async () => {
+      expect((await noticeOf(run(ports({ inscriptionIds: [INSC, INSC_2] }, { assets: [at(INSC, 0)] })))).sentence).toBe(NOT_FOLLOWED);
+      expect((await noticeOf(run(ports({ inscriptionIds: [INSC] }, new Error('ord down'))))).sentence).toBe(NOT_FOLLOWED);
+    });
+  });
+
+  it('a rune or a rare sat that was not followed: nothing is claimed for the others either', () => {
+    const none = { inscriptionIds: [], catIds: [], rareSats: [], runeNames: [] };
+    const sentence = (over: Partial<UtxoAssetDetail>) => fundingNoticeView(
+      { bucket: 'assets', assets: { ...NOTHING, inscriptionIds: [INSC], ...over }, landingFates: { stays: { ...none, inscriptionIds: [INSC] }, leaves: none } },
+      { status: 'expert-required' },
+    )?.sentence;
+    const rareSat = { sat: '5000000000', offset: 0, block: 1, kind: 'uncommon' as const };
+    expect(sentence({})).toBe(STAY);
+    expect([sentence({ runeNames: ['UNCOMMON•GOODS'] }), sentence({ rareSats: [rareSat] }), sentence({ rareSat: { sat: '5000000000', block: 1, rarity: 'uncommon' } })]).toEqual([NOT_FOLLOWED, NOT_FOLLOWED, NOT_FOLLOWED]);
+  });
+
+  it('the coin being spent keeps its own sentence', () => {
+    const none = { inscriptionIds: [], catIds: [], rareSats: [], runeNames: [] };
+    const pick = { bucket: 'assets' as const, assets: { ...NOTHING, inscriptionIds: [INSC] }, landingFates: { stays: { ...none, inscriptionIds: [INSC] }, leaves: none } };
+    expect(fundingNoticeView(pick, { status: 'asset-notice' })?.sentence).toBe(NOT_FOLLOWED);
   });
 });

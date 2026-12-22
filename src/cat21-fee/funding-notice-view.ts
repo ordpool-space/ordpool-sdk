@@ -8,7 +8,7 @@
 import { namesAssets, UtxoAssetDetail } from '../cat21-core/ports.js';
 import { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
 import { CoinCardContentLine, CoinCardOptions, coinAssetLines, INCOMPLETE_LINE, UNCHECKED_LINE, UNNAMED_LINE } from './coin-card.js';
-import { FundingRecommendationStatus, LandingCovered, WalletAddressTopology } from './funding-safety.js';
+import { AssetIds, FundingRecommendationStatus, LandingCovered, LandingFates, WalletAddressTopology } from './funding-safety.js';
 import type { FundingStatus } from '../cat21-core/select-funding.js';
 
 /** Every string of the notice box. */
@@ -32,6 +32,8 @@ export interface FundingNoticePick {
   assets?: UtxoAssetDetail;
   /** What its landing sat carries that stays the wallet's own; the notice leaves it out (the SDK sets it on the resolved coin). */
   landingCovered?: LandingCovered;
+  /** Where each asset would go (`AnnotatedFundingUtxo.landingFates`); read while a coin still has to be chosen. */
+  landingFates?: LandingFates;
 }
 
 /** `assets` without what `covered` names: those stay the wallet's own and are told as information. */
@@ -86,8 +88,29 @@ const NAMED_SENTENCE =
  * back to the wallet.
  */
 const HOME_SENTENCE = 'They leave the coin and come back to you, so they stay yours.';
+/** For a coin still to be chosen that was followed through the build: what happens to its assets when it is picked. */
+const STAY_IF_PICKED = 'They stay yours when you pay with this coin.';
+const LEAVE_IF_PICKED =
+  'When you pay with this coin, they leave your wallet and go to whoever this transaction pays or to the miners. You are asked to confirm that after you pick it.';
+const SOME_LEAVE_IF_PICKED =
+  'When you pay with this coin, some of them leave your wallet and go to whoever this transaction pays or to the miners. The others stay yours. You are asked to confirm the ones that leave after you pick it.';
 const UNKNOWN_SENTENCE =
   'Whatever it carries leaves the coin and goes to whoever this transaction pays, back to you as change, or to the miners.';
+
+/** What happens to the assets of a coin when it is picked; null unless every one of them was followed. */
+function sentenceIfPicked(assets: UtxoAssetDetail, fates: LandingFates | undefined): string | null {
+  if (!fates || assets.moreRareSats) return null;
+  const rareSats = [...assets.rareSats, ...(assets.rareSat ? [assets.rareSat] : [])].map((r) => String(r.sat));
+  const named: AssetIds = { inscriptionIds: assets.inscriptionIds, catIds: assets.catIds, rareSats, runeNames: assets.runeNames };
+  const kinds = Object.keys(named) as Array<keyof AssetIds>;
+  const within = (kind: keyof AssetIds, ids: string[]) => { const set = new Set(ids); return named[kind].filter((id) => set.has(id)).length; };
+  const total = kinds.reduce((n, kind) => n + named[kind].length, 0);
+  const stay = kinds.reduce((n, kind) => n + within(kind, fates.stays[kind]), 0);
+  const leave = kinds.reduce((n, kind) => n + within(kind, fates.leaves[kind]), 0);
+  if (stay + leave !== total) return null;
+  if (leave === 0) return STAY_IF_PICKED;
+  return stay === 0 ? LEAVE_IF_PICKED : SOME_LEAVE_IF_PICKED;
+}
 
 /**
  * The notice for `pick`, or null when the coin is plain bitcoin and there is
@@ -99,6 +122,7 @@ export function fundingNoticeView(
   options: FundingNoticeOptions,
 ): FundingNoticeView | null {
   if (!pick || pick.bucket === 'clean') return null;
+  const choosing = options.status === 'expert-required';
   const traced = pick.landingCovered !== undefined;
   // What the landing sat carries and keeps is information, not a notice; a
   // coin with nothing else named needs no notice at all.
@@ -119,7 +143,7 @@ export function fundingNoticeView(
       heading: 'This payment uses a coin that carries assets',
       assetLines: coinAssetLines(pick.assets, options),
       // Rare sats beyond the list were not followed through the build.
-      sentence: traced && !pick.assets.moreRareSats ? HOME_SENTENCE : NAMED_SENTENCE,
+      sentence: (choosing ? sentenceIfPicked(pick.assets, pick.landingFates) : null) ?? (traced && !pick.assets.moreRareSats ? HOME_SENTENCE : NAMED_SENTENCE),
     };
   } else if (pick.bucket === 'assets') {
     view = {
@@ -135,7 +159,7 @@ export function fundingNoticeView(
     };
   }
 
-  if (options.status === 'expert-required') {
+  if (choosing) {
     // This heading does not say what is unknown about the coin, so a line does.
     view.heading = 'Choose a coin for this payment';
     if (view.assetLines.length === 0) view.assetLines = [pick.bucket === 'assets' ? UNNAMED_LINE : UNCHECKED_LINE];

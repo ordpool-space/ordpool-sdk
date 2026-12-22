@@ -6,6 +6,7 @@ import {
   FundingRecommendation,
   FundingRecommendationStatus,
   LandingCovered,
+  LandingFates,
   LandingRefusal,
   recommendFunding,
   WalletAddressTopology,
@@ -318,9 +319,13 @@ export function resolveFundingPick<T extends AnnotatedFundingUtxo>(
  * landing sat (`covered`) when nothing needs a word beyond that. `null`: the
  * coin carries nothing the check reads.
  */
-export type LandingRead = LandingRefusal | { covered: LandingCovered } | null;
+export type LandingRead = (LandingRefusal & { fates?: LandingFates }) | { covered: LandingCovered; fates: LandingFates } | null;
 
-const refusalOfRead = (r: LandingRead): LandingRefusal | null => (r !== null && 'code' in r ? r : null);
+function refusalOfRead(r: LandingRead): LandingRefusal | null {
+  if (r === null || !('code' in r)) return null;
+  const { fates: _, ...refusal } = r;
+  return refusal;
+}
 
 /**
  * The recommendation without a coin the person would have to confirm or that
@@ -360,7 +365,11 @@ export async function recommendAvoidingConfirmation<T extends AnnotatedFundingUt
     current = recommendFunding(recommendation.candidates.filter((c) => !refusalOfRead(read.get(key(c)) ?? null)), targetSats, preferredSats, topology);
   }
   // Each coin read carries what was found; the others carry no claim.
-  const annotate = (c: T): T => (read.has(key(c)) ? { ...c, landingRefusal: refusalOfRead(read.get(key(c)) ?? null) } : c);
+  const annotate = (c: T): T => {
+    if (!read.has(key(c))) return c;
+    const answer = read.get(key(c)) ?? null;
+    return { ...c, landingRefusal: refusalOfRead(answer), ...(answer?.fates ? { landingFates: answer.fates } : {}) };
+  };
   const candidates = recommendation.candidates.map(annotate);
   const chosen = current.recommended ? current : recommendation;
   const recommended = chosen.recommended ? annotate(chosen.recommended) : null;
@@ -377,7 +386,7 @@ export async function recommendAvoidingConfirmation<T extends AnnotatedFundingUt
  * each on the landing sat and the wallet's own after the spend. Never true for
  * a coin with many assets: that one is not spent without an explicit pick.
  */
-function stayEntirely(coin: AnnotatedFundingUtxo, answer: LandingRead): answer is { covered: LandingCovered } {
+function stayEntirely(coin: AnnotatedFundingUtxo, answer: LandingRead): answer is { covered: LandingCovered; fates: LandingFates } {
   if (answer === null || 'code' in answer) return false;
   return coin.bucket === 'assets' && !carriesManyAssets(coin.assets) && coversEverything(coin.assets, answer.covered);
 }

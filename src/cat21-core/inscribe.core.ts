@@ -20,7 +20,7 @@ import { ContentScanPort, CoreFundingUtxo, UtxosPort } from './ports.js';
 import type { InscribeBroadcastTransport } from '../inscribe/inscribe-package-broadcast.js';
 import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, readOncePerOutpoint, recommendAvoidingConfirmation, recommendedUsable, selectFunding, unpickedFundingStatus, withoutActionInputs, type FundingStatus } from './select-funding.js';
 import { InscribeInputError } from '../inscribe/inscribe-errors.js';
-import { assertInscribeConsented, consentedLanding, consentRequestsOf, type ChosenRareSat, inscribeConsentContext, inscribeFlowOf, inscribeLandingCovered, landingInfoOf, landingRefusalOf, readActionInputs, readFundingLanding, type InscribeLeaving } from '../inscribe/inscribe-asset-consent.js';
+import { assertInscribeConsented, consentedLanding, consentRequestsOf, type ChosenRareSat, inscribeConsentContext, inscribeFlowOf, inscribeLandingCovered, inscribeLandingFates, landingInfoOf, landingRefusalOf, readActionInputs, readFundingLanding, type InscribeLeaving } from '../inscribe/inscribe-asset-consent.js';
 import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
 import type { CatUtxoContentPort } from './cat-utxo-content.js';
 
@@ -434,7 +434,7 @@ async function planInscribeFunding(params: InscribeCoreParams, ports: InscribePl
         if (!leaving) return null;
         const flow = inscribeFlowOf(createInscribeTransactionsOf(inscribeArgsOn(params, coin)), params.network);
         assertInscribeConsented([leaving], flow, inscribeContextOf(params), null, []);
-        return { covered: inscribeLandingCovered([leaving], flow, inscribeContextOf(params)) };
+        return { covered: inscribeLandingCovered([leaving], flow, inscribeContextOf(params)), fates: inscribeLandingFates([leaving], flow, inscribeContextOf(params)) };
       } catch (err) {
         return landingRefusalOf(err);
       }

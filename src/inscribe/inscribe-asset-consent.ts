@@ -42,7 +42,7 @@ import { toScureNetwork, type Network } from '../network.js';
 import { assertActionInput, judgeActionInput, scanActionInputs, type ActionInputExpectation, type ActionInputVerdict } from './action-input-check.js';
 import { keepNumbersOnOneLine } from '../format/mempool-format.js';
 import { InscribeInputError } from './inscribe-errors.js';
-import { LANDING_CHECK_FAILED, type LandingCovered, type LandingRefusal } from '../cat21-fee/funding-safety.js';
+import { LANDING_CHECK_FAILED, type LandingCovered, type LandingFates, type LandingRefusal } from '../cat21-fee/funding-safety.js';
 
 /** The roles whose refusal a confirmation can lift. */
 export type ConsentableActionInputRole = 'sat-source' | 'satpoint' | 'padding';
@@ -462,11 +462,12 @@ function chosenSatLeaves(rare: string, destination: AssetDestination): ToldSente
  * The landing check's answer for one coin, from the refusal it threw: a
  * checkbox lifts it when it carries requests (`confirm`), nothing does
  * otherwise (`hard`). Any other failure of the check is `hard` too: the coin
- * is never taken on an answer nobody got.
+ * is never taken on an answer nobody got. `fates` when the build was followed.
  */
-export function landingRefusalOf(err: unknown): LandingRefusal {
+export function landingRefusalOf(err: unknown): LandingRefusal & { fates?: LandingFates } {
   if (err instanceof InscribeInputError) {
-    return { code: err.code, userMessage: err.userMessage, userMessageCounts: err.userMessageCounts, kind: consentRequestsOf(err).length > 0 ? 'confirm' : 'hard' };
+    const fates = (err.details as { landingFates?: LandingFates }).landingFates;
+    return { code: err.code, userMessage: err.userMessage, userMessageCounts: err.userMessageCounts, kind: consentRequestsOf(err).length > 0 ? 'confirm' : 'hard', ...(fates ? { fates } : {}) };
   }
   return { code: LANDING_CHECK_FAILED, userMessage: err instanceof Error ? err.message : String(err), userMessageCounts: [], kind: 'hard' };
 }
@@ -500,6 +501,32 @@ export function inscribeLandingCovered(leavings: ReadonlyArray<InscribeLeaving>,
     }
   }
   return covered;
+}
+
+const noAssets = () => ({ inscriptionIds: [], catIds: [], rareSats: [], runeNames: [] });
+const noFates = (): LandingFates => ({ stays: noAssets(), leaves: noAssets() });
+
+/** The answer for a build nothing lands on and nothing leaves with. */
+export const nothingLands = (): ConsentedLanding => ({ requests: [], ...landingInfoFields([]), landingCovered: noAssets(), landingFates: noFates() });
+
+/**
+ * Where every asset on the funding coin goes in this build, by id. A coin
+ * whose content could not be read names nothing: nothing on it was followed.
+ */
+export function inscribeLandingFates(leavings: ReadonlyArray<InscribeLeaving>, flow: InscribeFlow, ctx: InscribeConsentContext): LandingFates {
+  const fates = noFates();
+  for (const leaving of leavings) {
+    if (leaving.role !== 'funding' || leaving.unchecked) continue;
+    const at = flow.inputAt(leaving.outpoint);
+    if (!at) continue;
+    const of = (end: SatEnd) => (destinationOfEnd(flow, end, ctx) === 'home' ? fates.stays : fates.leaves);
+    const ofSat = (offset: bigint) => of(traceSat(flow.chain, at.step, at.inputIndex, offset));
+    for (const p of leaving.placed) (p.kind === 'cat' ? ofSat(p.offset).catIds : ofSat(p.offset).inscriptionIds).push(p.id);
+    for (const r of leaving.rareSats) ofSat(r.offset).rareSats.push(r.sat);
+    const end = runeEnd(flow, at.step);
+    if (end !== null) for (const rune of leaving.runes) of(end).runeNames.push(rune.name);
+  }
+  return fates;
 }
 
 /** Runes on an input of `step` go to its first non-OP_RETURN output, and on through the commit output into the reveal. */
@@ -541,7 +568,7 @@ export function assertInscribeConsented(
   }
   if (firstUnconfirmed) {
     const r = firstUnconfirmed.refusal;
-    const carried = { consentRequests: requests, landingInfo: inscribeLandingInfo(leavings, flow, ctx, chosenRareSat) };
+    const carried = { consentRequests: requests, landingInfo: inscribeLandingInfo(leavings, flow, ctx, chosenRareSat), landingFates: inscribeLandingFates(leavings, flow, ctx) };
     // A confirmation that matches none of the requests was given for one that
     // has since changed: said as such, with no cause guessed.
     const stale = consentStaleOf(requests, consents);
@@ -620,6 +647,7 @@ export function landingInfoOf(err: InscribeInputError): LandingInfoFields {
 export interface ConsentedLanding extends LandingInfoFields {
   requests: AssetConsentRequest[];
   landingCovered: LandingCovered;
+  landingFates: LandingFates;
 }
 
 /** `assertInscribeConsented` on the built flow, with what stays the wallet's own told as information. */
@@ -634,6 +662,7 @@ export function consentedLanding(
     requests: assertInscribeConsented(leavings, flow, ctx, chosenRareSat, consents),
     ...landingInfoFields(inscribeLandingInfo(leavings, flow, ctx, chosenRareSat)),
     landingCovered: inscribeLandingCovered(leavings, flow, ctx),
+    landingFates: inscribeLandingFates(leavings, flow, ctx),
   };
 }
 

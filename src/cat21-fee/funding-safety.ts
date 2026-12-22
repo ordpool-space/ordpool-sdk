@@ -58,6 +58,13 @@ export interface AnnotatedFundingUtxo extends FundingUtxo {
    * (`landingInfo`). The funding notice leaves them out (`fundingNoticeView`).
    */
   landingCovered?: LandingCovered;
+  /**
+   * Where each asset on this coin would go, for a coin the landing check
+   * followed through the build it would be spent in. Absent when it did not:
+   * no claim. `fundingNoticeView` reads it while the person still has to
+   * choose a coin.
+   */
+  landingFates?: LandingFates;
 }
 
 /** The code of a coin whose landing check itself failed; its message is technical, not a sentence for a person. */
@@ -70,6 +77,21 @@ export interface LandingRefusal {
   /** The assets behind every count in `userMessage`. */
   userMessageCounts: SentenceCount[];
   kind: 'hard' | 'confirm';
+}
+
+/** Assets by id, per kind: the inscription and cat ids, the sat numbers, the rune names. */
+export interface AssetIds {
+  inscriptionIds: string[];
+  catIds: string[];
+  rareSats: string[];
+  runeNames: string[];
+}
+
+/** What stays the wallet's own and what leaves it, in the build a coin would be spent in. An asset in neither was not followed, and neither were rare sats beyond the scan's list. */
+export interface LandingFates {
+  stays: AssetIds;
+  /** To somebody else's address, or to the miners. */
+  leaves: AssetIds;
 }
 
 /** The assets on a coin's landing sat that stay the wallet's own (`AnnotatedFundingUtxo.landingCovered`). */
