@@ -150,6 +150,18 @@ describe('a BroadcastNotSentError read back from its text', () => {
   });
 });
 
+describe('an answer whose body breaks off while it is read', () => {
+  const lost = new TypeError('terminated');
+  const broken = (status: number) => new Response(new ReadableStream({ start: (c) => { c.error(lost); } }), { status });
+
+  it.each([200, 400, 502, 503])('HTTP %s: the transaction may have been sent', async (status) => {
+    const err = await rejection(broken(status));
+    expect(err).toBeInstanceOf(BroadcastOutcomeUnknownError);
+    expect((err as BroadcastOutcomeUnknownError).detail).toBe(`broadcast HTTP ${status}, answer not readable: terminated`);
+    expect((err as Error).cause).toBe(lost);
+  });
+});
+
 describe('a BroadcastOutcomeUnknownError read back from its text', () => {
 
   it('is the broadcast-outcome-unknown failure, and the person reads to check before trying again', () => {

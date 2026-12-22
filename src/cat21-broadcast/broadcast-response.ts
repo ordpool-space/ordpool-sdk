@@ -120,13 +120,20 @@ function retryAfterSecondsOf(header: string | null): number | null {
  *
  * - 2xx with a 64-hex body: that txid (trimmed).
  * - The backend's busy `503`: throws `BroadcastNotSentError` (not sent).
- * - A `4xx`: throws an `Error` naming the status and the body (not sent). The
+ * - A `4xx` with a readable body: throws an `Error` naming the status and the body (not sent). The
  *   node's reject reason is in that body, so `describeTxFailure` reads it.
  * - Anything else, including a 2xx whose body is not a txid (a single-page app
- *   answering an unknown route with 200): throws `BroadcastOutcomeUnknownError`.
+ *   answering an unknown route with 200), and any answer whose body breaks off
+ *   while it is read: throws `BroadcastOutcomeUnknownError`.
  */
 export async function txidFromBroadcastResponse(response: Response): Promise<string> {
-  const body = (await response.text()).trim();
+  let body: string;
+  try {
+    body = (await response.text()).trim();
+  } catch (err) {
+    // Also for a 4xx: electrs answers 400 for a transaction the node already has, and only the body tells that from a refusal.
+    throw new BroadcastOutcomeUnknownError(`broadcast HTTP ${response.status}, answer not readable: ${errorMessage(err)}`, { cause: err });
+  }
   if (response.status === 503 && body === BROADCAST_BUSY_BODY) {
     throw new BroadcastNotSentError(retryAfterSecondsOf(response.headers.get('Retry-After')));
   }
