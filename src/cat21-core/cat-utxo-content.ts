@@ -56,12 +56,13 @@ import { catUtxoRefusedFailure, outpointSpentFailure, previewFailure, type TxFai
 import { InscribeInputError } from '../inscribe/inscribe-errors.js';
 import type { RuneBalance } from '../cat21-mint/rune-amount.js';
 import { OrdHttpStatusError } from '../cat21-ord/ord-http-status-error.js';
-import { joinAssetNames, mentionsOf, tell, toldOf, type AssetMention, type SentenceCount, type ToldSentence } from './asset-names.js';
+import { formatTold, joinAssetNames, mentionsOf, tell, toldOf, type AssetMention, type SentenceCount, type ToldSentence } from './asset-names.js';
 import { mentionOf, namedRuneOf } from './named-asset.js';
 import { canonicalCatIds, parseCatId, type CatId } from './cat-id.js';
 import { canonicalInscriptionIds, normalizeInscriptionId, type InscriptionId } from './inscription-id.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { shortenIdentifier } from '../format/short-id.js';
+import { keepNumbersOnOneLine } from '../format/mempool-format.js';
 import type { AssetConsentRequest, ConsentStale } from './asset-consent.js';
 
 export { catUtxoAssetLabel, runeLine } from './named-asset.js';
@@ -399,9 +400,10 @@ export class CatUtxoRefusedError extends Error {
    */
   readonly consentRequest: AssetConsentRequest | null;
   /**
-   * The sentence a person reads in a confirmation dialog. Equal to `message`,
-   * except on the accept refusals, whose `message` keeps ord's wording and
-   * whose sentence names the cats by number.
+   * The sentence a person reads in a confirmation dialog: the words of
+   * `message`, with every number kept on one line with its neighbouring word.
+   * The accept refusals differ, whose `message` keeps ord's wording and whose
+   * sentence names the cats by number.
    */
   readonly userMessage: string;
   /** The assets behind every count in `userMessage` (`ToldSentence.counts`); empty when it counts nothing. */
@@ -426,7 +428,7 @@ export class CatUtxoRefusedError extends Error {
     this.catIds = refusal.catIds;
     this.inscriptionIds = refusal.inscriptionIds;
     this.code = stale?.code ?? null;
-    const sentence = toldOf(stale?.userMessage ?? catUtxoRefusalSentence(refusal) ?? message);
+    const sentence = formatTold(toldOf(stale?.userMessage ?? catUtxoRefusalSentence(refusal) ?? message), keepNumbersOnOneLine);
     this.userMessage = sentence.text;
     this.userMessageCounts = sentence.counts;
   }

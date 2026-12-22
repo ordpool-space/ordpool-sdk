@@ -17,6 +17,7 @@
  *          ord's `offer accept` does.
  */
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { keepNumbersOnOneLine } from '../format/mempool-format.js';
 import { shortenIdentifier } from '../format/short-id.js';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
@@ -145,7 +146,7 @@ describe('assertCatUtxoMovable', () => {
       'This coin carries Cat #1 and, on another sat, Cat #2. Moving it would move all of them.',
     );
     expect(catUtxoAwareFailure(err, () => { throw new Error('not this path'); }, 'raw')).toEqual({
-      errorMessage: (err as Error).message, userMessage: (err as Error).message, userMessageCounts: [], failureCode: 'cat-utxo-refused',
+      errorMessage: (err as Error).message, userMessage: keepNumbersOnOneLine((err as Error).message), userMessageCounts: [], failureCode: 'cat-utxo-refused',
     });
   });
 
@@ -409,6 +410,15 @@ describe('readBidAcceptContent: the part of ord\'s accept rule that needs no nam
 
 // A cat has no inscription id (HQ FAMILY_UX): no label and no refusal text
 // names a cat by `<txid>i<n>`, on any reason that is about a cat.
+it('a count in the sentence stays on one line with its word, in the text and in the label of its list', () => {
+  const ids = Array.from({ length: 12 }, (_, i) => normalizeInscriptionId(`${'c'.repeat(64)}i${i}`));
+  const err = new CatUtxoRefusedError(`${'f'.repeat(64)}:0`, { reason: 'offset-not-zero', content: null, unknownCause: null, catIds: [], inscriptionIds: ids });
+  expect({ text: err.userMessage, label: err.userMessageCounts[0].label, ids: err.userMessageCounts[0].items.map((i) => i.id) }).toEqual({
+    text: '12\u00a0inscriptions do not sit on the first sat of this coin. A coin like this cannot be traded for now.',
+    label: '12\u00a0inscriptions', ids,
+  });
+});
+
 describe('a cat is never named by an inscription id', () => {
   const INSCRIPTION_STYLE = /[0-9a-f]{64}i\d/i;
   const OUTPOINT = `${'9'.repeat(64)}:0`;

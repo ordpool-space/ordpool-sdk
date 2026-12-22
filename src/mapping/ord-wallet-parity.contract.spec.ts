@@ -443,7 +443,7 @@ describe('OFA-04 / OFA-11: the seller names every cat and inscription on the out
     const { outcome } = await accept(withAssets(CAT_OTHER_SAT), n([CAT_A, CAT_B]));
     expect(outcome).toMatchObject({
       reason: 'offset-not-zero',
-      userMessage: 'Cat #2 does not sit on the first sat of this coin. A coin like this cannot be traded for now.',
+      userMessage: 'Cat #2\u00a0does not sit on the first sat of this coin. A coin like this cannot be traded for now.',
     });
   });
 

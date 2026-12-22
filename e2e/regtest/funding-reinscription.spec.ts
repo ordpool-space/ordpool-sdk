@@ -248,7 +248,7 @@ describe('the funding coin\'s first sat already carries something', () => {
     }, { utxos: p.utxos, scan: scanner, catUtxoContent: scanner });
     expect({ rarity: seeded.rarity, requests: sim.assetConsentRequests, info: sim.landingInfo, notice: fundingNoticeView(sim.fundingUtxo) }).toEqual({
       rarity: 'uncommon', requests: [],
-      info: [`The new cat is minted on ${rare}. The rare sat is not lost: it stays yours and now carries the new cat.`],
+      info: [nb(`The new cat is minted on ${rare}. The rare sat is not lost: it stays yours and now carries the new cat.`)],
       notice: null,
     });
   }, 600_000);
@@ -320,9 +320,9 @@ describe('the funding coin\'s first sat already carries something', () => {
     const sim = await simulateInscribe(params, ports);
     expect({ requests: sim.assetConsentRequests, info: sim.landingInfo }).toEqual({
       requests: [],
-      info: [rare
+      info: [nb(rare
         ? `The new inscription is inscribed on the sat of Cat #${seeded.catNumber}, which is also ${rare}. Cat #${seeded.catNumber} and the rare sat are not lost: they stay yours and the sat now also carries the new inscription.`
-        : `The new inscription is inscribed on the sat of Cat #${seeded.catNumber}. Cat #${seeded.catNumber} is not lost: it stays yours and now also carries the new inscription.`],
+        : `The new inscription is inscribed on the sat of Cat #${seeded.catNumber}. Cat #${seeded.catNumber} is not lost: it stays yours and now also carries the new inscription.`)],
     });
 
     const result = await executeInscribe(params, {

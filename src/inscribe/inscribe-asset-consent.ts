@@ -450,12 +450,12 @@ export function inscribeLandingInfo(
       ? tell`The new inscription is inscribed on ${chosenRareSat.text}. The rare sat is not lost: it stays yours and now carries the new inscription.`
       : chosenSatLeaves(chosenRareSat.text, destination));
   }
-  return lines;
+  return lines.map((line) => formatTold(line, keepNumbersOnOneLine));
 }
 
 /** The chosen rare sat going to someone else with the new inscription: said, with the full address. */
 function chosenSatLeaves(rare: string, destination: AssetDestination): ToldSentence {
-  return formatTold(tell`The new inscription is inscribed on ${rare} you picked, which goes to ${destinationPhrase(destination)} with it.`, keepNumbersOnOneLine);
+  return tell`The new inscription is inscribed on ${rare} you picked, which goes to ${destinationPhrase(destination)} with it.`;
 }
 
 /**

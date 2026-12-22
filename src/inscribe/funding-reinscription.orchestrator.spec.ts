@@ -138,7 +138,7 @@ describe('InscribeMintOrchestrator: a funding coin whose sat already carries an 
     const s = await settled(o);
     expect({ refusal: s.actionInputRefusal, requests: s.assetConsentRequests, given: s.assetConsentGiven, status: s.resolvedFundingStatus, info: s.landingInfo }).toEqual({
       refusal: null, requests: [], given: true, status: 'asset-notice',
-      info: ['The new inscription is inscribed on the sat of Cat #0. Cat #0 is not lost: it stays yours and now also carries the new inscription.'],
+      info: ['The new inscription is inscribed on the sat of Cat #0. Cat #0\u00a0is not lost: it stays yours and now also carries the new inscription.'],
     });
   });
 
