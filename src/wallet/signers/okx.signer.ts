@@ -56,5 +56,5 @@ export const okxSigner: WalletSigner = makeUnisatFamilySigner({
    * verify against a bech32m address). OKX signs under its active address.
    */
   signMessage: (input: SignMessageArgs): Observable<SignMessageResult> =>
-    wrapSignMessage(() => getProvider().signMessage(input.message, 'bip322-simple')),
+    wrapSignMessage(KnownOrdinalWalletType.okx, () => getProvider().signMessage(input.message, 'bip322-simple')),
 });

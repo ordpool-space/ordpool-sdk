@@ -95,5 +95,5 @@ export const cat21walletSigner: WalletSigner = makeLeatherFamilySigner({
     callCat21WalletSignPsbt(psbtHex, signAtIndex, toLeatherNetworkString(network)),
   multiInput: 'array',
   signMessage: (input: SignMessageArgs): Observable<SignMessageResult> =>
-    wrapSignMessage(() => callCat21WalletSignMessage(input.message)),
+    wrapSignMessage(KnownOrdinalWalletType.cat21wallet, () => callCat21WalletSignMessage(input.message)),
 });

@@ -1,6 +1,7 @@
 import { hex } from '@scure/base';
 import { from, map, Observable, switchMap } from 'rxjs';
 
+import { askWallet } from '../wallet-waiting.js';
 import { walletSidePaymentAddress } from '../network-address-shim.js';
 import { broadcastSignedPsbt } from '../psbt-extract.js';
 import { keypathSighashWhitelist } from '../sighash.js';
@@ -97,7 +98,7 @@ export function makeUnisatFamilySigner(config: UnisatFamilyConfig): WalletSigner
   // Error; every caller downstream gets a WalletRequestError with the
   // wallet's message and code.
   const signPsbt: UnisatFamilyRpc['signPsbt'] = (psbtHex, options) =>
-    config.getProvider().signPsbt(psbtHex, options).catch((err: unknown) => {
+    askWallet(config.walletType, 'transaction', () => config.getProvider().signPsbt(psbtHex, options)).catch((err: unknown) => {
       throw toWalletRequestError(err);
     });
   const legacy: WalletSignerInternalImpls = {

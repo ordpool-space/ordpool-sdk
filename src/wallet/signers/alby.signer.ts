@@ -1,6 +1,7 @@
 import { hex } from '@scure/base';
 import { from, map, Observable, switchMap } from 'rxjs';
 
+import { askWallet } from '../wallet-waiting.js';
 import { BIP341_KEYPATH_SIGHASHES } from '../sighash.js';
 import {
   KnownOrdinalWalletType,
@@ -60,14 +61,14 @@ const legacy = {
     const psbtHex = hex.encode(input.psbtBytes);
     const alby = (window as unknown as { alby: AlbyApi }).alby;
 
-    const p = (async () => {
+    const p = askWallet(KnownOrdinalWalletType.alby, 'transaction', async () => {
       await alby.enable();
       if (alby.webbtc.enable) await alby.webbtc.enable();
       const { signed } = await alby.webbtc.signPsbt(psbtHex, {
         sighashTypes: [...BIP341_KEYPATH_SIGHASHES],
       });
       return signed;
-    })();
+    });
 
     return from(p).pipe(
       // Alby returns wire-tx hex (already finalised), not a signed

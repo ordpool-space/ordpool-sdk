@@ -1,5 +1,6 @@
 import { from, Observable, switchMap } from 'rxjs';
 
+import { askWallet } from '../wallet-waiting.js';
 import { broadcastSignedPsbt } from '../psbt-extract.js';
 import {
   KnownOrdinalWalletType,
@@ -63,13 +64,13 @@ const legacy = {
 
   signAndBroadcast(input: SignAndBroadcastInput): Observable<{ txId: string }> {
     const phantomBtc = (window as unknown as { phantom: { bitcoin: PhantomBitcoinSigner } }).phantom.bitcoin;
-    const signPromise = phantomBtc.signPSBT(
+    const signPromise = askWallet(KnownOrdinalWalletType.phantom, 'transaction', () => phantomBtc.signPSBT(
       input.psbtBytes,
       {
         inputsToSign: [{ address: input.paymentAddress, signingIndexes: [0], sigHash: 0x01 }],
         finalize: false,
       },
-    );
+    ));
     return from(signPromise).pipe(
       switchMap((signedPsbtBytes) => broadcastSignedPsbt(input, signedPsbtBytes)),
     );
@@ -78,7 +79,7 @@ const legacy = {
   signMultiInputAndBroadcast(input: SignMultiInputAndBroadcastInput): Observable<{ txId: string }> {
     const phantomBtc = (window as unknown as { phantom: { bitcoin: PhantomBitcoinSigner } }).phantom.bitcoin;
     const inputsToSign = signingTargetsToInputsToSign(input);
-    const signPromise = phantomBtc.signPSBT(input.psbtBytes, { inputsToSign, finalize: false });
+    const signPromise = askWallet(KnownOrdinalWalletType.phantom, 'transaction', () => phantomBtc.signPSBT(input.psbtBytes, { inputsToSign, finalize: false }));
     return from(signPromise).pipe(
       switchMap((signedPsbtBytes) => broadcastSignedPsbt(input, signedPsbtBytes)),
     );
@@ -87,7 +88,7 @@ const legacy = {
   signPsbtOnly(input: SignPsbtOnlyInput): Observable<Uint8Array> {
     const phantomBtc = (window as unknown as { phantom: { bitcoin: PhantomBitcoinSigner } }).phantom.bitcoin;
     const inputsToSign = signingTargetsToInputsToSign(input);
-    return from(phantomBtc.signPSBT(input.psbtBytes, { inputsToSign, finalize: false }));
+    return from(askWallet(KnownOrdinalWalletType.phantom, 'transaction', () => phantomBtc.signPSBT(input.psbtBytes, { inputsToSign, finalize: false })));
   },
 };
 

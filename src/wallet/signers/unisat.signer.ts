@@ -46,6 +46,6 @@ export const unisatSigner: WalletSigner = makeUnisatFamilySigner({
    */
   signMessage: (input: SignMessageArgs): Observable<SignMessageResult> => {
     const unisat = (window as unknown as { unisat: UnisatRpc }).unisat;
-    return wrapSignMessage(() => unisat.signMessage(input.message, 'bip322-simple'));
+    return wrapSignMessage(KnownOrdinalWalletType.unisat, () => unisat.signMessage(input.message, 'bip322-simple'));
   },
 });

@@ -103,5 +103,5 @@ export const leatherSigner: WalletSigner = makeLeatherFamilySigner({
   },
   multiInput: 'chain',
   signMessage: (input: SignMessageArgs): Observable<SignMessageResult> =>
-    wrapSignMessage(() => callLeatherSignMessage(input.message)),
+    wrapSignMessage(KnownOrdinalWalletType.leather, () => callLeatherSignMessage(input.message)),
 });

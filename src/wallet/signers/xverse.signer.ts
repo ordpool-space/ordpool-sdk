@@ -1,4 +1,5 @@
 import { base64, hex } from '@scure/base';
+import { askWallet, noteWalletRequest } from '../wallet-waiting.js';
 import { captureXverseFailure } from '../xverse-legacy-failure.js';
 import * as btc from '@scure/btc-signer';
 import { defer, from, Observable, map, switchMap } from 'rxjs';
@@ -57,6 +58,7 @@ function callXverseSignTransaction(
   const psbtBase64 = base64.encode(psbtBytes);
   return spaced(() => new Observable<string>((observer) => {
     const capture = captureXverseFailure();
+    const answered = noteWalletRequest(KnownOrdinalWalletType.xverse, 'transaction');
     signTransaction({
       getProvider: capture.getProvider as Parameters<typeof signTransaction>[0]['getProvider'],
       payload: {
@@ -67,6 +69,7 @@ function callXverseSignTransaction(
         inputsToSign,
       },
       onFinish: (response) => {
+        answered();
         const signed = (response as { psbtBase64?: string }).psbtBase64;
         if (!signed) {
           observer.error(new Error('Xverse signTransaction returned without psbtBase64'));
@@ -75,7 +78,10 @@ function callXverseSignTransaction(
         observer.next(signed);
         observer.complete();
       },
-      onCancel: () => observer.error(capture.failure()),
+      onCancel: () => {
+        answered();
+        observer.error(capture.failure());
+      },
     });
   }));
 }
@@ -174,7 +180,7 @@ function callXverseSignPsbtModern(
   signInputs: Record<string, number[]>,
 ): Observable<Uint8Array> {
   const psbt = base64.encode(psbtBytes);
-  return spaced(() => from(request('signPsbt', { psbt, signInputs, broadcast: false }))).pipe(
+  return spaced(() => from(askWallet(KnownOrdinalWalletType.xverse, 'transaction', () => request('signPsbt', { psbt, signInputs, broadcast: false })))).pipe(
     map((resp) => {
       if (resp.status !== 'success') {
         throw new Error(
@@ -196,7 +202,7 @@ export const xverseSigner: WalletSigner = {
   providerId: KnownOrdinalWalletType.xverse,
   ...operationNamedDefaults(legacy),
   signMessage: (input: SignMessageArgs): Observable<SignMessageResult> =>
-    spaced(() => wrapSignMessage(() => callXverseSignMessage(input.address, input.message))),
+    spaced(() => wrapSignMessage(KnownOrdinalWalletType.xverse, () => callXverseSignMessage(input.address, input.message))),
 
   /**
    * Child-inscription reveal: the wallet signs ONLY input 0 (its parent

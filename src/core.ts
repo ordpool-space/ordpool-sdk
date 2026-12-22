@@ -62,6 +62,7 @@ export {
 } from './wallet/wallet.service.types.js';
 export { KnownOrdinalWallets } from './wallet/known-ordinal-wallets.js';
 export { errorMessage, toWalletRequestError, WalletRequestError } from './wallet/wallet-error.js';
+export { WALLET_WAITING_AFTER_MS, walletWaiting$, type WalletWaiting } from './wallet/wallet-waiting.js';
 
 // --- Branded Bitcoin address types (compile-time separation of
 //     OrdinalsAddress vs PaymentAddress). Belongs at core so any

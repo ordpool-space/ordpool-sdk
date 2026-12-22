@@ -1,6 +1,7 @@
 import { hex } from '@scure/base';
 import { defer, from, map, Observable, switchMap } from 'rxjs';
 
+import { askWallet } from '../wallet-waiting.js';
 import { broadcastSignedPsbt } from '../psbt-extract.js';
 import {
   KnownOrdinalWalletType,
@@ -70,7 +71,7 @@ export function makeLeatherFamilySigner(walletConfig: LeatherFamilyConfig): Wall
   const config: LeatherFamilyConfig = {
     ...walletConfig,
     signPsbt: (psbtHex, signAtIndex, network) =>
-      walletConfig.signPsbt(psbtHex, signAtIndex, network).catch((err: unknown) => {
+      askWallet(walletConfig.walletType, 'transaction', () => walletConfig.signPsbt(psbtHex, signAtIndex, network)).catch((err: unknown) => {
         throw toWalletRequestError(err);
       }),
   };
