@@ -73,6 +73,7 @@ const wallet: AcceptBidWalletContext = {
   type: KnownOrdinalWalletType.cat21wallet,
   ordinalsAddress: SELLER_P2TR.address!,
   ordinalsPublicKey: hex.encode(SELLER_KEY.slice(1, 33)),
+  paymentAddress: SELLER_PAYMENT,
 };
 
 const deps = (over: Partial<AcceptBidOrchestratorDeps> = {}): AcceptBidOrchestratorDeps => ({
@@ -248,6 +249,7 @@ describe('setWallet identity is the full context, not one address', () => {
     type: KnownOrdinalWalletType.xverse,
     ordinalsAddress: 'bc1pshared',
     ordinalsPublicKey: 'aa'.repeat(32),
+    paymentAddress: SELLER_PAYMENT,
   };
   const cat21wallet = {
     ...xverse,

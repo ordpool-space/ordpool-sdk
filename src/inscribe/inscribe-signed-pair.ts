@@ -55,6 +55,7 @@ export function sendPair<B extends {
   commitHex: string,
   revealHex: string,
   inscriptionCount: number,
+  beforeSending?: (commitIsOut: boolean) => void,
 ): Observable<SentInscribePair & { fees: B['fees'] }> {
   const commitTxId = txidOf(commitHex);
   const revealTxId = txidOf(revealHex);
@@ -66,7 +67,7 @@ export function sendPair<B extends {
     commitAddress: built.commitAddress,
     ephemeral: built.ephemeral,
     inscriptionCount,
-  })).pipe(
+  }, beforeSending)).pipe(
     map(() => ({
       commitTxId,
       revealTxId,

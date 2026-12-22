@@ -25,6 +25,7 @@ import * as core from '../core.js';
 import * as main from '../index.js';
 import { KnownOrdinalWallets } from './known-ordinal-wallets.js';
 import { walletSigners } from './signers/index.js';
+import { OpenSignature } from '../cat21-core/open-signature.js';
 import { askWallet, noteWalletRequest, WALLET_WAITING_AFTER_MS, walletWaiting$, type WalletWaiting } from './wallet-waiting.js';
 import { KnownOrdinalWalletType, WalletSigner } from './wallet.service.types.js';
 
@@ -141,5 +142,20 @@ describe('askWallet and noteWalletRequest', () => {
 
   it('is exported at the main entry and /core', () => {
     expect([main.walletWaiting$, core.walletWaiting$]).toEqual([walletWaiting$, walletWaiting$]);
+  });
+});
+
+describe('a request given up after the wallet was disconnected', () => {
+  it('takes the notice away, also when the wallet never answers', async () => {
+    const wallet = { type: W.xverse, ordinalsAddress: 'bc1pmine', paymentAddress: '3mine' };
+    let connected: typeof wallet | null = wallet;
+    const signature = new OpenSignature(() => connected);
+    const run = signature.run(wallet, () => askWallet(W.xverse, 'transaction', pending)).catch((err: Error) => err.name);
+    jest.advanceTimersByTime(WALLET_WAITING_AFTER_MS);
+    expect(now()?.text).toBe(`${text('Xverse')} Nothing has been sent.`);
+    connected = null;
+    expect(signature.abandon()).toBe(true);
+    expect(now()).toBeNull();
+    expect(await run).toBe('WalletLeftError');
   });
 });

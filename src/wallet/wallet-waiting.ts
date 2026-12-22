@@ -66,6 +66,12 @@ export function noteWalletRequest(type: KnownOrdinalWalletType, kind: WalletRequ
   };
 }
 
+/** Takes the notice away for a request whose answer is not used any more. */
+export function dropWalletWaiting(): void {
+  latest = null;
+  waiting.next(null);
+}
+
 /** Sends a request that answers with a promise, with the notice around it. What `send` throws or answers reaches the caller unchanged. */
 export function askWallet<T>(type: KnownOrdinalWalletType, kind: WalletRequestKind, send: () => Promise<T>): Promise<T> {
   const answered = noteWalletRequest(type, kind);

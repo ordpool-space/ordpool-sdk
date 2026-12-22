@@ -40,6 +40,9 @@ export type TxFailureCode =
   | 'fee-above-node-maximum'
   | 'not-standard'
   | 'wallet-declined'
+  /** The wallet was disconnected or switched before it signed; nothing was sent, or for a bid nothing was published. */
+  | 'wallet-left'
+  | 'wallet-left-unpublished'
   | 'network-unreachable'
   | 'broadcast-busy'
   | 'broadcast-outcome-unknown'
@@ -58,6 +61,11 @@ export interface TxFailure {
   userMessage: string;
 }
 
+export const WALLET_LEFT =
+  'You disconnected the wallet or switched accounts before it signed, so nothing was sent. Connect it and try again.';
+export const WALLET_LEFT_UNPUBLISHED =
+  'You disconnected the wallet or switched accounts before it signed, so nothing was published. Connect it and try again.';
+
 const MESSAGES: Record<TxFailureCode, string> = {
   'fee-below-relay-minimum':
     'The fee rate is below what Bitcoin nodes accept right now. Nothing was sent. Raise the fee rate and try again.',
@@ -75,6 +83,8 @@ const MESSAGES: Record<TxFailureCode, string> = {
     'Bitcoin nodes do not pass on this transaction as it was built. Nothing was sent. Please report this.',
   'wallet-declined':
     'The signature was declined in the wallet. Nothing was sent.',
+  'wallet-left': WALLET_LEFT,
+  'wallet-left-unpublished': WALLET_LEFT_UNPUBLISHED,
   'network-unreachable':
     'The network could not be reached, so the transaction may not have been sent. Check your connection and your wallet history, then try again.',
   'broadcast-busy':
@@ -100,6 +110,8 @@ const MESSAGES: Record<TxFailureCode, string> = {
 const PATTERNS: ReadonlyArray<[TxFailureCode, ReadonlyArray<string>]> = [
   ['broadcast-busy', [BROADCAST_NOT_SENT_LEAD.toLowerCase()]],
   ['broadcast-outcome-unknown', [BROADCAST_OUTCOME_UNKNOWN_LEAD.toLowerCase()]],
+  ['wallet-left', [WALLET_LEFT.toLowerCase()]],
+  ['wallet-left-unpublished', [WALLET_LEFT_UNPUBLISHED.toLowerCase()]],
   ['replacement-fee-too-low', ['insufficient fee', 'too many potential replacements']],
   ['fee-below-relay-minimum', ['min relay fee not met', 'mempool min fee not met', 'mempool full']],
   ['inputs-missing-or-spent', [

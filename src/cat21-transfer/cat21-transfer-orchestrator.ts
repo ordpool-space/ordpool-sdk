@@ -1,4 +1,5 @@
 import { insufficientFunds, withInsufficientFunds, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
+import { OpenSignature, type OpenSignatureFields } from '../cat21-core/open-signature.js';
 import { firstValueFrom, from } from 'rxjs';
 import { catUtxoAwareFailure, CatUtxoRefusedError, preSignFailure, readCatUtxoForTransfer, type CatUtxoContent, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import { consentGiven, withConsentStale, type AssetConsent, type AssetConsentRequest, type ConsentStale } from '../cat21-core/asset-consent.js';
@@ -101,7 +102,7 @@ export interface TransferSimulationView {
   catOutputSats: number;
 }
 
-export interface TransferSnapshot extends TxFailureSnapshotFields, PreviewSnapshotFields {
+export interface TransferSnapshot extends TxFailureSnapshotFields, PreviewSnapshotFields, OpenSignatureFields {
   state: TransferOrchestratorState;
   catUtxo: Cat21Holding | null;
   recipientAddress: string | null;
@@ -206,6 +207,7 @@ export class Cat21TransferOrchestrator {
      The reactive plumbing they DID share (snapshot store, utxos port, toCore) is factored
      into orchestrator-support; what stays is marked, not extracted. */
   private wallet: TransferWalletContext | null = null;
+  private readonly signature = new OpenSignature(() => this.wallet);
   private utxos: TxnOutput[] = [];
   /** True once `utxos` holds a completed read. An unread set is also `[]`, and only a read one can be called empty. */
   private utxosRead = false;
@@ -219,6 +221,7 @@ export class Cat21TransferOrchestrator {
   private changedThisTick = false;
   private readonly store = new SnapshotStore<TransferSnapshot>({
     state: 'idle',
+    requestLeftOpen: null,
     catUtxo: null,
     recipientAddress: null,
     feeRate: null,
@@ -430,31 +433,42 @@ export class Cat21TransferOrchestrator {
 
     this.patch({ state: 'transferring', ...NO_TX_FAILURE, successTxId: null });
     try {
-      const params = this.paramsFor(wallet, cat, recipient, feeRate);
-      const built = buildTransfer(params, sim.fundingUtxo, sim.feeSats, false);
-      // Read again and check the built transaction: what leaves must be
-      // confirmed as it is now, not as the preview saw it.
-      consentedTransfer(params, await readCatUtxoForTransfer(this.deps.catUtxoContent, `${cat.txid}:${cat.vout}`), built.psbt);
-      const signer = findSignerOrThrow(wallet.type);
-      const { txId } = await firstValueFrom(
-        signer.signTransfer({
-          psbtBytes: built.psbt,
-          ordinalsAddress: wallet.ordinalsAddress,
-          paymentAddress: wallet.paymentAddress,
-          fundingInputCount: 1,
-          network: this.deps.network,
-          broadcast: (txHex: string) => from(this.deps.broadcast(txHex)),
-          promptForSignedPsbt: promptForSignedPsbt
-            ? (unsigned) => from(promptForSignedPsbt(unsigned))
-            : undefined,
-        }),
-      );
+      const { txId } = await this.signature.run(wallet, async (beforeSending) => {
+        const params = this.paramsFor(wallet, cat, recipient, feeRate);
+        const built = buildTransfer(params, sim.fundingUtxo, sim.feeSats, false);
+        // Read again and check the built transaction: what leaves must be
+        // confirmed as it is now, not as the preview saw it.
+        consentedTransfer(params, await readCatUtxoForTransfer(this.deps.catUtxoContent, `${cat.txid}:${cat.vout}`), built.psbt);
+        const signer = findSignerOrThrow(wallet.type);
+        return firstValueFrom(
+          signer.signTransfer({
+            psbtBytes: built.psbt,
+            ordinalsAddress: wallet.ordinalsAddress,
+            paymentAddress: wallet.paymentAddress,
+            fundingInputCount: 1,
+            network: this.deps.network,
+            broadcast: (txHex: string) => { beforeSending(); return from(this.deps.broadcast(txHex)); },
+            promptForSignedPsbt: promptForSignedPsbt
+              ? (unsigned) => from(promptForSignedPsbt(unsigned))
+              : undefined,
+          }),
+        );
+      });
       this.patch({ state: 'success', successTxId: txId });
       return { txId };
     } catch (err) {
       this.patch({ state: 'error', ...preSignFailure(err, sendFailure, errorMessage(err)) });
       throw err;
     }
+  }
+
+  /**
+   * Gives up a signature request whose wallet is no longer connected, for the
+   * button next to `requestLeftOpen`. A signature that arrives later is thrown
+   * away. `false` when there is nothing to give up, also once sending began.
+   */
+  abandonSignature(): boolean {
+    return this.signature.abandon();
   }
 
   reset(): void {
@@ -612,7 +626,7 @@ export class Cat21TransferOrchestrator {
    */
   private patch(next: Omit<Partial<TransferSnapshot>, keyof TxFailureSnapshotFields> & TxFailurePatch): void {
     next = withConsentStale(next, this.assetConsents);
-    this.store.patch(withInsufficientFunds(next));
+    this.store.patch(this.signature.hold(withInsufficientFunds(next)));
   }
 }
 

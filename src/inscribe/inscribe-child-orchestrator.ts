@@ -76,6 +76,8 @@ export interface InscribeChildAndBroadcastArgs {
   actionInputs: ActionInputsChecked;
   /** Where the signed pair goes; see `InscribeAndBroadcastArgs.transport`. */
   transport: InscribeBroadcastTransport;
+  /** See `InscribeAndBroadcastArgs.beforeSending`. */
+  beforeSending?(commitIsOut: boolean): void;
   /** Fired with the wallet-signed commit hex, before anything is sent; see `InscribeAndBroadcastArgs.onCommitSigned`. */
   onCommitSigned?(signedCommitHex: string): void;
   promptForSignedPsbt?(unsigned: { base64: string; hex: string }): Observable<string>;
@@ -162,7 +164,7 @@ export function inscribeChildAndBroadcast(
           promptForSignedPsbt: args.promptForSignedPsbt,
         }),
       ),
-      switchMap(() => sendPair(args.transport, built, commit.take(), reveal.take(), 1)),
+      switchMap(() => sendPair(args.transport, built, commit.take(), reveal.take(), 1, args.beforeSending)),
       map((result) => ({ ...result, childInscriptionId: `${result.revealTxId}i0` })),
     );
   });

@@ -1,4 +1,5 @@
 import { insufficientFunds, withInsufficientFunds, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
+import { OpenSignature, type OpenSignatureFields } from '../cat21-core/open-signature.js';
 import { firstValueFrom, from } from 'rxjs';
 import {
   assertBidAcceptable,
@@ -104,7 +105,7 @@ export interface BidArtifact {
   hex: string;
 }
 
-export interface CreateBidSnapshot extends TxFailureSnapshotFields, PreviewSnapshotFields {
+export interface CreateBidSnapshot extends TxFailureSnapshotFields, PreviewSnapshotFields, OpenSignatureFields {
   state: CreateBidOrchestratorState;
   targetCat: BidTargetCat | null;
   priceSats: number | null;
@@ -198,6 +199,7 @@ export class Cat21CreateBidOrchestrator {
      changeSats, a distinct shape). Per the typed-triple rule these are parallel public
      surfaces, not a shared base. The shared reactive plumbing is in orchestrator-support. */
   private wallet: CreateBidWalletContext | null = null;
+  private readonly signature = new OpenSignature(() => this.wallet, 'published');
   private utxos: TxnOutput[] = [];
   /** True once `utxos` holds a completed read. An unread set is also `[]`, and only a read one can be called empty. */
   private utxosRead = false;
@@ -211,6 +213,7 @@ export class Cat21CreateBidOrchestrator {
   private changedThisTick = false;
   private readonly store = new SnapshotStore<CreateBidSnapshot>({
     state: 'idle',
+    requestLeftOpen: null,
     targetCat: null,
     priceSats: null,
     sellerPaymentAddress: null,
@@ -398,8 +401,9 @@ export class Cat21CreateBidOrchestrator {
   ): Promise<BidArtifact> {
     refuseStalePreview(this.settledSeq, this.recomputeSeq, this.snap.selectedFundingUtxo, (failure) => this.patch({ ...failure }), this.changedThisTick);
     const params = this.params();
+    const wallet = this.wallet;
     const sim = this.snap.simulation;
-    if (!params) throw new Error(this.missingInputError());
+    if (!params || !wallet) throw new Error(this.missingInputError());
     const names = namedCoinContentOf(params);
     if (!names) throw new Error('No cats or inscriptions named for the seller UTXO');
     if (!sim) {
@@ -423,30 +427,43 @@ export class Cat21CreateBidOrchestrator {
 
     this.patch({ state: 'creating', ...NO_TX_FAILURE, bid: null });
     try {
-      const built = buildBid(params, sim.buyerFundingUtxo, sim.feeSats, false);
-      const signer = findSignerOrThrow(params.walletType);
-      const walletSignedPsbtBytes = await firstValueFrom(
-        signer.signBidCreatePsbt({
-          psbtBytes: built.psbt,
-          paymentAddress: params.paymentAddress,
-          fundingInputCount: 1,
-          network: this.deps.network,
-          promptForSignedPsbt: promptForSignedPsbt
-            ? (unsigned) => from(promptForSignedPsbt(unsigned))
-            : undefined,
-        }),
-      );
-      const signedPsbtBytes = finalizeBidBuyerInputs(walletSignedPsbtBytes);
-      const bid: BidArtifact = {
-        base64: base64.encode(signedPsbtBytes),
-        hex: hex.encode(signedPsbtBytes),
-      };
+      const bid = await this.signature.run(wallet, async (beforeHandingOut) => {
+        const built = buildBid(params, sim.buyerFundingUtxo, sim.feeSats, false);
+        const signer = findSignerOrThrow(params.walletType);
+        const walletSignedPsbtBytes = await firstValueFrom(
+          signer.signBidCreatePsbt({
+            psbtBytes: built.psbt,
+            paymentAddress: params.paymentAddress,
+            fundingInputCount: 1,
+            network: this.deps.network,
+            promptForSignedPsbt: promptForSignedPsbt
+              ? (unsigned) => from(promptForSignedPsbt(unsigned))
+              : undefined,
+          }),
+        );
+        const signedPsbtBytes = finalizeBidBuyerInputs(walletSignedPsbtBytes);
+        const signedBid: BidArtifact = {
+          base64: base64.encode(signedPsbtBytes),
+          hex: hex.encode(signedPsbtBytes),
+        };
+        beforeHandingOut();
+        return signedBid;
+      });
       this.patch({ state: 'success', bid });
       return bid;
     } catch (err) {
       this.patch({ state: 'error', ...sendFailure(errorMessage(err)) });
       throw err;
     }
+  }
+
+  /**
+   * Gives up a signature request whose wallet is no longer connected, for the
+   * button next to `requestLeftOpen`. A signature that arrives later is thrown
+   * away. `false` when there is nothing to give up, also once sending began.
+   */
+  abandonSignature(): boolean {
+    return this.signature.abandon();
   }
 
   reset(): void {
@@ -593,7 +610,7 @@ export class Cat21CreateBidOrchestrator {
    * a bare `errorMessage`.
    */
   private patch(next: Omit<Partial<CreateBidSnapshot>, keyof TxFailureSnapshotFields> & TxFailurePatch): void {
-    this.store.patch(withInsufficientFunds(next));
+    this.store.patch(this.signature.hold(withInsufficientFunds(next)));
   }
 }
 

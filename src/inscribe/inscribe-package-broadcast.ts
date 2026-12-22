@@ -102,11 +102,13 @@ const ALREADY_IN_MEMPOOL = 'txn-already-in-mempool';
  * both are in a mempool. Throws an {@link InscribeInputError} when nothing was
  * sent (`package-check-unavailable`, `package-rejected`, `pair-not-saved`,
  * `package-not-accepted`), and an {@link InscribeRevealPendingError} when the
- * commit may be out but the reveal could not be sent.
+ * commit may be out but the reveal could not be sent. `beforeSending`: see
+ * `InscribeAndBroadcastArgs.beforeSending`; what it throws comes out unchanged.
  */
 export async function broadcastCommitAndReveal(
   transport: InscribeBroadcastTransport,
   pair: SignedCommitAndReveal,
+  beforeSending: (commitIsOut: boolean) => void = () => {},
 ): Promise<void> {
   const hexes = [pair.commitHex, pair.revealHex];
   const signedPair = signedPairOf(pair);
@@ -127,6 +129,7 @@ export async function broadcastCommitAndReveal(
   }
   if (checks[0]?.['reject-reason'] === ALREADY_IN_MEMPOOL) {
     // An earlier attempt put the commit out; only the reveal is missing.
+    beforeSending(true);
     const unsaved = await recordInscribe(transport.history, record).then(() => '', (err: unknown) => `; the pair could not be stored: ${errText(err)}`);
     return finishRevealAfterCommit(transport, pair, unsaved);
   }
@@ -142,6 +145,7 @@ export async function broadcastCommitAndReveal(
     );
   }
 
+  beforeSending(false);
   try {
     await recordInscribe(transport.history, record);
   } catch (err) {

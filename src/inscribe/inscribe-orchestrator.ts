@@ -183,6 +183,13 @@ export interface InscribeAndBroadcastArgs {
    */
   transport: InscribeBroadcastTransport;
   /**
+   * Called once both transactions are signed and checked, right before the
+   * pair is stored and sent; a throw means nothing is stored or sent.
+   * `commitIsOut` says that an earlier attempt sent the commit already: then
+   * the reveal follows in any case.
+   */
+  beforeSending?(commitIsOut: boolean): void;
+  /**
    * Optional hook fired when the wallet-signed commit hex is in hand,
    * before anything is sent (for example to advance a "step 2 of 2"
    * indicator). It cannot change the flow, so it is no place to store
@@ -301,14 +308,14 @@ function signMultiInputCommitAndBroadcast(
       promptForSignedPsbt: args.promptForSignedPsbt,
     });
   return signedCommit.pipe(
-    switchMap(() => sendPair(args.transport, built, commit.take(), built.revealHex, inscriptionCount)),
+    switchMap(() => sendPair(args.transport, built, commit.take(), built.revealHex, inscriptionCount, args.beforeSending)),
   );
 }
 
 /** The funding, signing and broadcast inputs every inscribe orchestrator shares. */
 type SignAndBroadcastArgs = Pick<InscribeAndBroadcastArgs,
   'walletType' | 'paymentPublicKey' | 'paymentAddress' | 'network' | 'transport'
-  | 'onCommitSigned' | 'promptForSignedPsbt'>;
+  | 'beforeSending' | 'onCommitSigned' | 'promptForSignedPsbt'>;
 
 /**
  * Sign the commit's single funding input, then send it together with the
@@ -336,7 +343,7 @@ function signAndBroadcast(
     broadcast: commit.broadcast,
     promptForSignedPsbt: args.promptForSignedPsbt,
   }).pipe(
-    switchMap(() => sendPair(args.transport, built, commit.take(), built.revealHex, inscriptionCount)),
+    switchMap(() => sendPair(args.transport, built, commit.take(), built.revealHex, inscriptionCount, args.beforeSending)),
   );
 }
 
@@ -490,7 +497,7 @@ function inscribeBatchWithWalletInputs(
           promptForSignedPsbt: args.promptForSignedPsbt,
         }),
       ),
-      switchMap(() => sendPair(args.transport, built, commit.take(), reveal.take(), built.inscriptions.length)),
+      switchMap(() => sendPair(args.transport, built, commit.take(), reveal.take(), built.inscriptions.length, args.beforeSending)),
       map((result) => ({ ...result, inscriptions: built.inscriptions })),
     );
   });

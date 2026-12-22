@@ -1,4 +1,5 @@
 import { acceptBid as acceptBidCore, AcceptBidCoreParams, acceptConsentContext, readBidCatUtxo } from '../cat21-core/accept-bid.core.js';
+import { OpenSignature, type OpenSignatureFields } from '../cat21-core/open-signature.js';
 import { consentGiven, withConsentStale, type AssetConsent, type AssetConsentRequest, type ConsentStale } from '../cat21-core/asset-consent.js';
 import { catUtxoConsentRequest } from '../cat21-core/cat-utxo-consent.js';
 import {
@@ -48,6 +49,8 @@ export interface AcceptBidWalletContext {
   ordinalsAddress: string;
   /** Seller's ordinals pubkey hex (input 0's taproot internal key). */
   ordinalsPublicKey: string;
+  /** The wallet's payment address. With it a switch of only that address is seen as another wallet. */
+  paymentAddress: string;
 }
 
 export interface AcceptBidOrchestratorDeps {
@@ -75,7 +78,7 @@ export interface AcceptBidPreview {
   sellerInputValueSats: number;
 }
 
-export interface AcceptBidSnapshot extends TxFailureSnapshotFields {
+export interface AcceptBidSnapshot extends TxFailureSnapshotFields, OpenSignatureFields {
   state: AcceptBidOrchestratorState;
   pastedBid: string | null;
   floorPriceSats: number | null;
@@ -146,6 +149,7 @@ export class Cat21AcceptBidOrchestrator {
   static readonly MAX_PASTED_BID_BYTES = MAX_PASTED_BID_BYTES;
 
   private wallet: AcceptBidWalletContext | null = null;
+  private readonly signature = new OpenSignature(() => this.wallet);
   /** Full identity, not one address: see `walletIdentity`. */
   private lastWalletIdentity: string | null = null;
   private humanUiOptOut = false;
@@ -153,6 +157,7 @@ export class Cat21AcceptBidOrchestrator {
   private readSeq = 0;
   private snap: AcceptBidSnapshot = {
     state: 'idle',
+    requestLeftOpen: null,
     pastedBid: null,
     floorPriceSats: null,
     expectedCatUtxo: null,
@@ -197,6 +202,7 @@ export class Cat21AcceptBidOrchestrator {
    */
   setWallet(wallet: AcceptBidWalletContext | null): void {
     this.wallet = wallet;
+    this.patch({}); // `requestLeftOpen` follows the wallet, also when the form is kept
     const identity = wallet ? walletIdentity(wallet) : null;
     if (!wallet) {
       if (this.lastWalletIdentity !== null) this.resetFormFields();
@@ -351,23 +357,25 @@ export class Cat21AcceptBidOrchestrator {
 
     this.patch({ state: 'accepting', ...NO_TX_FAILURE, successTxId: null, channel: null });
     try {
-      const params: AcceptBidCoreParams = {
-        walletType: wallet.type,
-        network: this.deps.network,
-        ordinalsAddress: wallet.ordinalsAddress,
-        ordinalsPublicKey: wallet.ordinalsPublicKey,
-        bidPsbt: preview.psbtBytes,
-        expectedSellerUtxo: { txid: expectedCat.txid, vout: expectedCat.vout },
-        expectedCatIds: names.catIds,
-        expectedInscriptionIds: names.inscriptionIds,
-        floorPriceSats: floor,
-        expectedSellerPaymentAddress: expectedAddr,
-        assetConsents: this.assetConsents,
-      };
-      const outcome = await acceptBidCore(params, {
-        broadcast: { broadcast: (txHex) => this.deps.broadcast(txHex) },
-        catUtxoContent: this.deps.catUtxoContent,
-        promptForSignedPsbt,
+      const outcome = await this.signature.run(wallet, async (beforeSending) => {
+        const params: AcceptBidCoreParams = {
+          walletType: wallet.type,
+          network: this.deps.network,
+          ordinalsAddress: wallet.ordinalsAddress,
+          ordinalsPublicKey: wallet.ordinalsPublicKey,
+          bidPsbt: preview.psbtBytes,
+          expectedSellerUtxo: { txid: expectedCat.txid, vout: expectedCat.vout },
+          expectedCatIds: names.catIds,
+          expectedInscriptionIds: names.inscriptionIds,
+          floorPriceSats: floor,
+          expectedSellerPaymentAddress: expectedAddr,
+          assetConsents: this.assetConsents,
+        };
+        return acceptBidCore(params, {
+          broadcast: { broadcast: async (txHex) => { beforeSending(); return this.deps.broadcast(txHex); } },
+          catUtxoContent: this.deps.catUtxoContent,
+          promptForSignedPsbt,
+        });
       });
       this.patch({ state: 'success', successTxId: outcome.txid, channel: outcome.channel });
       return outcome;
@@ -375,6 +383,15 @@ export class Cat21AcceptBidOrchestrator {
       this.patch({ state: 'error', ...preSignFailure(err, sendFailure, errorMessage(err)) });
       throw err;
     }
+  }
+
+  /**
+   * Gives up a signature request whose wallet is no longer connected, for the
+   * button next to `requestLeftOpen`. A signature that arrives later is thrown
+   * away. `false` when there is nothing to give up, also once sending began.
+   */
+  abandonSignature(): boolean {
+    return this.signature.abandon();
   }
 
   /** Wipe paste + parse result + any prior outcome. Keeps the wallet connected. */
@@ -492,7 +509,7 @@ export class Cat21AcceptBidOrchestrator {
    */
   private patch(next: Omit<Partial<AcceptBidSnapshot>, keyof TxFailureSnapshotFields> & TxFailurePatch): void {
     next = withConsentStale(next, this.assetConsents);
-    this.snap = { ...this.snap, ...next };
+    this.snap = { ...this.snap, ...this.signature.hold(next) };
     for (const l of this.listeners) l(this.snap);
   }
 }

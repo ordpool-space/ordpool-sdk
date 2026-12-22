@@ -1,4 +1,5 @@
 import { insufficientFunds, withInsufficientFunds, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
+import { OpenSignature, type OpenSignatureFields } from '../cat21-core/open-signature.js';
 import { landingInfoFields, type LandingInfoFields, type SentenceCount, type ToldSentence } from '../cat21-core/asset-names.js';
 import { firstValueFrom, from } from 'rxjs';
 import { hex } from '@scure/base';
@@ -351,7 +352,7 @@ export interface InscribeOrchestratorDeps {
 /** Mirrors mint.core's three outcomes for the resolved funding answer. */
 export type InscribeFundingStatus = FundingStatus;
 
-export interface InscribeSnapshot extends PreviewSnapshotFields {
+export interface InscribeSnapshot extends PreviewSnapshotFields, OpenSignatureFields {
   state: InscribeMintState;
   feeRate: number | null;
   /**
@@ -684,6 +685,7 @@ export class InscribeMintOrchestrator {
      not a shared base. The reactive plumbing they shared is in orchestrator-support; what
      stays is marked, not extracted. */
   private wallet: InscribeWalletContext | null = null;
+  private readonly signature = new OpenSignature(() => this.wallet);
   private utxos: TxnOutput[] = [];
   /** True once `utxos` holds a completed read. An unread set is also `[]`, and only a read one can be called empty. */
   private utxosRead = false;
@@ -714,6 +716,7 @@ export class InscribeMintOrchestrator {
   private readonly resolvedParents = new Map<string, BatchParent>();
   private readonly store = new SnapshotStore<InscribeSnapshot>({
     state: 'idle',
+    requestLeftOpen: null,
     feeRate: null,
     selectedUtxo: null,
     content: null,
@@ -979,16 +982,19 @@ export class InscribeMintOrchestrator {
       signing: { step: 1, of: walletPromptsFor(ready), what: 'commit' },
     });
     try {
-      const result = await firstValueFrom(
-        inscribeAndBroadcast({
-          ...this.singleArgs(ready, wallet, feeRate, selected),
-          actionInputs: { leavings: await this.withFundingSingle(leavings, ready, selected), assetConsents: this.assetConsents, ownAddresses: [wallet.ordinalsAddress] },
-          transport: this.deps.transport,
-          promptForSignedPsbt: promptForSignedPsbt
-            ? (unsigned) => from(promptForSignedPsbt(unsigned))
-            : undefined,
-        }),
-      );
+      const result = await this.signature.run(wallet, async (beforeSending) => {
+        return firstValueFrom(
+          inscribeAndBroadcast({
+            ...this.singleArgs(ready, wallet, feeRate, selected),
+            actionInputs: { leavings: await this.withFundingSingle(leavings, ready, selected), assetConsents: this.assetConsents, ownAddresses: [wallet.ordinalsAddress] },
+            transport: this.deps.transport,
+            beforeSending,
+            promptForSignedPsbt: promptForSignedPsbt
+              ? (unsigned) => from(promptForSignedPsbt(unsigned))
+              : undefined,
+          }),
+        );
+      });
       this.patch({ state: 'success', successResult: result, signing: null });
       return result;
     } catch (err) {
@@ -1154,32 +1160,35 @@ export class InscribeMintOrchestrator {
       signing: { step: 1, of: prompts, what: 'commit' },
     });
     try {
-      await this.ensureBatchBrotli(batch);
-      let ready = await this.resolveBatchCompression(batch, this.recomputeSeq);
-      ready = await this.resolveBatchParents(ready, wallet, this.recomputeSeq);
-      const { leavings } = await readActionInputs(this.deps.scan, this.deps.catUtxoContent, batchActionInputs(ready));
-      const args = batchArgs(ready, wallet, feeRate, this.deps.network, selected);
-      // Once the commit is signed the wallet is asked for the reveal's own
-      // inputs; nothing is sent until both are signed. Marking the step on the
-      // signed commit works for every wallet, including those that sign
-      // without a prompt callback.
-      const result = await firstValueFrom(
-        inscribeBatchAndBroadcast({
-          ...args,
-          actionInputs: { leavings: await this.withFundingBatch(leavings, ready, selected), assetConsents: this.assetConsents, ownAddresses: [wallet.ordinalsAddress] },
-          walletType: wallet.type,
-          parents: args.parents.length > 0 ? args.parents : undefined,
-          transport: this.deps.transport,
-          onCommitSigned: () => {
-            if (prompts === 2) {
-              this.patch({ signing: { step: 2, of: 2, what: revealSignatureKind(batch) } });
-            }
-          },
-          promptForSignedPsbt: promptForSignedPsbt
-            ? (unsigned) => from(promptForSignedPsbt(unsigned))
-            : undefined,
-        }),
-      );
+      const result = await this.signature.run(wallet, async (beforeSending) => {
+        await this.ensureBatchBrotli(batch);
+        let ready = await this.resolveBatchCompression(batch, this.recomputeSeq);
+        ready = await this.resolveBatchParents(ready, wallet, this.recomputeSeq);
+        const { leavings } = await readActionInputs(this.deps.scan, this.deps.catUtxoContent, batchActionInputs(ready));
+        const args = batchArgs(ready, wallet, feeRate, this.deps.network, selected);
+        // Once the commit is signed the wallet is asked for the reveal's own
+        // inputs; nothing is sent until both are signed. Marking the step on the
+        // signed commit works for every wallet, including those that sign
+        // without a prompt callback.
+        return firstValueFrom(
+          inscribeBatchAndBroadcast({
+            ...args,
+            actionInputs: { leavings: await this.withFundingBatch(leavings, ready, selected), assetConsents: this.assetConsents, ownAddresses: [wallet.ordinalsAddress] },
+            walletType: wallet.type,
+            parents: args.parents.length > 0 ? args.parents : undefined,
+            transport: this.deps.transport,
+            beforeSending,
+            onCommitSigned: () => {
+              if (prompts === 2) {
+                this.patch({ signing: { step: 2, of: 2, what: revealSignatureKind(batch) } });
+              }
+            },
+            promptForSignedPsbt: promptForSignedPsbt
+              ? (unsigned) => from(promptForSignedPsbt(unsigned))
+              : undefined,
+          }),
+        );
+      });
       this.patch({ state: 'success', successResult: result, signing: null });
       return result;
     } catch (err) {
@@ -1188,6 +1197,15 @@ export class InscribeMintOrchestrator {
       }
       throw err;
     }
+  }
+
+  /**
+   * Gives up a signature request whose wallet is no longer connected, for the
+   * button next to `requestLeftOpen`. A signature that arrives later is thrown
+   * away. `false` when there is nothing to give up, also once sending began.
+   */
+  abandonSignature(): boolean {
+    return this.signature.abandon();
   }
 
   /** "Inscribe another" — wipe form state, keep the wallet. */
@@ -1993,7 +2011,7 @@ export class InscribeMintOrchestrator {
     const withResolved = 'resolvedFundingUtxo' in next
       ? { ...withFees, resolvedAbsorbedSubDustSats: resolvedAbsorbedOf(next.resolvedFundingUtxo ?? null, next.simulations ?? []) }
       : withFees;
-    this.store.patch(withResolved);
+    this.store.patch(this.signature.hold(withResolved));
   }
 }
 

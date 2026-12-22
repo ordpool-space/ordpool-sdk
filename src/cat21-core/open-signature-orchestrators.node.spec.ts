@@ -1,0 +1,367 @@
+/**
+ * @test-kind unit
+ * Real:   the mint, transfer, create-bid, accept-bid and inscribe orchestrators, the watch-only signer, keys and signatures
+ * Faked:  the coins, the scan, the broadcast answer, the person at the wallet
+ * Proves: a wallet that is disconnected or switched while it signs leaves the page busy and told; its signature sends
+ *         and stores nothing; switched back it counts; once sending began the result is reported; no answer locks no page
+ */
+import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
+import { base64, hex } from '@scure/base';
+import * as btc from '@scure/btc-signer';
+
+import { buildCat21BidPsbt } from '../cat21-bid/cat21-bid.helper.js';
+import { prepareBidBuyerInput } from '../cat21-bid/cat21-bid-input-adapter.js';
+import { Cat21AcceptBidOrchestrator } from '../cat21-bid/cat21-accept-bid-orchestrator.js';
+import { Cat21CreateBidOrchestrator } from '../cat21-bid/cat21-create-bid-orchestrator.js';
+import { Cat21MintOrchestrator } from '../cat21-mint/cat21-mint-orchestrator.js';
+import { TxnOutput } from '../cat21-mint/cat21.service.types.js';
+import { Cat21TransferOrchestrator } from '../cat21-transfer/cat21-transfer-orchestrator.js';
+import { InscribeMintOrchestrator } from '../inscribe/inscribe-mint-orchestrator.js';
+import { Network } from '../network.js';
+import { recordingInscribeTransport } from '../testing/inscribe-transport.js';
+import { toPaymentAddress } from '../wallet/address-types.js';
+import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
+import { ONE_CAT_ID, oneCatUtxoPort, unreadCatUtxoPort } from './cat-utxo-content.fixtures.js';
+import { OpenSignature, REQUEST_LEFT_OPEN, WalletLeftError } from './open-signature.js';
+
+// Every flow that asks for a signature, with real keys: the watch-only signer
+// hands the unsigned PSBT to a prompt, and the test decides when the signed one
+// comes back and what happened to the wallet meanwhile.
+
+const PAYMENT_KEY = new Uint8Array(32).fill(0xab);
+const ORDINALS_KEY = new Uint8Array(32).fill(0xcd);
+const BUYER_KEY = new Uint8Array(32).fill(0x01);
+
+function keysToWallet(payment: Uint8Array, ordinals: Uint8Array) {
+  const paymentPublicKey = secp256k1.getPublicKey(payment, true);
+  const ordinalsPublicKey = schnorr.getPublicKey(ordinals);
+  return {
+    type: KnownOrdinalWalletType.xpub,
+    paymentAddress: btc.p2wpkh(paymentPublicKey, btc.NETWORK).address!,
+    paymentPublicKey: hex.encode(paymentPublicKey),
+    ordinalsAddress: btc.p2tr(ordinalsPublicKey, undefined, btc.NETWORK).address!,
+    ordinalsPublicKey: hex.encode(ordinalsPublicKey),
+  };
+}
+type Wallet = ReturnType<typeof keysToWallet>;
+const wallet = keysToWallet(PAYMENT_KEY, ORDINALS_KEY);
+const otherAccount = keysToWallet(new Uint8Array(32).fill(0x11), new Uint8Array(32).fill(0x12));
+/** Only the payment address differs, as when a wallet switches its payment address type. */
+const otherPayment = keysToWallet(new Uint8Array(32).fill(0x11), ORDINALS_KEY);
+
+/** The first account's keys and addresses in another wallet, as when one seed is in both. */
+const otherWallet = { ...wallet, type: KnownOrdinalWalletType.xverse };
+
+const coin: TxnOutput = { txid: 'c'.repeat(64), vout: 0, status: { confirmed: true }, value: 100_000 };
+const CAT = { txid: 'a'.repeat(64), vout: 0, value: 546 };
+const CAT_SCRIPT = btc.p2tr(schnorr.getPublicKey(ORDINALS_KEY), undefined, btc.NETWORK).script;
+
+type Prompt = (unsigned: { base64: string; hex: string }) => Promise<string>;
+
+/** What the wallet does with the unsigned PSBT when the person confirms. */
+const signWith = (keys: Uint8Array[], finalize: 'final' | 'half-signed') => (unsigned: string): string => {
+  const tx = btc.Transaction.fromPSBT(base64.decode(unsigned), { allowUnknownInputs: true, allowUnknownOutputs: true });
+  // A wallet knows the key behind its own taproot coin; a bid names only the script.
+  for (let i = 0; i < tx.inputsLength; i++) {
+    const { witnessUtxo, finalScriptWitness } = tx.getInput(i);
+    if (!finalScriptWitness && witnessUtxo && hex.encode(witnessUtxo.script) === hex.encode(CAT_SCRIPT)) {
+      tx.updateInput(i, { tapInternalKey: schnorr.getPublicKey(ORDINALS_KEY) }, true);
+    }
+  }
+  for (const key of keys) tx.sign(key, [btc.SigHash.DEFAULT, btc.SigHash.ALL]);
+  if (finalize === 'final') tx.finalize();
+  return base64.encode(tx.toPSBT());
+};
+
+/** The least of an orchestrator these tests touch. */
+interface Orchestrator {
+  setWallet(w: Wallet | null): Promise<void> | void;
+  abandonSignature(): boolean;
+  subscribe(l: (s: Snapshot) => void): () => void;
+  getSnapshot(): Snapshot;
+}
+interface Snapshot {
+  state: string;
+  requestLeftOpen: string | null;
+  failureCode: string | null;
+  userMessage: string | null;
+}
+
+/** What left the page, and a hold on the sending itself. */
+interface Outside { sent: string[]; beforeAnswer: Promise<void> }
+
+interface Flow {
+  name: string;
+  busy: string;
+  sign(unsigned: string): string;
+  published?: true;
+  start(out: Outside): { o: Orchestrator; fill(): Promise<void>; act(p: Prompt): Promise<unknown> };
+}
+
+const until = (o: Orchestrator, pred: (s: never) => boolean) => new Promise<void>((resolve) => {
+  const seen = (s: Snapshot) => { if (pred(s as never)) resolve(); };
+  o.subscribe(seen);
+});
+const common = { getUtxos: async () => [coin], scan: { classify: async () => 'clean' as const }, network: Network.Mainnet };
+const send = (out: Outside) => async (txHex: string) => { out.sent.push(txHex); await out.beforeAnswer; return 'e'.repeat(64); };
+
+function bidOnTheCat(): string {
+  const buyer = secp256k1.getPublicKey(BUYER_KEY, true);
+  const buyerAddress = btc.p2wpkh(buyer, btc.NETWORK).address!;
+  const built = buildCat21BidPsbt({
+    walletType: KnownOrdinalWalletType.cat21wallet,
+    network: Network.Mainnet,
+    sellerInput: { ...CAT, scriptPubKey: CAT_SCRIPT },
+    buyerInputs: [prepareBidBuyerInput({
+      utxo: { ...coin, txid: 'b'.repeat(64) }, paymentPublicKey: buyer, paymentAddress: buyerAddress, isSimulation: false, network: Network.Mainnet,
+    })],
+    destinations: {
+      buyerReceiveAddress: btc.p2tr(schnorr.getPublicKey(BUYER_KEY), undefined, btc.NETWORK).address!,
+      sellerPaymentAddress: wallet.paymentAddress,
+      buyerChangeAddress: buyerAddress,
+    },
+    priceSats: 21_000,
+    feeSats: 1_000,
+  });
+  const tx = btc.Transaction.fromPSBT(built.psbt);
+  tx.signIdx(BUYER_KEY, 1);
+  return base64.encode(tx.toPSBT());
+}
+
+const FLOWS: Flow[] = [
+  {
+    name: 'mint', busy: 'minting', sign: signWith([PAYMENT_KEY], 'final'),
+    start(out) {
+      const o = new Cat21MintOrchestrator({ ...common, catUtxoContent: unreadCatUtxoPort, broadcast: send(out) });
+      return {
+        o,
+        fill: async () => { o.setFeeRate(10); await until(o, (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.fundingRecommendation.status === 'auto'); },
+        act: (p) => o.mint(p),
+      };
+    },
+  },
+  {
+    name: 'transfer', busy: 'transferring', sign: signWith([PAYMENT_KEY, ORDINALS_KEY], 'final'),
+    start(out) {
+      const o = new Cat21TransferOrchestrator({ ...common, catUtxoContent: oneCatUtxoPort, broadcast: send(out) });
+      return {
+        o,
+        fill: async () => {
+          o.setCatUtxo({ ...CAT, catNumber: 42 });
+          o.setRecipientAddress(otherAccount.ordinalsAddress);
+          o.setFeeRate(10);
+          await until(o, (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.simulation !== null);
+        },
+        act: (p) => o.transfer(p),
+      };
+    },
+  },
+  {
+    name: 'create bid', busy: 'creating', sign: signWith([PAYMENT_KEY], 'half-signed'), published: true,
+    start(out) {
+      const o = new Cat21CreateBidOrchestrator({ ...common, catUtxoContent: oneCatUtxoPort });
+      return {
+        o,
+        fill: async () => {
+          o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
+          o.setTargetCat({ ...CAT, catNumber: 42, scriptPubKey: btc.OutScript.encode(btc.Address(btc.NETWORK).decode(otherAccount.ordinalsAddress)) });
+          o.setSellerPaymentAddress(otherAccount.paymentAddress);
+          o.setPriceSats(21_000);
+          o.setFeeRate(10);
+          await until(o, (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.simulation !== null);
+        },
+        // The page publishes what createBid() hands out.
+        act: async (p) => { const bid = await o.createBid(p); out.sent.push(bid.hex); },
+      };
+    },
+  },
+  {
+    name: 'accept bid', busy: 'accepting', sign: signWith([ORDINALS_KEY], 'final'),
+    start(out) {
+      const o = new Cat21AcceptBidOrchestrator({
+        catUtxoContent: oneCatUtxoPort, network: Network.Mainnet,
+        broadcast: async (txHex) => ({ txid: await send(out)(txHex), channel: 'mempool' }),
+      });
+      return {
+        o,
+        fill: async () => {
+          o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
+          o.setExpectedCatUtxo({ txid: CAT.txid, vout: CAT.vout });
+          o.setExpectedSellerPaymentAddress(toPaymentAddress(wallet.paymentAddress));
+          o.setFloorPriceSats(21_000);
+          o.setPastedBid(bidOnTheCat());
+        },
+        act: (p) => o.acceptBid(p),
+      };
+    },
+  },
+  ...(['single', 'batch'] as const).map((kind): Flow => ({
+    name: `inscribe ${kind}`, busy: 'minting', sign: signWith([PAYMENT_KEY], 'final'),
+    start(out) {
+      const transport = recordingInscribeTransport();
+      const o = new InscribeMintOrchestrator({
+        ...common, catUtxoContent: unreadCatUtxoPort,
+        transport: {
+          ...transport,
+          history: {
+            load: () => transport.history.load(),
+            // A stored pair is sent again later, so storing it counts as sending.
+            save: async (h) => { await transport.history.save(h); out.sent.push('stored'); },
+          },
+          submitPackage: async (hexes) => { out.sent.push(...hexes); await out.beforeAnswer; return transport.submitPackage(hexes); },
+        },
+      });
+      const file = { source: { kind: 'file' as const, body: new TextEncoder().encode('hello cat'), contentType: 'text/plain' } };
+      return {
+        o: o as unknown as Orchestrator,
+        fill: async () => {
+          if (kind === 'single') o.setContent(file); else o.setBatch({ mode: 'separate-outputs', inscriptions: [file, file] });
+          o.setFeeRate(10);
+          await until(o as unknown as Orchestrator, (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.fundingRecommendation.status === 'auto');
+        },
+        act: (p) => o.mint(p),
+      };
+    },
+  })),
+];
+
+const SENT_NOTHING = 'You disconnected the wallet or switched accounts before it signed, so nothing was sent. Connect it and try again.';
+const PUBLISHED_NOTHING = 'You disconnected the wallet or switched accounts before it signed, so nothing was published. Connect it and try again.';
+
+describe.each(FLOWS)('$name: the wallet changes while its signature is open', (flow) => {
+  /** Connected, filled, clicked: the prompt is open and `signNow` answers it. */
+  async function asked(beforeAnswer: Promise<void> = Promise.resolve()) {
+    const out: Outside = { sent: [], beforeAnswer };
+    const { o, fill, act } = flow.start(out);
+    const click = async () => {
+      await o.setWallet(wallet);
+      await fill();
+      let opened!: (signNow: () => void) => void;
+      const prompt = new Promise<() => void>((resolve) => { opened = resolve; });
+      const result = act((unsigned) => new Promise((resolve) => {
+        opened(() => resolve(flow.sign(unsigned.base64)));
+      })).then(() => 'done', (err: unknown) => err);
+      return { result, signNow: await prompt };
+    };
+    return { o, out, click, ...await click() };
+  }
+  const shown = (o: Orchestrator) => { const s = o.getSnapshot(); return { state: s.state, requestLeftOpen: s.requestLeftOpen }; };
+  const left = flow.published
+    ? { state: 'error', failureCode: 'wallet-left-unpublished', userMessage: PUBLISHED_NOTHING, requestLeftOpen: null }
+    : { state: 'error', failureCode: 'wallet-left', userMessage: SENT_NOTHING, requestLeftOpen: null };
+
+  it('stays connected: signed and out', async () => {
+    const { o, out, result, signNow } = await asked();
+    expect(shown(o)).toEqual({ state: flow.busy, requestLeftOpen: null });
+    signNow();
+    expect(await result).toBe('done');
+    expect(o.getSnapshot().state).toBe('success');
+    expect(out.sent.length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ['disconnected', null, REQUEST_LEFT_OPEN.disconnected],
+    ['switched to another account', otherAccount, REQUEST_LEFT_OPEN.switched],
+    ['switched to another payment address', otherPayment, REQUEST_LEFT_OPEN.switched],
+    ['connected another wallet', otherWallet, REQUEST_LEFT_OPEN.otherWallet],
+  ])('%s: the page stays busy and says so, and the signature is thrown away', async (_what, next, sentence) => {
+    const { o, out, result, signNow } = await asked();
+    await o.setWallet(next);
+    expect(shown(o)).toEqual({ state: flow.busy, requestLeftOpen: sentence });
+    signNow();
+    expect(await result).toBeInstanceOf(WalletLeftError);
+    expect(o.getSnapshot()).toMatchObject(left);
+    expect(out.sent).toEqual([]);
+  });
+
+  it.each([['switched', otherAccount], ['disconnected', null]])('%s and back: the signature counts', async (_what, between) => {
+    const { o, out, result, signNow } = await asked();
+    await o.setWallet(between);
+    await o.setWallet(wallet);
+    expect(shown(o)).toEqual({ state: flow.busy, requestLeftOpen: null });
+    signNow();
+    expect(await result).toBe('done');
+    expect(o.getSnapshot().state).toBe('success');
+    expect(out.sent.length).toBeGreaterThan(0);
+  });
+
+  it('no answer any more: given up, a late signature goes nowhere, and the next try works', async () => {
+    const { o, out, click, result, signNow } = await asked();
+    expect(o.abandonSignature()).toBe(false); // still connected: the wallet can answer
+    await o.setWallet(null);
+    expect(o.abandonSignature()).toBe(true);
+    expect(await result).toBeInstanceOf(WalletLeftError);
+    expect(o.getSnapshot()).toMatchObject(left);
+
+    const second = await click();
+    signNow();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(out.sent).toEqual([]);
+    expect(shown(o)).toEqual({ state: flow.busy, requestLeftOpen: null });
+    second.signNow();
+    expect(await second.result).toBe('done');
+    expect(o.getSnapshot().state).toBe('success');
+  });
+
+  // A bid is handed to the page and not sent by the SDK.
+  if (!flow.published) {
+    it('disconnected once sending began: it runs to its end and the result is reported', async () => {
+      let answer!: () => void;
+      const { o, out, result, signNow } = await asked(new Promise((resolve) => { answer = resolve; }));
+      signNow();
+      while (!out.sent.some((x) => x !== 'stored')) await new Promise((resolve) => setTimeout(resolve, 1));
+      await o.setWallet(null);
+      expect(shown(o)).toEqual({ state: flow.busy, requestLeftOpen: null });
+      expect(o.abandonSignature()).toBe(false);
+      answer();
+      expect(await result).toBe('done');
+      expect(o.getSnapshot().state).toBe('success');
+    });
+  }
+});
+
+describe('OpenSignature', () => {
+  it('does not start for a wallet that is no longer connected', async () => {
+    const work = jest.fn(async () => 'asked');
+    await expect(new OpenSignature(() => null).run(wallet, work)).rejects.toBeInstanceOf(WalletLeftError);
+    expect(work.mock.calls).toEqual([]);
+  });
+
+  it('a retry whose first transaction is out goes on without the wallet', async () => {
+    let connected: Wallet | null = wallet;
+    const signature = new OpenSignature(() => connected);
+    await expect(signature.run(wallet, async (beforeSending) => { connected = null; beforeSending(true); return 'sent'; })).resolves.toBe('sent');
+  });
+
+  describe.each([['ordinalsPublicKey', '02'], ['paymentPublicKey', '']] as const)('%s after a reconnect', (field, prefix) => {
+    const key = `${prefix}${wallet[field]}`;
+    const wrong = keysToWallet(new Uint8Array(32).fill(0x11), new Uint8Array(32).fill(0x12))[field];
+    it.each([
+      ['in upper case', key.toUpperCase(), 'sent'],
+      ['without its prefix byte', key.slice(2), 'sent'],
+      ['not reported', '', 'sent'],
+      ['of another account', wrong, 'WalletLeftError'],
+    ])('%s: %s', async (_how, reported, outcome) => {
+      let connected: Wallet = { ...wallet, [field]: key };
+      const signature = new OpenSignature(() => connected);
+      const run = signature.run(connected, async (beforeSending) => {
+        connected = { ...wallet, [field]: reported };
+        beforeSending();
+        return 'sent';
+      });
+      expect(await run.catch((err: Error) => err.name)).toBe(outcome);
+    });
+  });
+
+  it('disconnected and then another account: still told as disconnected', async () => {
+    let connected: Wallet | null = wallet;
+    const signature = new OpenSignature(() => connected);
+    const run = signature.run(wallet, () => new Promise(() => {}));
+    connected = null;
+    signature.hold({});
+    connected = otherAccount;
+    expect(signature.hold({ state: 'ready', x: 1 })).toEqual({ x: 1, requestLeftOpen: REQUEST_LEFT_OPEN.disconnected });
+    expect(signature.abandon()).toBe(true);
+    await expect(run).rejects.toBeInstanceOf(WalletLeftError);
+  });
+});

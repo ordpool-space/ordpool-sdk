@@ -68,6 +68,7 @@ const wallet: AcceptBidWalletContext = {
   type: KnownOrdinalWalletType.cat21wallet,
   ordinalsAddress: SELLER_P2TR.address!,
   ordinalsPublicKey: hex.encode(SELLER_KEY.slice(1, 33)),
+  paymentAddress: SELLER_PAYMENT,
 };
 
 const CAT_B = parseCatId('b'.repeat(64));

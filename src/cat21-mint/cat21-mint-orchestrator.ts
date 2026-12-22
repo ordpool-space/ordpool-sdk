@@ -1,4 +1,5 @@
 import { insufficientFunds, withInsufficientFunds, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
+import { OpenSignature, type OpenSignatureFields } from '../cat21-core/open-signature.js';
 import { landingInfoFields, type ToldSentence } from '../cat21-core/asset-names.js';
 import { firstValueFrom, from } from 'rxjs';
 import { hex } from '@scure/base';
@@ -115,7 +116,7 @@ export interface MintOrchestratorDeps {
 }
 
 /** Everything a consumer template needs, emitted on every state change. */
-export interface MintSnapshot extends TxFailureSnapshotFields, PreviewSnapshotFields {
+export interface MintSnapshot extends TxFailureSnapshotFields, PreviewSnapshotFields, OpenSignatureFields {
   state: MintOrchestratorState;
   feeRate: number | null;
   /**
@@ -237,6 +238,7 @@ export class Cat21MintOrchestrator {
      differ). Per the typed-triple rule these are parallel public surfaces, not a shared base.
      The reactive plumbing they shared is in orchestrator-support; what stays is marked. */
   private wallet: MintWalletContext | null = null;
+  private readonly signature = new OpenSignature(() => this.wallet);
   private utxos: TxnOutput[] = [];
   /** True once `utxos` holds a completed read. An unread set is also `[]`, and only a read one can be called empty. */
   private utxosRead = false;
@@ -250,6 +252,7 @@ export class Cat21MintOrchestrator {
   private changedThisTick = false;
   private readonly store = new SnapshotStore<MintSnapshot>({
     state: 'idle',
+    requestLeftOpen: null,
     feeRate: null,
     selectedUtxo: null,
     fundingRecommendation: EMPTY_RECOMMENDATION,
@@ -491,38 +494,49 @@ export class Cat21MintOrchestrator {
 
     this.patch({ state: 'minting', ...NO_TX_FAILURE, successTxId: null });
     try {
-      const { tx } = createTransaction(
-        wallet.type,
-        wallet.ordinalsAddress,
-        selected,
-        paymentPublicKey,
-        wallet.paymentAddress,
-        transactionFee,
-        false,
-        this.deps.network,
-      );
-      // Read the funding coin again and check the transaction to be signed:
-      // what sits on the sat the new cat goes onto must be confirmed as it is now.
-      await consentedMint(this.mintParams(wallet, paymentPublicKey, feeRate), selected, tx.toPSBT(0), this.deps.catUtxoContent);
-      const signer = findSignerOrThrow(wallet.type);
-      const { txId } = await firstValueFrom(
-        signer.signSingleFundingInput({
-          psbtBytes: tx.toPSBT(0),
-          paymentAddress: wallet.paymentAddress,
-          paymentPublicKey: wallet.paymentPublicKey,
-          network: this.deps.network,
-          broadcast: (txHex: string) => from(this.deps.broadcast(txHex)),
-          promptForSignedPsbt: promptForSignedPsbt
-            ? (unsigned) => from(promptForSignedPsbt(unsigned))
-            : undefined,
-        }),
-      );
+      const { txId } = await this.signature.run(wallet, async (beforeSending) => {
+        const { tx } = createTransaction(
+          wallet.type,
+          wallet.ordinalsAddress,
+          selected,
+          paymentPublicKey,
+          wallet.paymentAddress,
+          transactionFee,
+          false,
+          this.deps.network,
+        );
+        // Read the funding coin again and check the transaction to be signed:
+        // what sits on the sat the new cat goes onto must be confirmed as it is now.
+        await consentedMint(this.mintParams(wallet, paymentPublicKey, feeRate), selected, tx.toPSBT(0), this.deps.catUtxoContent);
+        const signer = findSignerOrThrow(wallet.type);
+        return firstValueFrom(
+          signer.signSingleFundingInput({
+            psbtBytes: tx.toPSBT(0),
+            paymentAddress: wallet.paymentAddress,
+            paymentPublicKey: wallet.paymentPublicKey,
+            network: this.deps.network,
+            broadcast: (txHex: string) => { beforeSending(); return from(this.deps.broadcast(txHex)); },
+            promptForSignedPsbt: promptForSignedPsbt
+              ? (unsigned) => from(promptForSignedPsbt(unsigned))
+              : undefined,
+          }),
+        );
+      });
       this.patch({ state: 'success', successTxId: txId });
       return { txId };
     } catch (err) {
       this.patch({ state: 'error', ...preSignFailure(err, sendFailure, errorMessage(err)) });
       throw err;
     }
+  }
+
+  /**
+   * Gives up a signature request whose wallet is no longer connected, for the
+   * button next to `requestLeftOpen`. A signature that arrives later is thrown
+   * away. `false` when there is nothing to give up, also once sending began.
+   */
+  abandonSignature(): boolean {
+    return this.signature.abandon();
   }
 
   /** "Mint another" — wipe form state, keep the wallet. */
@@ -757,7 +771,7 @@ export class Cat21MintOrchestrator {
     // Whether the recommendation may be shown as the best fit follows from it,
     // so it is derived with every write of it.
     if (next.fundingRecommendation) next = { ...next, recommendedUsable: recommendedUsable(next.fundingRecommendation) };
-    this.store.patch(withInsufficientFunds(next));
+    this.store.patch(this.signature.hold(withInsufficientFunds(next)));
   }
 }
 
