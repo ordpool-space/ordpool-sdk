@@ -54,15 +54,17 @@
 
 import { catUtxoRefusedFailure, outpointSpentFailure, previewFailure, type TxFailureFieldsSet } from '../cat21-broadcast/tx-failure-message.js';
 import { InscribeInputError } from '../inscribe/inscribe-errors.js';
-import { formatRunePile, type RuneBalance } from '../cat21-mint/rune-amount.js';
+import type { RuneBalance } from '../cat21-mint/rune-amount.js';
 import { OrdHttpStatusError } from '../cat21-ord/ord-http-status-error.js';
-import { joinAssetNames } from './asset-names.js';
+import { joinAssetNames, mentionsOf, tell, toldOf, type AssetMention, type SentenceCount, type ToldSentence } from './asset-names.js';
+import { mentionOf, namedRuneOf } from './named-asset.js';
 import { canonicalCatIds, parseCatId, type CatId } from './cat-id.js';
 import { canonicalInscriptionIds, normalizeInscriptionId, type InscriptionId } from './inscription-id.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { shortenIdentifier } from '../format/short-id.js';
 import type { AssetConsentRequest, ConsentStale } from './asset-consent.js';
 
+export { catUtxoAssetLabel, runeLine } from './named-asset.js';
 export { canonicalCatIds, isCatId, parseCatId, type CatId } from './cat-id.js';
 export { canonicalInscriptionIds, compareInscriptionIds, normalizeInscriptionId, type InscriptionId } from './inscription-id.js';
 
@@ -402,6 +404,8 @@ export class CatUtxoRefusedError extends Error {
    * whose sentence names the cats by number.
    */
   readonly userMessage: string;
+  /** The assets behind every count in `userMessage` (`ToldSentence.counts`); empty when it counts nothing. */
+  readonly userMessageCounts: SentenceCount[];
   /**
    * 'asset-consent-stale' when a confirmation was given for a request that
    * has since changed, 'outpoint-spent' when the coin is already spent (in a
@@ -411,7 +415,8 @@ export class CatUtxoRefusedError extends Error {
   readonly code: CatUtxoRefusalCode['code'] | null;
 
   constructor(outpoint: string, refusal: CatUtxoRefusal, consentRequest: AssetConsentRequest | null = null, stale: CatUtxoRefusalCode | null = null) {
-    super(stale?.code === 'asset-consent-stale' ? `${catUtxoRefusalMessage(refusal, outpoint)}; a confirmation given matches no current request` : catUtxoRefusalMessage(refusal, outpoint));
+    const message = toldOf(catUtxoRefusalMessage(refusal, outpoint));
+    super(stale?.code === 'asset-consent-stale' ? `${message.text}; a confirmation given matches no current request` : message.text);
     this.consentRequest = consentRequest;
     this.name = 'CatUtxoRefusedError';
     this.reason = refusal.reason;
@@ -421,39 +426,10 @@ export class CatUtxoRefusedError extends Error {
     this.catIds = refusal.catIds;
     this.inscriptionIds = refusal.inscriptionIds;
     this.code = stale?.code ?? null;
-    this.userMessage = stale?.userMessage ?? catUtxoRefusalSentence(refusal) ?? this.message;
+    const sentence = toldOf(stale?.userMessage ?? catUtxoRefusalSentence(refusal) ?? message);
+    this.userMessage = sentence.text;
+    this.userMessageCounts = sentence.counts;
   }
-}
-
-/** "UNCOMMON•GOODS 1 000", or the name with "amount unknown" when ord gave no readable amount. */
-export function runeLine(name: string, balances: Record<string, RuneBalance> | null): string {
-  const balance = balances?.[name];
-  return balance ? `${name} ${formatRunePile(balance)}` : `${name}, amount unknown`;
-}
-
-/**
- * How a line names one asset: "Cat #12", a cat without a number by the sat it
- * sits on ("a cat on sat 1234"), "inscription <id>". A cat is never named by
- * an inscription id.
- */
-export function catUtxoAssetLabel(a: CatUtxoAsset): string {
-  if (a.kind === 'inscription') return `inscription ${a.inscriptionId}`;
-  if (a.number !== null) return `Cat #${a.number}`;
-  return a.sat !== null ? `a cat on sat ${a.sat}` : 'a cat whose number is not known';
-}
-
-/**
- * How a sentence a person reads names an asset: a cat by its number
- * (`catUtxoAssetLabel`), an inscription by the short form of its id, as the
- * funding notice shows it. Log lines and ord's own wording keep full ids.
- */
-function sentenceName(a: CatUtxoAsset): string {
-  return a.kind === 'inscription' ? `Inscription ${shortenIdentifier(a.inscriptionId)}` : catUtxoAssetLabel(a);
-}
-
-/** `sentenceName` with its kind, for `joinAssetNames`. */
-function sentenceNamed(a: CatUtxoAsset): { kind: 'cat' | 'inscription'; name: string } {
-  return { kind: a.kind, name: sentenceName(a) };
 }
 
 /** The cats and inscriptions a refusal is about, in ord's style: "cat <id>", "inscription <id>". */
@@ -470,7 +446,7 @@ function refusalItems(refusal: CatUtxoRefusal): string {
  * outpoint at the start of a sentence reads as noise. The outpoint stays on
  * `CatUtxoRefusedError.outpoint` for code and agents.
  */
-function catUtxoRefusalMessage(refusal: CatUtxoRefusal, outpoint: string): string {
+function catUtxoRefusalMessage(refusal: CatUtxoRefusal, outpoint: string): string | ToldSentence {
   const c = refusal.content;
   const satpoint = c ? catUtxoSatpoint(c) : null;
   const onCatSat = (c?.assets ?? []).filter((a) => a.satpoint === satpoint);
@@ -484,7 +460,7 @@ function catUtxoRefusalMessage(refusal: CatUtxoRefusal, outpoint: string): strin
       if (cause?.kind === 'http-status') return `This coin could not be read (the index answered ${cause.status}), so it cannot be moved safely. Try again.`;
       const unplaced = (c?.assets ?? []).filter((a) => a.satpoint === null);
       if (cause?.kind === 'unplaced' && unplaced.length > 0) {
-        return `This coin carries ${joinAssetNames(unplaced.map(sentenceNamed), ', ')}, and the index does not say where on the coin ${unplaced.length === 1 ? 'it sits' : 'they sit'}, so it cannot be moved safely.`;
+        return tell`This coin carries ${joinAssetNames(unplaced.map(mentionOf), ', ')}, and the index does not say where on the coin ${unplaced.length === 1 ? 'it sits' : 'they sit'}, so it cannot be moved safely.`;
       }
       return 'The content of this coin is not known yet, so it cannot be moved safely. Try again once the indexes have caught up.';
     }
@@ -494,9 +470,9 @@ function catUtxoRefusalMessage(refusal: CatUtxoRefusal, outpoint: string): strin
     // sits on another sat.
     case 'multiple-cats':
     case 'additional-inscriptions':
-      return `This coin carries ${joinAssetNames(onCatSat.map(sentenceNamed), ', ')} and, on another sat, ${joinAssetNames(elsewhere.map(sentenceNamed), ', ')}. Moving it would move all of them.`;
+      return tell`This coin carries ${joinAssetNames(onCatSat.map(mentionOf), ', ')} and, on another sat, ${joinAssetNames(elsewhere.map(mentionOf), ', ')}. Moving it would move all of them.`;
     case 'runes':
-      return `This coin also carries runes (${joinAssetNames((c?.runeNames ?? []).map((name) => ({ kind: 'rune' as const, name: runeLine(name, c?.runeBalances ?? null) })), ', ')}). Moving it would move them too.`;
+      return tell`This coin also carries runes (${joinAssetNames(mentionsOf((c?.runeNames ?? []).map((name) => namedRuneOf(name, c?.runeBalances ?? null))), ', ')}). Moving it would move them too.`;
     // The accept refusals keep ord's wording (accept.rs, ord 5a0d2d77) and
     // name a cat as a cat.
     case 'duplicate-name':
@@ -520,31 +496,32 @@ function catUtxoRefusalMessage(refusal: CatUtxoRefusal, outpoint: string): strin
  * where the content knows it. Null on the other reasons, whose message
  * already is that sentence.
  */
-function catUtxoRefusalSentence(refusal: CatUtxoRefusal): string | null {
+function catUtxoRefusalSentence(refusal: CatUtxoRefusal): string | ToldSentence | null {
   const assets = refusal.content?.assets ?? [];
-  const catName = (id: CatId): string => {
+  const cat = (id: CatId): AssetMention => {
     const asset = assets.find((a) => a.kind === 'cat' && a.catId === id);
-    return asset ? catUtxoAssetLabel(asset) : `the cat minted in ${id}`;
+    return asset ? mentionOf(asset)
+      : { name: `the cat minted in ${id}`, asset: { kind: 'cat', id, name: `The cat minted in ${id}`, link: null } };
   };
-  const inscriptionName = (id: InscriptionId): string => `Inscription ${shortenIdentifier(id)}`;
-  const names = joinAssetNames([
-    ...refusal.catIds.map((id) => ({ kind: 'cat' as const, name: catName(id) })),
-    ...refusal.inscriptionIds.map((id) => ({ kind: 'inscription' as const, name: inscriptionName(id) })),
-  ], ', ');
+  const inscription = (id: InscriptionId): AssetMention => ({
+    name: `Inscription ${shortenIdentifier(id)}`,
+    asset: { kind: 'inscription', id, name: `Inscription ${id}`, link: { kind: 'inscription', ref: id } },
+  });
+  const names = joinAssetNames([...refusal.catIds.map(cat), ...refusal.inscriptionIds.map(inscription)], ', ');
   // A sentence that opens with a name opens with a capital, also for a cat known only by its kind.
-  const Names = names.charAt(0).toUpperCase() + names.slice(1);
+  const Names: ToldSentence = { ...names, text: names.text.charAt(0).toUpperCase() + names.text.slice(1) };
   const one = refusal.catIds.length + refusal.inscriptionIds.length === 1;
   switch (refusal.reason) {
     case 'duplicate-name':
-      return `${Names} is named twice. Name each cat and inscription once.`;
+      return tell`${Names} is named twice. Name each cat and inscription once.`;
     case 'nothing-on-input':
       return 'This coin carries no cat and no inscription.';
     case 'not-named':
-      return `This coin also carries ${names}, which ${one ? 'is' : 'are'} not named. Moving it would move ${one ? 'it' : 'them'} too.`;
+      return tell`This coin also carries ${names}, which ${one ? 'is' : 'are'} not named. Moving it would move ${one ? 'it' : 'them'} too.`;
     case 'not-on-input':
-      return `This coin does not carry ${names}.`;
+      return tell`This coin does not carry ${names}.`;
     case 'offset-not-zero':
-      return `${Names} ${one ? 'does' : 'do'} not sit on the first sat of this coin. A coin like this cannot be traded for now.`;
+      return tell`${Names} ${one ? 'does' : 'do'} not sit on the first sat of this coin. A coin like this cannot be traded for now.`;
     default:
       return null;
   }
@@ -619,7 +596,7 @@ async function checkedRead(
  */
 export function catUtxoAwareFailure(err: unknown, otherwise: (raw: string) => TxFailureFieldsSet, raw: string): TxFailureFieldsSet {
   if (err instanceof CatUtxoRefusedError && err.code === 'outpoint-spent') return outpointSpentFailure(err.message, err.userMessage);
-  if (err instanceof CatUtxoRefusedError) return catUtxoRefusedFailure(err.message, err.userMessage);
+  if (err instanceof CatUtxoRefusedError) return catUtxoRefusedFailure(err.message, { text: err.userMessage, counts: err.userMessageCounts });
   return otherwise(raw);
 }
 

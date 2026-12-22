@@ -1,3 +1,4 @@
+import type { SentenceCount, ToldSentence } from '../cat21-core/asset-names.js';
 import { BROADCAST_NOT_SENT_LEAD, BROADCAST_OUTCOME_UNKNOWN_LEAD } from './broadcast-response.js';
 
 /**
@@ -131,14 +132,15 @@ export function describeTxFailure(detail: string): TxFailure {
   return { code: 'unknown', userMessage: MESSAGES.unknown };
 }
 
-/** The three failure fields, always written together. */
-export type TxFailureFieldsSet = { errorMessage: string; userMessage: string; failureCode: TxFailureCode };
+/** The failure fields, always written together. */
+export type TxFailureFieldsSet = { errorMessage: string; userMessage: string; userMessageCounts: SentenceCount[]; failureCode: TxFailureCode };
 
-/** No failure: the three fields cleared together. */
-export const NO_TX_FAILURE = { errorMessage: null, userMessage: null, failureCode: null } as const;
+/** No failure: the fields cleared together. */
+export const NO_TX_FAILURE: { errorMessage: null; userMessage: null; userMessageCounts: SentenceCount[]; failureCode: null } =
+  { errorMessage: null, userMessage: null, userMessageCounts: [], failureCode: null };
 
 const failureOf = (code: TxFailureCode, raw: string): TxFailureFieldsSet =>
-  ({ errorMessage: raw, userMessage: MESSAGES[code], failureCode: code });
+  ({ errorMessage: raw, userMessage: MESSAGES[code], userMessageCounts: [], failureCode: code });
 
 /** Signing or sending failed: the raw text is read for the reason (`describeTxFailure`). */
 export function sendFailure(raw: string): TxFailureFieldsSet {
@@ -149,15 +151,16 @@ export function sendFailure(raw: string): TxFailureFieldsSet {
 /**
  * The cat UTXO must not move as asked (`CatUtxoRefusedError`). Nothing was
  * signed. `raw` is the refusal's own text (ord's wording on an accept
- * refusal); `sentence` is what the person reads, naming what is on the coin.
+ * refusal); `sentence` is what the person reads, naming what is on the coin,
+ * with the assets behind every count in it.
  * `MESSAGES` holds the fallback for an empty one.
  */
-export const catUtxoRefusedFailure = (raw: string, sentence: string): TxFailureFieldsSet =>
-  ({ errorMessage: raw, userMessage: sentence || raw || MESSAGES['cat-utxo-refused'], failureCode: 'cat-utxo-refused' });
+export const catUtxoRefusedFailure = (raw: string, sentence: ToldSentence): TxFailureFieldsSet =>
+  ({ errorMessage: raw, userMessage: sentence.text || raw || MESSAGES['cat-utxo-refused'], userMessageCounts: sentence.counts, failureCode: 'cat-utxo-refused' });
 
 /** A coin already spent: the action's own sentence (`OUTPOINT_SPENT_SENTENCES`), under its own code. */
 export const outpointSpentFailure = (raw: string, sentence: string): TxFailureFieldsSet =>
-  ({ errorMessage: raw, userMessage: sentence || MESSAGES['outpoint-spent'], failureCode: 'outpoint-spent' });
+  ({ errorMessage: raw, userMessage: sentence || MESSAGES['outpoint-spent'], userMessageCounts: [], failureCode: 'outpoint-spent' });
 
 /** The wallet's coins could not be loaded. Nothing was signed; the text is not read. */
 export const coinsUnavailableFailure = (raw: string): TxFailureFieldsSet => failureOf('coins-unavailable', raw);
@@ -176,8 +179,8 @@ export const previewStaleFailure = (raw: string): TxFailureFieldsSet => failureO
 export const bidUnreadableFailure = (raw: string): TxFailureFieldsSet => failureOf('bid-unreadable', raw);
 
 /**
- * What an orchestrator's `patch()` takes for the failure fields: all three
- * set by one of the functions above, all three cleared with `NO_TX_FAILURE`,
+ * What an orchestrator's `patch()` takes for the failure fields: all of
+ * them set by one of the functions above, all cleared with `NO_TX_FAILURE`,
  * or none of them. Setting `errorMessage` on its own does not type-check, so
  * every failure states its kind where it happens instead of being guessed
  * from its text.
@@ -185,7 +188,7 @@ export const bidUnreadableFailure = (raw: string): TxFailureFieldsSet => failure
 export type TxFailurePatch =
   | TxFailureFieldsSet
   | typeof NO_TX_FAILURE
-  | { errorMessage?: never; userMessage?: never; failureCode?: never };
+  | { errorMessage?: never; userMessage?: never; userMessageCounts?: never; failureCode?: never };
 
 /** The failure fields of the mint, transfer and create-bid snapshots. */
 export interface TxFailureSnapshotFields {
@@ -193,6 +196,8 @@ export interface TxFailureSnapshotFields {
   errorMessage: string | null;
   /** One plain sentence with what to do, derived from `errorMessage`; `null` when there is no error. */
   userMessage: string | null;
+  /** The assets behind every count in `userMessage` (`ToldSentence.counts`), shown next to it; empty when it counts nothing. */
+  userMessageCounts: SentenceCount[];
   /** The kind of failure behind `errorMessage`, for a caller that branches on it; `null` when there is no error. */
   failureCode: TxFailureCode | null;
 }

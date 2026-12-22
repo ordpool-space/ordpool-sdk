@@ -595,6 +595,7 @@ describe('InscribeMintOrchestrator: a coin the inscription spends for its own sa
       outpoint: `${satSource.txid}:0`,
       code: 'action-input-carries-assets',
       userMessage: refused.userMessage,
+      userMessageCounts: [],
       assets: expect.objectContaining({ inscriptionIds: [other] }),
     });
 

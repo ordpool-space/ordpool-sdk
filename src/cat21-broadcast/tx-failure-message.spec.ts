@@ -103,12 +103,12 @@ describe('failures before anything is signed name their kind and never read the 
     [previewFailure, 'preview-failed', 'This could not be prepared right now, so nothing is spent. Try again in a moment.'],
     [bidUnreadableFailure, 'bid-unreadable', 'This is not a valid bid. Check that you pasted the whole bid, then try again.'],
   ] as const)('%p -> %s, whatever the text says', (fn, failureCode, userMessage) => {
-    expect(fn(nodeText)).toEqual({ errorMessage: nodeText, userMessage, failureCode });
+    expect(fn(nodeText)).toEqual({ errorMessage: nodeText, userMessage, userMessageCounts: [], failureCode });
     expect(/sent/i.test(userMessage)).toBe(false);
   });
 
-  it('sendFailure reads the text; NO_TX_FAILURE clears all three', () => {
+  it('sendFailure reads the text; NO_TX_FAILURE clears them all', () => {
     expect(sendFailure(nodeText).failureCode).toBe('fee-below-relay-minimum');
-    expect(NO_TX_FAILURE).toEqual({ errorMessage: null, userMessage: null, failureCode: null });
+    expect(NO_TX_FAILURE).toEqual({ errorMessage: null, userMessage: null, userMessageCounts: [], failureCode: null });
   });
 });

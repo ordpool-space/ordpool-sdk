@@ -9,6 +9,7 @@
  */
 
 import type { SignedTxHex } from '../cat21-broadcast/broadcast-response.js';
+import { formatTold, toldOf, type SentenceCount, type ToldSentence } from '../cat21-core/asset-names.js';
 import { keepNumbersOnOneLine } from '../format/mempool-format.js';
 
 /**
@@ -80,6 +81,8 @@ export class InscribeInputError extends Error {
   readonly code: InscribeErrorCode;
   /** Written for the person inscribing; safe to show as it is. */
   readonly userMessage: string;
+  /** The assets behind every count in `userMessage` (`ToldSentence.counts`); empty when it counts nothing. */
+  readonly userMessageCounts: SentenceCount[];
   /** The values behind the message, for a UI that words it itself. */
   readonly details: Readonly<Record<string, unknown>>;
   /**
@@ -91,14 +94,16 @@ export class InscribeInputError extends Error {
   constructor(
     code: InscribeErrorCode,
     message: string,
-    userMessage: string,
+    userMessage: string | ToldSentence,
     details: Record<string, unknown> = {},
     signedPair: SignedInscribePair | null = null,
   ) {
     super(message);
     this.name = 'InscribeInputError';
     this.code = code;
-    this.userMessage = keepNumbersOnOneLine(userMessage);
+    const told = formatTold(toldOf(userMessage), keepNumbersOnOneLine);
+    this.userMessage = told.text;
+    this.userMessageCounts = told.counts;
     this.details = details;
     this.signedPair = signedPair;
   }
@@ -151,7 +156,7 @@ export class InscribeRevealPendingError extends InscribeInputError {
 export function failInscribe(
   code: InscribeErrorCode,
   message: string,
-  userMessage: string,
+  userMessage: string | ToldSentence,
   details: Record<string, unknown> = {},
 ): never {
   throw new InscribeInputError(code, message, userMessage, details);

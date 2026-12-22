@@ -1,4 +1,5 @@
 import { insufficientFundsOf, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
+import { landingInfoFields, type ToldSentence } from './asset-names.js';
 import { firstValueFrom, from } from 'rxjs';
 
 import { AnnotatedFundingUtxo, ExpertRequiredCause, FundingRecommendation, LandingCovered, recommendFunding, WalletAddressTopology } from '../cat21-fee/funding-safety.js';
@@ -100,6 +101,8 @@ export interface InscribeSimulation {
    * Never a gate. Empty when the landing sat carries nothing.
    */
   landingInfo: string[];
+  /** The lines of `landingInfo` with the assets behind every count (`LandingInfoFields.landingInfoDetails`). */
+  landingInfoDetails: ToldSentence[];
   /**
    * False when the recommended coin is refused outright by the landing check
    * (`recommendation.recommended.landingRefusal.kind === 'hard'`): it stays
@@ -171,6 +174,8 @@ interface InscribePlan {
   assetConsentRequests: AssetConsentRequest[];
   /** The information lines for the pick's build (`inscribeLandingInfo`). */
   landingInfo: string[];
+  /** The lines of `landingInfo` with the assets behind every count (`LandingInfoFields.landingInfoDetails`). */
+  landingInfoDetails: ToldSentence[];
   /** What those lines cover on the funding coin, left out of its notice (`inscribeLandingCovered`). */
   landingCovered?: LandingCovered;
   /** The pick's landing sat refused outright (an asset without a position): thrown at the consent check, after the coins are priced. */
@@ -383,7 +388,7 @@ function consentedInscribe(params: InscribeCoreParams, plan: InscribePlan): Insc
   const flow = inscribeFlowOf(createInscribeTransactionsOf(inscribeArgsOn(params, plan.pick)), params.network);
   const ctx = inscribeContextOf(params);
   const assetConsentRequests = assertInscribeConsented(plan.leavings, flow, ctx, params.assetConsents);
-  return { ...plan, assetConsentRequests, landingInfo: inscribeLandingInfo(plan.leavings, flow, ctx, plan.chosenRareSat), landingCovered: inscribeLandingCovered(plan.leavings, flow, ctx) };
+  return { ...plan, assetConsentRequests, ...landingInfoFields(inscribeLandingInfo(plan.leavings, flow, ctx, plan.chosenRareSat)), landingCovered: inscribeLandingCovered(plan.leavings, flow, ctx) };
 }
 
 function fundingOutputOf(pick: CoreFundingUtxo): InscribeAndBroadcastArgs['paymentOutput'] {
@@ -398,7 +403,7 @@ async function planInscribeFunding(params: InscribeCoreParams, ports: InscribePl
     ...(params.satSource ? [{ role: 'sat-source' as const, txid: params.satSource.txid, vout: params.satSource.vout, offset: params.satSource.offset }] : []),
     ...(params.paddingUtxo ? [{ role: 'padding' as const, txid: params.paddingUtxo.txid, vout: params.paddingUtxo.vout, offset: -1 }] : []),
   ]);
-  const base = { leavings, chosenRareSat, assetConsentRequests: [], landingInfo: [] };
+  const base = { leavings, chosenRareSat, assetConsentRequests: [], ...landingInfoFields([]) };
   const empty = recommendFunding<CoreFundingUtxo & AnnotatedFundingUtxo>([], 0);
   const { target, error: targetError } = inscribeFundingTarget(params);
   if (target == null) {
@@ -499,7 +504,7 @@ export async function previewInscribe(
   } catch (err) {
     if (!(err instanceof InscribeInputError)) throw err;
     return {
-      simulation: { ...simulationOf(planned, params), assetConsentRequests: consentRequestsOf(err), landingInfo: [], fundingUtxo: null, fundingCause: null },
+      simulation: { ...simulationOf(planned, params), assetConsentRequests: consentRequestsOf(err), ...landingInfoFields([]), fundingUtxo: null, fundingCause: null },
       refusal: err,
     };
   }
@@ -509,6 +514,7 @@ function simulationOf(plan: InscribePlan, params: InscribeCoreParams): InscribeS
   return {
     assetConsentRequests: plan.assetConsentRequests,
     landingInfo: plan.landingInfo,
+    landingInfoDetails: plan.landingInfoDetails,
     status: plan.status,
     droppedSelection: plan.droppedSelection,
     recommendation: plan.recommendation,

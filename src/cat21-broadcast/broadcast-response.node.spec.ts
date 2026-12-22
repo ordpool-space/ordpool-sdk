@@ -140,6 +140,7 @@ describe('a BroadcastNotSentError read back from its text', () => {
         errorMessage: raw,
         failureCode: 'broadcast-busy',
         userMessage: 'The network is busy and did not take the transaction. Nothing was sent. Try again shortly.',
+        userMessageCounts: [],
       });
     },
   );
@@ -157,6 +158,7 @@ describe('a BroadcastOutcomeUnknownError read back from its text', () => {
       errorMessage: raw,
       failureCode: 'broadcast-outcome-unknown',
       userMessage: 'The transaction may have been sent. Check your wallet activity before you try again.',
+      userMessageCounts: [],
     });
   });
 

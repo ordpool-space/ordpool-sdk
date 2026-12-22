@@ -229,6 +229,7 @@ export class Cat21CreateBidOrchestrator {
     bid: null,
     errorMessage: null,
     userMessage: null,
+    userMessageCounts: [],
     failureCode: null,
   });
   /** Current snapshot; writes go only through `patch`. */

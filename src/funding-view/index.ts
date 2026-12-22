@@ -10,6 +10,7 @@
 export * from '../cat21-fee/candidate-fees.js';
 export { insufficientFunds, type FundedAction, type InsufficientFunds, type InsufficientFundsKind } from '../cat21-fee/insufficient-funds.js';
 export * from '../cat21-fee/coin-card.js';
+export type { AssetKind, AssetLink, LandingInfoFields, NamedAsset, SentenceCount, ToldSentence } from '../cat21-core/asset-names.js';
 export * from '../cat21-fee/funding-notice-view.js';
 export * from '../cat21-fee/ledger-labels.js';
 export * from '../cat21-fee/fee-tier-labels.js';

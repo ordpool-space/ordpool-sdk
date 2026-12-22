@@ -236,6 +236,7 @@ export class Cat21TransferOrchestrator {
     droppedSelection: null,
     errorMessage: null,
     userMessage: null,
+    userMessageCounts: [],
     failureCode: null,
     successTxId: null,
   });

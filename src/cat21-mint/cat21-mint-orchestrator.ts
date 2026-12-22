@@ -1,4 +1,5 @@
 import { insufficientFunds, withInsufficientFunds, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
+import { landingInfoFields, type ToldSentence } from '../cat21-core/asset-names.js';
 import { firstValueFrom, from } from 'rxjs';
 import { hex } from '@scure/base';
 
@@ -195,6 +196,8 @@ export interface MintSnapshot extends TxFailureSnapshotFields, PreviewSnapshotFi
    * Empty otherwise.
    */
   landingInfo: string[];
+  /** The lines of `landingInfo` with the assets behind every count (`LandingInfoFields.landingInfoDetails`). */
+  landingInfoDetails: ToldSentence[];
   /**
    * What `resolvedFundingUtxo`'s fee pays over the rate, from `simulateMint`:
    * the same figure as that coin's row in `candidateFees`. `null` while no coin
@@ -261,10 +264,11 @@ export class Cat21MintOrchestrator {
     resolvedFundingStatus: 'scanning', insufficientFunds: null,
     assetConsentRequests: [],
     assetConsentGiven: true,
-    landingInfo: [], actionInputRefusal: null,
+    ...landingInfoFields([]), actionInputRefusal: null,
     droppedSelection: null,
     errorMessage: null,
     userMessage: null,
+    userMessageCounts: [],
     failureCode: null,
     successTxId: null,
     preConnectEstimate: null,
@@ -365,7 +369,7 @@ export class Cat21MintOrchestrator {
       this.utxosRead = false;
       this.patch({
         state: 'idle', simulations: [], fundingRecommendation: EMPTY_RECOMMENDATION, candidateFees: [], fundingRequirementSats: 0, fundingPreferredSats: 0,
-        resolvedFundingUtxo: null, resolvedAbsorbedSubDustSats: null, resolvedFundingStatus: 'scanning', assetConsentRequests: [], assetConsentGiven: true, landingInfo: [], actionInputRefusal: null,
+        resolvedFundingUtxo: null, resolvedAbsorbedSubDustSats: null, resolvedFundingStatus: 'scanning', assetConsentRequests: [], assetConsentGiven: true, ...landingInfoFields([]), actionInputRefusal: null,
       });
       // Back to the pre-connect price.
       await this.recompute();
@@ -538,7 +542,7 @@ export class Cat21MintOrchestrator {
       resolvedFundingStatus: 'scanning',
       assetConsentRequests: [],
       assetConsentGiven: true,
-      landingInfo: [], actionInputRefusal: null,
+      ...landingInfoFields([]), actionInputRefusal: null,
       droppedSelection: null,
       ...NO_TX_FAILURE,
       successTxId: null,
@@ -615,7 +619,7 @@ export class Cat21MintOrchestrator {
     let droppedSelection: DroppedSelection | null = null;
     let shortfall: InsufficientFunds | null = null;
     let assetConsentRequests: AssetConsentRequest[] = [];
-    let landingInfo: string[] = [];
+    let landing = landingInfoFields([]);
     let consentRefusal: InscribeInputError | null = null;
     try {
       // A refusal of the funding coin's first sat comes back beside the
@@ -628,7 +632,7 @@ export class Cat21MintOrchestrator {
       });
       consentRefusal = refusal;
       assetConsentRequests = mintSim.assetConsentRequests;
-      landingInfo = mintSim.landingInfo;
+      landing = landingInfoFields(mintSim.landingInfoDetails);
       fundingRecommendation = liftRecommendationByOutpoint(mintSim.recommendation, this.utxos);
       candidateFees = mintSim.candidateFees;
       fundingRequirementSats = mintSim.fundingRequirementSats;
@@ -652,7 +656,7 @@ export class Cat21MintOrchestrator {
     this.patch({
       assetConsentRequests,
       assetConsentGiven: consentRefusal === null,
-      landingInfo,
+      ...landing,
       // The refusal with its own sentence ("… Confirm it below to use this
       // coin."), shown neutrally above the checkboxes; never the pricing
       // failure's reload sentence.

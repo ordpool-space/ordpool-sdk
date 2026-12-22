@@ -166,6 +166,7 @@ export class Cat21AcceptBidOrchestrator {
     acceptRefusal: null, assetConsentRequest: null, assetConsentGiven: true, consentStale: null,
     errorMessage: null,
     userMessage: null,
+    userMessageCounts: [],
     failureCode: null,
     successTxId: null,
     channel: null,

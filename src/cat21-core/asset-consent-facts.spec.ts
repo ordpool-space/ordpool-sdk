@@ -22,7 +22,7 @@ const request = (outpoint: string, text: string): AssetConsentRequest => assetCo
   role: 'cat-utxo',
   outpoint,
   reason: 'runes',
-  items: [{ kind: 'rune', text, destination: { kind: 'recipient', vout: 0, script: '5120' + 'ab'.repeat(32), address: 'bc1precipient' } }],
+  items: [{ kind: 'rune', text, id: text, link: null, destination: { kind: 'recipient', vout: 0, script: '5120' + 'ab'.repeat(32), address: 'bc1precipient' } }],
   unchecked: null,
   moreRareSats: null,
   reinscription: null,
@@ -40,14 +40,14 @@ describe('assetConsentFactsOf: what an agent receives for a refusal', () => {
     if (!refusal) throw new Error('the runes must refuse');
     const r = request(`${'f'.repeat(64)}:0`, 'UNCOMMON•GOODS, amount unknown');
     const err = new CatUtxoRefusedError(`${'f'.repeat(64)}:0`, refusal, r);
-    expect(assetConsentFactsOf(err)).toEqual({ code: 'runes', userMessage: err.userMessage, requests: [r] });
+    expect(assetConsentFactsOf(err)).toEqual({ code: 'runes', userMessage: err.userMessage, userMessageCounts: [], requests: [r] });
   });
 
   it('an inscribe refused for several coins: every request, in the order the dialog renders them', () => {
     const first = request(`${'1'.repeat(64)}:0`, 'Cat #7');
     const second = request(`${'2'.repeat(64)}:0`, 'Inscription x');
     const err = new InscribeInputError('funding-sat-unconfirmed', 'm', 'The coin paying for this inscription …', { consentRequests: [first, second] });
-    expect(assetConsentFactsOf(err)).toEqual({ code: 'funding-sat-unconfirmed', userMessage: err.userMessage, requests: [first, second] });
+    expect(assetConsentFactsOf(err)).toEqual({ code: 'funding-sat-unconfirmed', userMessage: err.userMessage, userMessageCounts: [], requests: [first, second] });
   });
 
   it('a refusal no confirmation lifts, and any other error, give null', () => {

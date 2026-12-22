@@ -14,7 +14,7 @@
 import { describe, expect, it } from '@jest/globals';
 
 import { assetConsentRequest, type AssetConsentItem } from '../cat21-core/asset-consent.js';
-import { joinAssetNames, moreRareSatsThan, NAMED_ONE_BY_ONE_MAX } from '../cat21-core/asset-names.js';
+import { joinAssetNames, mentionsOf, moreRareSatsThan, NAMED_ONE_BY_ONE_MAX, type NamedAsset } from '../cat21-core/asset-names.js';
 import { carriesManyAssets, type UtxoAssetDetail } from '../cat21-core/ports.js';
 import { pickedFundingStatus, resolveFundingPick } from '../cat21-core/select-funding.js';
 import { classifyUtxoContent, scanOutcome } from '../cat21-mint/utxo-content.classify.js';
@@ -129,7 +129,9 @@ describe('the confirmation for many assets', () => {
   const fee = { kind: 'fee' as const, vout: null, script: null, address: null };
   const foreign = { kind: 'other' as const, vout: 1, script: '5120' + 'ab'.repeat(32), address: ADDRESS };
   const items = (n: number, destination: AssetConsentItem['destination']): AssetConsentItem[] =>
-    inscriptions(n).map((id) => ({ kind: 'inscription', text: `Inscription ${id}`, destination }));
+    inscriptions(n).map((id) => ({ kind: 'inscription', text: `Inscription ${id}`, id, link: { kind: 'inscription', ref: id }, destination }));
+  const rareSats = (n: number): NamedAsset[] =>
+    Array.from({ length: n }, (_, i) => ({ kind: 'rare-sat', id: String(SUBSIDY * (i + 1)), name: `the uncommon sat from block ${i + 1}`, link: null }));
   const request = (list: AssetConsentItem[], moreRareSats: Parameters<typeof assetConsentRequest>[0]['moreRareSats'] = null) => assetConsentRequest({
     network: Network.Mainnet, action: 'mint', role: 'funding', outpoint: OUTPOINT, reason: 'funding-assets', items: list, unchecked: null, moreRareSats, reinscription: null,
   });
@@ -147,24 +149,24 @@ describe('the confirmation for many assets', () => {
 
   it('still lists every asset, and another asset behind the same count is another token', () => {
     const list = items(12, fee);
-    const swapped = [...list.slice(0, 11), { ...list[11], text: `Inscription ${inscriptionId(99)}` }];
+    const swapped = [...list.slice(0, 11), { ...list[11], id: inscriptionId(99), text: `Inscription ${inscriptionId(99)}` }];
     expect(request(list).items).toEqual(list);
     expect(request(swapped).statements).toEqual(request(list).statements);
     expect(request(swapped).token).not.toBe(request(list).token);
   });
 
   it('rare sats beyond the list have a statement of their own, naming every destination', () => {
-    expect(request([], { listed: RARE_SAT_MAX_LISTED, destinations: [foreign, fee] }).statements.map(plain)).toEqual([
+    expect(request([], { items: rareSats(RARE_SAT_MAX_LISTED), destinations: [foreign, fee] }).statements.map(plain)).toEqual([
       `I know that this coin carries more than 1,000 rare sats, and whatever of them leaves goes to an address that is not yours (${ADDRESS}) and the miner as fee, where it is lost.`,
     ]);
   });
 });
 
 it('a sentence names up to ten of a kind and counts more, kind by kind', () => {
-  const cats = [{ kind: 'cat' as const, name: 'Cat #7' }];
-  const many = inscriptions(12).map((name) => ({ kind: 'inscription' as const, name }));
-  expect(joinAssetNames([...cats, ...many])).toBe('Cat #7 and 12 inscriptions');
-  expect(joinAssetNames([...cats, ...many.slice(0, 1)], ', ')).toBe(`Cat #7, ${many[0].name}`);
+  const cats = mentionsOf([{ kind: 'cat', id: 'c', name: 'Cat #7', link: null }]);
+  const many = mentionsOf(inscriptions(12).map((id) => ({ kind: 'inscription', id, name: id, link: null })));
+  expect(joinAssetNames([...cats, ...many]).text).toBe('Cat #7 and 12 inscriptions');
+  expect(joinAssetNames([...cats, ...many.slice(0, 1)], ', ').text).toBe(`Cat #7, ${many[0].name}`);
 });
 
 it('rare sats beyond the list are never counted from zero, in a sentence and on the card', () => {

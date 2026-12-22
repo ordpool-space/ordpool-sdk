@@ -145,7 +145,7 @@ describe('assertCatUtxoMovable', () => {
       'This coin carries Cat #1 and, on another sat, Cat #2. Moving it would move all of them.',
     );
     expect(catUtxoAwareFailure(err, () => { throw new Error('not this path'); }, 'raw')).toEqual({
-      errorMessage: (err as Error).message, userMessage: (err as Error).message, failureCode: 'cat-utxo-refused',
+      errorMessage: (err as Error).message, userMessage: (err as Error).message, userMessageCounts: [], failureCode: 'cat-utxo-refused',
     });
   });
 

@@ -71,7 +71,7 @@ const leaving = (over: Partial<InscribeLeaving> = {}): InscribeLeaving => ({
   role: 'sat-source', outpoint: OUTPOINT, refusal: refusal(), placed: [], rareSats: [], moreRareSats: false, runes: [], unchecked: false, known: [], ...over,
 });
 const ctx = (tipAddress: string | null = null, ownAddresses: string[] = []) => inscribeConsentContext({ action: 'inscribe', network: NETWORK, paymentAddress, ownAddresses, spentCoinScripts: [owner.script], tipAddress });
-const placedAt = (offset: number, text = 'Cat #7') => ({ kind: 'cat' as const, id: `${'e'.repeat(64)}`, text, offset: BigInt(offset), onChosenSat: false });
+const placedAt = (offset: number, text = 'Cat #7') => ({ kind: 'cat' as const, id: `mint of ${text}`, link: null, text, offset: BigInt(offset), onChosenSat: false });
 
 describe('an asset on the sat-source coin, followed through commit and reveal', () => {
   const built = build();
@@ -127,8 +127,8 @@ describe('an asset on the sat-source coin, followed through commit and reveal', 
 });
 
 describe('what the new inscription lands on: information when it stays yours, a confirmation when it leaves', () => {
-  const inscription = { kind: 'inscription' as const, id: INSC, text: `Inscription ${INSC}`, offset: BigInt(CHOSEN), onChosenSat: true };
-  const cat0 = { kind: 'cat' as const, id: 'e'.repeat(64), text: 'Cat #0', offset: BigInt(CHOSEN), onChosenSat: true };
+  const inscription = { kind: 'inscription' as const, id: INSC, link: null, text: `Inscription ${INSC}`, offset: BigInt(CHOSEN), onChosenSat: true };
+  const cat0 = { kind: 'cat' as const, id: 'e'.repeat(64), link: null, text: 'Cat #0', offset: BigInt(CHOSEN), onChosenSat: true };
   const cat5 = { ...cat0, id: 'f'.repeat(64), text: 'Cat #5' };
   const toForeign = inscribeFlowOf(build(), NETWORK);
   const toOwner = inscribeFlowOf(build({ recipientAddress: owner.address! }), NETWORK);
@@ -137,7 +137,7 @@ describe('what the new inscription lands on: information when it stays yours, a 
   const outcome = (placed: InscribeLeaving['placed'], flow: ReturnType<typeof inscribeFlowOf>, c = ctx()) => {
     const r = inscribeConsentRequest(leaving({ placed }), flow, c);
     if (r === 'underivable') throw new Error('underivable');
-    return { request: r && { reason: r.reason, statements: r.statements }, info: inscribeLandingInfo([leaving({ placed })], flow, c, null) };
+    return { request: r && { reason: r.reason, statements: r.statements }, info: inscribeLandingInfo([leaving({ placed })], flow, c, null).map((told) => told.text) };
   };
 
   it('a reinscription to someone else: confirmed, both go to the recipient', () => {

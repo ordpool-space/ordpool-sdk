@@ -1,4 +1,5 @@
 import { insufficientFundsOf, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
+import { landingInfoFields, type LandingInfoFields, type ToldSentence } from './asset-names.js';
 import { computePsbtVsize } from '../cat21-fee/compute-psbt-vsize.helper.js';
 import { previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { resolveCatTxFee } from '../cat21-fee/resolve-cat-tx-fee.helper.js';
@@ -116,6 +117,8 @@ export interface MintSimulationResult {
    * own: one line, shown as information. Never a gate. Empty otherwise.
    */
   landingInfo: string[];
+  /** The lines of `landingInfo` with the assets behind every count (`LandingInfoFields.landingInfoDetails`). */
+  landingInfoDetails: ToldSentence[];
   /** False when the recommended coin is refused outright by the landing check: never shown as the best fit (see `InscribeSimulation.recommendedUsable`). */
   recommendedUsable: boolean;
   status: MintStatus;
@@ -306,7 +309,7 @@ async function planMint(
         // candidate pays from the same payment address, so its no-change
         // build has the size the target was measured with and this does not
         // occur; it is closed here all the same.
-        if (!resolved) return { code: 'preview-failed', userMessage: previewFailure('no fee resolves for this funding coin').userMessage, kind: 'hard' };
+        if (!resolved) return { code: 'preview-failed', userMessage: previewFailure('no fee resolves for this funding coin').userMessage, userMessageCounts: [], kind: 'hard' };
         return { covered: (await consentedMint({ ...params, assetConsents: [] }, coin, resolved.built.psbt, ports.catUtxoContent)).landingCovered };
       } catch (err) {
         return landingRefusalOf(err);
@@ -406,18 +409,19 @@ export async function previewMint(
 ): Promise<{ simulation: MintSimulationResult; refusal: InscribeInputError | null }> {
   ports = { ...ports, catUtxoContent: readOncePerOutpoint(ports.catUtxoContent) };
   const plan = await planMint(params, ports);
-  let consented: { requests: AssetConsentRequest[]; landingInfo: string[]; landingCovered?: LandingCovered };
+  let consented: LandingInfoFields & { requests: AssetConsentRequest[]; landingCovered?: LandingCovered };
   let refusal: InscribeInputError | null = null;
   try {
     consented = await consentedMint(params, plan.pick, plan.built?.psbt ?? null, ports.catUtxoContent);
   } catch (err) {
     if (!(err instanceof InscribeInputError) || !isConsentRefusalCode(err.code)) throw err;
     refusal = err;
-    consented = { requests: consentRequestsOf(err), landingInfo: [] };
+    consented = { requests: consentRequestsOf(err), ...landingInfoFields([]) };
   }
   const simulation: MintSimulationResult = {
     assetConsentRequests: consented.requests,
     landingInfo: consented.landingInfo,
+    landingInfoDetails: consented.landingInfoDetails,
     recommendedUsable: recommendedUsable(plan.recommendation),
     status: plan.status,
     droppedSelection: plan.droppedSelection,
@@ -497,8 +501,8 @@ export async function consentedMint(
   pick: { txid: string; vout: number; bucket?: string } | null,
   psbt: Uint8Array | null,
   port: CatUtxoContentPort,
-): Promise<{ requests: AssetConsentRequest[]; landingInfo: string[]; landingCovered: LandingCovered }> {
-  const none = { requests: [], landingInfo: [], landingCovered: { inscriptionIds: [], catIds: [], rareSats: [], runeNames: [] } };
+): Promise<LandingInfoFields & { requests: AssetConsentRequest[]; landingCovered: LandingCovered }> {
+  const none = { requests: [], ...landingInfoFields([]), landingCovered: { inscriptionIds: [], catIds: [], rareSats: [], runeNames: [] } };
   if (!pick) return none;
   const leaving = await readFundingLanding(pick, 0, 'mint', port);
   if (!leaving) return none;
@@ -514,7 +518,7 @@ export async function consentedMint(
   });
   return {
     requests: assertInscribeConsented([leaving], flow, ctx, params.assetConsents),
-    landingInfo: inscribeLandingInfo([leaving], flow, ctx, null),
+    ...landingInfoFields(inscribeLandingInfo([leaving], flow, ctx, null)),
     landingCovered: inscribeLandingCovered([leaving], flow, ctx),
   };
 }

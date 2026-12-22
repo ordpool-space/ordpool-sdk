@@ -1,0 +1,235 @@
+/**
+ * @test-kind unit
+ * Real:   assetConsentRequest, previewMint, previewInscribe, CatUtxoRefusedError, assertActionInput,
+ *         coinCardView, namedAssetLines
+ * Faked:  the content scan and the coin read (ports)
+ * Proves: wherever a sentence counts assets instead of naming them, the counted assets stand beside it, one list per
+ *         count: as long as the number says, split by where they go, none missing and none twice; only a coin with more
+ *         rare sats than the scan lists says "more than"; and a confirmation covers exactly the listed assets, also
+ *         where the sentence reads the same for others
+ */
+import { describe, expect, it } from '@jest/globals';
+import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
+import { hex } from '@scure/base';
+import * as btc from '@scure/btc-signer';
+
+import { assetConsentRequest, type AssetConsentItem, type AssetConsentRequestInput, type AssetDestination } from '../cat21-core/asset-consent.js';
+import type { AssetKind, NamedAsset, ToldSentence } from '../cat21-core/asset-names.js';
+import { catUtxoRefusal, CatUtxoRefusedError, normalizeInscriptionId, parseCatId, type CatUtxoAsset, type CatUtxoContent } from '../cat21-core/cat-utxo-content.js';
+import { previewInscribe } from '../cat21-core/inscribe.core.js';
+import { previewMint } from '../cat21-core/mint.core.js';
+import type { UtxoAssetDetail } from '../cat21-core/ports.js';
+import { coinAssetLines, namedAssetLines } from '../cat21-fee/coin-card.js';
+import { Network, toScureNetwork } from '../network.js';
+import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
+import { assertActionInput, judgeActionInput } from './action-input-check.js';
+import { InscribeInputError } from './inscribe-errors.js';
+
+const NETWORK = Network.Mainnet;
+const scure = toScureNetwork(NETWORK);
+const PRIV = new Uint8Array(32).fill(0xab);
+const PUB = secp256k1.getPublicKey(PRIV, true);
+const PAYMENT = btc.p2tr(schnorr.getPublicKey(PRIV), undefined, scure, true).address!;
+const FOREIGN = btc.p2tr(hex.decode('79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798'), undefined, scure).address!;
+const ORDINALS = btc.p2tr(hex.decode('c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5'), undefined, scure).address!;
+const TXID = 'a'.repeat(64);
+const COIN = 60_000;
+
+const idOf = (n: number) => n.toString(16).padStart(64, '0');
+const inscriptionId = (n: number) => normalizeInscriptionId(`${idOf(n)}i0`);
+const range = (from: number, count: number) => Array.from({ length: count }, (_, i) => from + i);
+
+const FEE: AssetDestination = { kind: 'fee', vout: null, script: null, address: null };
+const RECIPIENT: AssetDestination = { kind: 'recipient', vout: 0, script: '5120' + 'ab'.repeat(32), address: FOREIGN };
+const NAMES: Record<AssetKind, string> = { inscription: 'inscriptions', cat: 'cats', rune: 'runes', 'rare-sat': 'rare sats' };
+
+const asset = (kind: AssetKind, n: number): NamedAsset => ({ kind, id: `${kind} ${n}`, name: `the ${kind} ${n}`, link: null });
+const item = (kind: AssetKind, n: number, destination: AssetDestination): AssetConsentItem => ({ kind, id: `${kind} ${n}`, text: `the ${kind} ${n}`, link: null, destination });
+const input = (over: Partial<AssetConsentRequestInput>): AssetConsentRequestInput => ({
+  network: NETWORK, action: 'mint', role: 'funding', outpoint: `${TXID}:0`, reason: 'funding-assets', items: [], unchecked: null, moreRareSats: null, reinscription: null, ...over,
+});
+
+/** The number a count's words say, the non-breaking spaces and thousands separators aside. */
+const saidIn = (label: string) => Number(/[\d,]+/.exec(label)?.[0].replace(/,/g, ''));
+/** What each count of a sentence says and lists, after checking that the two agree. */
+function listsOf(told: ToldSentence): Array<{ said: number; kind: AssetKind; ids: string[]; complete: boolean }> {
+  return told.counts.map((c) => {
+    expect(told.text).toContain(c.label);
+    expect({ label: c.label, listed: c.items.length }).toEqual({ label: c.label, listed: saidIn(c.label) });
+    expect(new Set(c.items.map((i) => i.id)).size).toBe(c.items.length);
+    expect({ label: c.label, complete: !/^more than/i.test(c.label) }).toEqual({ label: c.label, complete: c.complete });
+    return { said: saidIn(c.label), kind: c.kind, ids: c.items.map((i) => i.id), complete: c.complete };
+  });
+}
+
+describe('a confirmation sentence carries the list of what it counts', () => {
+  it('12 to the recipient and 11 as fee: two sentences, each with its own complete list, no asset in both and none missing', () => {
+    const items = [...range(1, 12).map((n) => item('inscription', n, RECIPIENT)), ...range(13, 11).map((n) => item('inscription', n, FEE))];
+    const r = assetConsentRequest(input({ items }));
+    expect(r.statementDetails.map((s) => s.text)).toEqual(r.statements);
+    const [toRecipient, asFee] = r.statementDetails;
+    expect([toRecipient.text.includes('to the recipient'), asFee.text.includes('the miner as fee')]).toEqual([true, true]);
+    expect([listsOf(toRecipient), listsOf(asFee)]).toEqual([
+      [{ said: 12, kind: 'inscription', ids: range(1, 12).map((n) => `inscription ${n}`), complete: true }],
+      [{ said: 11, kind: 'inscription', ids: range(13, 11).map((n) => `inscription ${n}`), complete: true }],
+    ]);
+  });
+
+  it.each(Object.keys(NAMES) as AssetKind[])('%s: the number and the list come from the same assets, as items, in a reinscription and in unchecked content', (kind) => {
+    const assets = range(1, 13).map((n) => asset(kind, n));
+    const r = assetConsentRequest(input({
+      items: range(1, 14).map((n) => item(kind, n, FEE)),
+      reinscription: { items: assets, destination: RECIPIENT },
+      unchecked: { destinations: [FEE], known: assets.slice(0, 11) },
+    }));
+    expect(r.statementDetails.flatMap(listsOf).map(({ said, kind: k, complete }) => ({ said, k, complete })).sort((a, b) => a.said - b.said)).toEqual([
+      { said: 11, k: kind, complete: true }, { said: 13, k: kind, complete: true }, { said: 14, k: kind, complete: true },
+    ]);
+  });
+
+  it('two kinds counted in one sentence: a list for each', () => {
+    const r = assetConsentRequest(input({ reinscription: { items: [...range(1, 11).map((n) => asset('inscription', n)), ...range(1, 12).map((n) => asset('cat', n))], destination: RECIPIENT } }));
+    expect(listsOf(r.statementDetails[0]).map(({ said, kind }) => [said, kind])).toEqual([[11, 'inscription'], [12, 'cat']]);
+  });
+
+  it('more rare sats than the scan lists: the list is marked as not complete', () => {
+    const r = assetConsentRequest(input({ moreRareSats: { items: range(1, 1_000).map((n) => asset('rare-sat', n)), destinations: [FEE] } }));
+    expect(listsOf(r.statementDetails[0])).toEqual([{ said: 1_000, kind: 'rare-sat', ids: range(1, 1_000).map((n) => `rare-sat ${n}`), complete: false }]);
+  });
+
+  it('named one by one: nothing is counted', () => {
+    const r = assetConsentRequest(input({ items: range(1, 10).map((n) => item('inscription', n, FEE)) }));
+    expect(r.statementDetails.map((s) => s.counts)).toEqual(Array(10).fill([]));
+  });
+});
+
+describe('the token covers every asset, also where the sentences read the same', () => {
+  const assets = range(1, 12).map((n) => asset('inscription', n));
+  const swapped = [...assets.slice(0, 11), asset('inscription', 99)];
+  const cats = (second: string) => ['1', second].map((c) => ({ ...item('cat', 0, FEE), id: c.repeat(64), text: 'A cat whose number is not known' }));
+  it.each<[string, Partial<AssetConsentRequestInput>, Partial<AssetConsentRequestInput>]>([
+    ['items', { items: assets.map((a) => ({ ...item(a.kind, 0, FEE), id: a.id, text: a.name })) }, { items: swapped.map((a) => ({ ...item(a.kind, 0, FEE), id: a.id, text: a.name })) }],
+    ['a reinscription', { reinscription: { items: assets, destination: RECIPIENT } }, { reinscription: { items: swapped, destination: RECIPIENT } }],
+    ['unchecked content', { unchecked: { destinations: [FEE], known: assets } }, { unchecked: { destinations: [FEE], known: swapped } }],
+    ['rare sats beyond the list', { moreRareSats: { items: assets, destinations: [FEE] } }, { moreRareSats: { items: swapped, destinations: [FEE] } }],
+    ['two cats without a number', { items: cats('2') }, { items: cats('3') }],
+  ])('%s: one exchanged for another', (_name, before, after) => {
+    const [a, b] = [assetConsentRequest(input(before)), assetConsentRequest(input(after))];
+    expect(b.statements).toEqual(a.statements);
+    expect(b.token).not.toBe(a.token);
+  });
+});
+
+const NOTHING: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false };
+const inscriptionsAt = (from: number, count: number, offset: (i: number) => number | null): CatUtxoAsset[] =>
+  range(from, count).map((n, i) => {
+    const at = offset(i);
+    return { kind: 'inscription', inscriptionId: inscriptionId(n), number: n, satpoint: at === null ? null : `${TXID}:0:${at}`, sat: null };
+  });
+const idsIn = (assets: CatUtxoAsset[]) => assets.map((a) => (a.kind === 'inscription' ? a.inscriptionId : a.catId));
+
+describe('the previews carry the lists to the page', () => {
+  const scanned = (assets: CatUtxoAsset[]): UtxoAssetDetail => ({ ...NOTHING, inscriptionIds: assets.flatMap((a) => (a.kind === 'inscription' ? [a.inscriptionId] : [])) });
+  const portsFor = (assets: CatUtxoAsset[]) => ({
+    utxos: { spendableUtxos: async () => [{ txid: TXID, vout: 0, value: COIN }] },
+    scan: { classify: async () => ({ verdict: 'has-assets' as const, assets: scanned(assets) }) },
+    catUtxoContent: { inspectCatUtxo: async (): Promise<CatUtxoContent> => ({ indexed: true, assets, runeNames: [], runeBalances: null, spent: false }) },
+  });
+  const common = (recipientAddress: string, assets: CatUtxoAsset[]) => ({
+    walletType: KnownOrdinalWalletType.xpub, network: NETWORK, paymentPublicKey: PUB, paymentAddress: PAYMENT, recipientAddress, ownAddresses: [ORDINALS], feeRatePerVbyte: 10,
+    fundingTopology: 'separate-payment-address' as const,
+    // A coin that carries this many assets is only ever spent by an explicit pick.
+    selectedFundingUtxo: { txid: TXID, vout: 0, value: COIN, bucket: 'assets' as const, assets: scanned(assets) },
+  });
+  const preview = {
+    mint: (to: string, assets: CatUtxoAsset[]) => previewMint(common(to, assets), portsFor(assets)),
+    inscribe: (to: string, assets: CatUtxoAsset[]) => previewInscribe({ ...common(to, assets), body: new TextEncoder().encode('x'), contentType: 'text/plain', postageSats: 600 }, portsFor(assets)),
+  };
+  const onLanding = inscriptionsAt(1, 12, () => 0);
+  /** The coin's last sats: the miner gets them. */
+  const inFee = inscriptionsAt(13, 11, (i) => COIN - 1 - i);
+
+  it.each(['mint', 'inscribe'] as const)('%s to someone else: the refusal and the confirmations list 12 on the landing sat apart from 11 in the fee', async (action) => {
+    const r = await preview[action](FOREIGN, [...onLanding, ...inFee]);
+    const refusal = r.refusal!;
+    expect(listsOf({ text: refusal.userMessage, counts: refusal.userMessageCounts }).map((l) => l.ids)).toEqual([idsIn(onLanding), idsIn(inFee)]);
+    const lists = r.simulation.assetConsentRequests.flatMap((q) => q.statementDetails).flatMap(listsOf).map((l) => [...l.ids].sort());
+    expect(lists.sort((a, b) => a[0].localeCompare(b[0]))).toEqual([[...idsIn(onLanding)].sort(), [...idsIn(inFee)].sort()]);
+  });
+
+  it.each(['mint', 'inscribe'] as const)('%s home: the information line lists the 12 it counts, once', async (action) => {
+    const { simulation } = await preview[action](ORDINALS, onLanding);
+    expect(simulation.landingInfoDetails.map((d) => d.text)).toEqual(simulation.landingInfo);
+    expect(simulation.landingInfoDetails.map(listsOf).map((lists) => lists.map((l) => l.ids))).toEqual([[idsIn(onLanding)]]);
+  });
+
+  it.each(['mint', 'inscribe'] as const)('%s from a coin whose 12 inscriptions have no position: the refusal lists them', async (action) => {
+    const unplaced = inscriptionsAt(1, 12, () => null);
+    const { refusal } = await preview[action](FOREIGN, unplaced);
+    expect(listsOf({ text: refusal!.userMessage, counts: refusal!.userMessageCounts }).map((l) => l.ids)).toEqual([idsIn(unplaced)]);
+  });
+});
+
+describe('a refused coin lists what its sentence counts', () => {
+  const cat: CatUtxoAsset = { kind: 'cat', catId: parseCatId('f'.repeat(64)), number: 7, satpoint: `${TXID}:0:0`, sat: null };
+  const content = (over: Partial<CatUtxoContent>): CatUtxoContent => ({ indexed: true, assets: [cat], runeNames: [], runeBalances: null, spent: false, ...over });
+  const refused = (c: CatUtxoContent) => {
+    const err = new CatUtxoRefusedError(`${TXID}:0`, catUtxoRefusal(c)!);
+    return listsOf({ text: err.userMessage, counts: err.userMessageCounts });
+  };
+
+  it('a cat coin: 12 other inscriptions, 12 other cats, 12 runes, 12 without a position', () => {
+    const elsewhere = inscriptionsAt(1, 12, (i) => 100 + i);
+    const cats = range(1, 12).map((n): CatUtxoAsset => ({ kind: 'cat', catId: parseCatId(idOf(n)), number: null, satpoint: `${TXID}:0:${100 + n}`, sat: null }));
+    const runeNames = range(1, 12).map((n) => `RUNE${n}`);
+    const unplaced = inscriptionsAt(1, 12, () => null);
+    expect([
+      refused(content({ assets: [cat, ...elsewhere] })), refused(content({ assets: [cat, ...cats] })), refused(content({ runeNames })), refused(content({ assets: [cat, ...unplaced] })),
+    ].map((lists) => lists.map((l) => l.ids))).toEqual([[idsIn(elsewhere)], [idsIn(cats)], [runeNames], [idsIn(unplaced)]]);
+  });
+
+  const rareSats = (n: number) => range(1, n).map((i) => ({ sat: String(5_000_000_000 * i), offset: i, block: i, kind: 'uncommon' as const }));
+  const MANY: UtxoAssetDetail = {
+    ...NOTHING, inscriptionIds: range(1, 12).map(inscriptionId), runeNames: range(1, 13).map((n) => `RUNE${n}`),
+    catIds: range(1, 14).map((n) => parseCatId(idOf(n))), cats: range(1, 14).map((n) => ({ catId: parseCatId(idOf(n)), number: n < 4 ? n : null, sat: null })),
+    // The first sat is rare in two ways: one sat, counted and listed once.
+    rareSats: [...rareSats(15), { ...rareSats(1)[0], kind: 'palindrome-2d' }],
+  };
+
+  it('a coin spent for its own sake: one list per kind; a coin with more rare sats than listed is marked', () => {
+    const refusalFor = (assets: UtxoAssetDetail) => {
+      const expected = { role: 'padding' as const, txid: TXID, vout: 0, offset: -1 };
+      try {
+        assertActionInput(expected, judgeActionInput(expected, { verdict: 'has-assets', assets }));
+      } catch (err) {
+        if (err instanceof InscribeInputError) return listsOf({ text: err.userMessage, counts: err.userMessageCounts }).map(({ said, kind, complete }) => [said, kind, complete]);
+        throw err;
+      }
+      throw new Error('not refused');
+    };
+    expect(refusalFor(MANY).sort()).toEqual([[12, 'inscription', true], [13, 'rune', true], [14, 'cat', true], [15, 'rare-sat', true]]);
+    expect(refusalFor({ ...NOTHING, rareSats: rareSats(3), moreRareSats: true })).toEqual([[3, 'rare-sat', false]]);
+  });
+
+  it('the coin card lists as many lines as its line counts', () => {
+    expect(coinAssetLines(MANY).map((l) => [saidIn(l.text), l.items?.length])).toEqual(coinAssetLines(MANY).map((l) => [saidIn(l.text), saidIn(l.text)]));
+    expect(coinAssetLines(MANY).map((l) => l.items?.length).sort()).toEqual([12, 13, 14, 15]);
+  });
+});
+
+it('namedAssetLines: the listed assets in the form and with the links of the coin card', () => {
+  const id = inscriptionId(1);
+  const lines = namedAssetLines([
+    { kind: 'inscription', id, name: `Inscription ${id}`, link: { kind: 'inscription', ref: id } },
+    { kind: 'cat', id: 'c'.repeat(64), name: 'Cat #7', link: { kind: 'cat', ref: '7' } },
+    { kind: 'cat', id: 'd'.repeat(64), name: 'A cat whose number is not known', link: null },
+    { kind: 'rare-sat', id: '5000000000', name: 'the uncommon sat from block 1', link: { kind: 'sat', ref: '5000000000' } },
+  ]);
+  const [card] = coinAssetLines({ ...NOTHING, inscriptionIds: [id] });
+  expect(lines[0]).toEqual(card);
+  expect(lines.map((l) => [l.text.replace(/\u00a0/g, ' '), l.href !== null, l.title?.replace(/\u00a0/g, ' ') ?? null]).slice(1)).toEqual([
+    ['Cat #7', true, null],
+    ['A cat whose number is not known', false, `The cat minted in ${'d'.repeat(64)}`],
+    ['Uncommon sat from block 1', true, 'Sat 5000000000'],
+  ]);
+});

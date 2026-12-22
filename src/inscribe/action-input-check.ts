@@ -36,7 +36,8 @@ import {
   UtxoAssetDetail,
   UtxoClassification,
 } from '../cat21-core/ports.js';
-import { coinAssetLines } from '../cat21-fee/coin-card.js';
+import { tell, type SentenceCount } from '../cat21-core/asset-names.js';
+import { tellCoinAssets } from '../cat21-fee/coin-card.js';
 import { failInscribe, InscribeInputError, isConsentRefusalCode } from './inscribe-errors.js';
 
 export type ActionInputRole = 'sat-source' | 'satpoint' | 'parent' | 'padding';
@@ -126,9 +127,9 @@ export function assertActionInput(expected: ActionInputExpectation, verdict: Act
       failInscribe('parent-not-found', `${expected.role} ${outpoint}: the coin does not carry ${expected.parentInscriptionId ?? 'the parent inscription'}`,
         'The parent inscription is no longer on the coin it was found on. Choose the parent again.', details);
     case 'carries-assets': {
-      const named = coinAssetLines(verdict.others).map((line) => line.text).join('; ');
-      failInscribe('action-input-carries-assets', `${expected.role} ${outpoint}: the coin also carries ${named}`,
-        `${noun} also carries ${named}. Spending it would move or lose them, so it is not used.`,
+      const named = tellCoinAssets(verdict.others, '; ');
+      failInscribe('action-input-carries-assets', `${expected.role} ${outpoint}: the coin also carries ${named.text}`,
+        tell`${noun} also carries ${named}. Spending it would move or lose them, so it is not used.`,
         { ...details, assets: verdict.others });
     }
   }
@@ -161,6 +162,8 @@ export interface ActionInputRefusal {
   outpoint: string;
   code: 'action-input-carries-assets' | 'action-input-unchecked' | 'parent-not-found' | 'funding-sat-unconfirmed' | 'funding-assets-leave' | 'outpoint-spent' | 'funding-sat-position-unknown' | 'funding-inscription-not-found' | 'asset-consent-stale';
   userMessage: string;
+  /** The assets behind every count in `userMessage`. */
+  userMessageCounts: SentenceCount[];
   /** What else is on the coin, for `action-input-carries-assets`. */
   assets: UtxoAssetDetail | null;
 }
@@ -171,5 +174,5 @@ export function actionInputRefusalOf(err: InscribeInputError): ActionInputRefusa
   if (role === undefined || outpoint === undefined) return null;
   if (err.code !== 'action-input-carries-assets' && err.code !== 'action-input-unchecked' && err.code !== 'parent-not-found'
     && !isConsentRefusalCode(err.code)) return null;
-  return { role, outpoint, code: err.code, userMessage: err.userMessage, assets: assets ?? null };
+  return { role, outpoint, code: err.code, userMessage: err.userMessage, userMessageCounts: err.userMessageCounts, assets: assets ?? null };
 }

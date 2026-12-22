@@ -6,6 +6,7 @@
  * refuse `assetConsents`), so the token never comes back from it; the facts
  * let it report exactly what a person would have been asked.
  */
+import type { SentenceCount } from './asset-names.js';
 import type { AssetConsentRequest } from './asset-consent.js';
 import { CatUtxoRefusedError } from './cat-utxo-content.js';
 import { InscribeInputError } from '../inscribe/inscribe-errors.js';
@@ -16,6 +17,8 @@ export interface AssetConsentFacts {
   code: string;
   /** The refusal's sentence for a person. */
   userMessage: string;
+  /** The assets behind every count in `userMessage`. */
+  userMessageCounts: SentenceCount[];
   /** Every request the refusal carries, as the dialog shows them. */
   requests: AssetConsentRequest[];
 }
@@ -28,11 +31,11 @@ export interface AssetConsentFacts {
  */
 export function assetConsentFactsOf(err: unknown): AssetConsentFacts | null {
   if (err instanceof CatUtxoRefusedError) {
-    return err.consentRequest ? { code: err.reason, userMessage: err.userMessage, requests: [err.consentRequest] } : null;
+    return err.consentRequest ? { code: err.reason, userMessage: err.userMessage, userMessageCounts: err.userMessageCounts, requests: [err.consentRequest] } : null;
   }
   if (err instanceof InscribeInputError) {
     const requests = consentRequestsOf(err);
-    return requests.length > 0 ? { code: err.code, userMessage: err.userMessage, requests } : null;
+    return requests.length > 0 ? { code: err.code, userMessage: err.userMessage, userMessageCounts: err.userMessageCounts, requests } : null;
   }
   return null;
 }

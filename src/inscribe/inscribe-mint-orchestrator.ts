@@ -1,4 +1,5 @@
 import { insufficientFunds, withInsufficientFunds, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
+import { landingInfoFields, type LandingInfoFields, type SentenceCount, type ToldSentence } from '../cat21-core/asset-names.js';
 import { firstValueFrom, from } from 'rxjs';
 import { hex } from '@scure/base';
 
@@ -427,6 +428,8 @@ export interface InscribeSnapshot extends PreviewSnapshotFields {
    * never in the warning style and never a gate. Empty otherwise.
    */
   landingInfo: string[];
+  /** The lines of `landingInfo` with the assets behind every count (`LandingInfoFields.landingInfoDetails`). */
+  landingInfoDetails: ToldSentence[];
   /**
    * Why `resolvedFundingUtxo` is not plain bitcoin, from `pickedFundingStatus`:
    * `named-assets`, `unnamed-assets` or `unknown-content`. Null when it is
@@ -460,6 +463,8 @@ export interface InscribeSnapshot extends PreviewSnapshotFields {
    * never need a fallback.
    */
   userMessage: string | null;
+  /** The assets behind every count in `userMessage` (`ToldSentence.counts`), shown next to it; empty when it counts nothing. */
+  userMessageCounts: SentenceCount[];
   /**
    * The kind of failure, set exactly when `errorMessage` is: the code of an
    * `InscribeInputError`, else the code the cat21 orchestrators give for the
@@ -625,18 +630,18 @@ function keptOnRefusal(
 }
 
 /** The confirmed requests of a build and its information lines. */
-interface ConsentedBuild { requests: AssetConsentRequest[]; landingInfo: string[]; landingCovered: LandingCovered }
-const NOTHING_LANDS: ConsentedBuild = { requests: [], landingInfo: [], landingCovered: { inscriptionIds: [], catIds: [], rareSats: [], runeNames: [] } };
+interface ConsentedBuild extends LandingInfoFields { requests: AssetConsentRequest[]; landingCovered: LandingCovered }
+const NOTHING_LANDS: ConsentedBuild = { requests: [], ...landingInfoFields([]), landingCovered: { inscriptionIds: [], catIds: [], rareSats: [], runeNames: [] } };
 
 /** `assertInscribeConsented` on the built flow, with what stays the wallet's own told as information. */
 function consentedBuild(leavings: InscribeLeaving[], chosenRareSat: ChosenRareSat | null, flow: InscribeFlow, ctx: InscribeConsentContext, consents: ReadonlyArray<AssetConsent>): ConsentedBuild {
-  return { requests: assertInscribeConsented(leavings, flow, ctx, consents), landingInfo: inscribeLandingInfo(leavings, flow, ctx, chosenRareSat), landingCovered: inscribeLandingCovered(leavings, flow, ctx) };
+  return { requests: assertInscribeConsented(leavings, flow, ctx, consents), ...landingInfoFields(inscribeLandingInfo(leavings, flow, ctx, chosenRareSat)), landingCovered: inscribeLandingCovered(leavings, flow, ctx) };
 }
 
 /** The confirmation state a refusal leaves in the snapshot: its requests, not yet confirmed. */
-function consentStateOf(err: unknown): Pick<InscribeSnapshot, 'assetConsentRequests' | 'assetConsentGiven' | 'landingInfo'> {
+function consentStateOf(err: unknown): Pick<InscribeSnapshot, 'assetConsentRequests' | 'assetConsentGiven' | keyof LandingInfoFields> {
   const requests = err instanceof InscribeInputError ? consentRequestsOf(err) : [];
-  return { assetConsentRequests: requests, assetConsentGiven: requests.length === 0, landingInfo: [] };
+  return { assetConsentRequests: requests, assetConsentGiven: requests.length === 0, ...landingInfoFields([]) };
 }
 
 /** The batch builder's args for a wallet + fee rate. */
@@ -727,7 +732,7 @@ export class InscribeMintOrchestrator {
     resolvedFundingUtxo: null,
     resolvedAbsorbedSubDustSats: null,
     previewUpToDate: false,
-    resolvedFundingStatus: 'scanning', insufficientFunds: null, resolvedFundingCause: null, actionInputRefusal: null, assetConsentRequests: [], assetConsentGiven: true, landingInfo: [],
+    resolvedFundingStatus: 'scanning', insufficientFunds: null, resolvedFundingCause: null, actionInputRefusal: null, assetConsentRequests: [], assetConsentGiven: true, ...landingInfoFields([]),
     droppedSelection: null,
     ...NO_TX_FAILURE,
     successResult: null,
@@ -812,7 +817,7 @@ export class InscribeMintOrchestrator {
       this.utxosRead = false;
       this.patch({
         state: 'idle', simulations: [], fundingRecommendation: EMPTY_RECOMMENDATION,
-        resolvedFundingUtxo: null, resolvedFundingStatus: 'scanning', resolvedFundingCause: null, actionInputRefusal: null, assetConsentRequests: [], assetConsentGiven: true, landingInfo: [], revealWeight: null,
+        resolvedFundingUtxo: null, resolvedFundingStatus: 'scanning', resolvedFundingCause: null, actionInputRefusal: null, assetConsentRequests: [], assetConsentGiven: true, ...landingInfoFields([]), revealWeight: null,
       });
       // Back to the pre-connect price for the content still held.
       await this.recompute();
@@ -923,7 +928,7 @@ export class InscribeMintOrchestrator {
     // logic runs against the empty recommendation the refusal left.
     const refusal = this.snap.actionInputRefusal;
     if (refusal !== null) {
-      failInscribe(refusal.code, `${refusal.role} ${refusal.outpoint} is refused: ${refusal.userMessage}`, refusal.userMessage,
+      failInscribe(refusal.code, `${refusal.role} ${refusal.outpoint} is refused: ${refusal.userMessage}`, { text: refusal.userMessage, counts: refusal.userMessageCounts },
         { role: refusal.role, outpoint: refusal.outpoint, ...(refusal.assets ? { assets: refusal.assets } : {}) });
     }
     const wallet = this.wallet;
@@ -1130,6 +1135,7 @@ export class InscribeMintOrchestrator {
       ...consentStateOf(err),
       errorMessage: errorMessage(err),
       userMessage: refusal.userMessage,
+      userMessageCounts: refusal.userMessageCounts,
       failureCode: refusal.code,
     });
     return true;
@@ -1201,7 +1207,7 @@ export class InscribeMintOrchestrator {
       simulations: [],
       fundingRecommendation: EMPTY_RECOMMENDATION,
       resolvedFundingUtxo: null,
-      resolvedFundingStatus: 'scanning', resolvedFundingCause: null, actionInputRefusal: null, assetConsentRequests: [], assetConsentGiven: true, landingInfo: [],
+      resolvedFundingStatus: 'scanning', resolvedFundingCause: null, actionInputRefusal: null, assetConsentRequests: [], assetConsentGiven: true, ...landingInfoFields([]),
       droppedSelection: null,
       ...NO_TX_FAILURE,
       successResult: null,
@@ -1291,7 +1297,7 @@ export class InscribeMintOrchestrator {
         resolvedFundingStatus: measuredEmpty ? 'insufficient' : 'scanning',
         // The price is not known yet, so the sentence names no amount.
         insufficientFunds: measuredEmpty && wallet ? insufficientFunds({ action: 'inscribe', candidates: [], requiredSats: null, paymentAddress: wallet.paymentAddress }) : null,
-        resolvedFundingCause: null, actionInputRefusal: null, assetConsentRequests: [], assetConsentGiven: true, landingInfo: [],
+        resolvedFundingCause: null, actionInputRefusal: null, assetConsentRequests: [], assetConsentGiven: true, ...landingInfoFields([]),
         droppedSelection: null,
         revealWeight: null,
         ...this.settle(seq),
@@ -1433,10 +1439,10 @@ export class InscribeMintOrchestrator {
       : unpickedFundingStatus(fundingRecommendation.status);
     const resolvedFundingCause = picked ? picked.pickCause : null;
     let assetConsentRequests: AssetConsentRequest[] = [];
-    let landingInfo: string[] = [];
+    let landing = landingInfoFields([]);
     let landingCovered: LandingCovered = { inscriptionIds: [], catIds: [], rareSats: [], runeNames: [] };
     try {
-      ({ requests: assetConsentRequests, landingInfo, landingCovered } = this.consentedSingle(await this.withFundingSingle(leavings, ready, resolvedFundingUtxo, landingPort), chosenRareSat, ready, wallet, feeRate, resolvedFundingUtxo));
+      ({ requests: assetConsentRequests, landingCovered, ...landing } = this.consentedSingle(await this.withFundingSingle(leavings, ready, resolvedFundingUtxo, landingPort), chosenRareSat, ready, wallet, feeRate, resolvedFundingUtxo));
     } catch (err) {
       this.reportRecomputeFailure(seq, err, revealWeight, keptOnRefusal(err, simulations, fundingRecommendation));
       return;
@@ -1445,7 +1451,7 @@ export class InscribeMintOrchestrator {
     const shortfall = resolvedFundingStatus === 'insufficient'
       ? insufficientFunds({ action: 'inscribe', candidates: fundingRecommendation.candidates, requiredSats: target, paymentAddress: wallet.paymentAddress })
       : null;
-    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo: resolvedFundingUtxo ? { ...resolvedFundingUtxo, landingCovered } : null, resolvedFundingStatus, insufficientFunds: shortfall, resolvedFundingCause, actionInputRefusal: null, assetConsentRequests, assetConsentGiven: true, landingInfo, droppedSelection, revealWeight, ...this.settle(seq) });
+    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo: resolvedFundingUtxo ? { ...resolvedFundingUtxo, landingCovered } : null, resolvedFundingStatus, insufficientFunds: shortfall, resolvedFundingCause, actionInputRefusal: null, assetConsentRequests, assetConsentGiven: true, ...landing, droppedSelection, revealWeight, ...this.settle(seq) });
   }
 
   /** The same grid and funding pick as a single inscription, for a batch. */
@@ -1564,10 +1570,10 @@ export class InscribeMintOrchestrator {
       : unpickedFundingStatus(fundingRecommendation.status);
     const resolvedFundingCause = picked ? picked.pickCause : null;
     let assetConsentRequests: AssetConsentRequest[] = [];
-    let landingInfo: string[] = [];
+    let landing = landingInfoFields([]);
     let landingCovered: LandingCovered = { inscriptionIds: [], catIds: [], rareSats: [], runeNames: [] };
     try {
-      ({ requests: assetConsentRequests, landingInfo, landingCovered } = this.consentedBatch(await this.withFundingBatch(leavings, ready, resolvedFundingUtxo, landingPort), chosenRareSat, ready, wallet, feeRate, resolvedFundingUtxo));
+      ({ requests: assetConsentRequests, landingCovered, ...landing } = this.consentedBatch(await this.withFundingBatch(leavings, ready, resolvedFundingUtxo, landingPort), chosenRareSat, ready, wallet, feeRate, resolvedFundingUtxo));
     } catch (err) {
       this.reportRecomputeFailure(seq, err, revealWeight, keptOnRefusal(err, simulations, fundingRecommendation));
       return;
@@ -1576,7 +1582,7 @@ export class InscribeMintOrchestrator {
     const shortfall = resolvedFundingStatus === 'insufficient'
       ? insufficientFunds({ action: 'inscribe', candidates: fundingRecommendation.candidates, requiredSats: target, paymentAddress: wallet.paymentAddress })
       : null;
-    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo: resolvedFundingUtxo ? { ...resolvedFundingUtxo, landingCovered } : null, resolvedFundingStatus, insufficientFunds: shortfall, resolvedFundingCause, actionInputRefusal: null, assetConsentRequests, assetConsentGiven: true, landingInfo, droppedSelection, revealWeight, ...this.settle(seq) });
+    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo: resolvedFundingUtxo ? { ...resolvedFundingUtxo, landingCovered } : null, resolvedFundingStatus, insufficientFunds: shortfall, resolvedFundingCause, actionInputRefusal: null, assetConsentRequests, assetConsentGiven: true, ...landing, droppedSelection, revealWeight, ...this.settle(seq) });
   }
 
   /**
@@ -1647,7 +1653,7 @@ export class InscribeMintOrchestrator {
   ): Promise<void> {
     const idle = {
       simulations: [], fundingRecommendation: EMPTY_RECOMMENDATION, resolvedFundingUtxo: null,
-      resolvedFundingStatus: 'scanning' as const, resolvedFundingCause: null, actionInputRefusal: null, assetConsentRequests: [], assetConsentGiven: true, landingInfo: [], droppedSelection: null,
+      resolvedFundingStatus: 'scanning' as const, resolvedFundingCause: null, actionInputRefusal: null, assetConsentRequests: [], assetConsentGiven: true, ...landingInfoFields([]), droppedSelection: null,
     };
     const pre = preConnectWallet(this.deps.network);
     const wallet: InscribeWalletContext = {

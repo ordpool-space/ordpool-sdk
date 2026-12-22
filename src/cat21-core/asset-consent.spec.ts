@@ -73,13 +73,15 @@ describe('destinationOf', () => {
   });
 });
 
+const RARE_SAT = { kind: 'rare-sat' as const, id: '5000000000', name: 'the uncommon sat from block 1', link: null };
+
 const BASE: AssetConsentRequestInput = {
   network: Network.Mainnet,
   action: 'transfer',
   role: 'cat-utxo',
   outpoint: `${'a'.repeat(64)}:0`,
   reason: 'additional-inscriptions',
-  items: [{ kind: 'inscription', text: 'Inscription cc…i0', destination: { kind: 'recipient', vout: 0, script: RECIPIENT, address: null } }],
+  items: [{ kind: 'inscription', text: 'Inscription cc…i0', id: 'cc…i0', link: null, destination: { kind: 'recipient', vout: 0, script: RECIPIENT, address: null } }],
   unchecked: null,
   moreRareSats: null,
   reinscription: null,
@@ -91,8 +93,8 @@ describe('assetConsentRequest: statements', () => {
       ...BASE,
       items: [
         BASE.items[0],
-        { kind: 'cat', text: 'Cat #7', destination: { kind: 'fee', vout: null, script: null, address: null } },
-        { kind: 'rune', text: 'UNCOMMON•GOODS 1', destination: { kind: 'buyer', vout: 0, script: RECIPIENT, address: null } },
+        { kind: 'cat', text: 'Cat #7', id: 'Cat #7', link: null, destination: { kind: 'fee', vout: null, script: null, address: null } },
+        { kind: 'rune', text: 'UNCOMMON•GOODS 1', id: 'UNCOMMON•GOODS 1', link: null, destination: { kind: 'buyer', vout: 0, script: RECIPIENT, address: null } },
       ],
       unchecked: { destinations: [{ kind: 'recipient', vout: 0, script: RECIPIENT, address: null }, { kind: 'fee', vout: null, script: null, address: null }], known: [] },
     });
@@ -106,8 +108,8 @@ describe('assetConsentRequest: statements', () => {
 
   it('an output that is neither the counterparty nor the fee is named as not yours, with its address', () => {
     const r = assetConsentRequest({ ...BASE, items: [
-      { kind: 'cat', text: 'Cat #7', destination: { kind: 'other', vout: 2, script: RECIPIENT, address: 'bc1ptip' } },
-      { kind: 'cat', text: 'Cat #8', destination: { kind: 'other', vout: 3, script: RECIPIENT, address: null } },
+      { kind: 'cat', text: 'Cat #7', id: 'Cat #7', link: null, destination: { kind: 'other', vout: 2, script: RECIPIENT, address: 'bc1ptip' } },
+      { kind: 'cat', text: 'Cat #8', id: 'Cat #8', link: null, destination: { kind: 'other', vout: 3, script: RECIPIENT, address: null } },
     ] });
     expect(r.statements).toEqual([
       nb('I know that Cat #7 goes to an address that is not yours (bc1ptip).'),
@@ -140,10 +142,10 @@ describe('the token binds the confirmation to what was shown', () => {
     ['another output index', { ...BASE, items: [{ ...BASE.items[0], destination: { ...BASE.items[0].destination, vout: 1 } }] }],
     ['another output script', { ...BASE, items: [{ ...BASE.items[0], destination: { ...BASE.items[0].destination, script: OWN } }] }],
     ['the fee instead of the recipient', { ...BASE, items: [{ ...BASE.items[0], destination: { kind: 'fee', vout: null, script: null, address: null } }] }],
-    ['an item more', { ...BASE, items: [...BASE.items, { kind: 'cat', text: 'Cat #7', destination: BASE.items[0].destination }] }],
-    ['rare sats beyond the list', { ...BASE, moreRareSats: { listed: 1_000, destinations: [BASE.items[0].destination] } }],
+    ['an item more', { ...BASE, items: [...BASE.items, { kind: 'cat', text: 'Cat #7', id: 'Cat #7', link: null, destination: BASE.items[0].destination }] }],
+    ['rare sats beyond the list', { ...BASE, moreRareSats: { items: [RARE_SAT], destinations: [BASE.items[0].destination] } }],
     ['unchecked content', { ...BASE, unchecked: { destinations: [BASE.items[0].destination], known: [] } }],
-    ['unchecked content the scan named', { ...BASE, unchecked: { destinations: [BASE.items[0].destination], known: [{ kind: 'cat', name: 'Cat #7' }] } }],
+    ['unchecked content the scan named', { ...BASE, unchecked: { destinations: [BASE.items[0].destination], known: [{ kind: 'cat', id: 'Cat #7', name: 'Cat #7', link: null }] } }],
   ])('%s gives another token', (_name, input) => {
     expect(assetConsentRequest(input).token).not.toBe(token);
   });
@@ -165,15 +167,15 @@ describe('assetConsentRequest: every destination that is not yours names its ful
   it.each(kinds)('%s: an item, an item carrying the new inscription, a reinscription and an unchecked coin', (kind) => {
     const r = assetConsentRequest({
       ...BASE,
-      items: [{ kind: 'cat', text: 'Cat #7', destination: to(kind) }, { kind: 'cat', text: 'Cat #8', destination: to(kind), carrying: 'inscription' }],
-      reinscription: { text: 'Inscription cc…i0', count: 1, destination: to(kind) },
+      items: [{ kind: 'cat', text: 'Cat #7', id: 'Cat #7', link: null, destination: to(kind) }, { kind: 'cat', text: 'Cat #8', id: 'Cat #8', link: null, destination: to(kind), carrying: 'inscription' }],
+      reinscription: { items: [{ kind: 'inscription', id: 'cc…i0', name: 'Inscription cc…i0', link: null }], destination: to(kind) },
       unchecked: { destinations: [to(kind), { kind: 'fee', vout: null, script: null, address: null }], known: [] },
     });
     expect({ count: r.statements.length, withAddress: r.statements.filter((st) => st.includes(`(${ADDR})`)).length }).toEqual({ count: 4, withAddress: 4 });
   });
 
   it('an output without an address is named by its number, for the recipient and the buyer as for any other', () => {
-    const r = assetConsentRequest({ ...BASE, items: kinds.map((kind) => ({ kind: 'cat', text: 'Cat #7', destination: { kind, vout: 3, script: RECIPIENT, address: null } })) });
+    const r = assetConsentRequest({ ...BASE, items: kinds.map((kind) => ({ kind: 'cat', text: 'Cat #7', id: 'Cat #7', link: null, destination: { kind, vout: 3, script: RECIPIENT, address: null } })) });
     expect(r.statements).toEqual([
       nb('I know that Cat #7 goes to the recipient (output 3).'),
       nb('I know that Cat #7 goes to the buyer (output 3).'),

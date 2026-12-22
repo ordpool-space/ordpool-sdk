@@ -7,19 +7,14 @@
  */
 import type { Network } from '../network.js';
 import {
-  assetConsentRequest, consentGiven, consentStaleOf, destinationOf, leavingDestinationsOfInput, needsConsent, runeDestinationVout, satDestinationVout,
+  assetConsentRequest, consentGiven, consentItem, consentStaleOf, destinationOf, leavingDestinationsOfInput, needsConsent, runeDestinationVout, satDestinationVout,
   type AssetConsent, type AssetConsentAction, type AssetConsentItem, type AssetConsentRequest, type AssetConsentRole, type FlowTx,
 } from './asset-consent.js';
 import {
-  catUtxoAssetLabel, CatUtxoRefusedError, runeLine, satpointOffset,
-  type CatUtxoAsset, type CatUtxoContent, type CatUtxoLeaving, type CatUtxoRead,
+  CatUtxoRefusedError, satpointOffset,
+  type CatUtxoContent, type CatUtxoLeaving, type CatUtxoRead,
 } from './cat-utxo-content.js';
-
-/** "Cat #12", "Inscription <id>": `catUtxoAssetLabel` with a capital first letter. */
-function itemText(a: CatUtxoAsset): string {
-  const label = catUtxoAssetLabel(a);
-  return label.charAt(0).toUpperCase() + label.slice(1);
-}
+import { namedAssetOf, namedRuneOf } from './named-asset.js';
 
 /** How to build the request for a cat coin spent as input `inputIndex` of `tx`. */
 export interface CatUtxoConsentContext {
@@ -46,14 +41,14 @@ export function catUtxoConsentRequest(leaving: CatUtxoLeaving, content: CatUtxoC
   for (const asset of leaving.assets) {
     const vout = satDestinationVout(ctx.tx, ctx.inputIndex, BigInt(satpointOffset(asset.satpoint)));
     const destination = destinationOf(ctx.tx, vout, ctx.counterparty, ctx.ownScripts);
-    if (destination !== 'home') items.push({ kind: asset.kind, text: itemText(asset), destination });
+    if (destination !== 'home') items.push(consentItem(namedAssetOf(asset), destination));
   }
   if (leaving.runes) {
     const vout = runeDestinationVout(ctx.tx);
     if (vout === null) return 'underivable';
     const destination = destinationOf(ctx.tx, vout, ctx.counterparty, ctx.ownScripts);
     if (destination !== 'home') {
-      for (const name of content.runeNames) items.push({ kind: 'rune', text: runeLine(name, content.runeBalances), destination });
+      for (const name of content.runeNames) items.push(consentItem(namedRuneOf(name, content.runeBalances), destination));
     }
   }
   const unchecked = leaving.unchecked

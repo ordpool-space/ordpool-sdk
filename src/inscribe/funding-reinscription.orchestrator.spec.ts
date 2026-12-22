@@ -90,6 +90,12 @@ function waitFor(o: InscribeMintOrchestrator, pred: (s: InscribeSnapshot) => boo
     unsub = o.subscribe((s) => { if (pred(s)) { unsub(); resolve(s); } });
   });
 }
+function waitMint(o: Cat21MintOrchestrator, pred: (s: MintSnapshot) => boolean): Promise<MintSnapshot> {
+  return new Promise((resolve) => {
+    let unsub: () => void = () => {};
+    unsub = o.subscribe((s) => { if (pred(s)) { unsub(); resolve(s); } });
+  });
+}
 /** Scanned and priced: either refused with a request, or resolved to a coin. */
 const decided = (x: InscribeSnapshot) => x.actionInputRefusal !== null || (x.resolvedFundingStatus !== null && x.resolvedFundingStatus !== 'scanning');
 const settled = (o: InscribeMintOrchestrator) => waitFor(o, decided);
@@ -205,10 +211,6 @@ describe('InscribeMintOrchestrator: a funding coin whose sat already carries an 
 
 describe('Cat21MintOrchestrator: the new cat goes onto the funding coin\'s first sat', () => {
   const cat = { kind: 'cat' as const, catId: parseCatId('d'.repeat(64)), number: 42, satpoint: `${FUNDING}:0`, sat: null };
-  const waitMint = (o: Cat21MintOrchestrator, pred: (s: MintSnapshot) => boolean): Promise<MintSnapshot> => new Promise((resolve) => {
-    let unsub: () => void = () => {};
-    unsub = o.subscribe((s) => { if (pred(s)) { unsub(); resolve(s); } });
-  });
   const mintDecided = (x: MintSnapshot) => x.assetConsentRequests.length > 0 || (x.resolvedFundingStatus !== null && x.resolvedFundingStatus !== 'scanning');
   const orchestrator = (port: CatUtxoContentPort, onFunding: UtxoClassification = named) => new Cat21MintOrchestrator({
     catUtxoContent: port,
@@ -426,5 +428,57 @@ describe('inscribeChildAndBroadcast checks the funding coin\'s leavings before t
     } as unknown as Parameters<typeof inscribeChildAndBroadcast>[0];
     await expect(firstValueFrom(inscribeChildAndBroadcast(args))).rejects.toMatchObject({ code: 'action-input-unchecked' });
     expect(prompt).not.toHaveBeenCalled();
+  });
+});
+
+describe('an asset exchanged for another at the same count after the confirmation: the old one no longer holds', () => {
+  const insc = (n: number, offset: number): CatUtxoAsset =>
+    ({ kind: 'inscription', inscriptionId: normalizeInscriptionId(`${n.toString(16).padStart(64, '0')}i0`), number: n, satpoint: `${FUNDING}:${offset}`, sat: null });
+  /** Twelve inscriptions, the last one `last`; at the coin's end they go to the miner, on its first sat along with what is made. */
+  const twelve = (last: number, offset: number) => [...Array.from({ length: 11 }, (_, i) => insc(i + 1, offset)), insc(last, offset)];
+  const LAST_SAT = funding.value - 1;
+  const inscribeOnto = async (read: CatUtxoContentPort) => {
+    const o = new InscribeMintOrchestrator({ ...deps([]), catUtxoContent: read });
+    await o.setWallet(wallet);
+    o.setContent({ source: file('onto the funding coin'), recipient: FOREIGN });
+    o.setFeeRate(10);
+    return o;
+  };
+
+  it.each([['the funding coin\'s own assets, lost as fee', LAST_SAT], ['a reinscription', 0]])('inscribe, %s: refused as stale, no wallet asked', async (_name, offset) => {
+    let content = twelve(12, offset);
+    const o = await inscribeOnto({ inspectCatUtxo: async (outpoint) => reading(content).inspectCatUtxo(outpoint) });
+    const refused = await settled(o);
+    const [request] = refused.assetConsentRequests;
+    expect(request.statementDetails[0].counts.map((c) => c.items.length)).toEqual([12]);
+    o.setAssetConsents([{ token: request.token }]);
+    await waitFor(o, (x) => x.assetConsentGiven && decided(x));
+
+    content = twelve(99, offset);
+    await expect(o.mint()).rejects.toMatchObject({ code: 'asset-consent-stale' });
+    expect(findSignerOrThrow).not.toHaveBeenCalled();
+    const after = o.getSnapshot().assetConsentRequests[0];
+    expect({ statements: after.statements, sameToken: after.token === request.token }).toEqual({ statements: request.statements, sameToken: false });
+  });
+
+  it('mint, the funding coin\'s own assets, lost as fee: refused as stale, no wallet asked', async () => {
+    let content = twelve(12, LAST_SAT);
+    const o = new Cat21MintOrchestrator({
+      catUtxoContent: { inspectCatUtxo: async (outpoint) => reading(content).inspectCatUtxo(outpoint) },
+      getUtxos: async () => [funding],
+      scan: { classify: async (outpoint) => (outpoint === FUNDING ? named : 'clean') },
+      broadcast: async () => 'broadcast-txid',
+      network: Network.Mainnet,
+      fundingTopology: 'derive',
+    });
+    await o.setWallet(wallet);
+    o.setFeeRate(10);
+    const [request] = (await waitMint(o, (s) => s.assetConsentRequests.length > 0)).assetConsentRequests;
+    o.setAssetConsents([{ token: request.token }]);
+    await waitMint(o, (s) => s.assetConsentRequests.length > 0 && s.assetConsentGiven);
+
+    content = twelve(99, LAST_SAT);
+    await expect(o.mint()).rejects.toMatchObject({ code: 'asset-consent-stale' });
+    expect(findSignerOrThrow).not.toHaveBeenCalled();
   });
 });

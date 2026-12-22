@@ -1,6 +1,7 @@
 /**
  * How a sentence lists assets: by name while a person can read them, as a
- * count once there are too many. No imports, so every subpath can load it.
+ * count with its list once there are too many. The count and the list come
+ * from the same entries. No imports, so every subpath can load it.
  */
 
 /** Up to this many assets of one kind are named one by one; more are told as a count. */
@@ -24,19 +25,118 @@ export function moreRareSatsThan(listed: number): string {
   return listed === 1 ? 'more than 1 rare sat' : `more than ${assetCount(listed, 'rare-sat')}`;
 }
 
+/** What a page links an asset to: the kind of page and what identifies it there. */
+export interface AssetLink {
+  kind: 'inscription' | 'cat' | 'sat' | 'rune';
+  /** The inscription id, the cat number, the sat number, or the rune name, by `kind`. */
+  ref: string;
+}
+
+/** One asset, so a person can look it up: what it is, its full name, and where it is shown. */
+export interface NamedAsset {
+  kind: AssetKind;
+  /** The inscription id, the cat id, the rune name, or the sat number: two assets never share one within a kind. */
+  id: string;
+  /** The full name: "Inscription <id>", "Cat #12", "UNCOMMON•GOODS 1 000". */
+  name: string;
+  /** Null when no page shows it (a cat with neither number nor sat known). */
+  link: AssetLink | null;
+}
+
+/** One count inside a sentence, with the assets it stands for. */
+export interface SentenceCount {
+  /** The words of the count exactly as `text` holds them: "12 inscriptions", "more than 1,000 rare sats". */
+  label: string;
+  kind: AssetKind;
+  /** Every asset counted, in the order of the coin read. */
+  items: NamedAsset[];
+  /** False when the coin carries more of the kind than `items` lists: `label` then says "more than". */
+  complete: boolean;
+}
+
+/**
+ * A sentence and its counts, in the order they appear in it. `counts` is
+ * empty when everything is named. A page shows the list of every count next
+ * to the sentence, so nobody confirms or reads about assets they cannot look
+ * up.
+ */
+export interface ToldSentence {
+  text: string;
+  counts: SentenceCount[];
+}
+
+/** An asset as one sentence names it (`name`, often shortened), and the asset itself. */
+export interface AssetMention {
+  name: string;
+  asset: NamedAsset;
+}
+
+/** A sentence from a template: text and told parts in order, with the counts of the parts. */
+export function tell(strings: TemplateStringsArray, ...parts: ReadonlyArray<string | ToldSentence>): ToldSentence {
+  return {
+    text: strings.reduce((text, s, i) => {
+      const part = parts[i - 1];
+      return text + (typeof part === 'string' ? part : part.text) + s;
+    }),
+    counts: parts.flatMap((part) => (typeof part === 'string' ? [] : part.counts)),
+  };
+}
+
+/** The information lines about the landing sat, as every simulation and snapshot carries them. */
+export interface LandingInfoFields {
+  /** The sentences, one line each. */
+  landingInfo: string[];
+  /**
+   * The same sentences in the same order, each with the assets behind every
+   * count in it. Where `counts` is not empty, a page shows each list next to
+   * the line.
+   */
+  landingInfoDetails: ToldSentence[];
+}
+
+export function landingInfoFields(details: ToldSentence[]): LandingInfoFields {
+  return { landingInfo: details.map((d) => d.text), landingInfoDetails: details };
+}
+
+/** A plain sentence as one that counts nothing; a told one as it is. */
+export function toldOf(sentence: string | ToldSentence): ToldSentence {
+  return typeof sentence === 'string' ? { text: sentence, counts: [] } : sentence;
+}
+
+/** The told parts joined by `separator`. */
+export function joinTold(parts: ReadonlyArray<ToldSentence>, separator: string): ToldSentence {
+  return { text: parts.map((p) => p.text).join(separator), counts: parts.flatMap((p) => p.counts) };
+}
+
+/** The sentence with `format` applied to its text and to every label, so a label stays the words of the text. */
+export function formatTold(told: ToldSentence, format: (text: string) => string): ToldSentence {
+  return { text: format(told.text), counts: told.counts.map((c) => ({ ...c, label: format(c.label) })) };
+}
+
+/** `items`, all of `kind`, as one count. Not `complete`: the coin carries more than these. */
+export function countAssets(kind: AssetKind, items: NamedAsset[], complete = true): ToldSentence {
+  const label = complete ? assetCount(items.length, kind) : moreRareSatsThan(items.length);
+  return { text: label, counts: [{ label, kind, items, complete }] };
+}
+
 /**
  * The names joined for a sentence, in the order given. A kind with more than
  * `NAMED_ONE_BY_ONE_MAX` entries is one count, where its first name would be.
  */
-export function joinAssetNames(entries: ReadonlyArray<{ kind: AssetKind; name: string }>, separator = ' and '): string {
-  const counts = new Map<AssetKind, number>();
-  for (const e of entries) counts.set(e.kind, (counts.get(e.kind) ?? 0) + 1);
+export function joinAssetNames(entries: ReadonlyArray<AssetMention>, separator = ' and '): ToldSentence {
+  const byKind = new Map<AssetKind, NamedAsset[]>();
+  for (const { asset } of entries) byKind.set(asset.kind, [...(byKind.get(asset.kind) ?? []), asset]);
   const told = new Set<AssetKind>();
-  return entries.flatMap((e) => {
-    const count = counts.get(e.kind)!;
-    if (count <= NAMED_ONE_BY_ONE_MAX) return [e.name];
-    if (told.has(e.kind)) return [];
-    told.add(e.kind);
-    return [assetCount(count, e.kind)];
-  }).join(separator);
+  return joinTold(entries.flatMap(({ name, asset }) => {
+    const items = byKind.get(asset.kind)!;
+    if (items.length <= NAMED_ONE_BY_ONE_MAX) return [{ text: name, counts: [] }];
+    if (told.has(asset.kind)) return [];
+    told.add(asset.kind);
+    return [countAssets(asset.kind, items)];
+  }), separator);
+}
+
+/** Every asset by its full name. */
+export function mentionsOf(assets: ReadonlyArray<NamedAsset>): AssetMention[] {
+  return assets.map((asset) => ({ name: asset.name, asset }));
 }

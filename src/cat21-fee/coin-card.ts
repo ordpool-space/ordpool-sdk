@@ -5,8 +5,9 @@
  * verbatim and owns only the layout and the radio.
  */
 
-import { moreRareSatsThan } from '../cat21-core/asset-names.js';
+import { joinTold, moreRareSatsThan, type AssetLink, type NamedAsset, type ToldSentence } from '../cat21-core/asset-names.js';
 import { keepNumbersOnOneLine } from '../format/mempool-format.js';
+import { namedAssetOf, namedRuneOf } from '../cat21-core/named-asset.js';
 import { carriesManyAssets, countRareSats, NAMED_ONE_BY_ONE_MAX, namesAssets } from '../cat21-core/ports.js';
 import { PALINDROME_KINDS } from '../cat21-mint/sat-palindrome.js';
 import type { CatOnOutpoint, UtxoAssetDetail } from '../cat21-core/ports.js';
@@ -152,7 +153,7 @@ export interface CoinCardOptions {
  * What an asset line links to. `ref` is the inscription id, the cat number,
  * the sat number, or the rune name, by `kind`.
  */
-export type CoinLinkKind = 'inscription' | 'cat' | 'sat' | 'rune';
+export type CoinLinkKind = AssetLink['kind'];
 export type CoinLinkFor = (kind: CoinLinkKind, ref: string) => string | null;
 
 const ORDPOOL_URL = ordpoolFamilyMember('ordpool').url;
@@ -236,6 +237,12 @@ function unnumberedCatsPart(count: number, catSat: number | null, link: CoinLink
   };
 }
 
+/** One cat without a number in a counted list; the title tells it from the next one by its id. */
+function unnumberedCatPart(cat: CatOnOutpoint, catSat: number | null, link: CoinLinkFor): CoinAssetPart {
+  const sat = cat.sat ?? catSat;
+  return { ...unnumberedCatsPart(1, sat, link), title: `The cat minted in ${cat.catId}` };
+}
+
 /**
  * The asset lines of {@link coinAssetLines} in parts, same order and links:
  * inscriptions, runes, cats, then the rare sats. More than
@@ -260,8 +267,10 @@ export function coinAssetParts(
   const cats: CatOnOutpoint[] = assets.cats.length > 0 ? assets.cats : assets.catIds.map((catId) => ({ catId, number: null, sat: null }));
   const catParts: CoinAssetPart[] = [];
   for (const cat of cats) if (cat.number !== null) catParts.push(numberedCatPart(cat.number, link));
-  const unnumbered = cats.filter((cat) => cat.number === null).length;
-  if (unnumbered > 0) catParts.push(unnumberedCatsPart(unnumbered, assets.catSat, link));
+  const unnumbered = cats.filter((cat) => cat.number === null);
+  // Named one by one, the cats without a number share a line; behind a count each has its own.
+  if (cats.length > NAMED_ONE_BY_ONE_MAX) catParts.push(...unnumbered.map((cat) => unnumberedCatPart(cat, assets.catSat, link)));
+  else if (unnumbered.length > 0) catParts.push(unnumberedCatsPart(unnumbered.length, assets.catSat, link));
   // Every rare sat on the coin. A detail from a port that fills only the
   // headline `rareSat` still names that one.
   const rareSats = assets.rareSats.length > 0
@@ -271,8 +280,15 @@ export function coinAssetParts(
     ...countedAbove(inscriptions, inscriptions.length, 'inscription', 'inscriptions'),
     ...countedAbove(runes, runes.length, 'rune', 'runes'),
     ...countedAbove(catParts, cats.length, 'cat', 'cats'),
-    ...countedAbove(rareSats.map((r) => rareSatPart(r, link)), countRareSats(assets), 'rare-sat', 'rare sats', assets.moreRareSats),
+    ...rareSatParts(rareSats, countRareSats(assets), assets.moreRareSats, link),
   ];
+}
+
+/** One part per way a sat is rare; behind a count one part per sat, so the list is as long as the count. */
+function rareSatParts(rareSats: RareSatEntry[], count: number, more: boolean, link: CoinLinkFor): CoinAssetPart[] {
+  const counted = more || count > NAMED_ONE_BY_ONE_MAX;
+  const items = counted ? rareSatGroups(rareSats).map((group) => rareSatGroupPart(group, link)) : rareSats.map((r) => rareSatPart(r, link));
+  return countedAbove(items, count, 'rare-sat', 'rare sats', more);
 }
 
 /**
@@ -315,7 +331,71 @@ export function rareSatGroupInSentence(entries: ReadonlyArray<{ sat: string; blo
   return `the rare sat ${entries[0].sat} (${palindromes.join(', ')})`;
 }
 
-function rareSatPart(r: { sat: string; block: number; kind: string }, link: CoinLinkFor): CoinAssetPart {
+type RareSatEntry = { sat: string; block: number; kind: string };
+
+/** The entries of each sat together, in the order the scan lists the sats. */
+function rareSatGroups<T extends RareSatEntry>(entries: ReadonlyArray<T>): T[][] {
+  const bySat = new Map<string, T[]>();
+  for (const r of entries) bySat.set(r.sat, [...(bySat.get(r.sat) ?? []), r]);
+  return [...bySat.values()];
+}
+
+/** One rare sat with every way it is rare, as a sentence names it. */
+function rareSatGroupPart(group: RareSatEntry[], link: CoinLinkFor): CoinAssetPart {
+  const part = rareSatPart(group[0], link);
+  if (group.length === 1) return part;
+  return { ...part, label: capitalised(rareSatGroupInSentence(group).replace(/^the /, '')), title: `Sat${NBSP}${group[0].sat}${NBSP}from block${NBSP}${group[0].block}` };
+}
+
+const capitalised = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** Every asset the scan names on the coin, one entry each, by its full name. */
+function namedAssetsOf(assets: UtxoAssetDetail): Record<NamedAsset['kind'], NamedAsset[]> {
+  const cats: CatOnOutpoint[] = assets.cats.length > 0 ? assets.cats : assets.catIds.map((catId) => ({ catId, number: null, sat: null }));
+  const headline = assets.rareSat ? [{ sat: assets.rareSat.sat, block: assets.rareSat.block, kind: assets.rareSat.rarity as string }] : [];
+  const rareSats: RareSatEntry[] = assets.rareSats.length > 0 ? assets.rareSats : headline;
+  return {
+    inscription: assets.inscriptionIds.map((inscriptionId) => namedAssetOf({ kind: 'inscription', inscriptionId })),
+    rune: assets.runeNames.map((name) => namedRuneOf(name, assets.runeBalances)),
+    cat: cats.map((cat) => namedAssetOf({ kind: 'cat', catId: cat.catId, number: cat.number, sat: cat.sat ?? assets.catSat })),
+    'rare-sat': rareSatGroups(rareSats).map((group) => ({
+      kind: 'rare-sat', id: group[0].sat, name: rareSatGroupInSentence(group), link: { kind: 'sat', ref: group[0].sat },
+    })),
+  };
+}
+
+/** The lines of {@link coinAssetLines} joined into a sentence, every counted line with its assets. */
+export function tellCoinAssets(assets: UtxoAssetDetail, separator: string): ToldSentence {
+  const named = namedAssetsOf(assets);
+  return joinTold(coinAssetLines(assets).map((line) => ({
+    text: line.text,
+    counts: line.collapsed && line.parts
+      ? [{ label: line.text, kind: line.parts.kind, items: named[line.parts.kind], complete: !(line.parts.kind === 'rare-sat' && assets.moreRareSats) }]
+      : [],
+  })), separator);
+}
+
+/**
+ * The lines for the assets behind a count (`SentenceCount.items`), in the
+ * form and with the links of the coin card, so a page opens every list the
+ * same way.
+ */
+export function namedAssetLines(
+  items: ReadonlyArray<NamedAsset>,
+  options: Pick<CoinCardOptions, 'runeEtchingTxid' | 'linkFor'> = {},
+): CoinCardContentLine[] {
+  const link: CoinLinkFor = options.linkFor
+    ?? ((kind, ref) => defaultCoinLink(kind, ref, options.runeEtchingTxid));
+  return items.map((a) => {
+    const href = a.link ? link(a.link.kind, a.link.ref) : null;
+    if (a.kind === 'inscription') return lineOfPart(idPart('Inscription', a.id, href));
+    const label = keepNumbersOnOneLine(a.kind === 'rare-sat' ? capitalised(a.name.replace(/^the /, '')) : capitalised(a.name));
+    const title = a.kind === 'rare-sat' ? `Sat${NBSP}${a.id}` : a.kind === 'cat' && a.link?.kind !== 'cat' ? `The cat minted in ${a.id}` : null;
+    return lineOfPart({ kind: a.kind, label, id: null, short: null, href, title });
+  });
+}
+
+function rareSatPart(r: RareSatEntry, link: CoinLinkFor): CoinAssetPart {
   const form = PALINDROME_KINDS.find((k) => k.kind === r.kind);
   const kind = form ? form.label : r.kind.charAt(0).toUpperCase() + r.kind.slice(1);
   const label = form ? `Rare sat: ${form.label} ${r.sat}` : `${kind} sat from block${NBSP}${r.block}`;

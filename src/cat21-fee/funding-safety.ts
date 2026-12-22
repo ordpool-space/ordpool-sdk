@@ -17,6 +17,7 @@
  * stays byte-aligned with ord.
  */
 
+import type { SentenceCount } from '../cat21-core/asset-names.js';
 import { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
 import { carriesManyAssets, namesAssets, UtxoAssetDetail } from '../cat21-core/ports.js';
 import { FundingUtxo } from './coin-selection.helper.js';
@@ -63,6 +64,8 @@ export interface AnnotatedFundingUtxo extends FundingUtxo {
 export interface LandingRefusal {
   code: string;
   userMessage: string;
+  /** The assets behind every count in `userMessage`. */
+  userMessageCounts: SentenceCount[];
   kind: 'hard' | 'confirm';
 }
 

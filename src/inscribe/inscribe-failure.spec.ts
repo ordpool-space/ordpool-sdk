@@ -14,7 +14,7 @@ import { inscribeFailure } from './inscribe-failure.js';
 describe('inscribeFailure', () => {
   it('an input refusal keeps its own code and sentence, whatever was being done', () => {
     const err = new InscribeInputError('reveal-too-heavy', 'reveal weight over the limit', 'This file is too large to inscribe.');
-    const expected = { errorMessage: 'reveal weight over the limit', userMessage: 'This file is too large to inscribe.', failureCode: 'reveal-too-heavy' };
+    const expected = { errorMessage: 'reveal weight over the limit', userMessage: 'This file is too large to inscribe.', userMessageCounts: [], failureCode: 'reveal-too-heavy' };
     expect([inscribeFailure(err, sendFailure), inscribeFailure(err, previewFailure)]).toEqual([expected, expected]);
   });
 
@@ -23,12 +23,12 @@ describe('inscribeFailure', () => {
     ['Failed to fetch', 'network-unreachable', 'The network could not be reached, so the transaction may not have been sent. Check your connection and your wallet history, then try again.'],
     ['x is not a function', 'unknown', 'Something went wrong. Check your wallet activity before you try again.'],
   ])('while signing or sending: %s', (raw, failureCode, userMessage) => {
-    expect(inscribeFailure(new Error(raw), sendFailure)).toEqual({ errorMessage: raw, userMessage, failureCode });
+    expect(inscribeFailure(new Error(raw), sendFailure)).toEqual({ errorMessage: raw, userMessage, userMessageCounts: [], failureCode });
   });
 
   it('while preparing: any other exception is preview-failed', () => {
     expect(inscribeFailure(new TypeError('x is undefined'), previewFailure)).toEqual({
-      errorMessage: 'x is undefined', failureCode: 'preview-failed', userMessage: 'This could not be prepared right now, so nothing is spent. Try again in a moment.',
+      errorMessage: 'x is undefined', failureCode: 'preview-failed', userMessageCounts: [], userMessage: 'This could not be prepared right now, so nothing is spent. Try again in a moment.',
     });
   });
 

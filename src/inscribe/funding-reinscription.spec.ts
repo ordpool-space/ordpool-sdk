@@ -87,19 +87,19 @@ describe('readFundingLanding reads what sits on the sat the new inscription or c
   it('an inscription at the offset is placed on the chosen sat, named as ord names it', async () => {
     const leaving = await readFundingLanding(coin, 0, 'inscribe', readSaying({ assets: [inscriptionAt(0)] }));
     expect(leaving && { role: leaving.role, outpoint: leaving.outpoint, placed: leaving.placed, unchecked: leaving.unchecked, code: leaving.refusal.code })
-      .toEqual({ role: 'funding', outpoint: FUNDING, placed: [{ kind: 'inscription', id: OTHER, text: `Inscription ${OTHER}`, offset: 0n, onChosenSat: true }], unchecked: false, code: 'funding-sat-unconfirmed' });
+      .toEqual({ role: 'funding', outpoint: FUNDING, placed: [{ kind: 'inscription', id: OTHER, link: { kind: 'inscription', ref: OTHER }, text: `Inscription ${OTHER}`, offset: 0n, onChosenSat: true }], unchecked: false, code: 'funding-sat-unconfirmed' });
   });
 
   it('the offset is the one asked for: an inscription at 1000 counts for satOffset 1000, not for 0', async () => {
     const port = readSaying({ assets: [inscriptionAt(1_000)] });
-    expect((await readFundingLanding(coin, 1_000, 'inscribe', port))?.placed).toEqual([{ kind: 'inscription', id: OTHER, text: `Inscription ${OTHER}`, offset: 1_000n, onChosenSat: true }]);
+    expect((await readFundingLanding(coin, 1_000, 'inscribe', port))?.placed).toEqual([{ kind: 'inscription', id: OTHER, link: { kind: 'inscription', ref: OTHER }, text: `Inscription ${OTHER}`, offset: 1_000n, onChosenSat: true }]);
     // For the first sat the inscription is read too, as away from the landing sat.
     expect((await readFundingLanding(coin, 0, 'inscribe', port))?.placed.map((p) => p.onChosenSat)).toEqual([false]);
   });
 
   it('a mint names an ord inscription on its first sat', async () => {
     const leaving = await readFundingLanding(coin, 0, 'mint', readSaying({ assets: [inscriptionAt(0)] }));
-    expect(leaving?.placed).toEqual([{ kind: 'inscription', id: OTHER, text: `Inscription ${OTHER}`, offset: 0n, onChosenSat: true }]);
+    expect(leaving?.placed).toEqual([{ kind: 'inscription', id: OTHER, link: { kind: 'inscription', ref: OTHER }, text: `Inscription ${OTHER}`, offset: 0n, onChosenSat: true }]);
   });
 
   it('a mint onto a sat that already carries a cat is refused outright', async () => {
