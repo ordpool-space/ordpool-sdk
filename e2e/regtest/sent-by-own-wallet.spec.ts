@@ -1,9 +1,10 @@
 /**
  * @test-kind chain
- * Real:   the mint, transfer and accept-bid orchestrators, the watch-only signer, bitcoind, electrs, cat21-ord, stock ord
+ * Real:   the mint, transfer, accept-bid and inscribe orchestrators, the wallet history, the watch-only signer, bitcoind, electrs, cat21-ord, stock ord
  * Faked:  the person at the wallet: signs with throwaway keys and, per case, sends the signed transaction itself first
  * Proves: a wallet that sends what it signed leaves the page with a success and the cat where it belongs; a coin
- *         that was spent in another transaction never counts as one
+ *         that was spent in another transaction never counts as one; an exported inscription is finished from the
+ *         stored history alone, after a reload and also when the older of two exports was the one sent
  */
 import { beforeAll, describe, expect, it } from '@jest/globals';
 import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
@@ -19,6 +20,11 @@ import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.se
 import { Cat21TransferOrchestrator } from '../../src/cat21-transfer/cat21-transfer-orchestrator';
 import { parseCatId } from '../../src/cat21-core/cat-id';
 import { esploraTxStatus } from '../../src/inscribe/inscribe-history';
+import { esploraInscribeTransport } from '../../src/inscribe/inscribe-package-broadcast';
+import { InscribeMintOrchestrator } from '../../src/inscribe/inscribe-mint-orchestrator';
+import { esploraHistoryNode } from '../../src/history/esplora-history-node';
+import { refreshWalletHistory, type WalletHistoryStores } from '../../src/history/wallet-history-store';
+import { historyEntryTxid } from '../../src/history/wallet-history';
 import { Network, toScureNetwork } from '../../src/network';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import { memoryWalletHistory } from '../../src/testing/inscribe-transport';
@@ -26,8 +32,8 @@ import { toPaymentAddress } from '../../src/wallet/address-types';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
   ELECTRS_URL, MEMPOOL_API_URL, ORD_STOCK_URL, ORD_URL,
-  cat21OrdKeyOfMint, fundCommonSats, getOrdInscription, getUtxos, mineBlocks, postTx, seedListedCat, waitForCatAtAddress,
-  waitForElectrsSync, waitForOrdReady, waitForOrdStockReady, waitForOrdStockSync, waitForOrdSync, waitForTxConfirmed, waitForUtxoAt,
+  cat21OrdKeyOfMint, fundCommonSats, getOrdInscription, getStockOrdContent, getUtxos, mineBlocks, postTx, seedListedCat, waitForCatAtAddress,
+  waitForElectrsSync, waitForOrdReady, waitForOrdStockInscription, waitForOrdStockReady, waitForOrdStockSync, waitForOrdSync, waitForTxConfirmed, waitForUtxoAt,
 } from './regtest-helpers';
 
 const net = toScureNetwork(Network.Regtest);
@@ -240,5 +246,76 @@ describe('the wallet sent the signed transaction itself', () => {
     const { number, address, satpoint } = await getOrdInscription(cat.inscriptionId);
     expect([number, address, satpoint]).toEqual([cat.catNumber, seller.context.ordinalsAddress, cat.satpoint]);
     expect(await getUtxos(seller.context.paymentAddress)).toEqual([]);
+  });
+});
+
+describe('an exported inscription whose commit the wallet sent itself', () => {
+  beforeAll(async () => {
+    await waitForOrdReady();
+    await waitForOrdStockReady();
+  });
+
+  /** What the browser keeps: text, so a page opened later reads it back from nothing else. */
+  function browser() {
+    let stored = '[]';
+    return { open: (): WalletHistoryStores => ({ earlier: null, storage: { load: () => JSON.parse(stored) as unknown, save: (h) => { stored = JSON.stringify(h); } } }) };
+  }
+  const node = esploraHistoryNode([ELECTRS_URL]);
+
+  /** Exports the commit of an inscription of `text` and closes the dialog. Returns what the wallet then holds, signed. */
+  async function exportAndClose(w: Wallet, history: WalletHistoryStores, text: string): Promise<string> {
+    const o = new InscribeMintOrchestrator({ ...deps(), transport: esploraInscribeTransport([ELECTRS_URL], { history }) });
+    await o.setWallet(w.context);
+    o.setContent({ source: { kind: 'file', body: new TextEncoder().encode(text), contentType: 'text/plain;charset=utf-8' } });
+    o.setFeeRate(2);
+    await until(o, 'a coin for the inscription', (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.fundingRecommendation.status === 'auto');
+    let signed = '';
+    await expect(o.mint(wallet(w, async (signedHex) => { signed = signedHex; throw new Error('the dialog was closed'); }))).rejects.toThrow('the dialog was closed');
+    return signed;
+  }
+  const summary = async (history: WalletHistoryStores) => {
+    const { entries, checked, saveError } = await refreshWalletHistory(history, node);
+    return { entries: entries.map((e) => [historyEntryTxid(e), e.status]), findings: Object.fromEntries(Object.entries(checked).map(([txid, c]) => [txid, c.finding])), saveError };
+  };
+  const txidOf = (signedHex: string) => btc.Transaction.fromRaw(hex.decode(signedHex), { allowUnknownOutputs: true }).id;
+  const inscriptionOf = async (history: WalletHistoryStores, commit: string) => {
+    const entry = (await refreshWalletHistory(history, node)).entries.find((e) => historyEntryTxid(e) === commit);
+    if (entry?.kind !== 'inscribe') throw new Error(`no inscription kept for ${commit}`);
+    return entry.inscriptionIds[0];
+  };
+
+  it.each(SELF_SENT)('it %s when the page is opened again: the inscription is finished without the wallet', async (_, sendCommit) => {
+    const w = newWallet();
+    const store = browser();
+    await fundCommonSats(w.context.paymentAddress, 0.001);
+    const text = `exported and sent, ${w.context.paymentAddress}`;
+    const signed = await exportAndClose(w, store.open(), text);
+    const commit = txidOf(signed);
+    expect(await summary(store.open())).toEqual({ entries: [[commit, 'exported']], findings: { [commit]: 'exported' }, saveError: null });
+
+    await sendCommit(signed);
+    expect(await summary(store.open())).toEqual({ entries: [[commit, 'pending']], findings: { [commit]: 'waiting' }, saveError: null });
+    await mineAndIndex();
+    expect(await summary(store.open())).toEqual({ entries: [[commit, 'confirmed']], findings: { [commit]: 'confirmed' }, saveError: null });
+    const id = await inscriptionOf(store.open(), commit);
+    expect((await waitForOrdStockInscription(id)).address).toBe(w.context.ordinalsAddress);
+    expect(new TextDecoder().decode((await getStockOrdContent(id)).bytes)).toBe(text);
+  });
+
+  it('two exports of the same coin, the older one sent: it is finished, and the newer one leaves the list once that is buried', async () => {
+    const w = newWallet();
+    const store = browser();
+    await fundCommonSats(w.context.paymentAddress, 0.001);
+    const older = await exportAndClose(w, store.open(), `the older export, ${w.context.paymentAddress}`);
+    const newer = txidOf(await exportAndClose(w, store.open(), `the newer export, ${w.context.paymentAddress}`));
+    const sent = txidOf(older);
+    await postTx(older);
+    expect((await summary(store.open())).findings).toEqual({ [sent]: 'waiting', [newer]: 'exported' });
+    await mineAndIndex();
+    const once = await summary(store.open());
+    expect([once.findings, once.entries]).toEqual([{ [sent]: 'confirmed', [newer]: 'exported' }, [[newer, 'exported'], [sent, 'confirmed']]]);
+    expect((await waitForOrdStockInscription(await inscriptionOf(store.open(), sent))).address).toBe(w.context.ordinalsAddress);
+    await waitForElectrsSync(mineBlocks(5));
+    expect(await summary(store.open())).toEqual({ entries: [[sent, 'confirmed']], findings: { [newer]: 'exported-obsolete' }, saveError: null });
   });
 });
