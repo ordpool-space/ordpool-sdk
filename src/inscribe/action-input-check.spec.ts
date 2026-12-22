@@ -61,6 +61,7 @@ describe('judgeActionInput: parent', () => {
     ['the parent and another inscription', has({ inscriptionIds: [PARENT, OTHER] }), 'ok'],
     ['the parent and a rare sat elsewhere', has({ inscriptionIds: [PARENT], rareSats: [rare(8)] }), 'ok'],
     ['the parent and a rune', has({ inscriptionIds: [PARENT], runeNames: ['UNCOMMON•GOODS'] }), 'ok'],
+    ['the parent and a cat', has({ inscriptionIds: [PARENT], catIds: [parseCatId('c'.repeat(64))], cats: [{ catId: parseCatId('c'.repeat(64)), number: 7, sat: null }] }), 'ok'],
     ['a partial scan that still shows the parent', has({ inscriptionIds: [PARENT], incomplete: true }), 'ok'],
     ['a partial scan without the parent', has({ inscriptionIds: [OTHER], incomplete: true }), 'unknown-content'],
     ['assets the scan could not name', 'has-assets', 'unnamed-assets'],

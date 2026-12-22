@@ -41,6 +41,10 @@ import { ORD_TAGS } from '../../src/inscribe/inscription-envelope';
 import {
   fundUninscribed,
   getStockOrdInscription,
+  cat21OrdKeyOfMint,
+  getOrdInscription,
+  lockFundingWalletAssetCoins,
+  seedListedCat,
   waitForAddressTxIndexed,
   waitForTxConfirmed,
   getStockOrdContent,
@@ -340,6 +344,50 @@ describe('InscribeMintOrchestrator.setBatch → live commit + reveal', () => {
     const parentAfter = await getStockOrdInscription(parentId);
     expect(parentAfter.address).toBe(home.address);
     expect(parentAfter.satpoint).toBe(`${result.revealTxId}:0:0`);
+  });
+
+  it('a cat on another sat of the parent coin comes home with the parent, the same cat on the same sat', async () => {
+    const home = newWalletTaproot();
+    const { parentId, parentRevealTxid, parentBefore } = await inscribeParentAt(home, 'parent beside a cat');
+    await lockFundingWalletAssetCoins(); // the cat is paid for from the same wallet
+    const cat = await seedListedCat({ ordinalsAddress: home.address, valueSats: 3_000 });
+
+    // One coin of both, the parent's sats first: the cat sits behind them, not on the parent's sat.
+    const plain = await fundUninscribed();
+    const together = parentBefore.value + 3_000;
+    const change = plain.utxo.value - 1_000;
+    const psbt = rpc('createpsbt',
+      JSON.stringify([{ txid: parentRevealTxid, vout: 0 }, { txid: cat.txid, vout: 0 }, { txid: plain.utxo.txid, vout: plain.utxo.vout }]),
+      JSON.stringify([{ [home.address]: (together / 1e8).toFixed(8) }, { [plain.fundingAddr]: (change / 1e8).toFixed(8) }])).trim();
+    const signed = JSON.parse(rpc('-rpcwallet=ordpool-e2e', '-named', 'walletprocesspsbt', `psbt=${psbt}`, 'sign=true', 'finalize=true')) as { hex: string };
+    const joined = await postTx(signed.hex);
+    const tip = mineBlocks(1);
+    await waitForElectrsSync(tip);
+    await waitForOrdStockSync(tip);
+    await waitForOrdSync(tip);
+
+    const catNow = async () => {
+      const { number, address, sat, satpoint } = await getOrdInscription(cat21OrdKeyOfMint(cat.txid));
+      return { number, address, sat, satpoint };
+    };
+    const before = await catNow();
+    expect(before).toEqual({ number: cat.catNumber, address: home.address, sat: cat.sat, satpoint: `${joined}:0:${parentBefore.value}` });
+
+    const { o, result } = await runBatchWith({
+      mode: 'separate-outputs',
+      parentIds: [parentId],
+      inscriptions: [{ source: { kind: 'file', body: enc('child of a parent beside a cat'), contentType: 'text/plain' } }],
+    }, await fundUninscribed(), {
+      ordBaseUrl: ORD_STOCK_URL, ordinalsPublicKey: hex.encode(home.internalKey), ordinalsAddress: home.address,
+    });
+    expect(o.getSnapshot().state).toBe('success');
+    await waitForOrdSync(Number(rpc('getblockcount')));
+
+    const parentAfter = await getStockOrdInscription(parentId);
+    expect({ cat: await catNow(), parent: { address: parentAfter.address, value: parentAfter.value, satpoint: parentAfter.satpoint } }).toEqual({
+      cat: { ...before, satpoint: `${result.revealTxId}:0:${parentBefore.value}` },
+      parent: { address: home.address, value: together, satpoint: `${result.revealTxId}:0:0` },
+    });
   });
 
   it('a parent on its way to another coin is refused, and found there once that is confirmed', async () => {
