@@ -4,7 +4,7 @@
  * the caller passes the base URL (from its own config/port) and owns any
  * caching or reactivity (a signal, a memo). No shared state.
  *
- * The image URL is a pure builder (`buildCatImageUrl`), not a fetch — call it
+ * The image URL is a pure builder (`buildCatSvgUrl`), not a fetch — call it
  * directly; there is no twin function for it.
  */
 

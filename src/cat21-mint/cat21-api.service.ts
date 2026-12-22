@@ -4,6 +4,7 @@ import { Cat21SdkConfig } from './cat21-sdk-config.js';
 import { fetchJson } from './http-fetch.helper.js';
 import {
   buildCatImageUrl,
+  buildCatSvgUrl,
   buildLatestCatNumbersUrl,
   buildStatusUrl,
 } from './cat21-api.urls.js';
@@ -37,6 +38,12 @@ export class Cat21ApiService {
     );
   }
 
+  /** The cat's picture as ordpool-parser draws it. */
+  getCatSvgUrl(catNumber: number): string {
+    return buildCatSvgUrl(this.baseUrl, catNumber);
+  }
+
+  /** @deprecated A raster the backend renders from the picture; a page shows the parser's own, `getCatSvgUrl`. */
   getCatImageUrl(catNumber: number): string {
     return buildCatImageUrl(this.baseUrl, catNumber);
   }

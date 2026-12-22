@@ -1,7 +1,9 @@
 import { describe, expect, it } from '@jest/globals';
 
+import { Cat21ApiService } from './cat21-api.service.js';
 import {
   buildCatImageUrl,
+  buildCatSvgUrl,
   buildLatestCatNumbersUrl,
   buildStatusUrl,
 } from './cat21-api.urls.js';
@@ -17,6 +19,11 @@ describe('cat21-api URL builders', () => {
   it('builds the latest-cat-numbers URL with the requested page size', () => {
     expect(buildLatestCatNumbersUrl(base, 1)).toBe(`${base}/api/cats/numbers/1/1`);
     expect(buildLatestCatNumbersUrl(base, 50)).toBe(`${base}/api/cats/numbers/50/1`);
+  });
+
+  it('the picture is the parser\'s SVG, from the builder and the service alike', () => {
+    expect(buildCatSvgUrl(base, 0)).toBe(`${base}/api/cat/0/image.svg`);
+    expect(new Cat21ApiService({ cat21ApiUrl: base } as never).getCatSvgUrl(21)).toBe(`${base}/api/cat/21/image.svg`);
   });
 
   it('builds the cat image URL', () => {
