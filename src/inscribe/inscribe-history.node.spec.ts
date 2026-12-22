@@ -5,10 +5,12 @@ import * as btc from '@scure/btc-signer';
 import {
   INSCRIBE_HISTORY_DEFAULT_CAP,
   InscribeHistoryRecord,
+  InscribeHistoryStatus,
   InscribeHistoryStorage,
   PendingRevealResult,
   TxChainStatus,
   addToInscribeHistory,
+  browserInscribeHistory,
   decidePendingReveal,
   esploraTxStatus,
   inscribeHistoryRecord,
@@ -18,6 +20,7 @@ import {
   refreshInscribeHistory,
   resumePendingReveal,
   statusAfter,
+  unreadableInscribeEntries,
 } from './inscribe-history.js';
 
 // Plain NODE unit test (esploraTxStatus needs fetch's Response). Commit and
@@ -47,9 +50,9 @@ const COMMIT_TXID = PAIR.commit.txid;
 const REVEAL_TXID = PAIR.reveal.txid;
 const RECORD: InscribeHistoryRecord = inscribeHistoryRecord(PAIR, [`${REVEAL_TXID}i0`], 1_000);
 
-function memoryStorage(initial: unknown = undefined): InscribeHistoryStorage & { saved: InscribeHistoryRecord[][] } {
+function memoryStorage(initial: unknown = undefined): InscribeHistoryStorage & { saved: unknown[] } {
   let value = initial;
-  const saved: InscribeHistoryRecord[][] = [];
+  const saved: unknown[] = [];
   return {
     saved,
     load: () => value,
@@ -92,6 +95,12 @@ describe('inscribeHistoryRecord / readInscribeHistoryRecord', () => {
     expect(readInscribeHistoryRecord(value)).toBeNull();
   });
 
+  it('names the stored entries that are not records, a value that is no list as one', () => {
+    expect(unreadableInscribeEntries([RECORD, { v: 2 }, null])).toEqual([{ v: 2 }, null]);
+    expect(unreadableInscribeEntries('cut off')).toEqual(['cut off']);
+    expect([unreadableInscribeEntries(undefined), unreadableInscribeEntries(null), unreadableInscribeEntries([RECORD])]).toEqual([[], [], []]);
+  });
+
   it('readInscribeHistory leaves out entries that are not records and reads a non-list as empty', () => {
     expect(readInscribeHistory([RECORD, { v: 2 }, null])).toEqual([RECORD]);
     expect(readInscribeHistory(undefined)).toEqual([]);
@@ -100,9 +109,21 @@ describe('inscribeHistoryRecord / readInscribeHistoryRecord', () => {
 });
 
 describe('addToInscribeHistory', () => {
-  const records = Array.from({ length: 12 }, (_, i) => inscribeHistoryRecord(pair(i + 10), [], i));
+  const records = Array.from({ length: 12 }, (_, i): InscribeHistoryRecord => ({ ...inscribeHistoryRecord(pair(i + 10), [], i), status: 'confirmed' }));
 
-  it('keeps the newest ten by default; the oldest drop out', () => {
+  it.each(['pending', 'commit-only', 'commit-missing'] as const)('a %s record never drops out, however many come after it, and takes no place of a confirmed one', (status) => {
+    const open = { ...inscribeHistoryRecord(pair(9), [], -1), status };
+    let history: InscribeHistoryRecord[] = [open];
+    for (const r of records) history = addToInscribeHistory(history, r, 3);
+    expect(history.map(r => r.createdAt)).toEqual([11, 10, 9, -1]);
+  });
+
+  it('a pair the node refused counts as settled', () => {
+    const refused = { ...inscribeHistoryRecord(pair(9), [], -1), status: 'not-sent' as const };
+    expect(addToInscribeHistory([refused], records[0], 1)).toEqual([records[0]]);
+  });
+
+  it('keeps the newest ten confirmed ones by default; the oldest drop out', () => {
     let history: InscribeHistoryRecord[] = [];
     for (const r of records) history = addToInscribeHistory(history, r);
     expect(INSCRIBE_HISTORY_DEFAULT_CAP).toBe(10);
@@ -116,8 +137,8 @@ describe('addToInscribeHistory', () => {
   });
 
   it('replaces a record with the same commit instead of adding a second', () => {
-    const confirmed = { ...records[0], status: 'confirmed' as const };
-    expect(addToInscribeHistory([records[0], records[1]], confirmed)).toEqual([records[1], confirmed]);
+    const again = { ...records[0], status: 'pending' as const };
+    expect(addToInscribeHistory([records[0], records[1]], again)).toEqual([records[1], again]);
   });
 
   it('orders by createdAt, newest first, whatever order the records came in', () => {
@@ -209,10 +230,10 @@ describe('statusAfter', () => {
 });
 
 describe('recordInscribe / refreshInscribeHistory over a storage port', () => {
-  it('recordInscribe adds to what is stored and saves it, capped', async () => {
-    const older = inscribeHistoryRecord(pair(2), [], 500);
+  it('recordInscribe adds to what is stored and saves it, the confirmed ones capped', async () => {
+    const older = { ...inscribeHistoryRecord(pair(2), [], 500), status: 'confirmed' as const };
     const storage = memoryStorage([older]);
-    expect(await recordInscribe(storage, RECORD, 1)).toEqual([RECORD]);
+    expect(await recordInscribe(storage, RECORD, 0)).toEqual([RECORD]);
     expect(storage.saved).toEqual([[RECORD]]);
   });
 
@@ -254,15 +275,149 @@ describe('recordInscribe / refreshInscribeHistory over a storage port', () => {
     expect(history).toEqual([commitOnly]);
   });
 
-  it('refresh drops what lies beyond the cap', async () => {
-    const storage = memoryStorage([RECORD, { ...inscribeHistoryRecord(pair(4), [], 500), status: 'confirmed' }]);
-    const { history } = await refreshInscribeHistory(storage, ports({ [REVEAL_TXID]: 'confirmed' }), 1);
-    expect(history).toEqual([{ ...RECORD, status: 'confirmed' }]);
+  it('refresh drops confirmed records beyond the cap and checks every open one', async () => {
+    const older = inscribeHistoryRecord(pair(5), [], 100);
+    const storage = memoryStorage([{ ...inscribeHistoryRecord(pair(4), [], 500), status: 'confirmed' }, older]);
+    const { history } = await refreshInscribeHistory(storage, ports({ [older.reveal.txid]: 'confirmed' }), 0);
+    expect(history).toEqual([{ ...older, status: 'confirmed' }]);
+  });
+
+  it('refresh keeps what another tab stored while the statuses were read', async () => {
+    const storage = memoryStorage([RECORD]);
+    const added = inscribeHistoryRecord(pair(6), [], 2_000);
+    const p = ports({ [REVEAL_TXID]: 'confirmed' });
+    const { history } = await refreshInscribeHistory(storage, { ...p, txStatus: async (txid) => { await recordInscribe(storage, added); return p.txStatus(txid); } });
+    expect(history).toEqual([added, { ...RECORD, status: 'confirmed' }]);
+    expect(storage.load()).toEqual(history);
+  });
+
+  it.each([
+    ['confirmed by another tab', { ...RECORD, status: 'confirmed' as const }],
+    ['sent again by another tab', { ...RECORD, createdAt: 3_000 }],
+    ['found refused by another tab', { ...RECORD, status: 'not-sent' as const }],
+  ])('refresh keeps a record that was %s in between', async (_what, newer) => {
+    const storage = memoryStorage([RECORD]);
+    const { history } = await refreshInscribeHistory(storage, {
+      ...ports({}), txStatus: async () => { await recordInscribe(storage, newer); return 'missing'; },
+    });
+    expect(history).toEqual([newer]);
+  });
+
+  it.each([
+    ['keeps nothing', () => undefined],
+    ['cuts the reveal', () => [{ ...RECORD, reveal: { ...RECORD.reveal, hex: RECORD.reveal.hex.slice(2) } }]],
+    ['cuts the commit', () => [{ ...RECORD, commit: { ...RECORD.commit, hex: '' } }]],
+    ['holds other values', () => [null, {}]],
+  ])('recordInscribe rejects when the storage takes the record but %s', async (_what, load) => {
+    await expect(recordInscribe({ load, save: () => undefined }, RECORD)).rejects.toThrow('the storage does not return the record it was given');
+  });
+
+  it.each([['a list with other entries', [{ v: 2, reveal: 'kept as it is' }, null]], ['a value that is no list', '[{"v":1,"com']])('an entry that cannot be read is stored again and named: %s', async (_what, before) => {
+    const unreadable = Array.isArray(before) ? before : [before];
+    const storage = memoryStorage(before);
+    expect(await recordInscribe(storage, RECORD)).toEqual([RECORD]);
+    expect(storage.load()).toEqual([RECORD, ...unreadable]);
+    const refreshed = await refreshInscribeHistory(storage, ports({ [REVEAL_TXID]: 'confirmed' }), 0);
+    expect(refreshed.unreadable).toEqual(unreadable);
+    expect(storage.load()).toEqual([{ ...RECORD, status: 'confirmed' }, ...unreadable]);
+  });
+
+  it.each<[string, Record<string, TxChainStatus | Error>, InscribeHistoryStatus]>([
+    ['is on the network after all', { [COMMIT_TXID]: 'mempool', [REVEAL_TXID]: 'mempool' }, 'pending'],
+    ['has its commit out', { [COMMIT_TXID]: 'confirmed', [REVEAL_TXID]: 'missing' }, 'pending'],
+    ['is still nowhere', { [COMMIT_TXID]: 'missing', [REVEAL_TXID]: 'missing' }, 'not-sent'],
+    ['cannot be looked up', { [REVEAL_TXID]: new Error('HTTP 502') }, 'not-sent'],
+  ])('a pair the node refused that %s', async (_what, statuses, status) => {
+    const { history } = await refreshInscribeHistory(memoryStorage([{ ...RECORD, status: 'not-sent' }]), ports(statuses));
+    expect(history).toEqual([{ ...RECORD, status }]);
+  });
+
+  it('refresh reports what it found and resent also when it cannot be saved', async () => {
+    const storage = { ...memoryStorage([RECORD]), save: () => { throw new Error('QuotaExceededError'); } };
+    const p = ports({ [COMMIT_TXID]: 'confirmed', [REVEAL_TXID]: 'missing' });
+    expect(await refreshInscribeHistory(storage, p)).toEqual({
+      history: [RECORD],
+      results: { [COMMIT_TXID]: { decision: { action: 'resend', why: 'commit-without-reveal' }, resend: 'sent' } },
+      unreadable: [],
+      saveError: 'QuotaExceededError',
+    });
+    expect((await refreshInscribeHistory(memoryStorage([RECORD]), p)).saveError).toBeNull();
+  });
+
+  it('a reveal seen in a block is confirmed, also when the record was written in between', async () => {
+    const storage = memoryStorage([RECORD]);
+    const { history } = await refreshInscribeHistory(storage, {
+      ...ports({}), txStatus: async () => { await recordInscribe(storage, { ...RECORD, createdAt: 3_000 }); return 'confirmed'; },
+    });
+    expect(history).toEqual([{ ...RECORD, createdAt: 3_000, status: 'confirmed' }]);
+  });
+
+  describe('browserInscribeHistory', () => {
+    const browser = (initial: Record<string, string> = {}) => {
+      const values = new Map(Object.entries(initial));
+      return { values, getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => { values.set(k, v); } };
+    };
+
+    it.each(['cube_signed_reveals_mainnet', 'ordpool-signed-reveals-mainnet'])('reads a list of v1 records stored as JSON under %s and resends from it', async (key) => {
+      const local = browser({ [key]: JSON.stringify([RECORD]), other: 'untouched' });
+      const p = ports({ [COMMIT_TXID]: 'confirmed', [REVEAL_TXID]: 'missing' });
+      const { results } = await refreshInscribeHistory(browserInscribeHistory(() => local, key), p);
+      expect(results[COMMIT_TXID].resend).toBe('sent');
+      expect(p.log).toContain('send reveal');
+      expect([...local.values]).toEqual([[key, JSON.stringify([RECORD])], ['other', 'untouched']]);
+    });
+
+    it('starts empty, and keeps text that is no JSON as it is', async () => {
+      const [empty, cut] = [browser(), browser({ k: '[{"v":1,"commit":{"tx' })];
+      await recordInscribe(browserInscribeHistory(() => empty, 'k'), RECORD);
+      await recordInscribe(browserInscribeHistory(() => cut, 'k'), RECORD);
+      expect(JSON.parse(empty.values.get('k')!)).toEqual([RECORD]);
+      expect(JSON.parse(cut.values.get('k')!)).toEqual([RECORD, '[{"v":1,"commit":{"tx']);
+    });
+
+    it('a browser that blocks site data rejects', async () => {
+      const blocked = browserInscribeHistory(() => { throw new Error('SecurityError'); }, 'k');
+      await expect(recordInscribe(blocked, RECORD)).rejects.toThrow('SecurityError');
+    });
+  });
+
+  describe('a storage that is full', () => {
+    const settled = [300, 200].map((at, i) => ({ ...inscribeHistoryRecord(pair(7 + i), [], at), status: 'confirmed' as const }));
+    const holding = (initial: InscribeHistoryRecord[], max: number) => {
+      const storage = memoryStorage(initial);
+      const save = storage.save.bind(storage);
+      return { ...storage, save: (h: readonly unknown[]) => { if (h.length > max) throw new Error('QuotaExceededError'); return save(h); } };
+    };
+
+    it('settled records make room: what was not sent first, then the confirmed ones, oldest first', async () => {
+      const refused = { ...inscribeHistoryRecord(pair(10), [], 900), status: 'not-sent' as const };
+      const after = async (max: number) => {
+        const storage = holding([...settled, refused], max);
+        const returned = await recordInscribe(storage, RECORD);
+        expect(storage.load()).toEqual(returned);
+        return returned;
+      };
+      expect(await after(3)).toEqual([RECORD, ...settled]);
+      expect(await after(2)).toEqual([RECORD, settled[0]]);
+      expect(await after(1)).toEqual([RECORD]);
+    });
+
+    it.each(['pending', 'commit-only', 'commit-missing'] as const)('a %s record does not: the storage error comes out and what is stored stays', async (status) => {
+      const open = { ...inscribeHistoryRecord(pair(9), [], 100), status };
+      const storage = holding([settled[0], open], 1);
+      await expect(recordInscribe(storage, RECORD)).rejects.toThrow('QuotaExceededError');
+      expect(storage.load()).toEqual([settled[0], open]);
+    });
   });
 });
 
 describe('esploraTxStatus', () => {
-  // Bodies as electrs answers GET /tx/:txid/status, and its 404 for an unknown txid.
+  // As api.ordpool.space answers GET /tx/:txid (captured 2026-12-22, the
+  // confirmed one shortened to its first and status fields), and what it
+  // answers on /tx/:txid/status for a txid it does not know, with HTTP 200.
+  const CONFIRMED = '{"fee":0,"locktime":0,"status":{"block_hash":"000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f","block_height":0,"block_time":1231006505,"confirmed":true},"txid":"4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b"}';
+  const IN_MEMPOOL = '{"fee":0,"locktime":0,"status":{"confirmed":false}}';
+  const STATUS_OF_UNKNOWN = '{"confirmed":false}';
   const answer = (status: number, body: string) => new Response(body, { status });
   const fetchFrom = (byBase: Record<string, Response | Error>) => {
     const urls: string[] = [];
@@ -278,10 +433,10 @@ describe('esploraTxStatus', () => {
   const TXID = REVEAL_TXID;
 
   it('reads confirmed and mempool from the first endpoint that answers', async () => {
-    const confirmed = fetchFrom({ 'https://a': answer(200, '{"confirmed":true,"block_height":1}') });
+    const confirmed = fetchFrom({ 'https://a': answer(200, CONFIRMED) });
     expect(await esploraTxStatus(['https://a/'], { fetchImpl: confirmed.fetchImpl })(TXID)).toBe('confirmed');
-    expect(confirmed.urls).toEqual([`https://a/tx/${TXID}/status`]);
-    const mempool = fetchFrom({ 'https://a': answer(200, '{"confirmed":false}') });
+    expect(confirmed.urls).toEqual([`https://a/tx/${TXID}`]);
+    const mempool = fetchFrom({ 'https://a': answer(200, IN_MEMPOOL) });
     expect(await esploraTxStatus(['https://a'], { fetchImpl: mempool.fetchImpl })(TXID)).toBe('mempool');
   });
 
@@ -291,13 +446,14 @@ describe('esploraTxStatus', () => {
   });
 
   it('asks the next endpoint after a 404 and takes its answer', async () => {
-    const f = fetchFrom({ 'https://a': answer(404, 'Transaction not found'), 'https://b': answer(200, '{"confirmed":false}') });
+    const f = fetchFrom({ 'https://a': answer(404, 'Transaction not found'), 'https://b': answer(200, IN_MEMPOOL) });
     expect(await esploraTxStatus(['https://a', 'https://b'], { fetchImpl: f.fetchImpl })(TXID)).toBe('mempool');
   });
 
   it.each([
     ['an unreachable endpoint next to a 404', { 'https://a': answer(404, 'Transaction not found'), 'https://b': new Error('ECONNREFUSED') }, 'https://b: ECONNREFUSED'],
     ['a 200 without a status', { 'https://a': answer(200, '<html>'), 'https://b': answer(404, 'Transaction not found') }, 'https://a: HTTP 200 <html>'],
+    ['what /status says about an unknown transaction', { 'https://a': answer(200, STATUS_OF_UNKNOWN), 'https://b': answer(404, 'Transaction not found') }, 'https://a: HTTP 200 {"confirmed":false}'],
     ['a 502', { 'https://a': answer(502, 'Bad Gateway'), 'https://b': answer(404, 'Transaction not found') }, 'https://a: HTTP 502 Bad Gateway'],
   ])('rejects instead of answering missing on %s', async (_label, byBase, named) => {
     const f = fetchFrom(byBase);

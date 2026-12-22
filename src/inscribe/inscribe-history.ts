@@ -10,16 +10,17 @@
  *
  * The consumer supplies storage through {@link InscribeHistoryStorage} and the
  * node through {@link PendingRevealPorts}:
- *   - after submitting a pair (or on an error that carries `signedPair`), it
- *     calls {@link recordInscribe};
- *   - on load, it calls {@link refreshInscribeHistory}, which resends a reveal
+ *   - the storage is the broadcast transport's `history`. The SDK records every
+ *     signed pair there before it sends it: a record written afterwards is
+ *     missing exactly when a tab closes in between;
+ *   - on load, the consumer calls {@link refreshInscribeHistory}, which resends a reveal
  *     only while it is missing and its commit is out.
  * {@link decidePendingReveal} is the pure decision behind the refresh.
  */
 
 import type { SignedInscribePair } from './inscribe-errors.js';
 import { errorMessage as errText } from '../wallet/wallet-error.js';
-import { txidOf } from './inscribe-signed-pair.js';
+import { txidOf } from './wire-txid.js';
 import { parseJson } from './json-body.js';
 
 /**
@@ -27,10 +28,12 @@ import { parseJson } from './json-body.js';
  *   - `pending`: submitted, the reveal is in the mempool or not checked yet;
  *   - `commit-only`: the commit is out and the reveal is not (a resend failed);
  *   - `confirmed`: the reveal is in a block, the inscription exists;
- *   - `commit-missing`: neither is on the network (never sent, or the commit
- *     was replaced); the person checks their wallet.
+ *   - `commit-missing`: the node knows neither. That can be for now (not there
+ *     yet, dropped from the mempool) or for good (the commit was replaced); the
+ *     person checks their wallet;
+ *   - `not-sent`: the node refused both when they were sent, nothing went out.
  */
-export type InscribeHistoryStatus = 'pending' | 'commit-only' | 'confirmed' | 'commit-missing';
+export type InscribeHistoryStatus = 'pending' | 'commit-only' | 'confirmed' | 'commit-missing' | 'not-sent';
 
 /** One inscribe as a consumer stores it. Plain JSON. */
 export interface InscribeHistoryRecord {
@@ -44,7 +47,7 @@ export interface InscribeHistoryRecord {
   status: InscribeHistoryStatus;
 }
 
-/** How many inscribes the history keeps unless the caller says otherwise. */
+/** How many settled inscribes (`confirmed`, `not-sent`) the history keeps unless the caller says otherwise. */
 export const INSCRIBE_HISTORY_DEFAULT_CAP = 10;
 
 /** Where a transaction is, as the node sees it now. */
@@ -66,7 +69,7 @@ export type PendingRevealDecision =
 
 const TXID = /^[0-9a-f]{64}$/;
 const INSCRIPTION_ID = /^[0-9a-f]{64}i\d+$/;
-const STATUSES: readonly InscribeHistoryStatus[] = ['pending', 'commit-only', 'confirmed', 'commit-missing'];
+const STATUSES: readonly InscribeHistoryStatus[] = ['pending', 'commit-only', 'confirmed', 'commit-missing', 'not-sent'];
 
 /** A new record for a signed pair; it starts as `pending`. */
 export function inscribeHistoryRecord(
@@ -118,24 +121,49 @@ export function readInscribeHistoryRecord(value: unknown): InscribeHistoryRecord
   return { v: 1, commit, reveal, inscriptionIds: [...ids], createdAt, status: status as InscribeHistoryStatus };
 }
 
-/** A stored history read back; entries that are not records are left out. */
+/** The records of a stored history. What is stored next to them and is no record: {@link unreadableInscribeEntries}. */
 export function readInscribeHistory(value: unknown): InscribeHistoryRecord[] {
-  if (!Array.isArray(value)) return [];
-  return value.map(readInscribeHistoryRecord).filter((r): r is InscribeHistoryRecord => r !== null);
+  return storedEntries(value).map(readInscribeHistoryRecord).filter((r): r is InscribeHistoryRecord => r !== null);
+}
+
+/**
+ * The stored entries that are not records, as they are. One of them may hold a
+ * signed reveal, so {@link recordInscribe} and {@link refreshInscribeHistory}
+ * store them again behind the records and never drop one.
+ */
+export function unreadableInscribeEntries(value: unknown): unknown[] {
+  return storedEntries(value).filter(entry => readInscribeHistoryRecord(entry) === null);
+}
+
+/** A stored value that is no list counts as one entry. */
+function storedEntries(value: unknown): unknown[] {
+  if (value === undefined || value === null) return [];
+  return Array.isArray(value) ? value : [value];
 }
 
 /**
  * The history with `record` added: newest first, a record with the same commit
- * replaced, and only the newest `cap` kept (the oldest drop out).
+ * replaced, and of the settled ones only the newest `cap` kept.
  */
 export function addToInscribeHistory(
   history: readonly InscribeHistoryRecord[],
   record: InscribeHistoryRecord,
   cap: number = INSCRIBE_HISTORY_DEFAULT_CAP,
 ): InscribeHistoryRecord[] {
-  return [record, ...history.filter(r => r.commit.txid !== record.commit.txid)]
-    .sort((a, b) => b.createdAt - a.createdAt)
-    .slice(0, Math.max(0, cap));
+  return capped([record, ...history.filter(r => r.commit.txid !== record.commit.txid)]
+    .sort((a, b) => b.createdAt - a.createdAt), cap);
+}
+
+const isSettled = (r: InscribeHistoryRecord): boolean => r.status === 'confirmed' || r.status === 'not-sent';
+
+/**
+ * `history`, newest first, with the newest `cap` settled records. Any other
+ * record may hold the only copy of a reveal that is still needed, also a
+ * `commit-missing` one: a commit the mempool dropped can come back.
+ */
+function capped(history: readonly InscribeHistoryRecord[], cap: number): InscribeHistoryRecord[] {
+  let settled = 0;
+  return history.filter(r => !isSettled(r) || ++settled <= cap);
 }
 
 /** The decision for the statuses of both transactions. */
@@ -193,7 +221,7 @@ export async function resumePendingReveal(
 export function statusAfter(previous: InscribeHistoryStatus, result: PendingRevealResult): InscribeHistoryStatus {
   switch (result.decision.action) {
     case 'done': return 'confirmed';
-    case 'check-wallet': return 'commit-missing';
+    case 'check-wallet': return previous === 'not-sent' ? 'not-sent' : 'commit-missing';
     case 'resend': return result.resend === 'sent' ? 'pending' : 'commit-only';
     case 'wait': return result.decision.why === 'reveal-in-mempool' ? 'pending' : previous;
   }
@@ -203,44 +231,108 @@ export function statusAfter(previous: InscribeHistoryStatus, result: PendingReve
 export interface InscribeHistoryStorage {
   /** The stored value as it was saved, or `undefined`/`null` when there is none. */
   load(): unknown | Promise<unknown>;
-  save(history: InscribeHistoryRecord[]): void | Promise<void>;
+  /** Replaces the stored value: the records, then any entry that could not be read as one. */
+  save(history: readonly unknown[]): void | Promise<void>;
 }
 
-/** Add one inscribe to the stored history and return the history as saved. */
+/**
+ * The history as JSON text under `key` of a browser storage. `open` is called
+ * for every access, because a browser that blocks site data already throws on
+ * `window.localStorage`. Text that is no JSON is handed on as one entry, so it
+ * counts as unreadable and stays stored.
+ */
+export function browserInscribeHistory(open: () => Pick<Storage, 'getItem' | 'setItem'>, key: string): InscribeHistoryStorage {
+  return {
+    load: () => {
+      const text = open().getItem(key);
+      return text === null ? null : parseJson(text) ?? text;
+    },
+    save: (history) => open().setItem(key, JSON.stringify(history)),
+  };
+}
+
+/**
+ * Save the records and the unreadable entries, and return the records that
+ * were saved. When the storage refuses (browser storage is small and a reveal
+ * carries the whole file), settled records make room: the pairs that were not
+ * sent, then the confirmed ones, oldest first. Rejects with the
+ * storage's error once none is left.
+ */
+async function saveMakingRoom(
+  storage: InscribeHistoryStorage,
+  history: InscribeHistoryRecord[],
+  unreadable: readonly unknown[],
+): Promise<InscribeHistoryRecord[]> {
+  for (;;) {
+    try {
+      await storage.save([...history, ...unreadable]);
+      return history;
+    } catch (err) {
+      const oldest = (status: InscribeHistoryStatus) => history.filter(r => r.status === status).pop();
+      const dropped = oldest('not-sent') ?? oldest('confirmed');
+      if (!dropped) throw err;
+      history = history.filter(r => r !== dropped);
+    }
+  }
+}
+
+/**
+ * Add one inscribe to the stored history and return the history as saved.
+ * Rejects when the storage has no room for it next to the open records, and
+ * when it does not read back as it was saved.
+ */
 export async function recordInscribe(
   storage: InscribeHistoryStorage,
   record: InscribeHistoryRecord,
   cap: number = INSCRIBE_HISTORY_DEFAULT_CAP,
 ): Promise<InscribeHistoryRecord[]> {
-  const history = addToInscribeHistory(readInscribeHistory(await storage.load()), record, cap);
-  await storage.save(history);
+  const before = await storage.load();
+  const history = await saveMakingRoom(
+    storage, addToInscribeHistory(readInscribeHistory(before), record, cap), unreadableInscribeEntries(before),
+  );
+  const stored = await storage.load();
+  const readsBack = Array.isArray(stored) && (stored as Array<InscribeHistoryRecord | null>).some(r =>
+    r?.commit?.hex === record.commit.hex && r.reveal?.hex === record.reveal.hex && r.status === record.status);
+  if (!readsBack) throw new Error('the storage does not return the record it was given');
   return history;
 }
 
 /**
  * Check every record that is not `confirmed`, resend a reveal that is missing
  * while its commit is out, save the updated statuses, and return each result
- * by commit txid. `confirmed` records are not looked up again.
+ * by commit txid. `unreadable` are the stored entries that are no records; they
+ * stay stored. `saveError` is why the statuses could not be saved, `null` when
+ * they were: what was found out and resent holds either way.
+ *
+ * The checks take time, and another tab may write meanwhile, so the statuses go
+ * into the history as it is stored after them. A record that was written in
+ * between keeps what it says there, unless its reveal was seen in a block.
  */
 export async function refreshInscribeHistory(
   storage: InscribeHistoryStorage,
   ports: PendingRevealPorts,
   cap: number = INSCRIBE_HISTORY_DEFAULT_CAP,
-): Promise<{ history: InscribeHistoryRecord[]; results: Record<string, PendingRevealResult> }> {
-  const history = readInscribeHistory(await storage.load()).slice(0, Math.max(0, cap));
+): Promise<{ history: InscribeHistoryRecord[]; results: Record<string, PendingRevealResult>; unreadable: unknown[]; saveError: string | null }> {
   const results: Record<string, PendingRevealResult> = {};
-  const updated: InscribeHistoryRecord[] = [];
-  for (const record of history) {
-    if (record.status === 'confirmed') {
-      updated.push(record);
-      continue;
-    }
+  const checked = new Map<string, { asked: InscribeHistoryRecord; status: InscribeHistoryStatus }>();
+  for (const record of readInscribeHistory(await storage.load())) {
+    if (record.status === 'confirmed') continue;
     const result = await resumePendingReveal(record, ports);
     results[record.commit.txid] = result;
-    updated.push({ ...record, status: statusAfter(record.status, result) });
+    checked.set(record.commit.txid, { asked: record, status: statusAfter(record.status, result) });
   }
-  await storage.save(updated);
-  return { history: updated, results };
+  const now = await storage.load();
+  const unreadable = unreadableInscribeEntries(now);
+  const updated = capped(readInscribeHistory(now), cap).map((record) => {
+    const seen = checked.get(record.commit.txid);
+    const unchanged = seen?.asked.createdAt === record.createdAt && seen.asked.status === record.status;
+    return seen && (unchanged || seen.status === 'confirmed') ? { ...record, status: seen.status } : record;
+  });
+  try {
+    return { history: await saveMakingRoom(storage, updated, unreadable), results, unreadable, saveError: null };
+  } catch (err) {
+    return { history: updated, results, unreadable, saveError: errText(err) };
+  }
 }
 
 /** Options for {@link esploraTxStatus}. */
@@ -252,9 +344,10 @@ export interface EsploraTxStatusOptions {
 }
 
 /**
- * A `txStatus` port over Esplora-compatible base URLs (`GET /tx/:txid/status`).
- * The first endpoint that answers `200` decides (`confirmed: true` is
- * `confirmed`, otherwise `mempool`). `missing` only when every endpoint answers
+ * A `txStatus` port over Esplora-compatible base URLs (`GET /tx/:txid`). Not
+ * `/tx/:txid/status`: electrs answers that with `200 {"confirmed":false}` for a
+ * transaction it does not know. The first endpoint that answers `200` decides
+ * (`status.confirmed: true` is `confirmed`, `false` is `mempool`). `missing` only when every endpoint answers
  * `404`; any other failure on an endpoint that did not answer rejects, so an
  * unreachable node is never read as a missing transaction.
  */
@@ -274,15 +367,15 @@ export function esploraTxStatus(
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
-        const res = await fetchImpl(`${base}/tx/${txid}/status`, { signal: controller.signal });
+        const res = await fetchImpl(`${base}/tx/${txid}`, { signal: controller.signal });
         const text = await res.text();
         if (res.status === 404) {
           notFound++;
           continue;
         }
         if (res.ok) {
-          const parsed = parseJson(text) as { confirmed?: unknown } | undefined;
-          if (typeof parsed?.confirmed === 'boolean') return parsed.confirmed ? 'confirmed' : 'mempool';
+          const confirmed = (parseJson(text) as { status?: { confirmed?: unknown } } | undefined)?.status?.confirmed;
+          if (typeof confirmed === 'boolean') return confirmed ? 'confirmed' : 'mempool';
         }
         failures.push(`${base}: HTTP ${res.status} ${text.slice(0, 200)}`);
       } catch (err) {

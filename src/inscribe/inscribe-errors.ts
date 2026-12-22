@@ -74,6 +74,8 @@ export type InscribeErrorCode =
   // Broadcast of the commit + reveal pair (`broadcastCommitAndReveal`).
   | 'package-check-unavailable'
   | 'package-rejected'
+  /** The signed pair could not be stored, so it was not sent. */
+  | 'pair-not-saved'
   | 'package-not-accepted'
   | 'reveal-pending';
 

@@ -179,13 +179,15 @@ export interface InscribeAndBroadcastArgs {
   /**
    * Where the signed pair goes. Required: there is no sequential
    * fallback, because sending the commit alone is how funds get stuck.
-   * Usually `esploraInscribeTransport([<your electrs /api base>])`.
+   * Usually `esploraInscribeTransport([<your electrs /api base>], { history })`.
    */
   transport: InscribeBroadcastTransport;
   /**
    * Optional hook fired when the wallet-signed commit hex is in hand,
    * before anything is sent (for example to advance a "step 2 of 2"
-   * indicator). It cannot change the flow.
+   * indicator). It cannot change the flow, so it is no place to store
+   * anything: a throw inside it is dropped, and the reveal may still be
+   * unsigned. The signed pair is kept through `transport.history`.
    */
   onCommitSigned?(signedCommitHex: string): void;
   /**
@@ -259,9 +261,9 @@ export function inscribeAndBroadcast(
       return throwError(() => err);
     }
     if (args.satSource !== undefined || args.paddingUtxo !== undefined) {
-      return signMultiInputCommitAndBroadcast(built, args);
+      return signMultiInputCommitAndBroadcast(built, args, 1);
     }
-    return signAndBroadcast(built, args);
+    return signAndBroadcast(built, args, 1);
   });
 }
 
@@ -276,6 +278,7 @@ export function inscribeAndBroadcast(
 function signMultiInputCommitAndBroadcast(
   built: CreateInscribeTransactionsResult,
   args: SignAndBroadcastArgs & { satSource?: InscribeSatSource; paddingUtxo?: TxnOutput },
+  inscriptionCount: number,
 ): Observable<InscribeAndBroadcastResult> {
   const signer = findSignerOrThrow(args.walletType);
   const commit = holdSigned(args.onCommitSigned);
@@ -298,7 +301,7 @@ function signMultiInputCommitAndBroadcast(
       promptForSignedPsbt: args.promptForSignedPsbt,
     });
   return signedCommit.pipe(
-    switchMap(() => sendPair(args.transport, built, commit.take(), built.revealHex)),
+    switchMap(() => sendPair(args.transport, built, commit.take(), built.revealHex, inscriptionCount)),
   );
 }
 
@@ -315,6 +318,7 @@ type SignAndBroadcastArgs = Pick<InscribeAndBroadcastArgs,
 function signAndBroadcast(
   built: CreateInscribeTransactionsResult,
   args: SignAndBroadcastArgs,
+  inscriptionCount: number,
 ): Observable<InscribeAndBroadcastResult> {
   const signer = findSignerOrThrow(args.walletType);
   const commit = holdSigned(args.onCommitSigned);
@@ -332,7 +336,7 @@ function signAndBroadcast(
     broadcast: commit.broadcast,
     promptForSignedPsbt: args.promptForSignedPsbt,
   }).pipe(
-    switchMap(() => sendPair(args.transport, built, commit.take(), built.revealHex)),
+    switchMap(() => sendPair(args.transport, built, commit.take(), built.revealHex, inscriptionCount)),
   );
 }
 
@@ -417,7 +421,7 @@ export function inscribeBatchAndBroadcast(
     } catch (err) {
       return throwError(() => err);
     }
-    return signAndBroadcast(built, args).pipe(
+    return signAndBroadcast(built, args, built.inscriptions.length).pipe(
       map((result) => ({ ...result, inscriptions: built.inscriptions })),
     );
   });
@@ -486,7 +490,7 @@ function inscribeBatchWithWalletInputs(
           promptForSignedPsbt: args.promptForSignedPsbt,
         }),
       ),
-      switchMap(() => sendPair(args.transport, built, commit.take(), reveal.take())),
+      switchMap(() => sendPair(args.transport, built, commit.take(), reveal.take(), built.inscriptions.length)),
       map((result) => ({ ...result, inscriptions: built.inscriptions })),
     );
   });

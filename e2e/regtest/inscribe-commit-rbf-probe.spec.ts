@@ -17,6 +17,7 @@
  *
  * Real: bitcoind, electrs, the SDK's commit and reveal builders.
  */
+import { memoryInscribeHistory } from '../../src/testing/inscribe-transport';
 import { describe, expect, it, beforeAll } from '@jest/globals';
 import { schnorr } from '@noble/curves/secp256k1';
 import { base64, hex } from '@scure/base';
@@ -39,7 +40,7 @@ import {
 } from './regtest-helpers';
 
 const scureRegtest = toScureNetwork(Network.Regtest);
-const transport = esploraInscribeTransport([ELECTRS_URL]);
+const transport = esploraInscribeTransport([ELECTRS_URL], { history: memoryInscribeHistory() });
 const PARSE = { allowUnknownOutputs: true, allowUnknownInputs: true, disableScriptCheck: true } as const;
 
 function inMempool(txid: string): boolean {
@@ -118,6 +119,7 @@ describe('a fee bump of an inscribe commit built for cat21wallet (regtest)', () 
       revealTxId: built.revealTxid,
       commitAddress: built.commitAddress,
       ephemeral: built.ephemeral,
+      inscriptionCount: 1,
     });
     expect([inMempool(built.commitTxid), inMempool(built.revealTxid)]).toEqual([true, true]);
 

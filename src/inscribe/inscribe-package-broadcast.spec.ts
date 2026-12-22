@@ -10,6 +10,8 @@
  */
 import { describe, expect, it } from '@jest/globals';
 
+import { memoryInscribeHistory } from '../testing/inscribe-transport.js';
+import type { InscribeHistoryRecord } from './inscribe-history.js';
 import { InscribeInputError, InscribeRevealPendingError } from './inscribe-errors.js';
 import {
   InscribeBroadcastTransport,
@@ -31,6 +33,7 @@ const PAIR: SignedCommitAndReveal = {
   revealTxId: REVEAL_TXID,
   commitAddress: 'bcrt1pcommit',
   ephemeral: { privKey: new Uint8Array(32).fill(7), pubkeyXonly: new Uint8Array(32).fill(8) },
+  inscriptionCount: 2,
 };
 
 const BOTH_ALLOWED: PackageAcceptResult[] = [
@@ -58,19 +61,25 @@ const COMMIT_ONLY = result('transaction failed', null, 'min relay fee not met, 0
 const NEITHER = result('transaction failed', 'bad-txns-inputs-missingorspent', 'bad-txns-inputs-missingorspent');
 const NETWORK_FAILED: PackageSubmitOutcome = { endpoint: 'https://api.example', kind: 'failed', status: -1, body: 'ECONNRESET' };
 
-/** A scripted transport that logs every call, in order, with its argument. */
+/** A scripted transport: `log` holds every call to the node, in order, with its argument; `steps` also what was kept in between. */
 function scripted(script: {
   test?: () => Promise<readonly PackageAcceptResult[]>;
   submit?: () => Promise<readonly PackageSubmitOutcome[]>;
   send?: (attempt: number) => Promise<string>;
-}): InscribeBroadcastTransport & { log: string[] } {
+  save?: (history: InscribeHistoryRecord[]) => void;
+}): InscribeBroadcastTransport & { log: string[]; steps: string[] } {
   const log: string[] = [];
+  const steps: string[] = [];
+  let stored: InscribeHistoryRecord[] = [];
+  const node = (call: string) => { log.push(call); steps.push(call); };
   let sends = 0;
   return {
     log,
-    testPackage: async (hexes) => { log.push(`test ${hexes.join(',')}`); return (script.test ?? (async () => BOTH_ALLOWED))(); },
-    submitPackage: async (hexes) => { log.push(`submit ${hexes.join(',')}`); return (script.submit ?? (async () => [SUCCESS]))(); },
-    sendTransaction: async (h) => { log.push(`send ${h}`); return (script.send ?? (async () => REVEAL_TXID))(++sends); },
+    steps,
+    history: { load: () => stored, save: (saved) => { const h = saved as InscribeHistoryRecord[]; steps.push(`keep ${h[0].status}`); script.save?.(h); stored = h; } },
+    testPackage: async (hexes) => { node(`test ${hexes.join(',')}`); return (script.test ?? (async () => BOTH_ALLOWED))(); },
+    submitPackage: async (hexes) => { node(`submit ${hexes.join(',')}`); return (script.submit ?? (async () => [SUCCESS]))(); },
+    sendTransaction: async (h) => { node(`send ${h}`); return (script.send ?? (async () => REVEAL_TXID))(++sends); },
   };
 }
 
@@ -272,6 +281,7 @@ describe('esploraInscribeTransport', () => {
   it('asks the dry-run endpoints in order and uses the first that answers', async () => {
     const seen: string[] = [];
     const t = esploraInscribeTransport(['https://a.example/api/', 'https://b.example/api'], {
+      history: memoryInscribeHistory(),
       fetchImpl: fakeFetch({
         'https://a.example/api/txs/test': new Error('ECONNREFUSED'),
         'https://b.example/api/txs/test': { status: 200, body: JSON.stringify(REVEAL_REFUSED) },
@@ -286,6 +296,7 @@ describe('esploraInscribeTransport', () => {
 
   it('does not take a 200 that is not a result list as a dry-run answer', async () => {
     const t = esploraInscribeTransport(['https://a.example'], {
+      history: memoryInscribeHistory(),
       fetchImpl: fakeFetch({ 'https://a.example/txs/test': { status: 200, body: '{"error":"maintenance"}' } }, []),
     });
     await expect(t.testPackage(['c0'])).rejects.toThrow('https://a.example: HTTP 200 {"error":"maintenance"}');
@@ -293,6 +304,7 @@ describe('esploraInscribeTransport', () => {
 
   it('rejects the dry run when no endpoint answers, naming each failure', async () => {
     const t = esploraInscribeTransport(['https://a.example'], {
+      history: memoryInscribeHistory(),
       fetchImpl: fakeFetch({ 'https://a.example/txs/test': { status: 400, body: 'Invalid transaction size for item 0' } }, []),
     });
     await expect(t.testPackage(['00'])).rejects.toThrow('https://a.example: HTTP 400 Invalid transaction size for item 0');
@@ -301,6 +313,7 @@ describe('esploraInscribeTransport', () => {
   it('submits to every endpoint and reads package_msg from a 200, not the status', async () => {
     const seen: string[] = [];
     const t = esploraInscribeTransport(['https://a.example', 'https://b.example'], {
+      history: memoryInscribeHistory(),
       fetchImpl: fakeFetch({
         'https://a.example/txs/package': { status: 200, body: JSON.stringify(COMMIT_ONLY.kind === 'result' ? COMMIT_ONLY.result : null) },
         'https://b.example/txs/package': { status: 200, body: 'not json' },
@@ -321,6 +334,7 @@ describe('esploraInscribeTransport', () => {
   it('sends one transaction as text to /tx and resolves with the first txid an endpoint returns', async () => {
     const seen: string[] = [];
     const t = esploraInscribeTransport(['https://a.example', 'https://b.example'], {
+      history: memoryInscribeHistory(),
       fetchImpl: fakeFetch({
         'https://a.example/tx': { status: 400, body: 'sendrawtransaction RPC error: {"code":-25,"message":"bad-txns-inputs-missingorspent"}' },
         'https://b.example/tx': { status: 200, body: `${REVEAL_TXID}\n` },
@@ -332,12 +346,72 @@ describe('esploraInscribeTransport', () => {
 
   it('rejects a send that no endpoint accepted', async () => {
     const t = esploraInscribeTransport(['https://a.example'], {
+      history: memoryInscribeHistory(),
       fetchImpl: fakeFetch({ 'https://a.example/tx': { status: 400, body: 'min relay fee not met' } }, []),
     });
     await expect(t.sendTransaction('e7')).rejects.toThrow('https://a.example: HTTP 400 min relay fee not met');
   });
 
   it('refuses to exist without an endpoint', () => {
-    expect(() => esploraInscribeTransport([])).toThrow('esploraInscribeTransport needs at least one endpoint');
+    expect(() => esploraInscribeTransport([], { history: memoryInscribeHistory() })).toThrow('esploraInscribeTransport needs at least one endpoint');
+  });
+});
+
+describe('the signed pair is kept before it is sent', () => {
+  const full = () => { throw new Error('QuotaExceededError'); };
+  const COMMIT_OUT: PackageAcceptResult[] = [{ txid: COMMIT_TXID, allowed: false, 'reject-reason': 'txn-already-in-mempool' }];
+
+  it('after the check and before the send, as an open record with every inscription id', async () => {
+    const kept: InscribeHistoryRecord[] = [];
+    const t = scripted({ save: (h) => { kept.push(h[0]); } });
+    await broadcastCommitAndReveal(t, PAIR);
+    expect(t.steps).toEqual(['test c0,e7', 'keep pending', 'submit c0,e7']);
+    expect(kept).toEqual([{
+      v: 1, status: 'pending', createdAt: expect.any(Number),
+      commit: { txid: COMMIT_TXID, hex: 'c0' }, reveal: { txid: REVEAL_TXID, hex: 'e7' },
+      inscriptionIds: [`${REVEAL_TXID}i0`, `${REVEAL_TXID}i1`],
+    }]);
+  });
+
+  it('a pair the node refuses in the check is not kept', async () => {
+    const t = scripted({ test: async () => REVEAL_REFUSED });
+    expect(await codeOf(broadcastCommitAndReveal(t, PAIR))).toBe('package-rejected');
+    expect(t.steps).toEqual(['test c0,e7']);
+  });
+
+  it('cannot be kept: nothing is sent, with its own code and sentence', async () => {
+    const t = scripted({ save: full });
+    const err = await broadcastCommitAndReveal(t, PAIR).catch(e => e);
+    expect(err).toMatchObject({
+      code: 'pair-not-saved',
+      message: 'the signed pair could not be stored: QuotaExceededError',
+      userMessage: 'Your browser could not save the second transaction, so nothing was sent. Free up storage for this site or leave private browsing, then try again.',
+      signedPair: { commit: { hex: 'c0' }, reveal: { hex: 'e7' } },
+    });
+    expect(t.steps).toEqual(['test c0,e7', 'keep pending']);
+  });
+
+  it('neither went out: the kept record says so', async () => {
+    const t = scripted({ submit: async () => [NEITHER] });
+    expect(await codeOf(broadcastCommitAndReveal(t, PAIR))).toBe('package-not-accepted');
+    expect(t.steps).toEqual(['test c0,e7', 'keep pending', 'submit c0,e7', 'keep not-sent']);
+  });
+
+  it('the commit is already out: kept before the reveal is sent, and sent also when it cannot be kept', async () => {
+    const answers = () => { const queue = [COMMIT_OUT, [BOTH_ALLOWED[1]]]; return async () => queue.shift()!; };
+    const kept = scripted({ test: answers() });
+    await broadcastCommitAndReveal(kept, PAIR);
+    const unkept = scripted({ test: answers(), save: full });
+    await broadcastCommitAndReveal(unkept, PAIR);
+    const steps = ['test c0,e7', 'keep pending', 'test e7', 'send e7'];
+    expect([kept.steps, unkept.steps]).toEqual([steps, steps]);
+  });
+
+  it('the commit is out, the reveal is neither kept nor accepted: the error names both reasons', async () => {
+    const queue = [COMMIT_OUT, [BOTH_ALLOWED[1]]];
+    const t = scripted({ test: async () => queue.shift()!, save: full, send: async () => { throw new Error('min relay fee not met'); } });
+    const err = await broadcastCommitAndReveal(t, PAIR).catch(e => e);
+    expect(err).toBeInstanceOf(InscribeRevealPendingError);
+    expect(err.details.reason).toBe('min relay fee not met; the pair could not be stored: QuotaExceededError');
   });
 });

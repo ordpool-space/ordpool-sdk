@@ -331,7 +331,7 @@ export interface InscribeOrchestratorDeps {
   fundingTopology?: FundingTopologySetting;
   /**
    * Where the signed commit and reveal go, validated and sent as one package.
-   * Usually `esploraInscribeTransport([<your electrs /api base>])`.
+   * Usually `esploraInscribeTransport([<your electrs /api base>], { history })`.
    */
   transport: InscribeBroadcastTransport;
   network: Network;
