@@ -3,8 +3,9 @@
  * code and the test that gets that answer from the real server on regtest.
  *
  * `server-calls.spec.ts` compares the table with the code in both directions,
- * so a request without an entry fails CI. An answer whose `test` is null is a
- * gap: the reading of it rests on nobody having asked the server.
+ * so a request without an entry fails CI. An answer regtest cannot give names
+ * its substitute instead of a `test`: the recorded answer, the contradiction it
+ * stands for, or the repository whose server it is.
  */
 
 export type ServerName = 'electrs' | 'ord' | 'cat21-ord' | 'mempool-backend' | 'cat21-indexer';
@@ -18,6 +19,10 @@ export interface ServerAnswer {
   test: { file: string; title: string } | null;
   /** For an answer regtest cannot give: the unit test holding the recorded one, with its source and date. */
   recorded?: { file: string; title: string; source: string; date: string };
+  /** For an answer a server gives only while its index contradicts itself: the unit test that builds it. */
+  contradiction?: { file: string; title: string };
+  /** For a server that is not part of the SDK's regtest stack: the repository whose tests ask it. */
+  askedIn?: 'cat21-indexer';
 }
 
 export interface ServerCall {
@@ -71,8 +76,9 @@ export const SERVER_CALLS: ServerCall[] = [
     file: 'src/cat21-mint/cat21.service.ts', by: 'Cat21Service.postTransaction', server: 'electrs', method: 'POST', path: '/api/tx',
     answers: [
       { when: 'the node takes the transaction', reads: 'the txid', test: esploraTest('postTransaction sends, and tells a body that is no transaction') },
-      { when: 'the node refuses it', reads: 'an error with the node\'s reason', test: null },
-      { when: 'the node has it already, in the mempool or in a block', reads: 'an error with the node\'s reason', test: null },
+      { when: 'the node refuses it', reads: 'an error with the node\'s reason', test: esploraTest('a transaction the node refuses is an error on every way to send it') },
+      { when: 'the node has it already, in the mempool', reads: 'the txid again, as if sent just now', test: esploraTest('the same transaction sent again, in the mempool and in a block') },
+      { when: 'the node has it already, in a block', reads: 'an error with the node\'s reason', test: esploraTest('the same transaction sent again, in the mempool and in a block') },
       { when: 'the body is no transaction', reads: 'an error with the server\'s text', test: esploraTest('postTransaction sends, and tells a body that is no transaction') },
     ],
   },
@@ -88,8 +94,8 @@ export const SERVER_CALLS: ServerCall[] = [
     file: 'src/cat21-mint/cat21.service.ts', by: 'Cat21Service.recommendedFees$', server: 'mempool-backend', method: 'GET', path: '/api/v1/fees/precise',
     neverMalformed: 'takes no value',
     answers: [
-      { when: 'the backend has fee estimates', reads: 'the five rates, rounded', test: null },
-      { when: 'the backend has no block or mempool data yet', reads: 'no value, the last one stays and it is read again', test: null },
+      { when: 'the backend has fee estimates', reads: 'the five rates, rounded', test: null, recorded: { file: 'src/cat21-mint/cat21.service.spec.ts', title: 'rounds each precise tier to the two decimals every family page shows', source: 'api.ordpool.space', date: '2026-12-08' } },
+      { when: 'the backend is not in sync yet (503)', reads: 'no value, the last one stays and it is read again', test: null, recorded: { file: 'src/cat21-mint/cat21.service.spec.ts', title: 'a reading that fails gives no value and ends nothing', source: 'getPreciseRecommendedFees in the backend\'s bitcoin.routes.ts', date: '2026-12-22' } },
     ],
   },
   {
@@ -142,7 +148,7 @@ export const SERVER_CALLS: ServerCall[] = [
       { when: 'the node takes the transaction', reads: 'the txid', test: RESENDS },
       { when: 'the node has it already, in the mempool', reads: 'the txid again, as if sent just now', test: esploraTest('the same transaction sent again, in the mempool and in a block') },
       { when: 'the node has it already, in a block', reads: 'an error whose text says already in the chain', test: esploraTest('the same transaction sent again, in the mempool and in a block') },
-      { when: 'the body is no transaction', reads: 'an error with the server\'s text', test: null },
+      { when: 'the body is no transaction', reads: 'an error with the server\'s text', test: esploraTest('a transaction the node refuses is an error on every way to send it') },
     ],
   },
   {
@@ -151,7 +157,7 @@ export const SERVER_CALLS: ServerCall[] = [
       { when: 'the output is indexed and carries assets', reads: 'the assets by name', test: CAT_NUMBERS },
       { when: 'the output is unknown', reads: 'unknown content, never clean', test: ordTest('an unknown output is never clean, and the sat picker does not call it scanned') },
       { when: 'the output is in the mempool, not indexed yet', reads: 'unknown content, never clean', test: ordTest('an output in the mempool is never clean, and the sat picker does not call it scanned') },
-      { when: 'the text is no outpoint', reads: 'unknown content, never clean', test: null },
+      { when: 'the text is no outpoint', reads: 'throws, never clean', test: ordTest('a malformed outpoint throws, and is unknown to the sat picker') },
     ],
   },
   {
@@ -160,7 +166,7 @@ export const SERVER_CALLS: ServerCall[] = [
       { when: 'the output is indexed and carries cats', reads: 'the cats by number', test: CAT_NUMBERS },
       { when: 'the output is unknown', reads: 'unknown content, never clean', test: ordTest('an unknown output is never clean, and the sat picker does not call it scanned') },
       { when: 'the output is in the mempool, not indexed yet', reads: 'unknown content, never clean', test: ordTest('an output in the mempool is never clean, and the sat picker does not call it scanned') },
-      { when: 'the text is no outpoint', reads: 'unknown content, never clean', test: null },
+      { when: 'the text is no outpoint', reads: 'throws, never clean', test: ordTest('a malformed outpoint throws, and is unknown to the sat picker') },
     ],
   },
   {
@@ -172,7 +178,7 @@ export const SERVER_CALLS: ServerCall[] = [
       { when: 'it carries a rare sat', reads: 'the sat', test: at(CLASSIFY, 'a coin really carrying a notable sat is refused, with the sat ord named') },
       { when: 'a block spends it', reads: 'spent', test: SPENT_CAT },
       { when: 'the output is unknown', reads: 'throws, or not indexed', test: ordTest('an unknown output is never clean, and the sat picker does not call it scanned') },
-      { when: 'the text is no outpoint', reads: 'throws', test: ordTest('a malformed outpoint throws') },
+      { when: 'the text is no outpoint', reads: 'throws', test: ordTest('a malformed outpoint throws, and is unknown to the sat picker') },
     ],
   },
   {
@@ -181,7 +187,7 @@ export const SERVER_CALLS: ServerCall[] = [
       { when: 'it carries a cat', reads: 'the cat id', test: at(CLASSIFY, 'a coin really carrying a cat is refused, and the cat id is a STRING from cat21-ord') },
       { when: 'a block spends it', reads: 'spent', test: SPENT_CAT },
       { when: 'the output is unknown', reads: 'throws, or not indexed', test: ordTest('an unknown output is never clean, and the sat picker does not call it scanned') },
-      { when: 'the text is no outpoint', reads: 'throws', test: ordTest('a malformed outpoint throws') },
+      { when: 'the text is no outpoint', reads: 'throws', test: ordTest('a malformed outpoint throws, and is unknown to the sat picker') },
     ],
   },
   {
@@ -190,7 +196,7 @@ export const SERVER_CALLS: ServerCall[] = [
       { when: 'the coin holds a rare sat', reads: 'the rarest one with its offset', test: at('inscribe-sat-picker.spec.ts', 'finds the block-first sat and agrees with ord on its rarity and its place') },
       { when: 'the coin holds none', reads: 'scanned, no rare sat', test: at('inscribe-sat-picker.spec.ts', 'a coin of mid-block sats is scanned and reports none, and ord agrees') },
       { when: 'the output is unknown, or not indexed yet', reads: 'unknown, never without a rare sat', test: ordTest('an output in the mempool is never clean, and the sat picker does not call it scanned') },
-      { when: 'the text is no outpoint', reads: 'unknown', test: null },
+      { when: 'the text is no outpoint', reads: 'unknown', test: ordTest('a malformed outpoint throws, and is unknown to the sat picker') },
     ],
   },
   {
@@ -215,7 +221,7 @@ export const SERVER_CALLS: ServerCall[] = [
     neverMalformed: 'the outpoint comes from the record of the parent',
     answers: [
       { when: 'the coin of the parent is indexed', reads: 'its value and address', test: ordTest('names the coin the parent sits on, follows it, and refuses it once it belongs to someone else') },
-      { when: 'the coin is unknown, or the server answers with an error', reads: 'value and address from the record of the parent', test: null },
+      { when: 'the coin is unknown, or the server answers with an error', reads: 'value and address from the record of the parent', test: null, contradiction: { file: 'src/inscribe/parent-resolve.spec.ts', title: 'own value when the output lookup fails' } },
       { when: 'the coin is spent in the mempool, ord still names the old place', reads: 'the old coin; the orchestrator then reads it as spent and refuses (outpoint-spent)', test: ordTest('names the coin the parent sits on, follows it, and refuses it once it belongs to someone else') },
     ],
   },
@@ -225,7 +231,7 @@ export const SERVER_CALLS: ServerCall[] = [
     answers: [
       { when: 'the output carries cats, or none', reads: 'their numbers, or an empty list', test: AT_OUTPUT },
       { when: 'the output is unknown', reads: 'null', test: { file: AT_OUTPUT.file, title: 'answers null for an output cat21-ord has never seen' } },
-      { when: 'the output is spent', reads: 'null', test: null },
+      { when: 'the output is spent', reads: 'null', test: ordTest('getCatsAtOutput answers null once a block has spent the output') },
       { when: 'the output is in the mempool, not indexed yet', reads: 'throws', test: ordTest('an output in the mempool is never clean, and the sat picker does not call it scanned') },
     ],
   },
@@ -234,7 +240,7 @@ export const SERVER_CALLS: ServerCall[] = [
     neverMalformed: 'the key comes from the answer about the output',
     answers: [
       { when: 'the cat is indexed', reads: 'its number', test: AT_OUTPUT },
-      { when: 'the cat is unknown', reads: 'throws', test: null },
+      { when: 'the cat is unknown', reads: 'throws', test: null, contradiction: { file: 'src/cat21-ord/cats-at-output.spec.ts', title: 'an inscription id /inscription answers 404 for' } },
     ],
   },
   {
@@ -242,7 +248,7 @@ export const SERVER_CALLS: ServerCall[] = [
     neverMalformed: 'the key comes from the answer about the output',
     answers: [
       { when: 'the cat is on this output', reads: 'its place and number', test: SPENT_CAT },
-      { when: 'the cat is unknown', reads: 'notFound', test: null },
+      { when: 'the cat is unknown', reads: 'notFound', test: null, contradiction: { file: 'src/inscribe/funding-inscription-not-found.spec.ts', title: 'a listed cat cat21-ord cannot find by id is told apart the same way' } },
     ],
   },
   {
@@ -250,7 +256,7 @@ export const SERVER_CALLS: ServerCall[] = [
     neverMalformed: 'the key comes from the answer about the output',
     answers: [
       { when: 'the inscription is on this output', reads: 'its place and number', test: ordTest('names the coin the parent sits on, follows it, and refuses it once it belongs to someone else') },
-      { when: 'the inscription is unknown', reads: 'notFound', test: null },
+      { when: 'the inscription is unknown', reads: 'notFound', test: null, contradiction: { file: 'src/inscribe/funding-inscription-not-found.spec.ts', title: 'the read tells a 404 apart from a record without a position on the coin' } },
     ],
   },
   {
@@ -259,7 +265,7 @@ export const SERVER_CALLS: ServerCall[] = [
     answers: [
       { when: 'the cat is indexed', reads: 'number, satpoint and sat', test: CAT_NUMBERS },
       { when: 'the cat is unknown', reads: 'null', test: ordTest('lookupCatRecord places a known cat, and an unknown cat is null') },
-      { when: 'the text is no cat id', reads: 'null, without a request', test: null },
+      { when: 'the text is no cat id', reads: 'null, without a request', test: ordTest('lookupCatRecord places a known cat, and an unknown cat is null') },
     ],
   },
   {
@@ -286,8 +292,8 @@ export const SERVER_CALLS: ServerCall[] = [
     file: 'src/cat21-mint/cat21-api.service.ts', by: `Cat21ApiService.${by} (the page loads it as an image)`, server: 'cat21-indexer', method: 'GET', path: `/api/cat/*/image.${kind}`,
     neverMalformed: 'takes a number',
     answers: [
-      { when: 'the cat exists', reads: 'the image', test: null },
-      { when: 'the cat does not exist', reads: 'no image', test: null },
+      { when: 'the cat exists', reads: 'the image', test: null, askedIn: 'cat21-indexer' },
+      { when: 'the cat does not exist', reads: 'no image', test: null, askedIn: 'cat21-indexer' },
     ],
   }))),
   ...(['src/cat21-mint/cat21-api.service.ts', 'src/cat21-mint/cat21-api.fetch.ts'].flatMap((file): ServerCall[] => {
@@ -297,16 +303,16 @@ export const SERVER_CALLS: ServerCall[] = [
         file, by: isService ? 'Cat21ApiService.getStatus' : 'fetchCat21Status', server: 'cat21-indexer', method: 'GET', path: '/api/status',
         neverMalformed: 'takes no value',
         answers: [
-          { when: 'the indexer has cats', reads: 'the status', test: null },
-          { when: 'the indexer has no cats yet', reads: 'the status', test: null },
+          { when: 'the indexer has cats', reads: 'the status', test: null, askedIn: 'cat21-indexer' },
+          { when: 'the indexer has no cats yet', reads: 'the status', test: null, askedIn: 'cat21-indexer' },
         ],
       },
       {
         file, by: isService ? 'Cat21ApiService.getLatestCatNumbers' : 'fetchLatestCatNumbers', server: 'cat21-indexer', method: 'GET', path: '/api/cats/numbers/*/1',
         answers: [
-          { when: 'the indexer has cats', reads: 'the newest numbers', test: null },
-          { when: 'the indexer has no cats yet', reads: 'an empty page', test: null },
-          { when: 'the page size is not allowed', reads: 'an error with the server\'s text', test: null },
+          { when: 'the indexer has cats', reads: 'the newest numbers', test: null, askedIn: 'cat21-indexer' },
+          { when: 'the indexer has no cats yet', reads: 'an empty page', test: null, askedIn: 'cat21-indexer' },
+          { when: 'the page size is not allowed', reads: 'an error with the server\'s text', test: null, askedIn: 'cat21-indexer' },
         ],
       },
     ];

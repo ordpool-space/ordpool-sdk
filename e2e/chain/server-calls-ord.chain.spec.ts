@@ -7,7 +7,7 @@
 import { beforeAll, describe, expect, it } from '@jest/globals';
 import * as btc from '@scure/btc-signer';
 
-import { parseCatId } from '../../src/cat21-core/cat-id';
+import { parseCatId, type CatId } from '../../src/cat21-core/cat-id';
 import { lookupRuneEtching } from '../../src/cat21-mint/rune-etching';
 import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.service';
 import { lookupCatNumber, lookupCatRecord } from '../../src/cat21-ord/cat-number';
@@ -31,6 +31,26 @@ const newAddress = () => rpc('-rpcwallet=ordpool-e2e', 'getnewaddress', '', 'bec
 const outcome = <T>(p: Promise<T>) => p.then((value) => ({ value }), (e: Error & { code?: string }) => ({ rejected: e.code ?? 'error' }));
 const urls = { ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES };
 
+/** A Taproot wallet of its own, whose coins this file spends. */
+const account = makeWatchOnlyTestAccount({ seed: new Uint8Array(32).fill(0x51) });
+const mine = account.p2trAt(0);
+/** Moves the whole coin to `to`, less a fee of 1,000 sats. */
+const spend = async (from: { txid: string; vout: number; value: number }, to: string) => {
+  const tx = new btc.Transaction();
+  tx.addInput({ txid: from.txid, index: from.vout, witnessUtxo: { script: mine.script, amount: BigInt(from.value) }, tapInternalKey: mine.tapInternalKey });
+  tx.addOutputAddress(to, BigInt(from.value - 1_000), toScureNetwork(Network.Regtest));
+  const signed = btc.Transaction.fromPSBT(Buffer.from(account.signExportedPsbt(Buffer.from(tx.toPSBT()).toString('base64')), 'base64'));
+  signed.finalize();
+  return { txid: await postTx(signed.hex), vout: 0, value: from.value - 1_000 };
+};
+/** Mines one block and waits until every index has it. */
+const mineAndSync = async () => {
+  const tip = mineBlocks(1);
+  await waitForElectrsSync(tip);
+  await waitForOrdStockSync(tip);
+  await waitForOrdSync(tip);
+};
+
 beforeAll(async () => {
   await waitForOrdReady();
   await waitForOrdStockReady();
@@ -46,12 +66,22 @@ describe('cat21-ord', () => {
     ]).toEqual([{ value: [] }, { value: false }, { rejected: 'error' }]);
   });
 
+  it('getCatsAtOutput answers null once a block has spent the output', async () => {
+    const coin = await seedInscribedCoin({ address: account.addressAt(0), valueSats: 20_000 });
+    await waitForOrdSync(Number(rpc('getblockcount')));
+    const read = () => getCatsAtOutput(cat21OrdFetchReader(ORD_URL), coin.txid, coin.vout);
+    const before = await read();
+    await spend(coin, account.addressAt(0));
+    await mineAndSync();
+    expect([before, await read()]).toEqual([[], null]);
+  });
+
   it('lookupCatRecord places a known cat, and an unknown cat is null', async () => {
     const cat = await seedListedCat({ ordinalsAddress: newAddress(), valueSats: 9_000 });
     const id = parseCatId(cat.txid);
     const unknown = parseCatId(UNKNOWN_TXID);
-    expect([await lookupCatRecord(ORD_URL, id), await lookupCatNumber(ORD_URL, id), await lookupCatRecord(ORD_URL, unknown), await lookupCatNumber(ORD_URL, unknown)])
-      .toEqual([{ number: cat.catNumber, satpoint: cat.satpoint, sat: cat.sat }, cat.catNumber, null, null]);
+    expect([await lookupCatRecord(ORD_URL, id), await lookupCatNumber(ORD_URL, id), await lookupCatRecord(ORD_URL, unknown), await lookupCatNumber(ORD_URL, unknown), await lookupCatRecord(ORD_URL, 'not-a-cat' as CatId)])
+      .toEqual([{ number: cat.catNumber, satpoint: cat.satpoint, sat: cat.sat }, cat.catNumber, null, null, null]);
   });
 });
 
@@ -80,9 +110,8 @@ describe('an output the ords do not know', () => {
     expect(read).toEqual({ classify: { clean: false, indexed: false }, scanner: 'throws', cats: { rejected: 'error' }, sat: { status: 'unknown', lines: [] } });
   });
 
-  it('a malformed outpoint throws', async () => {
-    expect([await outcome(classifyOutpoint('not-an-outpoint', urls)), await outcome(getCatsAtOutput(cat21OrdFetchReader(ORD_URL), 'nope', 0))])
-      .toEqual([{ rejected: 'error' }, { rejected: 'error' }]);
+  it('a malformed outpoint throws, and is unknown to the sat picker', async () => {
+    expect(await readAll('nope:0')).toEqual({ classify: 'throws', scanner: 'throws', cats: { rejected: 'error' }, sat: { status: 'unknown', lines: [] } });
   });
 });
 
@@ -96,8 +125,6 @@ describe('lookupRuneEtching against stock ord', () => {
 });
 
 describe('batchParentFromInscriptionId against stock ord', () => {
-  const account = makeWatchOnlyTestAccount({ seed: new Uint8Array(32).fill(0x51) });
-  const mine = account.p2trAt(0);
   const resolve = (id: string) => batchParentFromInscriptionId(id, { ordBaseUrl: ORD_STOCK_URL, ordinalsPublicKey: mine.tapInternalKey, network: Network.Regtest });
 
   it('an unknown parent is parent-not-found', async () => {
@@ -117,26 +144,13 @@ describe('batchParentFromInscriptionId against stock ord', () => {
     const seen = await inspectCatUtxoViaOrd(`${coin.txid}:${coin.vout}`, { ...urls, esploraApiUrl: ELECTRS_URL });
     expect(seen.assets.map((a) => [a.kind, a.kind === 'inscription' ? a.inscriptionId : '', a.satpoint, a.sat])).toEqual([['inscription', coin.inscriptionId, coin.satpoint, coin.sat]]);
 
-    const spend = async (from: { txid: string; vout: number; value: number }, to: string) => {
-      const tx = new btc.Transaction();
-      tx.addInput({ txid: from.txid, index: from.vout, witnessUtxo: { script: mine.script, amount: BigInt(from.value) }, tapInternalKey: mine.tapInternalKey });
-      tx.addOutputAddress(to, BigInt(from.value - 1_000), toScureNetwork(Network.Regtest));
-      const signed = btc.Transaction.fromPSBT(Buffer.from(account.signExportedPsbt(Buffer.from(tx.toPSBT()).toString('base64')), 'base64'));
-      signed.finalize();
-      return { txid: await postTx(signed.hex), vout: 0, value: from.value - 1_000 };
-    };
     const mine2 = await spend(coin, account.addressAt(0));
     // ord reads blocks only, so it still names the coin the mempool has spent.
     const whileMoving = await resolve(coin.inscriptionId);
-    let tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
-    await waitForOrdStockSync(tip);
+    await mineAndSync();
     const moved = await resolve(coin.inscriptionId);
     await spend(mine2, newAddress());
-    tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
-    await waitForOrdStockSync(tip);
-    await waitForOrdSync(tip);
+    await mineAndSync();
     expect([whileMoving.utxo.txid, [moved.utxo.txid, moved.utxo.value], await outcome(resolve(coin.inscriptionId))])
       .toEqual([coin.txid, [mine2.txid, 19_000], { rejected: 'parent-not-owned' }]);
   });

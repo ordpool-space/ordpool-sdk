@@ -383,7 +383,7 @@ describe('Cat21Service.recommendedFees$', () => {
   it('a reading that fails gives no value and ends nothing: the last one stays, the next one arrives', async () => {
     const { service, fetchMock } = buildService();
     const fees = (hourFee: number) => jsonOk({ fastestFee: 9, halfHourFee: 8, hourFee, economyFee: 2, minimumFee: 1 });
-    fetchMock.mockResolvedValueOnce(httpFail('no mempool data yet')).mockResolvedValueOnce(fees(5))
+    fetchMock.mockResolvedValueOnce(httpFail('Service Unavailable')).mockResolvedValueOnce(fees(5))
       .mockResolvedValueOnce(httpFail('down')).mockResolvedValueOnce(fees(6));
     const seen: Array<number | string> = [];
     const sub = service.recommendedFees$.subscribe({ next: (f) => seen.push(f.hourFee), error: () => seen.push('ended') });

@@ -106,9 +106,16 @@ describe('server-calls.mapping.ts', () => {
   });
 
   it('every named test exists', () => {
-    const missing = SERVER_CALLS.flatMap((c) => c.answers.flatMap((a) => ([a.test, a.recorded].filter((t) => !!t))))
+    const missing = SERVER_CALLS.flatMap((c) => c.answers.flatMap((a) => ([a.test, a.recorded, a.contradiction].filter((t) => !!t))))
       .filter((t) => !fs.existsSync(path.join(ROOT, t.file)) || !fs.readFileSync(path.join(ROOT, t.file), 'utf8').includes(t.title));
     expect(missing).toEqual([]);
+  });
+
+  it('every answer rests on a real one: a regtest test, a recorded answer, a contradiction, or the tests beside the server', () => {
+    const backed = (a: (typeof SERVER_CALLS)[number]['answers'][number]) => [a.test, a.recorded, a.contradiction, a.askedIn].filter(Boolean).length;
+    expect(SERVER_CALLS.flatMap((c) => c.answers.filter((a) => backed(a) !== 1).map((a) => `${c.by} ${c.path}: ${a.when}`))).toEqual([]);
+    // Only the indexer's own answers are asked for elsewhere.
+    expect(SERVER_CALLS.filter((c) => c.answers.some((a) => a.askedIn !== undefined) !== (c.server === 'cat21-indexer')).map((c) => c.by)).toEqual([]);
   });
 
   it('every request has three answers, or two and the reason it cannot be malformed', () => {

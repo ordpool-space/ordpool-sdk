@@ -2,7 +2,7 @@
  * @test-kind unit
  * Real:   inspectCatUtxoViaOrd, readFundingLanding, previewMint, the built coin answers
  * Faked:  fetch (answering from routesForCoinAnswers), the content scan (port)
- * Proves: an inscription /output lists but the index cannot find by id (404) is read as not found, a record
+ * Proves: an inscription or a cat /output lists but the index cannot find by id (404) is read as not found, a record
  *         without a satpoint on the coin is not; the funding coin is then refused outright with its own code
  *         ('funding-inscription-not-found') and a sentence that says the index cannot find it, for a mint, an
  *         inscribe and several inscriptions; a mix with an asset that has a record but no position keeps the
@@ -15,6 +15,8 @@ import * as btc from '@scure/btc-signer';
 
 import { Network, toScureNetwork } from '../network.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
+import { parseCatId } from '../cat21-core/cat-id.js';
+import { cat21OrdKeyOfCat } from '../cat21-ord/cat21-ord-cat-key.js';
 import { inspectCatUtxoViaOrd } from '../cat21-ord/inspect-cat-utxo.js';
 import { builtCoinAnswers, routesForCoinAnswers } from '../cat21-mint/coin-answers.fixtures.js';
 import { normalizeInscriptionId, type CatUtxoAsset, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
@@ -32,6 +34,7 @@ const X = '4'.repeat(64);
 const OUTPOINT = `${X}:0`;
 const A = normalizeInscriptionId(`${'5'.repeat(64)}i0`);
 const B = normalizeInscriptionId(`${'6'.repeat(64)}i0`);
+const CAT_KEY = cat21OrdKeyOfCat(parseCatId('7'.repeat(64)));
 
 function serve(routes: Record<string, unknown>): void {
   globalThis.fetch = (async (input: string | URL | Request) => {
@@ -65,6 +68,16 @@ describe('an inscription /output lists that the index cannot find by id', () => 
     const content = await inspectCatUtxoViaOrd(OUTPOINT, { ...urls, contentScan: SCAN });
     expect(content.assets.map((a) => ({ id: a.kind === 'inscription' ? a.inscriptionId : null, satpoint: a.satpoint, notFound: a.notFound ?? false })))
       .toEqual([{ id: A, satpoint: null, notFound: true }, { id: B, satpoint: null, notFound: false }]);
+  });
+
+  it('a listed cat cat21-ord cannot find by id is told apart the same way', async () => {
+    const coin = builtCoinAnswers({ outpoint: OUTPOINT, value: 60_000, cats: [{ key: CAT_KEY, number: 7, offset: 0 }] });
+    const routes = routesForCoinAnswers(coin, urls);
+    delete routes[`${urls.cat21OrdApiUrl}/inscription/${CAT_KEY}`];
+    serve(routes);
+    const content = await inspectCatUtxoViaOrd(OUTPOINT, { ...urls, contentScan: SCAN });
+    expect(content.assets.map((a) => ({ kind: a.kind, satpoint: a.satpoint, notFound: a.notFound ?? false })))
+      .toEqual([{ kind: 'cat', satpoint: null, notFound: true }]);
   });
 
   it('mint, inscribe and two inscriptions: refused outright with their own sentence', async () => {

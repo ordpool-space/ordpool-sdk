@@ -42,10 +42,10 @@ const brokenAddress = (address: string) => address.slice(0, -1) + (address.endsW
 const outcome = <T>(p: Promise<T>) => p.then((value) => ({ value }), (e: Error) => ({ rejected: e.message.length > 0 }));
 
 /** A signed transaction of the funding wallet that nobody has seen. */
-function signedUnsent(address: string): { hex: string; txid: string } {
+function signedUnsent(address: string): { hex: string; txid: string; unsigned: string } {
   const funded = JSON.parse(wallet('-named', 'fundrawtransaction', `hexstring=${rpc('createrawtransaction', '[]', JSON.stringify([{ [address]: 0.0002 }])).trim()}`, 'options={"fee_rate":2}')) as { hex: string };
   const signed = JSON.parse(wallet('signrawtransactionwithwallet', funded.hex)) as { hex: string };
-  return { hex: signed.hex, txid: (JSON.parse(rpc('decoderawtransaction', signed.hex)) as { txid: string }).txid };
+  return { hex: signed.hex, unsigned: funded.hex, txid: (JSON.parse(rpc('decoderawtransaction', signed.hex)) as { txid: string }).txid };
 }
 
 describe.each(SERVERS)('esplora answers of $name', ({ url, mempoolApiUrl }) => {
@@ -137,17 +137,27 @@ describe.each(SERVERS)('esplora answers of $name', ({ url, mempoolApiUrl }) => {
       .toEqual([{ value: tx.txid }, { rejected: true }]);
   });
 
+  it('a transaction the node refuses is an error on every way to send it', async () => {
+    const { unsigned } = signedUnsent(newAddress());
+    const ways = [unsigned, '00'].flatMap((body) => [firstValueFrom(service().postTransaction(body)), transport.sendTransaction(body)]);
+    expect(await Promise.all(ways.map(outcome))).toEqual(ways.map(() => ({ rejected: true })));
+  });
+
   it('the same transaction sent again, in the mempool and in a block', async () => {
     const tx = signedUnsent(newAddress());
     await transport.sendTransaction(tx.hex);
     const again = await transport.sendTransaction(tx.hex).then((txid) => `sent ${txid}`, (e: Error) => e.message);
+    const posted = await outcome(firstValueFrom(service().postTransaction(tx.hex)));
     const tested = await transport.testPackage([tx.hex]).then((r) => JSON.stringify(r), (e: Error) => e.message);
     await waitForElectrsSync(mineBlocks(1));
     const inABlock = await transport.sendTransaction(tx.hex).then((txid) => `sent ${txid}`, (e: Error) => e.message);
-    expect({ again, tested, inABlock }).toEqual({
+    const postedInABlock = await outcome(firstValueFrom(service().postTransaction(tx.hex)));
+    expect({ again, posted, tested, inABlock, postedInABlock }).toEqual({
       again: `sent ${tx.txid}`,
+      posted: { value: tx.txid },
       tested: expect.stringContaining('txn-already-in-mempool'),
       inABlock: expect.stringContaining('already'),
+      postedInABlock: { rejected: true },
     });
   });
 
