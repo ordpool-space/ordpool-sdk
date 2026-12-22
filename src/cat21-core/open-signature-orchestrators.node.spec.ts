@@ -329,7 +329,7 @@ describe.each(FLOWS)('$name: the wallet changes while its signature is open', (f
 
 describe('inscribe on a chosen sat: the wallet is asked twice', () => {
   /** Clicked, with the first request open; `prompts` counts the requests that reached the person. */
-  async function askedForTheCommit() {
+  async function askedForTheFirst() {
     const sent: string[] = [];
     const transport = recordingInscribeTransport();
     const o = new InscribeMintOrchestrator({
@@ -347,32 +347,36 @@ describe('inscribe on a chosen sat: the wallet is asked twice', () => {
       o.setFeeRate(10);
       await until(o as unknown as Orchestrator, (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.fundingRecommendation.status === 'auto');
       const before = prompts.length;
-      // The first request spends the payment coin, the second the chosen one.
+      // A wallet outside the browser signs the reveal first, which spends the chosen coin, then the commit, which spends the payment coin.
       const result = o.mint((unsigned) => new Promise((resolve) => {
-        const key = prompts.length === before ? PAYMENT_KEY : ORDINALS_KEY;
+        const key = prompts.length === before ? ORDINALS_KEY : PAYMENT_KEY;
         prompts.push(() => resolve(signWith([key], 'half-signed')(unsigned.base64)));
       }))
         .then(() => 'done', (err: unknown) => err);
       while (prompts.length === before) await tick();
       return { result };
     };
-    return { o, sent, prompts, click, ...await click() };
+    return { o, sent, prompts, click, history: transport.history, ...await click() };
   }
   const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
   /** Long enough for a second request to open if one were coming. */
   const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
-  it('stays connected: both are asked for, then the pair is out', async () => {
-    const { o, sent, prompts, result } = await askedForTheCommit();
+  it('stays connected: the reveal is signed and stored before the commit is handed out, then the pair is out', async () => {
+    const { o, sent, prompts, result, history } = await askedForTheFirst();
+    expect([o.getSnapshot().signing, history.entries]).toEqual([{ step: 1, of: 2, what: 'satpoint-inputs' }, []]);
     prompts[0]();
     while (prompts.length < 2) await tick();
-    expect(o.getSnapshot().signing).toMatchObject({ step: 2, of: 2 });
+    expect(o.getSnapshot().signing).toEqual({ step: 2, of: 2, what: 'commit' });
+    const [stored] = history.entries;
+    expect([history.entries.length, stored.status]).toEqual([1, 'exported']);
     prompts[1]();
     expect([await result, sent.length]).toEqual(['done', 2]);
+    expect(stored).toMatchObject({ commit: { hex: null }, reveal: { hex: sent[1] } });
   });
 
   it('disconnected during the first request: no second one opens', async () => {
-    const { o, sent, prompts, result } = await askedForTheCommit();
+    const { o, sent, prompts, result } = await askedForTheFirst();
     await o.setWallet(null);
     prompts[0]();
     expect(await result).toBeInstanceOf(WalletLeftError);
@@ -381,14 +385,14 @@ describe('inscribe on a chosen sat: the wallet is asked twice', () => {
   });
 
   it('given up: a late signature opens no second request and does not touch the next try', async () => {
-    const { o, sent, prompts, click, result } = await askedForTheCommit();
+    const { o, sent, prompts, click, result } = await askedForTheFirst();
     await o.setWallet(null);
     expect(o.abandonSignature()).toBe(true);
     expect(await result).toBeInstanceOf(WalletLeftError);
     await click();
     prompts[0]();
     await settle();
-    expect([prompts.length, sent, o.getSnapshot().signing]).toEqual([2, [], { step: 1, of: 2, what: 'commit' }]);
+    expect([prompts.length, sent, o.getSnapshot().signing]).toEqual([2, [], { step: 1, of: 2, what: 'satpoint-inputs' }]);
   });
 });
 

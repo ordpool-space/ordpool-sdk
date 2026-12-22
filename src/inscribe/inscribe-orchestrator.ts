@@ -25,6 +25,7 @@ import { OrdEnvelopeField } from './inscription-envelope.js';
 import type { InscribeBroadcastTransport } from './inscribe-package-broadcast.js';
 import { keptBeforeExport } from './keep-before-export.js';
 import { holdSigned, sendPair } from './inscribe-signed-pair.js';
+import { signCommitAndRevealAndSend } from './sign-commit-and-reveal.js';
 import { assertInscribeConsented, inscribeConsentContext, inscribeFlowOf, type InscribeLeaving } from './inscribe-asset-consent.js';
 import type { AssetConsent } from '../cat21-core/asset-consent.js';
 import { InscribeInputError } from './inscribe-errors.js';
@@ -191,9 +192,9 @@ export interface InscribeAndBroadcastArgs {
    */
   beforeSending?(commitIsOut: boolean): void;
   /**
-   * Called with the commit signed, before the wallet is asked for the reveal's
-   * own inputs (parents, satpoints); a throw means it is not asked, and nothing
-   * is stored or sent. Not called when the commit is the only request.
+   * Called when the wallet signs twice (the reveal spends parents or satpoints),
+   * between the two requests; a throw means the second is not made, and nothing
+   * is stored or sent. `firstSignedBy` says which one comes first.
    */
   beforeNextRequest?(): void;
   /**
@@ -416,7 +417,7 @@ export interface InscribeBatchAndBroadcastArgs
   actionInputs: ActionInputsChecked;
   /**
    * ord's batch `parents`. The reveal spends them, so the connected wallet
-   * signs them after the commit (`signChildRevealParentInputs`). They must
+   * signs them in a request of their own (`signChildRevealParentInputs`). They must
    * all sit at one ordinals address, the wallet's, where they return.
    */
   parents?: ReadonlyArray<BatchParent>;
@@ -456,10 +457,8 @@ export function inscribeBatchAndBroadcast(
 
 /**
  * The path for a batch whose reveal spends wallet UTXOs (parents, satpoint
- * UTXOs): sign the commit, then have the wallet sign those reveal inputs
- * 0..N-1 on the bare reveal PSBT; the signatures are merged into the full
- * reveal. Only then are both sent, so cancelling the second prompt leaves
- * nothing on the network.
+ * UTXOs): the wallet signs the commit and those reveal inputs 0..N-1
+ * (`signCommitAndRevealAndSend`).
  */
 function inscribeBatchWithWalletInputs(
   args: InscribeBatchAndBroadcastArgs & { parents: ReadonlyArray<BatchParent> },
@@ -491,35 +490,9 @@ function inscribeBatchWithWalletInputs(
       return throwError(() => err);
     }
 
-    const signer = findSignerOrThrow(args.walletType);
-    const commit = holdSigned(args.onCommitSigned, args.beforeNextRequest);
-    const reveal = holdSigned();
-
-    return signer.signSingleFundingInput({
-      psbtBytes: built.commitPsbt,
-      paymentAddress: args.paymentAddress,
-      paymentPublicKey: hex.encode(args.paymentPublicKey),
-      network: args.network,
-      broadcast: commit.broadcast,
-      promptForSignedPsbt: args.promptForSignedPsbt,
-    }).pipe(
-      switchMap(() =>
-        signer.signChildRevealParentInputs({
-          psbtBytes: built.revealPsbtForWallet,
-          finalizePsbtBytes: built.revealPsbt,
-          ordinalsAddress,
-          // Each wallet input is a Taproot key-path at the ordinals address;
-          // its internal key IS the ordinals x-only pubkey.
-          ordinalsPublicKey: hex.encode(first.tapInternalKey),
-          walletInputCount: built.walletInputCount,
-          network: args.network,
-          broadcast: reveal.broadcast,
-          promptForSignedPsbt: args.promptForSignedPsbt,
-        }),
-      ),
-      switchMap(() => sendPair(args.transport, built, commit.take(), reveal.take(), {
-        inscriptionCount: built.inscriptions.length, recipients: built.inscriptions.map((i) => i.destination), payer: args.paymentAddress,
-      }, args.beforeSending)),
+    return signCommitAndRevealAndSend(
+      built, args, { ordinalsAddress, tapInternalKey: first.tapInternalKey, count: built.walletInputCount }, built.inscriptions.map((e) => e.destination),
+    ).pipe(
       map((result) => ({ ...result, inscriptions: built.inscriptions })),
     );
   });

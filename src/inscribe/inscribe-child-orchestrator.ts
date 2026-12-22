@@ -1,7 +1,5 @@
-import { Observable, defer, map, switchMap, throwError } from 'rxjs';
-import { hex } from '@scure/base';
+import { Observable, defer, map, throwError } from 'rxjs';
 
-import { findSignerOrThrow } from '../wallet/signers/index.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { Network } from '../network.js';
 import { TxnOutput } from '../cat21-mint/cat21.service.types.js';
@@ -14,7 +12,7 @@ import { ChildRevealParent } from './inscription-child-reveal.helper.js';
 import { OrdEnvelopeField } from './inscription-envelope.js';
 import type { InscriptionContentEncoding } from './inscribe-compression.helper.js';
 import type { InscribeBroadcastTransport } from './inscribe-package-broadcast.js';
-import { holdSigned, sendPair } from './inscribe-signed-pair.js';
+import { signCommitAndRevealAndSend } from './sign-commit-and-reveal.js';
 import { assertBuiltInscribeConsented, type ActionInputsChecked } from './inscribe-orchestrator.js';
 
 /**
@@ -23,13 +21,11 @@ import { assertBuiltInscribeConsented, type ActionInputsChecked } from './inscri
  *
  *   1. `createChildInscribeTransactions` — commit PSBT + a CHILD reveal
  *      PSBT (parent input unsigned, commit input ephemeral-finalized).
- *   2. `signSingleFundingInput` — the wallet signs the commit's funding
- *      input. Nothing is sent yet.
- *   3. `signChildRevealParentInputs` — the wallet signs the reveal's
- *      PARENT input (index 0, the ordinals key that owns the parent);
- *      the commit input (index 1) is already witnessed.
- *   4. `broadcastCommitAndReveal` — validate the pair, then send it as a
- *      package. Cancelling step 3 therefore leaves nothing on the network.
+ *   2. `signCommitAndRevealAndSend`: the wallet signs the commit's funding
+ *      input and the reveal's PARENT input (index 0, the ordinals key that
+ *      owns the parent); the commit input (index 1) is already witnessed.
+ *      Then the pair is validated and sent as a package, so cancelling
+ *      either request leaves nothing on the network.
  *
  * The parent inscription is spent (proving control) and returned to the
  * wallet, and the child is created with the `parent` tag — which is what
@@ -137,38 +133,9 @@ export function inscribeChildAndBroadcast(
       return throwError(() => err);
     }
 
-    const signer = findSignerOrThrow(args.walletType);
-    const commit = holdSigned(args.onCommitSigned, args.beforeNextRequest);
-    const reveal = holdSigned();
-
-    return signer.signSingleFundingInput({
-      psbtBytes: built.commitPsbt,
-      paymentAddress: args.paymentAddress,
-      paymentPublicKey: hex.encode(args.paymentPublicKey),
-      network: args.network,
-      broadcast: commit.broadcast,
-      promptForSignedPsbt: args.promptForSignedPsbt,
-    }).pipe(
-      switchMap(() =>
-        signer.signChildRevealParentInputs({
-          // Wallet signs input 0 on the BARE PSBT (no envelope tap-leaf);
-          // its signature is merged into the full PSBT to finalize.
-          psbtBytes: built.revealPsbtForWallet,
-          finalizePsbtBytes: built.revealPsbt,
-          ordinalsAddress: args.parentUtxo.returnAddress,
-          // The parent input is a Taproot key-path at the ordinals
-          // address; its internal key IS the ordinals x-only pubkey.
-          // Address-filter signers need it to shim the correct
-          // wallet-side address (see SignChildRevealParentInputsArgs).
-          ordinalsPublicKey: hex.encode(args.parentUtxo.utxo.tapInternalKey),
-          network: args.network,
-          broadcast: reveal.broadcast,
-          promptForSignedPsbt: args.promptForSignedPsbt,
-        }),
-      ),
-      switchMap(() => sendPair(args.transport, built, commit.take(), reveal.take(), {
-        inscriptionCount: 1, recipients: [args.recipientAddress], payer: args.paymentAddress,
-      }, args.beforeSending)),
+    return signCommitAndRevealAndSend(
+      built, args, { ordinalsAddress: args.parentUtxo.returnAddress, tapInternalKey: args.parentUtxo.utxo.tapInternalKey, count: 1 }, [args.recipientAddress],
+    ).pipe(
       map((result) => ({ ...result, childInscriptionId: `${result.revealTxId}i0` })),
     );
   });

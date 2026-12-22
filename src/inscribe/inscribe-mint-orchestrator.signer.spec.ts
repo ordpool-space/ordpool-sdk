@@ -150,12 +150,11 @@ describe('InscribeMintOrchestrator — a batch with parents announces both signa
   it('says "commit" first, then the reveal\'s parent inputs once the commit is signed', async () => {
     const parentKey = new Uint8Array(32).fill(0xef);
     const p2tr = btc.p2tr(schnorr.getPublicKey(parentKey), undefined, btc.NETWORK, true);
-    // The real orchestrator fires onCommitSigned once the commit is signed,
-    // then asks the wallet for the reveal's own inputs; mimic that.
+    // The real flow calls beforeNextRequest between the two requests; mimic that.
     mockInscribeBatchAndBroadcast.mockImplementation((args: {
-      onCommitSigned?: (hex: string) => void;
+      beforeNextRequest?: () => void;
     }) => defer(async () => {
-      args.onCommitSigned?.('commit-hex');
+      args.beforeNextRequest?.();
       return result;
     }));
 

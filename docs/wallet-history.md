@@ -45,6 +45,7 @@ A waiting cat has no number and no traits yet. Its picture is `MooncatParser.par
 ## Exporting an inscription
 
 - Show `EXPORT_COMMIT_WARNING` beside the exported commit.
+- With parents or a chosen sat the wallet signs twice, the reveal first. `signing.what` on the snapshot names the open request: show the warning only while it is `commit`.
 - The reveal is stored before the commit is handed out. `export-not-saved` means nothing was handed out; show its `userMessage`.
 - Refresh in a calm rhythm for as long as the export dialog is open, and on every load of the page. That is what sends the reveal when the wallet sent the commit by itself.
 

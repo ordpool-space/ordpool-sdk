@@ -1,5 +1,6 @@
 import { formatCount, formatSatAmount } from '../format/mempool-format.js';
 import { insufficientFunds, withInsufficientFunds, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
+import { firstSignedBy } from './sign-commit-and-reveal.js';
 import { OpenSignature, type OpenSignatureFields } from '../cat21-core/open-signature.js';
 import { landingInfoFields, type LandingInfoFields, type SentenceCount, type ToldSentence } from '../cat21-core/asset-names.js';
 import { firstValueFrom, from } from 'rxjs';
@@ -1156,11 +1157,13 @@ export class InscribeMintOrchestrator {
     promptForSignedPsbt?: (unsigned: { base64: string; hex: string }) => Promise<string>,
   ): Promise<InscribeAndBroadcastResult> {
     const prompts = (batch.parents?.length ?? batch.parentIds?.length ?? 0) > 0 || batch.mode === 'satpoints' ? 2 : 1;
+    const revealFirst = prompts === 2 && firstSignedBy(wallet.type) === 'reveal';
+    const asked: ReadonlyArray<InscribeSigningStep['what']> = revealFirst ? [revealSignatureKind(batch), 'commit'] : ['commit', revealSignatureKind(batch)];
     this.patch({
       state: 'minting',
       ...NO_TX_FAILURE,
       successResult: null,
-      signing: { step: 1, of: prompts, what: 'commit' },
+      signing: { step: 1, of: prompts, what: asked[0] },
     });
     try {
       const result = await this.signature.run(wallet, async (beforeSending, beforeNextRequest) => {
@@ -1170,10 +1173,10 @@ export class InscribeMintOrchestrator {
         ready = inputs.ready;
         const { leavings } = inputs;
         const args = batchArgs(ready, wallet, feeRate, this.deps.network, selected);
-        // Once the commit is signed the wallet is asked for the reveal's own
-        // inputs; nothing is sent until both are signed. Marking the step on the
-        // signed commit works for every wallet, including those that sign
-        // without a prompt callback.
+        // A reveal that spends the wallet's own inputs is a second request;
+        // nothing is sent until both are signed. Marking the step between them
+        // works for every wallet, including those that sign without a prompt
+        // callback.
         return firstValueFrom(
           inscribeBatchAndBroadcast({
             ...args,
@@ -1182,11 +1185,9 @@ export class InscribeMintOrchestrator {
             parents: args.parents.length > 0 ? args.parents : undefined,
             transport: this.deps.transport,
             beforeSending,
-            beforeNextRequest,
-            onCommitSigned: () => {
-              if (prompts === 2) {
-                this.patch({ signing: { step: 2, of: 2, what: revealSignatureKind(batch) } });
-              }
+            beforeNextRequest: () => {
+              beforeNextRequest();
+              this.patch({ signing: { step: 2, of: 2, what: asked[1] } });
             },
             promptForSignedPsbt: promptForSignedPsbt
               ? (unsigned) => from(promptForSignedPsbt(unsigned))

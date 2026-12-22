@@ -289,8 +289,8 @@ describe('InscribeMintOrchestrator.setBatch → live commit + reveal', () => {
     expect(preview.walletPrompts).toBe(2);
     expect(signingSteps).toEqual([
       null,
-      { step: 1, of: 2, what: 'commit' },
-      { step: 2, of: 2, what: 'parent-inputs' },
+      { step: 1, of: 2, what: 'parent-inputs' },
+      { step: 2, of: 2, what: 'commit' },
       null,
     ]);
 
@@ -334,8 +334,8 @@ describe('InscribeMintOrchestrator.setBatch → live commit + reveal', () => {
     expect(preview.walletPrompts).toBe(2);
     expect(signingSteps).toEqual([
       null,
-      { step: 1, of: 2, what: 'commit' },
-      { step: 2, of: 2, what: 'parent-inputs' },
+      { step: 1, of: 2, what: 'parent-inputs' },
+      { step: 2, of: 2, what: 'commit' },
       null,
     ]);
 
@@ -502,8 +502,8 @@ describe('parent and child through the orchestrator, judged by ord', () => {
     expect(o.getSnapshot().state).toBe('success');
     expect(signingSteps).toEqual([
       null,
-      { step: 1, of: 2, what: 'commit' },
-      { step: 2, of: 2, what: 'parent-inputs' },
+      { step: 1, of: 2, what: 'parent-inputs' },
+      { step: 2, of: 2, what: 'commit' },
       null,
     ]);
     const childId = `${result.revealTxId}i0`;

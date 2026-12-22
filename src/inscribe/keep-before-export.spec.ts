@@ -19,6 +19,7 @@ import { coinsOfPsbt } from '../history/check-history-entry.js';
 import { inscribeAndBroadcast, inscribeBatchAndBroadcast } from './inscribe-orchestrator.js';
 import type { InscribeBroadcastTransport } from './inscribe-package-broadcast.js';
 import { EXPORT_COMMIT_WARNING } from './keep-before-export.js';
+import { txidOf } from './wire-txid.js';
 
 const KEY = new Uint8Array(32).fill(0xab);
 const paymentPublicKey = secp256k1.getPublicKey(KEY, true);
@@ -104,7 +105,7 @@ describe.each(['single', 'batch'] as const)('%s inscribe with a wallet outside t
     ['the node takes neither', {
       submitPackage: async (hexes: readonly string[]) => [{
         endpoint: 'node', kind: 'result' as const,
-        result: { package_msg: 'transaction failed', 'tx-results': Object.fromEntries(hexes.map((h, i) => [String(i), { txid: btc.Transaction.fromRaw(Buffer.from(h, 'hex'), { allowUnknownInputs: true, allowUnknownOutputs: true, disableScriptCheck: true }).id, error: 'dust' }])) },
+        result: { package_msg: 'transaction failed', 'tx-results': Object.fromEntries(hexes.map((h, i) => [String(i), { txid: txidOf(h), error: 'dust' }])) },
       }],
     }],
   ])('%s: the entry stays an export, since the wallet that signed may still send the commit', async (_, over) => {
