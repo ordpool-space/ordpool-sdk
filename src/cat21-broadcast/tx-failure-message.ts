@@ -17,7 +17,9 @@ import { BROADCAST_NOT_SENT_LEAD, BROADCAST_OUTCOME_UNKNOWN_LEAD } from './broad
  *     "txn-already-in-mempool", "txn-already-known", "too-long-mempool-chain",
  *     "txn-same-nonwitness-data-in-mempool", "bip125-replacement-disallowed",
  *     "replacement-adds-unconfirmed" (both: another pending transaction spends the coin),
- *     "bad-txns-nonstandard-inputs", "max feerate exceeded", "non-final";
+ *     "bad-txns-nonstandard-inputs", "max feerate exceeded", "non-final",
+ *     "mempool-script-verify-flag-failed", "block-script-verify-flag-failed" (older nodes:
+ *     "mandatory-script-verify-flag-failed" and its non-mandatory twin);
  *   - src/policy/policy.cpp: "version", "tx-size", "scriptpubkey",
  *     "bare-multisig", "dust";
  *   - src/rpc/mempool.cpp: "max-fee-exceeded", "missing-inputs";
@@ -114,7 +116,7 @@ const MESSAGES: Record<TxFailureCode, string> = {
   'replacement-fee-too-low':
     'This replaces a pending transaction and has to pay more than it did. Nothing was sent. Raise the fee rate and try again.',
   'inputs-missing-or-spent':
-    'A coin this transaction spends is already spent or no longer available. Nothing was sent. Refresh your wallet and try again.',
+    'A coin this transaction spends is already spent or no longer available. Check your wallet activity before you try again: if you sent this before, it may already be on its way.',
   'already-sent':
     'This transaction is already on the network. Check your wallet history before you try again.',
   'mint-coin-spent': COIN_SPENT_SENTENCES.mint,
@@ -184,7 +186,7 @@ const PATTERNS: ReadonlyArray<[TxFailureCode, ReadonlyArray<string>]> = [
   ['already-sent', ['txn-already-in-mempool', 'txn-already-known', 'txn-same-nonwitness-data-in-mempool', 'transaction outputs already in utxo set']],
   ['unconfirmed-chain-too-long', ['too-long-mempool-chain']],
   ['fee-above-node-maximum', ['max-fee-exceeded', 'max feerate exceeded', 'fee exceeds maximum configured by user']],
-  ['not-standard', ['bad-txns-nonstandard-inputs', 'non-mandatory-script-verify-flag', 'mandatory-script-verify-flag-failed']],
+  ['not-standard', ['bad-txns-nonstandard-inputs', 'script-verify-flag']],
   ['wallet-declined', ['user rejected', 'user denied', 'user canceled', 'user cancelled', 'request rejected']],
   ['network-unreachable', ['failed to fetch', 'fetch failed', 'networkerror', 'econnrefused', 'etimedout', 'network request failed', 'load failed']],
 ];
@@ -205,6 +207,36 @@ export function describeTxFailure(detail: string): TxFailure {
     if (code === 'not-standard' && SHORT_POLICY_REASON.test(text)) return { code, userMessage: MESSAGES[code] };
   }
   return { code: 'unknown', userMessage: MESSAGES.unknown };
+}
+
+/**
+ * The refusals after which the asked node has not passed the transaction on.
+ * Bitcoin Core v30.2 gives each of them before a transaction enters its
+ * mempool to stay, and it announces one only after that
+ * (`BroadcastTransaction`, src/node/transaction.cpp; `MemPoolAccept`,
+ * src/validation.cpp).
+ */
+const REFUSED_UNSENT: ReadonlySet<TxFailureCode> = new Set<TxFailureCode>([
+  'fee-below-relay-minimum', 'replacement-fee-too-low', 'unconfirmed-chain-too-long', 'fee-above-node-maximum', 'not-standard',
+]);
+
+/**
+ * Whether a transaction whose sending failed with `code` is surely not on the
+ * network, so trying again cannot pay twice. False is not "it was sent": look
+ * the txid up first.
+ *
+ * - `sentBefore`: whether this very txid was handed to any server before, with
+ *   whatever result. Then it is never sure: another node may still hold it,
+ *   whatever this one says now.
+ * - A coin that is spent is not on the list, because a node answers the same
+ *   for a payment of one's own that is already in a block
+ *   (src/validation.cpp:855-870). A busy or failing server is not either: a
+ *   server in between can answer so after the node took the transaction.
+ * - It judges the answer of one server. Sent to several, every one of them
+ *   has to have refused.
+ */
+export function isSurelyUnsent(code: TxFailureCode, { sentBefore }: { sentBefore: boolean }): boolean {
+  return !sentBefore && REFUSED_UNSENT.has(code);
 }
 
 /** The failure fields, always written together. */

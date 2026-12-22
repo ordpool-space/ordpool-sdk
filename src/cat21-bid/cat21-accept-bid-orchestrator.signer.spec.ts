@@ -277,7 +277,7 @@ describe('Cat21AcceptBidOrchestrator — seller sign + broadcast (signer mocked)
     expect({ errorMessage: snap.errorMessage, failureCode: snap.failureCode, userMessage: snap.userMessage }).toEqual({
       errorMessage: raw,
       failureCode: 'inputs-missing-or-spent',
-      userMessage: 'A coin this transaction spends is already spent or no longer available. Nothing was sent. Refresh your wallet and try again.',
+      userMessage: 'A coin this transaction spends is already spent or no longer available. Check your wallet activity before you try again: if you sent this before, it may already be on its way.',
     });
   });
 });

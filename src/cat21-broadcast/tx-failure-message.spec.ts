@@ -1,17 +1,18 @@
 /**
  * @test-kind unit
- * Real:   describeTxFailure, txFailureFields
+ * Real:   describeTxFailure, txFailureFields, isSurelyUnsent
  * Faked:  nothing
  * Proves: each Bitcoin Core v30.2 reject reason, as electrs and bitcoind
  *         relay it, maps to its own plain sentence with what to do; a wallet
  *         refusal and an unreachable network get theirs; a builder message
  *         that merely mentions dust is not read as a node refusal; no error
- *         means no message
+ *         means no message; only a refusal by the node, of a transaction never sent
+ *         before, says that surely nothing went out
  */
 import { describe, expect, it } from '@jest/globals';
 
 import {
-  coinsUnavailableFailure, describeTxFailure, NO_TX_FAILURE, bidUnreadableFailure,
+  coinsUnavailableFailure, describeTxFailure, isSurelyUnsent, NO_TX_FAILURE, bidUnreadableFailure,
   previewFailure, sendFailure, txFailureFields,
 } from './tx-failure-message.js';
 
@@ -38,6 +39,8 @@ describe('describeTxFailure: Core v30.2 reject reasons', () => {
     [electrs('max feerate exceeded'), 'fee-above-node-maximum'],
     [electrs('bad-txns-nonstandard-inputs'), 'not-standard'],
     [electrs('non-final'), 'not-standard'],
+    [electrs('mempool-script-verify-flag-failed (Signature must be zero for failed CHECK(MULTI)SIG operation)'), 'not-standard'],
+    [electrs('mandatory-script-verify-flag-failed (Invalid Schnorr signature)'), 'not-standard'],
     // src/policy/policy.cpp
     [electrs('dust'), 'not-standard'],
     [electrs('tx-size'), 'not-standard'],
@@ -113,5 +116,31 @@ describe('failures before anything is signed name their kind and never read the 
   it('sendFailure reads the text; NO_TX_FAILURE clears them all', () => {
     expect(sendFailure(nodeText).failureCode).toBe('fee-below-relay-minimum');
     expect(NO_TX_FAILURE).toEqual({ errorMessage: null, userMessage: null, userMessageCounts: [], failureCode: null });
+  });
+});
+
+describe('isSurelyUnsent', () => {
+  const answers: Array<[string, boolean]> = [
+    [electrs('min relay fee not met, 100 < 141'), true],
+    [electrs('mempool full'), true],
+    [electrs('insufficient fee, rejecting replacement ab'), true],
+    [electrs('too-long-mempool-chain, too many unconfirmed ancestors [limit: 25]'), true],
+    [electrs('max feerate exceeded'), true],
+    [electrs('dust'), true],
+    [electrs('mempool-script-verify-flag-failed (Invalid Schnorr signature)'), true],
+    [electrs('bad-txns-inputs-missingorspent'), false],
+    [electrs('txn-mempool-conflict'), false],
+    [electrs('txn-already-in-mempool'), false],
+    [electrs('txn-same-nonwitness-data-in-mempool'), false],
+    [electrs('a reason nobody has seen yet'), false],
+    ['The network is busy and did not take the transaction. Nothing was sent. Try again shortly.', false],
+    ['The transaction may have been sent. Check your wallet activity before you try again. (broadcast HTTP 502: )', false],
+    ['Failed to fetch', false],
+    ['HTTP 404: not found', false],
+  ];
+
+  it.each(answers)('%s: %s when it is the first time, never when it was sent before', (raw, sure) => {
+    const { code } = describeTxFailure(raw);
+    expect([isSurelyUnsent(code, { sentBefore: false }), isSurelyUnsent(code, { sentBefore: true })]).toEqual([sure, false]);
   });
 });
