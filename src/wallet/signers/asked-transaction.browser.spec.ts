@@ -232,6 +232,11 @@ describe('a PSBT that comes back finalized from a wallet outside the browser', (
     const paste = (b: string) => finalized(b, (tx) => tx.updateInput(0, { finalScriptWitness: [new Uint8Array(70), new Uint8Array(1), new Uint8Array(2)] }, true));
     expect(await send(['ordinals', 'payment'], paste)).toEqual({ told: PARTLY, sent: 0 });
   });
+
+  it('is refused when a scriptSig ends in the middle of a push', async () => {
+    const paste = (b: string) => finalized(b, (tx) => tx.updateInput(0, { finalScriptSig: hex.decode('4b0102') }, true));
+    expect(await send(['legacy'], paste)).toEqual({ told: PARTLY, sent: 0 });
+  });
 });
 
 it('SIGHASH_ALL spelled out on a Taproot input goes on: it covers the same as DEFAULT', async () => {

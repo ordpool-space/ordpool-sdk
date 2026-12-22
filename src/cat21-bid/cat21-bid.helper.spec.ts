@@ -295,6 +295,19 @@ describe('validateCat21BidPsbt', () => {
     if (!result.ok) expect(result.reason).toBe('wrong-price');
   });
 
+  it('rejects a buyer input whose scriptSig ends in the middle of a push, as one without a signature', () => {
+    const args = makeBaseArgs();
+    const tx = btc.Transaction.fromPSBT(buildCat21BidPsbt(args).psbt);
+    tx.updateInput(1, { finalScriptSig: hex.decode('4b0102') }, true);
+    expect(validateCat21BidPsbt({
+      psbt: tx.toPSBT(),
+      expectedSellerUtxo: { txid: args.sellerInput.txid, vout: args.sellerInput.vout },
+      floorPriceSats: 21_000,
+      expectedSellerPaymentAddress: toPaymentAddress(p2wpkhTestnet.address!),
+      network: Network.Testnet3,
+    })).toMatchObject({ ok: false, reason: 'buyer-input-unsigned' });
+  });
+
   it('rejects when buyer input is unsigned', () => {
     const args = makeBaseArgs();
     const built = buildCat21BidPsbt(args);

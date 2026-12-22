@@ -53,6 +53,7 @@ export function keypathSighashWhitelist(sigHash: number, address?: string): numb
  * which is 64 bytes for SIGHASH_DEFAULT (= ALL) or 65 with the flag last. A
  * legacy P2PKH input has no witness; its signature is the first of the two
  * pushes in the scriptSig (a nested SegWit scriptSig has one, the redeem script).
+ * A scriptSig that cannot be decoded holds no readable signature.
  */
 export function signatureFlags(input: ReturnType<btc.Transaction['getInput']>): { kind: string; flag: number }[] {
   const schnorr = (sig: Uint8Array) => ({ kind: 'Schnorr', flag: sig.length === 65 ? sig[64] : btc.SigHash.ALL });
@@ -66,11 +67,20 @@ export function signatureFlags(input: ReturnType<btc.Transaction['getInput']>): 
     flags.push({ kind: 'ECDSA', flag: witness[0][witness[0].length - 1] });
   }
   if (witness && witness.length === 1 && [64, 65].includes(witness[0].length)) flags.push(schnorr(witness[0]));
-  const pushes = !witness?.length && input.finalScriptSig?.length ? btc.Script.decode(input.finalScriptSig) : [];
+  const pushes = !witness?.length && input.finalScriptSig?.length ? pushesOf(input.finalScriptSig) : [];
   if (pushes.length === 2 && pushes[0] instanceof Uint8Array) {
     flags.push({ kind: 'ECDSA', flag: pushes[0][pushes[0].length - 1] });
   }
   return flags;
+}
+
+/** The elements of a scriptSig; none when its bytes end in the middle of a push. */
+function pushesOf(scriptSig: Uint8Array): ReturnType<typeof btc.Script.decode> {
+  try {
+    return btc.Script.decode(scriptSig);
+  } catch {
+    return [];
+  }
 }
 
 /** The first signature on `input` whose sighash flag is not SIGHASH_ALL, described, or null when every one that can be read commits under ALL. */
