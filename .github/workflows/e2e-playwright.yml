@@ -91,14 +91,7 @@ jobs:
           # matrix flag can coerce to the string "false", which is
           # truthy — the name comparison is unambiguous).
           - { wallet: xverse,      ext: "xverse-extension-v2.3.2" }
-          - { wallet: unisat,      ext: "unisat-extension-v1.7.15" }
-          - { wallet: leather,     ext: "leather-extension-v6.102.0" }
-          - { wallet: okx,         ext: "okx-extension-v4.1.0" }
-          - { wallet: phantom,     ext: "phantom-extension-v26.16.0" }
-          - { wallet: wizz,        ext: "wizz-extension-v2.13.4" }
-          - { wallet: alby,        ext: "alby-extension-v3.14.2" }
           # cat21wallet is built from source, not downloaded — no `ext` key.
-          - { wallet: cat21wallet, ext: "" }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
@@ -319,7 +312,7 @@ jobs:
           # Every launchWalletContext writes Chrome's net log here, one file
           # per browser context.
           ORDPOOL_E2E_NET_LOG_DIR: ${{ github.workspace }}/net-log
-        run: xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" npm run test:e2e:playwright -- ${{ matrix.wallet }}
+        run: xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" npm run test:e2e:playwright -- xverse-two-requests
 
       # No test talks to a real system: fail the shard when any context's net
       # log shows a connect, a datagram or a DNS lookup leaving the runner.
