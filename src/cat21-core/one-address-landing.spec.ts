@@ -7,7 +7,9 @@
  *         sat and stay the wallet's own (output 0, its own address) is taken
  *         with the information line and the CTA enabled ('asset-notice');
  *         anything elsewhere on the coin, an asset leaving, or an unchecked
- *         coin keeps the block ('expert-required', no coin resolved).
+ *         coin keeps the block ('expert-required', no coin resolved). A coin
+ *         with many assets keeps the block on every wallet layout, also when
+ *         all of them stay on the landing sat, until the person picks it.
  */
 import { describe, expect, it } from '@jest/globals';
 import { secp256k1, schnorr } from '@noble/curves/secp256k1';
@@ -17,6 +19,7 @@ import * as btc from '@scure/btc-signer';
 import { Network, toScureNetwork } from '../network.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { normalizeInscriptionId, type CatUtxoAsset, type CatUtxoContentPort } from './cat-utxo-content.js';
+import { expertRequiredCause } from '../cat21-fee/funding-safety.js';
 import type { ContentScanPort, UtxoAssetDetail } from './ports.js';
 import { previewMint, type MintCoreParams } from './mint.core.js';
 import { previewInscribe, type InscribeCoreParams } from './inscribe.core.js';
@@ -82,5 +85,47 @@ describe('one address for everything: a coin whose assets all stay on the landin
     ['inscribe, the coin could not be read', () => previewInscribe(inscribeParams(), { utxos, scan: scanOf([INSC]), catUtxoContent: reading(new Error('ord down')) })],
   ])('%s: the block stays, no coin is resolved', async (_name, run) => {
     expect(await outcome(run)).toEqual({ status: 'expert-required', recommendation: 'expert-required', picked: null, info: 0, refused: false });
+  });
+});
+
+describe('a coin with many assets is never picked on its own, also when every one of them stays on the landing sat', () => {
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => normalizeInscriptionId(`${'c'.repeat(64)}i${i}`));
+  const detail = (n: number, over: Partial<UtxoAssetDetail> = {}): UtxoAssetDetail => ({ ...NOTHING, inscriptionIds: ids(n), ...over });
+  const ports = (assets: UtxoAssetDetail) => ({
+    utxos,
+    scan: { classify: async () => ({ verdict: 'has-assets' as const, assets }) },
+    catUtxoContent: reading(assets.inscriptionIds.map((id) => at(normalizeInscriptionId(id), 0))),
+  });
+  const pin = (assets: UtxoAssetDetail) => ({ txid: X, vout: 0, value: 60_000, bucket: 'assets' as const, assets });
+  const separate = { fundingTopology: 'separate-payment-address' as const, ownAddresses: [mintAddress, inscribeAddress] };
+  const FLOWS = [
+    ['mint, one address', (assets: UtxoAssetDetail, picked: boolean) => previewMint(mintParams(picked ? { selectedFundingUtxo: pin(assets) } : {}), ports(assets))],
+    ['mint, separate payment address', (assets: UtxoAssetDetail, picked: boolean) => previewMint(mintParams({ ...separate, recipientAddress: inscribeAddress, ...(picked ? { selectedFundingUtxo: pin(assets) } : {}) }), ports(assets))],
+    ['inscribe, one address', (assets: UtxoAssetDetail, picked: boolean) => previewInscribe(inscribeParams(picked ? { selectedFundingUtxo: pin(assets) } : {}), ports(assets))],
+    ['inscribe, separate payment address', (assets: UtxoAssetDetail, picked: boolean) => previewInscribe(inscribeParams({ ...separate, paymentAddress: mintAddress, walletType: KnownOrdinalWalletType.xpub, ...(picked ? { selectedFundingUtxo: pin(assets) } : {}) }), ports(assets))],
+  ] as const;
+
+  it.each(FLOWS)('%s: ten of a kind are taken with the information line', async (_name, run) => {
+    expect(await outcome(() => run(detail(10), false))).toEqual({ status: 'asset-notice', recommendation: 'asset-notice', picked: X, info: 1, refused: false });
+  });
+
+  it.each(FLOWS)('%s: eleven of a kind wait for a pick, and the coin stays in the list to be picked', async (_name, run) => {
+    const assets = detail(11);
+    expect(await outcome(() => run(assets, false))).toEqual({ status: 'expert-required', recommendation: 'expert-required', picked: null, info: 0, refused: false });
+    const { recommendation } = (await run(assets, false)).simulation;
+    expect(expertRequiredCause(recommendation)).toBe('many-assets');
+    expect(recommendation.candidates.map((c) => ({ txid: c.txid, refusal: c.landingRefusal ?? null }))).toEqual([{ txid: X, refusal: null }]);
+  });
+
+  it.each(FLOWS)('%s: once picked, the coin is spent with the information line and its full list, without a checkbox', async (_name, run) => {
+    const assets = detail(11);
+    const { simulation, refusal } = await run(assets, true);
+    expect({ refusal, requests: simulation.assetConsentRequests, picked: simulation.fundingUtxo?.txid }).toEqual({ refusal: null, requests: [], picked: X });
+    expect(simulation.landingInfoDetails.flatMap((d) => d.counts).map((c) => ({ label: c.label, ids: c.items.map((i) => i.id), complete: c.complete })))
+      .toEqual([{ label: '11\u00a0inscriptions', ids: assets.inscriptionIds, complete: true }]);
+  });
+
+  it.each(FLOWS)('%s: more rare sats than the scan lists wait for a pick too', async (_name, run) => {
+    expect(await outcome(() => run(detail(1, { moreRareSats: true }), false))).toEqual({ status: 'expert-required', recommendation: 'expert-required', picked: null, info: 0, refused: false });
   });
 });

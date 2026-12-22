@@ -13,7 +13,7 @@ import {
 import { coversEverything } from '../cat21-fee/funding-notice-view.js';
 import { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
 import type { CatUtxoContentPort } from './cat-utxo-content.js';
-import { classificationAssets, classificationVerdict, ContentScanPort, namesAssets, UtxoAssetDetail } from './ports.js';
+import { carriesManyAssets, classificationAssets, classificationVerdict, ContentScanPort, namesAssets, UtxoAssetDetail } from './ports.js';
 
 const outpoint = (u: { txid: string; vout: number }): string => `${u.txid}:${u.vout}`;
 
@@ -338,7 +338,9 @@ const refusalOfRead = (r: LandingRead): LandingRefusal | null => (r !== null && 
  * On a one-address wallet a coin with named assets is `expert-required`. It
  * becomes `asset-notice` when every asset on it stays on the landing sat and
  * stays the wallet's own (`stayEntirely`): nothing then leaves and nothing
- * else on the coin moves, so the information line is the whole story.
+ * else on the coin moves, so the information line is the whole story. A coin
+ * with many assets keeps `expert-required` even then: only the person's
+ * explicit pick spends it (`carriesManyAssets`).
  */
 export async function recommendAvoidingConfirmation<T extends AnnotatedFundingUtxo>(
   recommendation: FundingRecommendation<T>,
@@ -372,11 +374,12 @@ export async function recommendAvoidingConfirmation<T extends AnnotatedFundingUt
 /**
  * Whether everything on the coin is named by the landing information and
  * nothing needs a checkbox: a fully checked coin whose assets the scan names,
- * each on the landing sat and the wallet's own after the spend.
+ * each on the landing sat and the wallet's own after the spend. Never true for
+ * a coin with many assets: that one is not spent without an explicit pick.
  */
 function stayEntirely(coin: AnnotatedFundingUtxo, answer: LandingRead): answer is { covered: LandingCovered } {
   if (answer === null || 'code' in answer) return false;
-  return coin.bucket === 'assets' && coversEverything(coin.assets, answer.covered);
+  return coin.bucket === 'assets' && !carriesManyAssets(coin.assets) && coversEverything(coin.assets, answer.covered);
 }
 
 /** True unless the recommended coin is refused outright by the landing check: a page shows such a coin, never as the best fit. */
