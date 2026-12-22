@@ -18,6 +18,8 @@ import { randomBytes } from 'node:crypto';
 
 import { assertCatUtxoMovable, OUTPOINT_SPENT_SENTENCES, readBidAcceptContent, type CatUtxoContentPort } from '../../src/cat21-core/cat-utxo-content';
 import { broadcastVia } from '../../src/cat21-broadcast/broadcast-response';
+import { COIN_SPENT_SENTENCES } from '../../src/cat21-broadcast/tx-failure-message';
+import { esploraTxStatus } from '../../src/inscribe/inscribe-history';
 import { Cat21TransferOrchestrator } from '../../src/cat21-transfer/cat21-transfer-orchestrator';
 import { inspectCatUtxoViaOrd } from '../../src/cat21-ord/inspect-cat-utxo';
 import { Network, toScureNetwork } from '../../src/network';
@@ -143,7 +145,7 @@ describe('a cat coin no server can be asked about', () => {
     const sent: string[] = [];
     const post = broadcastVia((body) => fetch(`${ELECTRS_URL}/tx`, { method: 'POST', body }));
     const o = new Cat21TransferOrchestrator({
-      getUtxos, scan: { classify: async () => 'clean' }, catUtxoContent: unreachable, network: Network.Regtest, fundingTopology: 'derive',
+      getUtxos, scan: { classify: async () => 'clean' }, catUtxoContent: unreachable, network: Network.Regtest, fundingTopology: 'derive', txStatus: esploraTxStatus([ELECTRS_URL]),
       broadcast: (txHex) => { sent.push(btc.Transaction.fromRaw(hex.decode(txHex)).id); return post(txHex); },
     });
     const settled = (pred: (s: ReturnType<typeof o.getSnapshot>) => boolean) => new Promise<void>((resolve, reject) => {
@@ -173,12 +175,12 @@ describe('a cat coin no server can be asked about', () => {
       tx.finalize();
       return base64.encode(tx.toPSBT());
     };
-    await expect(o.transfer(signsBoth)).rejects.toThrow('bad-txns-inputs-missingorspent');
+    await expect(o.transfer(signsBoth)).rejects.toThrow(COIN_SPENT_SENTENCES.transfer);
 
     const after = o.getSnapshot();
     expect({ asked: [asked.userMessage, asked.assetConsentGiven], after: [after.state, after.failureCode, after.userMessage, after.successTxId] }).toEqual({
       asked: ['This coin could not be read, so we cannot say what is on it. Try again, or confirm below.', false],
-      after: ['error', 'inputs-missing-or-spent', 'A coin this transaction spends is already spent or no longer available. Nothing was sent. Refresh your wallet and try again.', null],
+      after: ['error', 'transfer-coin-spent', COIN_SPENT_SENTENCES.transfer, null],
     });
     // The one transaction handed over is unknown to the node, and the recipient has nothing.
     expect(sent).toHaveLength(1);
