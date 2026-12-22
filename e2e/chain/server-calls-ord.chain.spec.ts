@@ -1,0 +1,143 @@
+/**
+ * @test-kind chain
+ * Real:   bitcoind 30, ordpool-electrs, stock ord, cat21-ord, assets made on regtest
+ * Faked:  nothing
+ * Proves: what each ord and cat21-ord answer (known, unknown, not indexed yet, malformed) becomes in the SDK function that asks
+ */
+import { beforeAll, describe, expect, it } from '@jest/globals';
+import * as btc from '@scure/btc-signer';
+
+import { parseCatId } from '../../src/cat21-core/cat-id';
+import { lookupRuneEtching } from '../../src/cat21-mint/rune-etching';
+import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.service';
+import { lookupCatNumber, lookupCatRecord } from '../../src/cat21-ord/cat-number';
+import { cat21OrdFetchReader, getCatsAtOutput } from '../../src/cat21-ord/cats-at-output';
+import { inspectCatUtxoViaOrd } from '../../src/cat21-ord/inspect-cat-utxo';
+import { batchParentFromInscriptionId } from '../../src/inscribe/parent-resolve';
+import { findRareSatsInOutputs } from '../../src/inscribe/sat-picker';
+import { Network, toScureNetwork } from '../../src/network';
+import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
+import { addressHoldsCat, catsAtAddress } from '../../src/wallet/xpub/cats-at-address';
+import { classifyOutpoint } from '../../src/wallet/xpub/classify-outpoint';
+import {
+  ELECTRS_URL, MEMPOOL_API_URL, ORD_STOCK_URL, ORD_URL,
+  makeWatchOnlyTestAccount, mineBlocks, postTx, rpc, seedInscribedCoin, seedListedCat, seedRuneCoin, seedUnindexedCoin,
+  waitForElectrsSync, waitForOrdReady, waitForOrdStockReady, waitForOrdStockSync, waitForOrdSync,
+} from '../regtest/regtest-helpers';
+
+const UNKNOWN_TXID = '11'.repeat(32);
+const UNKNOWN = `${UNKNOWN_TXID}:0`;
+const newAddress = () => rpc('-rpcwallet=ordpool-e2e', 'getnewaddress', '', 'bech32m').trim();
+const outcome = <T>(p: Promise<T>) => p.then((value) => ({ value }), (e: Error & { code?: string }) => ({ rejected: e.code ?? 'error' }));
+const urls = { ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES };
+
+beforeAll(async () => {
+  await waitForOrdReady();
+  await waitForOrdStockReady();
+});
+
+describe('cat21-ord', () => {
+  it('catsAtAddress of an address that never received anything is empty, and a malformed address throws', async () => {
+    const address = newAddress();
+    expect([
+      await outcome(catsAtAddress(address, { cat21OrdApiUrl: ORD_URL })),
+      await outcome(addressHoldsCat(address, { cat21OrdApiUrl: ORD_URL })),
+      await outcome(catsAtAddress('not-an-address', { cat21OrdApiUrl: ORD_URL })),
+    ]).toEqual([{ value: [] }, { value: false }, { rejected: 'error' }]);
+  });
+
+  it('lookupCatRecord places a known cat, and an unknown cat is null', async () => {
+    const cat = await seedListedCat({ ordinalsAddress: newAddress(), valueSats: 9_000 });
+    const id = parseCatId(cat.txid);
+    const unknown = parseCatId(UNKNOWN_TXID);
+    expect([await lookupCatRecord(ORD_URL, id), await lookupCatNumber(ORD_URL, id), await lookupCatRecord(ORD_URL, unknown), await lookupCatNumber(ORD_URL, unknown)])
+      .toEqual([{ number: cat.catNumber, satpoint: cat.satpoint, sat: cat.sat }, cat.catNumber, null, null]);
+  });
+});
+
+describe('an output the ords do not know', () => {
+  /** Everything in the SDK that reads the content of an output. */
+  const readAll = async (outpoint: string) => {
+    const [txid, vout] = [outpoint.split(':')[0], Number(outpoint.split(':')[1])];
+    const scanner = new UtxoContentScanner({ ...urls, mempoolApiUrl: MEMPOOL_API_URL, cat21ApiUrl: MEMPOOL_API_URL });
+    const [sat] = await findRareSatsInOutputs([{ txid, vout }], { ordBaseUrl: ORD_STOCK_URL, scan: scanner });
+    return {
+      classify: await classifyOutpoint(outpoint, urls).then((c) => ({ clean: c.clean, indexed: c.indexed }), () => 'throws'),
+      scanner: await scanner.classify(outpoint).then((c) => c, () => 'throws'),
+      cats: await outcome(getCatsAtOutput(cat21OrdFetchReader(ORD_URL), txid, vout)),
+      sat: { status: sat.status, lines: sat.contentLines.map((l) => l.text) },
+    };
+  };
+
+  it('an unknown output is never clean, and the sat picker does not call it scanned', async () => {
+    expect(await readAll(UNKNOWN)).toEqual({ classify: 'throws', scanner: 'throws', cats: { value: null }, sat: { status: 'unknown', lines: [] } });
+  });
+
+  it('an output in the mempool is never clean, and the sat picker does not call it scanned', async () => {
+    const coin = await seedUnindexedCoin({ address: newAddress(), valueSats: 20_000 });
+    const read = await readAll(`${coin.txid}:${coin.vout}`);
+    await waitForElectrsSync(mineBlocks(1));
+    expect(read).toEqual({ classify: { clean: false, indexed: false }, scanner: 'throws', cats: { rejected: 'error' }, sat: { status: 'unknown', lines: [] } });
+  });
+
+  it('a malformed outpoint throws', async () => {
+    expect([await outcome(classifyOutpoint('not-an-outpoint', urls)), await outcome(getCatsAtOutput(cat21OrdFetchReader(ORD_URL), 'nope', 0))])
+      .toEqual([{ rejected: 'error' }, { rejected: 'error' }]);
+  });
+});
+
+describe('lookupRuneEtching against stock ord', () => {
+  it('an etched rune has its transaction, the reserved one has none, an unknown name is unknown', async () => {
+    const rune = await seedRuneCoin({ address: newAddress() });
+    const ask = (name: string) => lookupRuneEtching(name, { ordBaseUrl: ORD_STOCK_URL });
+    expect([await ask(rune.runeName), await ask('UNCOMMON•GOODS'), await ask('ZZZZZZZZZZZZZZZZ'), await ask('not a rune')])
+      .toEqual([{ kind: 'etched', txid: rune.etchingTxid }, { kind: 'not-etched' }, { kind: 'unknown' }, { kind: 'unavailable' }]);
+  });
+});
+
+describe('batchParentFromInscriptionId against stock ord', () => {
+  const account = makeWatchOnlyTestAccount({ seed: new Uint8Array(32).fill(0x51) });
+  const mine = account.p2trAt(0);
+  const resolve = (id: string) => batchParentFromInscriptionId(id, { ordBaseUrl: ORD_STOCK_URL, ordinalsPublicKey: mine.tapInternalKey, network: Network.Regtest });
+
+  it('an unknown parent is parent-not-found', async () => {
+    expect(await outcome(resolve(`${UNKNOWN_TXID}i0`))).toEqual({ rejected: 'parent-not-found' });
+  });
+
+  it('names the coin the parent sits on, follows it, and refuses it once it belongs to someone else', async () => {
+    const coin = await seedInscribedCoin({ address: account.addressAt(0), valueSats: 20_000 });
+    const parent = await resolve(coin.inscriptionId);
+    expect({ ...parent, utxo: { ...parent.utxo, scriptPubKey: Buffer.from(parent.utxo.scriptPubKey), tapInternalKey: Buffer.from(parent.utxo.tapInternalKey) } }).toEqual({
+      id: coin.inscriptionId,
+      returnAddress: account.addressAt(0),
+      utxo: { txid: coin.txid, vout: coin.vout, value: 20_000, scriptPubKey: Buffer.from(mine.script), tapInternalKey: Buffer.from(mine.tapInternalKey) },
+    });
+
+    // On the coin, `inspectCatUtxoViaOrd` names the inscription and where it sits.
+    const seen = await inspectCatUtxoViaOrd(`${coin.txid}:${coin.vout}`, { ...urls, esploraApiUrl: ELECTRS_URL });
+    expect(seen.assets.map((a) => [a.kind, a.kind === 'inscription' ? a.inscriptionId : '', a.satpoint, a.sat])).toEqual([['inscription', coin.inscriptionId, coin.satpoint, coin.sat]]);
+
+    const spend = async (from: { txid: string; vout: number; value: number }, to: string) => {
+      const tx = new btc.Transaction();
+      tx.addInput({ txid: from.txid, index: from.vout, witnessUtxo: { script: mine.script, amount: BigInt(from.value) }, tapInternalKey: mine.tapInternalKey });
+      tx.addOutputAddress(to, BigInt(from.value - 1_000), toScureNetwork(Network.Regtest));
+      const signed = btc.Transaction.fromPSBT(Buffer.from(account.signExportedPsbt(Buffer.from(tx.toPSBT()).toString('base64')), 'base64'));
+      signed.finalize();
+      return { txid: await postTx(signed.hex), vout: 0, value: from.value - 1_000 };
+    };
+    const mine2 = await spend(coin, account.addressAt(0));
+    // ord reads blocks only, so it still names the coin the mempool has spent.
+    const whileMoving = await resolve(coin.inscriptionId);
+    let tip = mineBlocks(1);
+    await waitForElectrsSync(tip);
+    await waitForOrdStockSync(tip);
+    const moved = await resolve(coin.inscriptionId);
+    await spend(mine2, newAddress());
+    tip = mineBlocks(1);
+    await waitForElectrsSync(tip);
+    await waitForOrdStockSync(tip);
+    await waitForOrdSync(tip);
+    expect([whileMoving.utxo.txid, [moved.utxo.txid, moved.utxo.value], await outcome(resolve(coin.inscriptionId))])
+      .toEqual([coin.txid, [mine2.txid, 19_000], { rejected: 'parent-not-owned' }]);
+  });
+});
