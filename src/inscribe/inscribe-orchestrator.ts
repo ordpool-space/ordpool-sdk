@@ -373,6 +373,8 @@ export function assertBuiltInscribeConsented(
     args.actionInputs.leavings,
     inscribeFlowOf(built, args.network),
     inscribeConsentContext({ action: 'inscribe', network: args.network, paymentAddress: args.paymentAddress, ownAddresses: args.actionInputs.ownAddresses ?? [], spentCoinScripts, tipAddress: args.tip && args.tip.value > 0 ? args.tip.address : null }),
+    // Told by the preview, which reads the chosen sat; the leavings carry what is asked.
+    null,
     args.actionInputs.assetConsents,
   );
 }

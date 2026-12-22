@@ -75,11 +75,11 @@ const lone = { spendableUtxos: async () => [{ txid: X, vout: 0, value: 60_000 }]
 describe('the funding notice leaves out what the landing information covers', () => {
   it('fundingNoticeView: a coin whose only named asset is covered gets no notice; another asset on it stays, and comes back to the wallet; an untraced coin keeps the general sentence', () => {
     const assets = { ...NOTHING, inscriptionIds: [INSC], catIds: [CAT], cats: [{ catId: CAT, number: 9, sat: null }] };
-    const onlyCovered = fundingNoticeView({ bucket: 'assets', assets: { ...NOTHING, inscriptionIds: [INSC] }, landingCovered: { inscriptionIds: [INSC], catIds: [], rareSats: [], runeNames: [] } });
-    const withCat = fundingNoticeView({ bucket: 'assets', assets, landingCovered: { inscriptionIds: [INSC], catIds: [], rareSats: [], runeNames: [] } });
-    const catCovered = fundingNoticeView({ bucket: 'assets', assets, landingCovered: { inscriptionIds: [], catIds: [CAT], rareSats: [], runeNames: [] } });
+    const onlyCovered = fundingNoticeView({ bucket: 'assets', assets: { ...NOTHING, inscriptionIds: [INSC] }, landingCovered: { inscriptionIds: [INSC], catIds: [], rareSats: [], runeNames: [] } }, { status: 'asset-notice' });
+    const withCat = fundingNoticeView({ bucket: 'assets', assets, landingCovered: { inscriptionIds: [INSC], catIds: [], rareSats: [], runeNames: [] } }, { status: 'asset-notice' });
+    const catCovered = fundingNoticeView({ bucket: 'assets', assets, landingCovered: { inscriptionIds: [], catIds: [CAT], rareSats: [], runeNames: [] } }, { status: 'asset-notice' });
     // No landingCovered: the SDK did not follow this coin through a build (a transfer, a bid).
-    const untraced = fundingNoticeView({ bucket: 'assets', assets });
+    const untraced = fundingNoticeView({ bucket: 'assets', assets }, { status: 'asset-notice' });
     expect({
       onlyCovered,
       withCat: noticeTextOf(withCat).includes(INSC),
@@ -97,7 +97,7 @@ describe('the funding notice leaves out what the landing information covers', ()
   it('mint onto the sat of an inscription that stays yours: the information line, no notice; to someone else: the statement names it, the notice does not', async () => {
     const scan = scanOf({ [`${X}:0`]: { inscriptionIds: [INSC] } });
     const home = await previewMint(mintParams(), { utxos: lone, scan, catUtxoContent: reading({ [`${X}:0`]: [inscriptionAt(X, 0)] }) });
-    const homeNotice = fundingNoticeView(home.simulation.fundingUtxo);
+    const homeNotice = fundingNoticeView(home.simulation.fundingUtxo, { status: 'asset-notice' });
     expect({ info: home.simulation.landingInfo.length, notice: homeNotice, both: namedInBoth(home.simulation.landingInfo, homeNotice, home.simulation.fundingUtxo!.assets!) })
       .toEqual({ info: 1, notice: null, both: [] });
 
@@ -107,7 +107,7 @@ describe('the funding notice leaves out what the landing information covers', ()
     const refused = await previewMint(foreign, { utxos: lone, scan, catUtxoContent: port });
     const token = refused.simulation.assetConsentRequests[0].token;
     const away = await previewMint({ ...foreign, assetConsents: [{ token }] }, { utxos: lone, scan, catUtxoContent: port });
-    const awayNotice = fundingNoticeView(away.simulation.fundingUtxo);
+    const awayNotice = fundingNoticeView(away.simulation.fundingUtxo, { status: 'asset-notice' });
     expect({ info: away.simulation.landingInfo, inNotice: noticeTextOf(awayNotice).includes(INSC), inStatement: away.simulation.assetConsentRequests.some((r) => r.statements.some((st) => st.includes(INSC))) })
       .toEqual({ info: [], inNotice: false, inStatement: true });
   });
@@ -115,7 +115,7 @@ describe('the funding notice leaves out what the landing information covers', ()
   it('inscribe onto the sat of a cat that stays yours, with an inscription elsewhere on the coin: the cat in the information line only, the inscription in the notice only', async () => {
     const scan = scanOf({ [`${X}:0`]: { inscriptionIds: [INSC], catIds: [CAT], cats: [{ catId: CAT, number: 9, sat: null }] } });
     const { simulation } = await previewInscribe(inscribeParams(), { utxos: lone, scan, catUtxoContent: reading({ [`${X}:0`]: [catAt(X, 0), inscriptionAt(X, 5_000)] }) });
-    const notice = fundingNoticeView(simulation.fundingUtxo);
+    const notice = fundingNoticeView(simulation.fundingUtxo, { status: 'asset-notice' });
     const noticeText = noticeTextOf(notice);
     expect({
       info: simulation.landingInfo, inscriptionInNotice: noticeText.includes(INSC), catInNotice: noticeText.includes('Cat #9'),
@@ -142,7 +142,7 @@ describe('the funding notice leaves out what the landing information covers', ()
       let unsub: () => void = () => {};
       unsub = o.subscribe((x) => { if (x.resolvedFundingStatus !== null && x.resolvedFundingStatus !== 'scanning') { unsub(); resolve(x); } });
     });
-    const notice = fundingNoticeView(s.resolvedFundingUtxo);
+    const notice = fundingNoticeView(s.resolvedFundingUtxo, { status: 'asset-notice' });
     expect({ info: s.landingInfo.length, notice, both: namedInBoth(s.landingInfo, notice, s.resolvedFundingUtxo!.assets!) }).toEqual({ info: 1, notice: null, both: [] });
   });
 });
@@ -232,8 +232,8 @@ describe('the refusal for an asset without a position reads as a sentence', () =
 it('a coin with more rare sats than the list holds is never told to come back whole, also when all listed ones are followed', () => {
   const rareSat = { sat: '5000000000', offset: 0, block: 1, kind: 'uncommon' as const };
   const landingCovered = { inscriptionIds: [], catIds: [], rareSats: [rareSat.sat], runeNames: [] };
-  const sentence = (moreRareSats: boolean) => fundingNoticeView({ bucket: 'assets', assets: { ...NOTHING, inscriptionIds: [INSC], rareSats: [rareSat], moreRareSats }, landingCovered })?.sentence;
-  const onlyListed = fundingNoticeView({ bucket: 'assets', assets: { ...NOTHING, rareSats: [rareSat], moreRareSats: true }, landingCovered });
+  const sentence = (moreRareSats: boolean) => fundingNoticeView({ bucket: 'assets', assets: { ...NOTHING, inscriptionIds: [INSC], rareSats: [rareSat], moreRareSats }, landingCovered }, { status: 'asset-notice' })?.sentence;
+  const onlyListed = fundingNoticeView({ bucket: 'assets', assets: { ...NOTHING, rareSats: [rareSat], moreRareSats: true }, landingCovered }, { status: 'asset-notice' });
   expect(sentence(false)).toBe('They leave the coin and come back to you, so they stay yours.');
   expect({ same: sentence(true) === sentence(false), noticeStays: onlyListed !== null }).toEqual({ same: false, noticeStays: true });
 });

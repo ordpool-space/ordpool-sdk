@@ -78,7 +78,7 @@ describe('a coin with more rare sats than the list holds', () => {
     expect(plain(line.text)).toBe('More than 1,000 rare sats');
     expect(line.collapsed).toBe(true);
     expect(line.items).toHaveLength(RARE_SAT_MAX_LISTED);
-    expect(fundingNoticeView(c)?.assetLines.map((l) => plain(l.text))).toEqual(['More than 1,000 rare sats']);
+    expect(fundingNoticeView(c, { status: 'asset-notice' })?.assetLines.map((l) => plain(l.text))).toEqual(['More than 1,000 rare sats']);
   });
 });
 

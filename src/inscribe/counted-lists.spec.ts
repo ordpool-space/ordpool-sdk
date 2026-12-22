@@ -6,14 +6,16 @@
  * Proves: wherever a sentence counts assets instead of naming them, the counted assets stand beside it, one list per
  *         count: as long as the number says, split by where they go, none missing and none twice; only a coin with more
  *         rare sats than the scan lists says "more than"; and a confirmation covers exactly the listed assets, also
- *         where the sentence reads the same for others
+ *         where the sentence reads the same for others. What stays the wallet's own is told before the confirmation of
+ *         what leaves, the same as after it
  */
 import { describe, expect, it } from '@jest/globals';
 import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
-import { assetConsentRequest, type AssetConsentItem, type AssetConsentRequestInput, type AssetDestination } from '../cat21-core/asset-consent.js';
+import { assetConsentRequest, type AssetConsent, type AssetConsentItem, type AssetConsentRequestInput, type AssetDestination } from '../cat21-core/asset-consent.js';
+import { assetConsentFactsOf } from '../cat21-core/asset-consent-facts.js';
 import type { AssetKind, NamedAsset, ToldSentence } from '../cat21-core/asset-names.js';
 import { catUtxoRefusal, CatUtxoRefusedError, normalizeInscriptionId, parseCatId, type CatUtxoAsset, type CatUtxoContent } from '../cat21-core/cat-utxo-content.js';
 import { previewInscribe } from '../cat21-core/inscribe.core.js';
@@ -135,15 +137,16 @@ describe('the previews carry the lists to the page', () => {
     scan: { classify: async () => ({ verdict: 'has-assets' as const, assets: scanned(assets) }) },
     catUtxoContent: { inspectCatUtxo: async (): Promise<CatUtxoContent> => ({ indexed: true, assets, runeNames: [], runeBalances: null, spent: false }) },
   });
-  const common = (recipientAddress: string, assets: CatUtxoAsset[]) => ({
+  const common = (recipientAddress: string, assets: CatUtxoAsset[], assetConsents: AssetConsent[]) => ({
+    assetConsents,
     walletType: KnownOrdinalWalletType.xpub, network: NETWORK, paymentPublicKey: PUB, paymentAddress: PAYMENT, recipientAddress, ownAddresses: [ORDINALS], feeRatePerVbyte: 10,
     fundingTopology: 'separate-payment-address' as const,
     // A coin that carries this many assets is only ever spent by an explicit pick.
     selectedFundingUtxo: { txid: TXID, vout: 0, value: COIN, bucket: 'assets' as const, assets: scanned(assets) },
   });
   const preview = {
-    mint: (to: string, assets: CatUtxoAsset[]) => previewMint(common(to, assets), portsFor(assets)),
-    inscribe: (to: string, assets: CatUtxoAsset[]) => previewInscribe({ ...common(to, assets), body: new TextEncoder().encode('x'), contentType: 'text/plain', postageSats: 600 }, portsFor(assets)),
+    mint: (to: string, assets: CatUtxoAsset[], consents: AssetConsent[] = []) => previewMint(common(to, assets, consents), portsFor(assets)),
+    inscribe: (to: string, assets: CatUtxoAsset[], consents: AssetConsent[] = []) => previewInscribe({ ...common(to, assets, consents), body: new TextEncoder().encode('x'), contentType: 'text/plain', postageSats: 600 }, portsFor(assets)),
   };
   const onLanding = inscriptionsAt(1, 12, () => 0);
   /** The coin's last sats: the miner gets them. */
@@ -161,6 +164,23 @@ describe('the previews carry the lists to the page', () => {
     const { simulation } = await preview[action](ORDINALS, onLanding);
     expect(simulation.landingInfoDetails.map((d) => d.text)).toEqual(simulation.landingInfo);
     expect(simulation.landingInfoDetails.map(listsOf).map((lists) => lists.map((l) => l.ids))).toEqual([[idsIn(onLanding)]]);
+  });
+
+  it.each(['mint', 'inscribe'] as const)('%s home, with 11 of the coin in the fee: the 12 that stay are told before the confirmation and after it, the 11 are asked', async (action) => {
+    const coin = [...onLanding, ...inFee];
+    const before = await preview[action](ORDINALS, coin);
+    const requests = before.simulation.assetConsentRequests;
+    const after = await preview[action](ORDINALS, coin, requests.map((q) => ({ token: q.token })));
+    const told = (r: typeof before) => ({ refused: r.refusal !== null, picked: r.simulation.fundingUtxo !== null, stays: r.simulation.landingInfoDetails.map(listsOf).map((lists) => lists.map((l) => l.ids)), lines: r.simulation.landingInfo });
+    const lines = before.simulation.landingInfo;
+    expect(lines).toHaveLength(1);
+    expect(told(before)).toEqual({ refused: true, picked: false, stays: [[idsIn(onLanding)]], lines });
+    expect(told(after)).toEqual({ refused: false, picked: true, stays: [[idsIn(onLanding)]], lines });
+    // The same assets, so the same request and the same token.
+    expect(after.simulation.assetConsentRequests).toEqual(requests);
+    expect(requests.flatMap((q) => q.statementDetails).flatMap(listsOf).map((l) => [...l.ids].sort())).toEqual([[...idsIn(inFee)].sort()]);
+    // An agent gets the same lines with the refusal.
+    expect(assetConsentFactsOf(before.refusal)).toMatchObject({ requests, landingInfo: lines, landingInfoDetails: before.simulation.landingInfoDetails });
   });
 
   it.each(['mint', 'inscribe'] as const)('%s from a coin whose 12 inscriptions have no position: the refusal lists them', async (action) => {

@@ -60,6 +60,9 @@ export interface AnnotatedFundingUtxo extends FundingUtxo {
   landingCovered?: LandingCovered;
 }
 
+/** The code of a coin whose landing check itself failed; its message is technical, not a sentence for a person. */
+export const LANDING_CHECK_FAILED = 'landing-check-failed';
+
 /** Why the landing check refuses a coin: its code and sentence, and whether a checkbox lifts it. */
 export interface LandingRefusal {
   code: string;

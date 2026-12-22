@@ -80,7 +80,7 @@ describe('a reinscription on regtest is refused until confirmed, and confirmed i
 
     let refused: unknown;
     try {
-      assertInscribeConsented(leavings, flow, ctx, []);
+      assertInscribeConsented(leavings, flow, ctx, null, []);
     } catch (err) {
       refused = err;
     }
@@ -91,7 +91,7 @@ describe('a reinscription on regtest is refused until confirmed, and confirmed i
       statements: [nb(`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${seeded.inscriptionId}, and both go to the recipient (${recipient}).`)],
     });
 
-    expect(assertInscribeConsented(leavings, flow, ctx, [{ token: request.token }])).toEqual([request]);
+    expect(assertInscribeConsented(leavings, flow, ctx, null, [{ token: request.token }])).toEqual([request]);
 
     // The funder wallet signs the funding input (1); the owner key the sat's coin (0).
     const processed = JSON.parse(rpc(

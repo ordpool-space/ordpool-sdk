@@ -76,13 +76,13 @@ function placesOf(detail: Partial<UtxoAssetDetail>, info: string[], notice: Retu
 
 async function mint(detail: Partial<UtxoAssetDetail>, assets: CatUtxoAsset[], over: Partial<MintCoreParams> = {}) {
   const { simulation } = await previewMint(mintParams(over), { utxos: lone, scan: scanOf(detail), catUtxoContent: reading(assets) });
-  const notice = fundingNoticeView(simulation.fundingUtxo ?? simulation.recommendation.recommended);
+  const notice = fundingNoticeView(simulation.fundingUtxo ?? simulation.recommendation.recommended, { status: 'asset-notice' });
   const statements = simulation.assetConsentRequests.flatMap((r) => r.statements);
   return { info: simulation.landingInfo, notice, statements, places: placesOf(detail, simulation.landingInfo, notice, statements) };
 }
 async function inscribe(detail: Partial<UtxoAssetDetail>, assets: CatUtxoAsset[]) {
   const { simulation } = await previewInscribe(inscribeParams(), { utxos: lone, scan: scanOf(detail), catUtxoContent: reading(assets) });
-  const notice = fundingNoticeView(simulation.fundingUtxo);
+  const notice = fundingNoticeView(simulation.fundingUtxo, { status: 'asset-notice' });
   const statements = simulation.assetConsentRequests.flatMap((r) => r.statements);
   return { info: simulation.landingInfo, notice, statements, places: placesOf(detail, simulation.landingInfo, notice, statements) };
 }

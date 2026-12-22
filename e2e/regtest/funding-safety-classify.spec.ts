@@ -191,7 +191,7 @@ describe('funding-safety classification vs real ord (regtest)', () => {
     expect(assets.runeBalances?.[coin.runeName]).toEqual({ amount: '99950', divisibility: 2, symbol: '@' });
     const line = `Rune ${coin.runeName} 999.5\u00a0@`;
     expect(coinAssetLines(assets)[0].text).toBe(line);
-    expect(fundingNoticeView({ bucket: 'assets', assets })?.assetLines[0].text).toBe(line);
+    expect(fundingNoticeView({ bucket: 'assets', assets }, { status: 'asset-notice' })?.assetLines[0].text).toBe(line);
   });
 
   it('a coin really carrying a notable sat is refused, with the sat ord named', async () => {

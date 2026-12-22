@@ -141,15 +141,16 @@ describe('a sat with several kinds is one sat in every sentence', () => {
       });
     });
 
-    it('carrying an inscription, to someone else: the usual box for the inscription; once it is ticked, the rare sat is told with the recipient', async () => {
+    it('carrying an inscription, to someone else: the usual box for the inscription; the rare sat is told with the recipient, the same before and after the tick', async () => {
       const asked = await run(FOREIGN, true);
       const given = await run(FOREIGN, true, asked.token);
+      const info = [`The new inscription is inscribed on the uncommon sat from block 9 you picked, which goes to the recipient (${FOREIGN}) with it.`];
       expect({ asked: { info: asked.info, statements: asked.statements }, given: given.info }).toEqual({
         asked: {
-          info: [],
+          info,
           statements: [`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${INSC}, and both go to the recipient (${FOREIGN}).`],
         },
-        given: [`The new inscription is inscribed on the uncommon sat from block 9 you picked, which goes to the recipient (${FOREIGN}) with it.`],
+        given: info,
       });
     });
   });

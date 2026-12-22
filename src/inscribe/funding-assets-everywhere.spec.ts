@@ -72,7 +72,7 @@ describe('every asset on a funding coin goes where the build takes it', () => {
     const refused = await previewMint(mintParams(), ports);
     const request = refused.simulation.assetConsentRequests[0];
     const given = await previewMint(mintParams({ assetConsents: [{ token: request.token }] }), ports);
-    const notice = fundingNoticeView(given.simulation.fundingUtxo);
+    const notice = fundingNoticeView(given.simulation.fundingUtxo, { status: 'asset-notice' });
     expect({
       code: refused.refusal?.code, userMessage: refused.refusal?.userMessage, statements: request.statements,
       afterToken: { refusal: given.refusal, places: placesOf('Cat #7', given.simulation.landingInfo, notice, request.statements) },
@@ -103,7 +103,7 @@ describe('every asset on a funding coin goes where the build takes it', () => {
   it('an inscription that returns home as change: no box, and the notice names it', async () => {
     const ports = { utxos: coinsOf([X, 60_000]), scan: scanOf({ [`${X}:0`]: { inscriptionIds: [INSC] } }), catUtxoContent: reading({ [`${X}:0`]: [inscriptionAt(X, 5_000)] }) };
     const { simulation, refusal } = await previewMint(mintParams(), ports);
-    const notice = fundingNoticeView(simulation.fundingUtxo);
+    const notice = fundingNoticeView(simulation.fundingUtxo, { status: 'asset-notice' });
     expect({ refusal, requests: simulation.assetConsentRequests, places: placesOf(`Inscription ${shortenIdentifier(INSC)}`, simulation.landingInfo, notice, []) })
       .toEqual({ refusal: null, requests: [], places: 1 });
   });

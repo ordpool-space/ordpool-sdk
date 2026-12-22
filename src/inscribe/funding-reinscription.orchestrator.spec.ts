@@ -142,6 +142,22 @@ describe('InscribeMintOrchestrator: a funding coin whose sat already carries an 
     });
   });
 
+  it('single: a cat that stays yours is told while the inscription in the fee waits for its confirmation, also after a mint refused for it', async () => {
+    const cat0 = { kind: 'cat' as const, catId: parseCatId('d'.repeat(64)), number: 0, satpoint: `${FUNDING}:0`, sat: null };
+    const info = [nb('The new inscription is inscribed on the sat of Cat #0. Cat #0 is not lost: it stays yours and now also carries the new inscription.')];
+    const o = new InscribeMintOrchestrator(deps([cat0, inscriptionAt(funding.value - 1)]));
+    await o.setWallet(wallet);
+    o.setContent({ source: file('onto the genesis cat'), recipient: ordTr.address! });
+    o.setFeeRate(10);
+    const told = (s: InscribeSnapshot) => ({ given: s.assetConsentGiven, requests: s.assetConsentRequests.length, info: s.landingInfo, details: s.landingInfoDetails.map((d) => d.text) });
+    const refused = await settled(o);
+    expect(told(refused)).toEqual({ given: false, requests: 1, info, details: info });
+    await expect(o.mint()).rejects.toBeInstanceOf(InscribeInputError);
+    expect(told(o.getSnapshot())).toEqual({ given: false, requests: 1, info, details: info });
+    o.setAssetConsents(refused.assetConsentRequests.map((r) => ({ token: r.token })));
+    expect(told(await waitFor(o, (x) => x.assetConsentGiven && decided(x)))).toEqual({ given: true, requests: 1, info, details: info });
+  });
+
   it('single: a hard refusal of the funding coin (an asset without a position) keeps the coins and their rows, the only way out being another coin', async () => {
     const o = new InscribeMintOrchestrator(deps([{ ...inscriptionAt(0), satpoint: null }]));
     await o.setWallet(wallet);
@@ -247,7 +263,7 @@ describe('Cat21MintOrchestrator: the new cat goes onto the funding coin\'s first
     o.setFeeRate(10);
     const s = await waitMint(o, mintDecided);
     expect({
-      covered: s.resolvedFundingUtxo?.landingCovered, notice: fundingNoticeView(s.resolvedFundingUtxo),
+      covered: s.resolvedFundingUtxo?.landingCovered, notice: fundingNoticeView(s.resolvedFundingUtxo, { status: 'asset-notice' }),
       usable: s.recommendedUsable, landing: s.fundingRecommendation.recommended?.landingRefusal,
     }).toEqual({ covered: { inscriptionIds: [OTHER], catIds: [], rareSats: [], runeNames: [] }, notice: null, usable: true, landing: null });
   });

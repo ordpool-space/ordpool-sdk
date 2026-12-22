@@ -34,7 +34,7 @@ import { flowTxOfPsbt, scriptHexOf } from '../cat21-core/asset-consent-psbt.js';
 import { OUTPOINT_SPENT_SENTENCES, satpointOffset, type CatUtxoAsset, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import { catUtxoAssetLabel, mentionOf, namedAssetOf, runeLine, type UnplacedAsset } from '../cat21-core/named-asset.js';
 import {
-  countAssets, formatTold, joinAssetNames, joinTold, tell, type AssetLink, type AssetMention, type NamedAsset, type ToldSentence,
+  countAssets, formatTold, joinAssetNames, joinTold, landingInfoFields, tell, type AssetLink, type AssetMention, type LandingInfoFields, type NamedAsset, type ToldSentence,
 } from '../cat21-core/asset-names.js';
 import { classificationAssets, type ContentScanPort, type RareSatOnCoin, type UtxoAssetDetail } from '../cat21-core/ports.js';
 import { rareSatGroupInSentence, shortenIdentifier } from '../cat21-fee/coin-card.js';
@@ -42,7 +42,7 @@ import { toScureNetwork, type Network } from '../network.js';
 import { assertActionInput, judgeActionInput, scanActionInputs, type ActionInputExpectation, type ActionInputVerdict } from './action-input-check.js';
 import { keepNumbersOnOneLine } from '../format/mempool-format.js';
 import { InscribeInputError } from './inscribe-errors.js';
-import type { LandingCovered, LandingRefusal } from '../cat21-fee/funding-safety.js';
+import { LANDING_CHECK_FAILED, type LandingCovered, type LandingRefusal } from '../cat21-fee/funding-safety.js';
 
 /** The roles whose refusal a confirmation can lift. */
 export type ConsentableActionInputRole = 'sat-source' | 'satpoint' | 'padding';
@@ -468,7 +468,7 @@ export function landingRefusalOf(err: unknown): LandingRefusal {
   if (err instanceof InscribeInputError) {
     return { code: err.code, userMessage: err.userMessage, userMessageCounts: err.userMessageCounts, kind: consentRequestsOf(err).length > 0 ? 'confirm' : 'hard' };
   }
-  return { code: 'landing-check-failed', userMessage: err instanceof Error ? err.message : String(err), userMessageCounts: [], kind: 'hard' };
+  return { code: LANDING_CHECK_FAILED, userMessage: err instanceof Error ? err.message : String(err), userMessageCounts: [], kind: 'hard' };
 }
 
 /**
@@ -515,12 +515,15 @@ function runeEnd(flow: InscribeFlow, step: number): SatEnd | null {
  * Throws unless what leaves with every action input is confirmed in
  * `consents`. The error is the refusal of the first unconfirmed coin and
  * carries every request (`consentRequestsOf`), so a page shows one checkbox
- * per request at once. Returns the requests, for the result to carry.
+ * per request at once, and the information lines (`landingInfoOf`), so what
+ * stays the wallet's own is told before the person decides. Returns the
+ * requests, for the result to carry.
  */
 export function assertInscribeConsented(
   leavings: ReadonlyArray<InscribeLeaving>,
   flow: InscribeFlow,
   ctx: InscribeConsentContext,
+  chosenRareSat: ChosenRareSat | null,
   consents: ReadonlyArray<AssetConsent> | undefined,
 ): AssetConsentRequest[] {
   const requests: AssetConsentRequest[] = [];
@@ -538,6 +541,7 @@ export function assertInscribeConsented(
   }
   if (firstUnconfirmed) {
     const r = firstUnconfirmed.refusal;
+    const carried = { consentRequests: requests, landingInfo: inscribeLandingInfo(leavings, flow, ctx, chosenRareSat) };
     // A confirmation that matches none of the requests was given for one that
     // has since changed: said as such, with no cause guessed.
     const stale = consentStaleOf(requests, consents);
@@ -546,14 +550,14 @@ export function assertInscribeConsented(
         stale.code,
         `${r.message}; a confirmation given matches no current request`,
         stale.userMessage,
-        { ...r.details, consentRequests: requests, refusedCode: r.code },
+        { ...r.details, ...carried, refusedCode: r.code },
       );
     }
     const fundingRequest = firstUnconfirmed.role === 'funding' && !firstUnconfirmed.unchecked ? unconfirmedRequest : null;
     const userMessage = fundingRequest ? fundingRefusalSentence(firstUnconfirmed, fundingRequest, ctx) : sentenceOf(r);
     // Nothing on the landing sat is asked about: what leaves sits elsewhere on the coin.
     const code = fundingRequest && !landingAsked(fundingRequest) ? 'funding-assets-leave' : r.code;
-    throw new InscribeInputError(code, r.message, userMessage, { ...r.details, consentRequests: requests });
+    throw new InscribeInputError(code, r.message, userMessage, { ...r.details, ...carried });
   }
   return requests;
 }
@@ -605,6 +609,32 @@ function fundingRefusalSentence(leaving: InscribeLeaving, request: AssetConsentR
 /** The requests an inscribe refusal carries (every one of the action), or an empty list. */
 export function consentRequestsOf(err: InscribeInputError): AssetConsentRequest[] {
   return (err.details as { consentRequests?: AssetConsentRequest[] }).consentRequests ?? [];
+}
+
+/** The information lines an inscribe or mint refusal carries beside its requests; empty when it asks for nothing. */
+export function landingInfoOf(err: InscribeInputError): LandingInfoFields {
+  return landingInfoFields((err.details as { landingInfo?: ToldSentence[] }).landingInfo ?? []);
+}
+
+/** A build whose leavings are all confirmed: its requests, its information lines and what those name. */
+export interface ConsentedLanding extends LandingInfoFields {
+  requests: AssetConsentRequest[];
+  landingCovered: LandingCovered;
+}
+
+/** `assertInscribeConsented` on the built flow, with what stays the wallet's own told as information. */
+export function consentedLanding(
+  leavings: ReadonlyArray<InscribeLeaving>,
+  flow: InscribeFlow,
+  ctx: InscribeConsentContext,
+  chosenRareSat: ChosenRareSat | null,
+  consents: ReadonlyArray<AssetConsent> | undefined,
+): ConsentedLanding {
+  return {
+    requests: assertInscribeConsented(leavings, flow, ctx, chosenRareSat, consents),
+    ...landingInfoFields(inscribeLandingInfo(leavings, flow, ctx, chosenRareSat)),
+    landingCovered: inscribeLandingCovered(leavings, flow, ctx),
+  };
 }
 
 /** The rare sat a sat source was chosen for: its coin, its offset, and how a sentence names it. */

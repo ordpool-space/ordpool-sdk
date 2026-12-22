@@ -34,7 +34,7 @@ describe.each(['one-address-for-everything', 'separate-payment-address'] as cons
     const rec = recommendFunding(candidates, 1_000, undefined, topology);
     const words = rec.status === 'insufficient'
       ? insufficientFunds({ action: 'mint', candidates, requiredSats: 1_000, paymentAddress: 'bc1qpay' }).userMessage
-      : expertRequiredListLine(rec) ?? fundingNoticeView(rec.recommended, { topology })?.sentence ?? null;
+      : expertRequiredListLine(rec) ?? fundingNoticeView(rec.recommended, { status: rec.status, topology })?.sentence ?? null;
     const silent = rec.status === 'auto' || rec.status === 'scanning';
     expect({ status: rec.status, hasWords: words !== null && words.length > 0 }).toEqual({ status: expected[topology], hasWords: !silent });
     if (rec.status === 'expert-required') expect(expertRequiredCause(rec)).not.toBeNull();

@@ -7,16 +7,18 @@
 
 import { namesAssets, UtxoAssetDetail } from '../cat21-core/ports.js';
 import { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
-import { CoinCardContentLine, CoinCardOptions, coinAssetLines, INCOMPLETE_LINE } from './coin-card.js';
-import { LandingCovered, WalletAddressTopology } from './funding-safety.js';
+import { CoinCardContentLine, CoinCardOptions, coinAssetLines, INCOMPLETE_LINE, UNCHECKED_LINE, UNNAMED_LINE } from './coin-card.js';
+import { FundingRecommendationStatus, LandingCovered, WalletAddressTopology } from './funding-safety.js';
+import type { FundingStatus } from '../cat21-core/select-funding.js';
 
 /** Every string of the notice box. */
 export interface FundingNoticeView {
   heading:
+    | 'Choose a coin for this payment'
     | 'This payment uses a coin that carries assets'
     | 'This payment uses a coin whose contents could not be checked'
     | 'This payment uses a coin with assets that could not be named';
-  /** One line per named asset, as on the coin card. Empty when nothing is named. */
+  /** One line per named asset, as on the coin card. With nothing named: empty for the coin being spent, whose heading says so; the card's line for a coin still to be chosen. */
   assetLines: CoinCardContentLine[];
   /** Where whatever is on the coin goes. One sentence, never per asset. */
   sentence: string;
@@ -65,6 +67,12 @@ function withoutCovered(assets: UtxoAssetDetail, covered: LandingCovered | undef
 }
 
 export interface FundingNoticeOptions extends Pick<CoinCardOptions, 'runeEtchingTxid' | 'linkFor'> {
+  /**
+   * The funding status the page shows the coin in. On `expert-required` no
+   * coin is chosen yet and the notice is about the one pointed at, so the
+   * heading asks for a choice; otherwise the coin is the one being spent.
+   */
+  status: FundingStatus | FundingRecommendationStatus;
   /** The wallet's layout. Omitted: no `layoutLine`. */
   topology?: WalletAddressTopology;
 }
@@ -88,7 +96,7 @@ const UNKNOWN_SENTENCE =
  */
 export function fundingNoticeView(
   pick: FundingNoticePick | null,
-  options: FundingNoticeOptions = {},
+  options: FundingNoticeOptions,
 ): FundingNoticeView | null {
   if (!pick || pick.bucket === 'clean') return null;
   const traced = pick.landingCovered !== undefined;
@@ -125,6 +133,12 @@ export function fundingNoticeView(
       assetLines: [],
       sentence: UNKNOWN_SENTENCE,
     };
+  }
+
+  if (options.status === 'expert-required') {
+    // This heading does not say what is unknown about the coin, so a line does.
+    view.heading = 'Choose a coin for this payment';
+    if (view.assetLines.length === 0) view.assetLines = [pick.bucket === 'assets' ? UNNAMED_LINE : UNCHECKED_LINE];
   }
 
   if (options.topology === 'separate-payment-address') {

@@ -75,12 +75,14 @@ function allStrings(): { strings: string[]; walletNames: string[] } {
       }
     }
     for (const topology of [undefined, 'separate-payment-address', 'one-address-for-everything'] as const) {
-      const n = fundingNoticeView(candidate, { topology });
-      if (n) out.push(n.heading, n.sentence, ...(n.layoutLine ? [n.layoutLine] : []), ...n.assetLines.flatMap((l) => [l.text, l.title ?? '']));
+      for (const status of ['asset-notice', 'expert-required'] as const) {
+        const n = fundingNoticeView(candidate, { status, topology });
+        if (n) out.push(n.heading, n.sentence, ...(n.layoutLine ? [n.layoutLine] : []), ...n.assetLines.flatMap((l) => [l.text, l.title ?? '']));
+      }
     }
   }
   for (const reason of ['gone', 'below-requirement', 'contents-changed', 'not-scanned'] as const) out.push(droppedPickLine({ reason }) ?? '');
-  for (const candidate of candidates) out.push(expertRequiredListLine({ status: 'expert-required', recommended: candidate }) ?? '');
+  for (const candidate of candidates) out.push(expertRequiredListLine({ status: 'expert-required', recommended: candidate, candidates }) ?? '');
   for (const platform of [WalletPlatform.Desktop, WalletPlatform.Mobile]) {
     const v = walletPickerView({ platform, currentUrl: 'https://cat21.space/cat/42' });
     out.push(...(v.noWalletLine ? [v.noWalletLine] : []), ...(v.otherPlatform ? [v.otherPlatform.heading] : []));

@@ -223,7 +223,7 @@ describe('the funding coin\'s first sat already carries something', () => {
     const sim = await simulateMint(params, ports);
     expect({
       status: sim.status, picked: sim.fundingUtxo && `${sim.fundingUtxo.txid}:${sim.fundingUtxo.vout}`, requests: sim.assetConsentRequests,
-      info: sim.landingInfo.length, notice: fundingNoticeView(sim.fundingUtxo, { topology: 'one-address-for-everything' }),
+      info: sim.landingInfo.length, notice: fundingNoticeView(sim.fundingUtxo, { status: 'asset-notice', topology: 'one-address-for-everything' }),
     }).toEqual({ status: 'asset-notice', picked: `${seeded.txid}:${seeded.vout}`, requests: [], info: 1, notice: null });
 
     const out = await executeMint(params, { ...ports, sign, broadcast }, { assetSpend: 'after-notice' });
@@ -246,7 +246,7 @@ describe('the funding coin\'s first sat already carries something', () => {
       walletType: KnownOrdinalWalletType.cat21wallet, network: net, paymentPublicKey: p.pub, paymentAddress: p.address,
       recipientAddress: p.recipient, ownAddresses: [p.recipient], feeRatePerVbyte: 2, fundingTopology: 'separate-payment-address',
     }, { utxos: p.utxos, scan: scanner, catUtxoContent: scanner });
-    expect({ rarity: seeded.rarity, requests: sim.assetConsentRequests, info: sim.landingInfo, notice: fundingNoticeView(sim.fundingUtxo) }).toEqual({
+    expect({ rarity: seeded.rarity, requests: sim.assetConsentRequests, info: sim.landingInfo, notice: fundingNoticeView(sim.fundingUtxo, { status: 'asset-notice' }) }).toEqual({
       rarity: 'uncommon', requests: [],
       info: [nb(`The new cat is minted on ${rare}. The rare sat is not lost: it stays yours and now carries the new cat.`)],
       notice: null,

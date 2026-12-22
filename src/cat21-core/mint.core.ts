@@ -31,7 +31,7 @@ import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 import { broadcastSigned, spendOfSignedTx } from './broadcast-spend.js';
 import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
 import type { CatUtxoContentPort } from './cat-utxo-content.js';
-import { assertInscribeConsented, consentRequestsOf, inscribeConsentContext, inscribeLandingCovered, inscribeLandingInfo, landingRefusalOf, readFundingLanding, singleTxFlowOf } from '../inscribe/inscribe-asset-consent.js';
+import { assertInscribeConsented, consentedLanding, consentRequestsOf, inscribeConsentContext, inscribeLandingCovered, landingInfoOf, landingRefusalOf, type ConsentedLanding, readFundingLanding, singleTxFlowOf } from '../inscribe/inscribe-asset-consent.js';
 import { InscribeInputError, isConsentRefusalCode } from '../inscribe/inscribe-errors.js';
 
 
@@ -400,8 +400,8 @@ export async function simulateMint(
  * (`funding-sat-unconfirmed`, with or without a request to confirm) comes
  * back beside the priced coins instead of being thrown, so the page keeps
  * the recommendation and the rows and can offer another coin. The
- * simulation then carries the refusal's requests and resolves no coin
- * (`fundingUtxo` null).
+ * simulation then carries the refusal's requests and the information lines,
+ * and resolves no coin (`fundingUtxo` null).
  */
 export async function previewMint(
   params: MintCoreParams,
@@ -416,7 +416,7 @@ export async function previewMint(
   } catch (err) {
     if (!(err instanceof InscribeInputError) || !isConsentRefusalCode(err.code)) throw err;
     refusal = err;
-    consented = { requests: consentRequestsOf(err), ...landingInfoFields([]) };
+    consented = { requests: consentRequestsOf(err), ...landingInfoOf(err) };
   }
   const simulation: MintSimulationResult = {
     assetConsentRequests: consented.requests,
@@ -501,7 +501,7 @@ export async function consentedMint(
   pick: { txid: string; vout: number; bucket?: string } | null,
   psbt: Uint8Array | null,
   port: CatUtxoContentPort,
-): Promise<LandingInfoFields & { requests: AssetConsentRequest[]; landingCovered: LandingCovered }> {
+): Promise<ConsentedLanding> {
   const none = { requests: [], ...landingInfoFields([]), landingCovered: { inscriptionIds: [], catIds: [], rareSats: [], runeNames: [] } };
   if (!pick) return none;
   const leaving = await readFundingLanding(pick, 0, 'mint', port);
@@ -516,9 +516,5 @@ export async function consentedMint(
     spentCoinScripts: [],
     tipAddress: params.tip && params.tip.valueSats > 0 ? params.tip.address : null,
   });
-  return {
-    requests: assertInscribeConsented([leaving], flow, ctx, params.assetConsents),
-    ...landingInfoFields(inscribeLandingInfo([leaving], flow, ctx, null)),
-    landingCovered: inscribeLandingCovered([leaving], flow, ctx),
-  };
+  return consentedLanding([leaving], flow, ctx, null, params.assetConsents);
 }

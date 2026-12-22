@@ -1,18 +1,19 @@
 /**
  * What an agent receives when an action is refused for a missing
  * confirmation: the same request a person sees in the dialog (statements
- * word for word, each item with its destination, the token), with the
+ * word for word, each item with its destination, the token) and the
+ * information lines beside it (what stays the wallet's own), with the
  * refusal's code and sentence. An agent never confirms (the operation gates
  * refuse `assetConsents`), so the token never comes back from it; the facts
  * let it report exactly what a person would have been asked.
  */
-import type { SentenceCount } from './asset-names.js';
+import { landingInfoFields, type LandingInfoFields, type SentenceCount } from './asset-names.js';
 import type { AssetConsentRequest } from './asset-consent.js';
 import { CatUtxoRefusedError } from './cat-utxo-content.js';
 import { InscribeInputError } from '../inscribe/inscribe-errors.js';
-import { consentRequestsOf } from '../inscribe/inscribe-asset-consent.js';
+import { consentRequestsOf, landingInfoOf } from '../inscribe/inscribe-asset-consent.js';
 
-export interface AssetConsentFacts {
+export interface AssetConsentFacts extends LandingInfoFields {
   /** The refusal's code: a `CatUtxoRefusalReason` or an `InscribeInputError` code. */
   code: string;
   /** The refusal's sentence for a person. */
@@ -31,11 +32,11 @@ export interface AssetConsentFacts {
  */
 export function assetConsentFactsOf(err: unknown): AssetConsentFacts | null {
   if (err instanceof CatUtxoRefusedError) {
-    return err.consentRequest ? { code: err.reason, userMessage: err.userMessage, userMessageCounts: err.userMessageCounts, requests: [err.consentRequest] } : null;
+    return err.consentRequest ? { code: err.reason, userMessage: err.userMessage, userMessageCounts: err.userMessageCounts, requests: [err.consentRequest], ...landingInfoFields([]) } : null;
   }
   if (err instanceof InscribeInputError) {
     const requests = consentRequestsOf(err);
-    return requests.length > 0 ? { code: err.code, userMessage: err.userMessage, userMessageCounts: err.userMessageCounts, requests } : null;
+    return requests.length > 0 ? { code: err.code, userMessage: err.userMessage, userMessageCounts: err.userMessageCounts, requests, ...landingInfoOf(err) } : null;
   }
   return null;
 }

@@ -26,6 +26,7 @@ import {
   CoinCardOptions,
   coinCardView,
   droppedPickLine,
+  expertRequiredListDetails,
   expertRequiredListLine,
   formatFeeRateLabel,
   shortenIdentifier,
@@ -498,20 +499,49 @@ describe('scanAction', () => {
 describe('expertRequiredListLine', () => {
   const named = { inscriptionIds: ['abc123i0'], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false};
   it.each([
-    ['unnamed assets', { bucket: 'assets' as const }, 'No plain coin covers this. Pick one of the coins below to pay with it anyway, or send plain bitcoin to your payment address.'],
+    ['unnamed assets', { bucket: 'assets' as const }, 'Pick one of the coins below to pay with it, or send plain bitcoin to your payment address.'],
     ['a failed scan', { bucket: 'failed' as const }, 'What these coins carry could not be checked. Check again, or pick one below to pay with it anyway.'],
-    ['named assets (the notice box speaks)', { bucket: 'assets' as const, assets: named }, null],
+    ['named assets', { bucket: 'assets' as const, assets: named }, 'Pick one of the coins below to pay with it, or send plain bitcoin to your payment address.'],
+    ['many assets', { bucket: 'assets' as const, assets: { ...named, inscriptionIds: Array.from({ length: 11 }, (_, i) => `abc123i${i}`) } }, 'Pick one of the coins below to pay with it, or send plain bitcoin to your payment address.'],
   ])('expert-required on %s', (_name, recommended, line) => {
-    expect(expertRequiredListLine({ status: 'expert-required', recommended })).toBe(line);
+    expect(expertRequiredListLine({ status: 'expert-required', recommended, candidates: [recommended] })).toBe(line);
   });
 
   it.each(['auto', 'asset-notice', 'scanning', 'insufficient'] as const)('null on %s', (status) => {
-    expect(expertRequiredListLine({ status, recommended: { bucket: 'failed' } })).toBeNull();
+    expect(expertRequiredListLine({ status, recommended: { bucket: 'failed' }, candidates: [] })).toBeNull();
+  });
+
+  describe('when the landing check refuses the coin pointed at outright', () => {
+    const items = Array.from({ length: 12 }, (_, i) => ({ kind: 'inscription' as const, id: `abc123i${i}`, name: `Inscription abc123i${i}`, link: null }));
+    const counts = [{ label: '12\u00a0inscriptions', kind: 'inscription' as const, items, complete: true }];
+    const refused = (kind: 'hard' | 'confirm', code = 'funding-sat-unconfirmed') =>
+      ({ bucket: 'assets' as const, assets: named, landingRefusal: { code, userMessage: 'This coin carries 12\u00a0inscriptions without a position.', userMessageCounts: counts, kind } });
+    const plain = { bucket: 'clean' as const };
+
+    it('and no other coin leads on: the reason with its list, never "Pick one"', () => {
+      const rec = { status: 'expert-required' as const, recommended: refused('hard'), candidates: [refused('hard'), plain] };
+      const text = 'This coin carries 12\u00a0inscriptions without a position. Send plain bitcoin to your payment address.';
+      expect(expertRequiredListDetails(rec)).toEqual({ text, counts });
+      expect(expertRequiredListLine(rec)).toBe(text);
+    });
+
+    it('and another coin only needs a checkbox: pick one', () => {
+      expect(expertRequiredListLine({ status: 'expert-required', recommended: refused('hard'), candidates: [refused('hard'), refused('confirm')] }))
+        .toBe('Pick one of the coins below to pay with it, or send plain bitcoin to your payment address.');
+    });
+
+    it.each([
+      ['its content is unknown', { ...refused('hard'), bucket: 'failed' as const, assets: undefined }],
+      ['the check itself failed, whose message is technical', refused('hard', 'landing-check-failed')],
+    ])('because %s: check again, never "pick one"', (_name, recommended) => {
+      expect(expertRequiredListLine({ status: 'expert-required', recommended, candidates: [recommended] }))
+        .toBe('What these coins carry could not be checked. Check again, or send plain bitcoin to your payment address.');
+    });
   });
 
   it('null without a recommendation', () => {
     expect(expertRequiredListLine(null)).toBeNull();
-    expect(expertRequiredListLine({ status: 'expert-required', recommended: null })).toBeNull();
+    expect(expertRequiredListLine({ status: 'expert-required', recommended: null, candidates: [] })).toBeNull();
   });
 });
 

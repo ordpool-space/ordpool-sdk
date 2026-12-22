@@ -40,14 +40,15 @@ describe('assetConsentFactsOf: what an agent receives for a refusal', () => {
     if (!refusal) throw new Error('the runes must refuse');
     const r = request(`${'f'.repeat(64)}:0`, 'UNCOMMON•GOODS, amount unknown');
     const err = new CatUtxoRefusedError(`${'f'.repeat(64)}:0`, refusal, r);
-    expect(assetConsentFactsOf(err)).toEqual({ code: 'runes', userMessage: err.userMessage, userMessageCounts: [], requests: [r] });
+    expect(assetConsentFactsOf(err)).toEqual({ code: 'runes', userMessage: err.userMessage, userMessageCounts: [], requests: [r], landingInfo: [], landingInfoDetails: [] });
   });
 
-  it('an inscribe refused for several coins: every request, in the order the dialog renders them', () => {
+  it('an inscribe refused for several coins: every request, in the order the dialog renders them, and the information lines', () => {
     const first = request(`${'1'.repeat(64)}:0`, 'Cat #7');
     const second = request(`${'2'.repeat(64)}:0`, 'Inscription x');
-    const err = new InscribeInputError('funding-sat-unconfirmed', 'm', 'The coin paying for this inscription …', { consentRequests: [first, second] });
-    expect(assetConsentFactsOf(err)).toEqual({ code: 'funding-sat-unconfirmed', userMessage: err.userMessage, userMessageCounts: [], requests: [first, second] });
+    const stays = { text: 'Cat #9 is not lost: it stays yours.', counts: [] };
+    const err = new InscribeInputError('funding-sat-unconfirmed', 'm', 'The coin paying for this inscription …', { consentRequests: [first, second], landingInfo: [stays] });
+    expect(assetConsentFactsOf(err)).toEqual({ code: 'funding-sat-unconfirmed', userMessage: err.userMessage, userMessageCounts: [], requests: [first, second], landingInfo: [stays.text], landingInfoDetails: [stays] });
   });
 
   it('a refusal no confirmation lifts, and any other error, give null', () => {

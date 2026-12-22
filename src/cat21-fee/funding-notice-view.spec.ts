@@ -23,7 +23,7 @@ const UNKNOWN = 'Whatever it carries leaves the coin and goes to whoever this tr
 
 describe('fundingNoticeView', () => {
   it('named assets: lists them under "carries assets"', () => {
-    expect(fundingNoticeView({ bucket: 'assets', assets: detail({ inscriptionIds: [INSCRIPTION] }) })).toEqual({
+    expect(fundingNoticeView({ bucket: 'assets', assets: detail({ inscriptionIds: [INSCRIPTION] }) }, { status: 'asset-notice' })).toEqual({
       heading: 'This payment uses a coin that carries assets',
       assetLines: [{
         text: 'Inscription 6fb976ab…442799i0',
@@ -39,7 +39,7 @@ describe('fundingNoticeView', () => {
     const view = fundingNoticeView({ bucket: 'assets', assets: detail({
       runeNames: ['UNCOMMON•GOODS', 'DOG•GO•TO•THE•MOON'],
       runeBalances: { 'UNCOMMON•GOODS': { amount: '1', divisibility: 0, symbol: '⧉' } },
-    }) });
+    }) }, { status: 'asset-notice' });
     expect(view?.assetLines.map(l => l.text)).toEqual([
       'Rune UNCOMMON•GOODS 1\u00a0⧉',
       'Rune DOG•GO•TO•THE•MOON, amount unknown',
@@ -49,13 +49,13 @@ describe('fundingNoticeView', () => {
   it('uses a custom linkFor for the asset lines', () => {
     const view = fundingNoticeView(
       { bucket: 'assets', assets: detail({ inscriptionIds: [INSCRIPTION] }) },
-      { linkFor: (kind, ref) => `https://signet.example/${kind}/${ref}` },
+      { status: 'asset-notice', linkFor: (kind, ref) => `https://signet.example/${kind}/${ref}` },
     );
     expect(view?.assetLines[0].href).toBe(`https://signet.example/inscription/${INSCRIPTION}`);
   });
 
   it.each(['failed', 'unscanned', 'scanning'] as const)('content not known (%s): "could not be checked", no asset lines', (bucket) => {
-    expect(fundingNoticeView({ bucket })).toEqual({
+    expect(fundingNoticeView({ bucket }, { status: 'asset-notice' })).toEqual({
       heading: 'This payment uses a coin whose contents could not be checked',
       assetLines: [],
       sentence: UNKNOWN,
@@ -66,27 +66,37 @@ describe('fundingNoticeView', () => {
     ['without a detail', undefined],
     ['with a detail that names nothing', detail()],
   ])('unnamed assets %s: "could not be named", no asset lines', (_name, assets) => {
-    expect(fundingNoticeView({ bucket: 'assets', assets })).toEqual({
+    expect(fundingNoticeView({ bucket: 'assets', assets }, { status: 'asset-notice' })).toEqual({
       heading: 'This payment uses a coin with assets that could not be named',
       assetLines: [],
       sentence: UNKNOWN,
     });
   });
 
+  it.each([
+    ['named assets', { bucket: 'assets' as const, assets: detail({ inscriptionIds: [INSCRIPTION] }) }, 'Inscription 6fb976ab…442799i0', 'This payment uses a coin that carries assets'],
+    ['unnamed assets', { bucket: 'assets' as const }, 'It carries assets that could not be named.', 'This payment uses a coin with assets that could not be named'],
+    ['a failed scan', { bucket: 'failed' as const }, 'What it carries could not be checked.', 'This payment uses a coin whose contents could not be checked'],
+  ])('%s: while no coin is chosen the heading asks for one and a line says what the coin carries; once spent, it "uses" the coin', (_name, coin, line, spent) => {
+    const open = fundingNoticeView(coin, { status: 'expert-required' });
+    expect({ heading: open?.heading, lines: open?.assetLines.map((l) => l.text) }).toEqual({ heading: 'Choose a coin for this payment', lines: [line] });
+    expect((['asset-notice', 'ready'] as const).map((status) => fundingNoticeView(coin, { status })?.heading)).toEqual([spent, spent]);
+  });
+
   it('no notice for a plain-bitcoin coin or no coin', () => {
-    expect(fundingNoticeView({ bucket: 'clean' })).toBeNull();
-    expect(fundingNoticeView(null)).toBeNull();
+    expect(fundingNoticeView({ bucket: 'clean' }, { status: 'asset-notice' })).toBeNull();
+    expect(fundingNoticeView(null, { status: 'asset-notice' })).toBeNull();
   });
 
   it.each([
     ['separate-payment-address', 'Your wallet pays from a separate payment address.'],
     ['one-address-for-everything', 'Your wallet keeps bitcoin and assets at one address.'],
   ] as const)('layout line for %s', (topology, line) => {
-    expect(fundingNoticeView({ bucket: 'failed' }, { topology })?.layoutLine).toBe(line);
+    expect(fundingNoticeView({ bucket: 'failed' }, { status: 'asset-notice', topology })?.layoutLine).toBe(line);
   });
 
   it('no layout line without a topology', () => {
-    expect(fundingNoticeView({ bucket: 'failed' })).not.toHaveProperty('layoutLine');
+    expect(fundingNoticeView({ bucket: 'failed' }, { status: 'asset-notice' })).not.toHaveProperty('layoutLine');
   });
 
   it('is exported at the main entry and /core', () => {

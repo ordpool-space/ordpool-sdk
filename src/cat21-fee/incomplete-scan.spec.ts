@@ -101,7 +101,7 @@ describe('an incomplete detail is never treated as named', () => {
 
 describe('what a person sees', () => {
   it('the notice names what was found and says the rest could not be checked', () => {
-    const view = fundingNoticeView(coin(partly));
+    const view = fundingNoticeView(coin(partly), { status: 'asset-notice' });
     expect(view?.heading).toBe('This payment uses a coin whose contents could not be checked');
     expect(view?.assetLines.map((l) => l.text)).toEqual([`Inscription ${'b484e7b2…8bbc71i0'}`, 'Other content on this coin could not be checked']);
   });

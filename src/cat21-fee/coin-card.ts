@@ -5,7 +5,7 @@
  * verbatim and owns only the layout and the radio.
  */
 
-import { joinTold, moreRareSatsThan, type AssetLink, type NamedAsset, type ToldSentence } from '../cat21-core/asset-names.js';
+import { joinTold, moreRareSatsThan, tell, toldOf, type AssetLink, type NamedAsset, type ToldSentence } from '../cat21-core/asset-names.js';
 import { keepNumbersOnOneLine } from '../format/mempool-format.js';
 import { namedAssetOf, namedRuneOf } from '../cat21-core/named-asset.js';
 import { carriesManyAssets, countRareSats, NAMED_ONE_BY_ONE_MAX, namesAssets } from '../cat21-core/ports.js';
@@ -20,8 +20,8 @@ import { shortenIdentifier } from '../format/short-id.js';
 import type { FiatDisplayOptions } from '../format/mempool-format.js';
 import { CandidateFeeRow, classifyCandidateFee, outpointKey } from './candidate-fees.js';
 import { COST_LINE_LABELS } from './cost-line-labels.js';
-import { expertRequiredCause, recommendationLabel } from './funding-safety.js';
-import type { FundingRecommendationStatus } from './funding-safety.js';
+import { expertRequiredCause, LANDING_CHECK_FAILED, recommendationLabel } from './funding-safety.js';
+import type { FundingRecommendationStatus, LandingRefusal } from './funding-safety.js';
 
 /**
  * The coin list's visible title.
@@ -435,6 +435,12 @@ function lineOfPart(part: CoinAssetPart): CoinCardContentLine {
 /** Under the assets a partial scan did name: the rest of the coin is unknown. */
 export const INCOMPLETE_LINE: CoinCardContentLine = { text: 'Other content on this coin could not be checked', title: null, href: null };
 
+/** The line of a coin whose assets the scan could not name. */
+export const UNNAMED_LINE: CoinCardContentLine = { text: 'It carries assets that could not be named.', title: null, href: null };
+
+/** The line of a coin whose scan has no answer. */
+export const UNCHECKED_LINE: CoinCardContentLine = { text: 'What it carries could not be checked.', title: null, href: null };
+
 function contentLinesOf(candidate: CoinCardCandidate, options: CoinCardOptions): CoinCardContentLine[] {
   switch (candidate.bucket) {
     case 'clean':
@@ -446,9 +452,9 @@ function contentLinesOf(candidate: CoinCardCandidate, options: CoinCardOptions):
       if (candidate.assets?.incomplete) return [...coinAssetLines(candidate.assets, options), INCOMPLETE_LINE];
       return candidate.assets && namesAssets(candidate.assets)
         ? coinAssetLines(candidate.assets, options)
-        : [{ text: 'It carries assets that could not be named.', title: null, href: null }];
+        : [UNNAMED_LINE];
     case 'failed':
-      return [{ text: 'What it carries could not be checked.', title: null, href: null }];
+      return [UNCHECKED_LINE];
     case 'unscanned':
     case 'scanning':
       return [];
@@ -521,26 +527,50 @@ export function coinCardView(candidate: CoinCardCandidate, options: CoinCardOpti
   };
 }
 
-/**
- * The line above the opened coin list when nothing can be spent for the person
- * and no notice can name what the covering coins carry: their assets could not
- * be named, or their scan failed. The coins stay pickable, so the line says
- * how to go on. Null in every other state: a named-asset stop has the notice
- * box ({@link fundingNoticeView}), and nothing else opens the list this way.
- */
-export function expertRequiredListLine(rec: {
+/** What the line above the coin list reads: the recommendation, with every coin the landing check has answered for. */
+export interface ExpertRequiredList {
   status: FundingRecommendationStatus;
-  recommended: { bucket: UtxoScanBucket; assets?: UtxoAssetDetail } | null;
-} | null): string | null {
+  recommended: ExpertListCoin | null;
+  candidates: ReadonlyArray<ExpertListCoin>;
+}
+type ExpertListCoin = { bucket: UtxoScanBucket; assets?: UtxoAssetDetail; landingRefusal?: LandingRefusal | null };
+
+/**
+ * Whether a pick from the list leads anywhere. The recommendation points at a
+ * coin the landing check refuses outright only when every covering coin was
+ * read and needs a checkbox or is refused; then one that needs a checkbox is
+ * the way on.
+ */
+function anyPickLeadsOn(rec: ExpertRequiredList): boolean {
+  return rec.recommended?.landingRefusal?.kind !== 'hard' || rec.candidates.some((c) => c.landingRefusal?.kind === 'confirm');
+}
+
+/**
+ * The line above the opened coin list when no coin is spent without the
+ * person's pick: how to go on. What the coin carries is said by the notice
+ * box ({@link fundingNoticeView}) and the cards. With every covering coin
+ * refused outright it gives the reason and never says to pick one. Null in
+ * every other state: nothing else opens the list this way. `counts` are the
+ * assets behind a count in the reason.
+ */
+export function expertRequiredListDetails(rec: ExpertRequiredList | null): ToldSentence | null {
   if (rec?.status !== 'expert-required') return null;
-  switch (expertRequiredCause(rec)) {
-    case 'unnamed-assets':
-      return 'No plain coin covers this. Pick one of the coins below to pay with it anyway, or send plain bitcoin to your payment address.';
-    case 'unknown-content':
-      return 'What these coins carry could not be checked. Check again, or pick one below to pay with it anyway.';
-    default:
-      return null;
+  const cause = expertRequiredCause(rec);
+  if (cause === null) return null;
+  const leadsOn = anyPickLeadsOn(rec);
+  const refusal = leadsOn ? null : rec.recommended?.landingRefusal ?? null;
+  if (cause === 'unknown-content' || refusal?.code === LANDING_CHECK_FAILED) {
+    return toldOf(leadsOn
+      ? 'What these coins carry could not be checked. Check again, or pick one below to pay with it anyway.'
+      : 'What these coins carry could not be checked. Check again, or send plain bitcoin to your payment address.');
   }
+  if (refusal) return tell`${{ text: refusal.userMessage, counts: refusal.userMessageCounts }} Send plain bitcoin to your payment address.`;
+  return toldOf('Pick one of the coins below to pay with it, or send plain bitcoin to your payment address.');
+}
+
+/** The text of {@link expertRequiredListDetails}. */
+export function expertRequiredListLine(rec: ExpertRequiredList | null): string | null {
+  return expertRequiredListDetails(rec)?.text ?? null;
 }
 
 /**

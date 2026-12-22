@@ -222,7 +222,7 @@ describe('runes on the sat-source coin', () => {
       chain: [commit, { ...reveal, tx: { ...reveal.tx, outputs: [...reveal.tx.outputs, { value: 0n, script: '6a5d0100', address: null }] } }] as typeof real.chain,
     };
     expect(inscribeConsentRequest(leaving({ runes }), flow, ctx())).toBe('underivable');
-    expect(() => assertInscribeConsented([leaving({ runes })], flow, ctx(), [{ token: 'f'.repeat(64) }])).toThrow('sat-source carries more');
+    expect(() => assertInscribeConsented([leaving({ runes })], flow, ctx(), null, [{ token: 'f'.repeat(64) }])).toThrow('sat-source carries more');
   });
 });
 
@@ -248,7 +248,7 @@ describe('assertInscribeConsented lifts the refusal only for the token of the bu
   it('without a confirmation: the coin\'s refusal, carrying every request of the action', () => {
     let thrown: unknown;
     try {
-      assertInscribeConsented([what], flow, ctx(), []);
+      assertInscribeConsented([what], flow, ctx(), null, []);
     } catch (err) {
       thrown = err;
     }
@@ -258,15 +258,15 @@ describe('assertInscribeConsented lifts the refusal only for the token of the bu
   });
 
   it('with the token: the requests come back', () => {
-    expect(assertInscribeConsented([what], flow, ctx(), [{ token: request.token }])).toEqual([request]);
+    expect(assertInscribeConsented([what], flow, ctx(), null, [{ token: request.token }])).toEqual([request]);
   });
 
   it('a token for another recipient does not fit', () => {
     const other = inscribeFlowOf(build({ recipientAddress: TIP }), NETWORK);
-    expect(() => assertInscribeConsented([what], other, ctx(), [{ token: request.token }])).toThrow(InscribeInputError);
+    expect(() => assertInscribeConsented([what], other, ctx(), null, [{ token: request.token }])).toThrow(InscribeInputError);
   });
 
   it('nothing leaving: no request, nothing to confirm', () => {
-    expect(assertInscribeConsented([leaving({ placed: [placedAt(1_000)] })], flow, ctx(), [])).toEqual([]);
+    expect(assertInscribeConsented([leaving({ placed: [placedAt(1_000)] })], flow, ctx(), null, [])).toEqual([]);
   });
 });

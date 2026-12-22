@@ -19,6 +19,7 @@ import * as btc from '@scure/btc-signer';
 import { Network, toScureNetwork } from '../network.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { normalizeInscriptionId, type CatUtxoAsset, type CatUtxoContentPort } from './cat-utxo-content.js';
+import { expertRequiredListDetails, expertRequiredListLine } from '../cat21-fee/coin-card.js';
 import { expertRequiredCause } from '../cat21-fee/funding-safety.js';
 import type { ContentScanPort, UtxoAssetDetail } from './ports.js';
 import { previewMint, type MintCoreParams } from './mint.core.js';
@@ -127,5 +128,21 @@ describe('a coin with many assets is never picked on its own, also when every on
 
   it.each(FLOWS)('%s: more rare sats than the scan lists wait for a pick too', async (_name, run) => {
     expect(await outcome(() => run(detail(1, { moreRareSats: true }), false))).toEqual({ status: 'expert-required', recommendation: 'expert-required', picked: null, info: 0, refused: false });
+  });
+});
+
+describe('the line above the coin list, from the real preview', () => {
+  const unplaced = { ...at(INSC, 0), satpoint: null } as CatUtxoAsset;
+  it.each([
+    ['mint', (assets: CatUtxoAsset[]) => previewMint(mintParams(), { utxos, scan: scanOf([INSC]), catUtxoContent: reading(assets) })],
+    ['inscribe', (assets: CatUtxoAsset[]) => previewInscribe(inscribeParams(), { utxos, scan: scanOf([INSC]), catUtxoContent: reading(assets) })],
+  ])('%s: "pick one" while a pick leads on; with the only coin refused outright, the reason instead', async (_name, run) => {
+    // Elsewhere on the coin the inscription comes home as change: a pick spends it.
+    const open = (await run([at(INSC, 5_000)])).simulation.recommendation;
+    expect(expertRequiredListLine(open)).toBe('Pick one of the coins below to pay with it, or send plain bitcoin to your payment address.');
+    const refused = (await run([unplaced])).simulation.recommendation;
+    const refusal = refused.recommended?.landingRefusal;
+    expect(refusal?.kind).toBe('hard');
+    expect(expertRequiredListDetails(refused)).toEqual({ text: `${refusal?.userMessage} Send plain bitcoin to your payment address.`, counts: refusal?.userMessageCounts });
   });
 });

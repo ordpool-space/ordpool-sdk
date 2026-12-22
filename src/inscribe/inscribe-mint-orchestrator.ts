@@ -98,7 +98,7 @@ import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { PreviewSnapshotFields, refuseStalePreview, sameInput } from '../cat21-core/orchestrator-support.js';
 import { ActionInputExpectation, ActionInputRefusal, actionInputRefusalOf } from './action-input-check.js';
-import { assertInscribeConsented, consentRequestsOf, type ChosenRareSat, inscribeConsentContext, inscribeFlowOf, inscribeLandingCovered, inscribeLandingInfo, landingRefusalOf, readActionInputs, readFundingLanding, type InscribeConsentContext, type InscribeFlow, type InscribeLeaving } from './inscribe-asset-consent.js';
+import { assertInscribeConsented, consentedLanding, consentRequestsOf, type ChosenRareSat, type ConsentedLanding, inscribeConsentContext, inscribeFlowOf, inscribeLandingCovered, landingInfoOf, landingRefusalOf, readActionInputs, readFundingLanding, type InscribeConsentContext, type InscribeFlow, type InscribeLeaving } from './inscribe-asset-consent.js';
 import type { AssetConsent, AssetConsentRequest } from '../cat21-core/asset-consent.js';
 import type { CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 
@@ -629,19 +629,13 @@ function keptOnRefusal(
   return { simulations: fundingRefused ? simulations : [], fundingRecommendation };
 }
 
-/** The confirmed requests of a build and its information lines. */
-interface ConsentedBuild extends LandingInfoFields { requests: AssetConsentRequest[]; landingCovered: LandingCovered }
-const NOTHING_LANDS: ConsentedBuild = { requests: [], ...landingInfoFields([]), landingCovered: { inscriptionIds: [], catIds: [], rareSats: [], runeNames: [] } };
+const NOTHING_LANDS: ConsentedLanding = { requests: [], ...landingInfoFields([]), landingCovered: { inscriptionIds: [], catIds: [], rareSats: [], runeNames: [] } };
 
-/** `assertInscribeConsented` on the built flow, with what stays the wallet's own told as information. */
-function consentedBuild(leavings: InscribeLeaving[], chosenRareSat: ChosenRareSat | null, flow: InscribeFlow, ctx: InscribeConsentContext, consents: ReadonlyArray<AssetConsent>): ConsentedBuild {
-  return { requests: assertInscribeConsented(leavings, flow, ctx, consents), ...landingInfoFields(inscribeLandingInfo(leavings, flow, ctx, chosenRareSat)), landingCovered: inscribeLandingCovered(leavings, flow, ctx) };
-}
-
-/** The confirmation state a refusal leaves in the snapshot: its requests, not yet confirmed. */
+/** The confirmation state a refusal leaves in the snapshot: its requests, not yet confirmed, and the information lines beside them. */
 function consentStateOf(err: unknown): Pick<InscribeSnapshot, 'assetConsentRequests' | 'assetConsentGiven' | keyof LandingInfoFields> {
-  const requests = err instanceof InscribeInputError ? consentRequestsOf(err) : [];
-  return { assetConsentRequests: requests, assetConsentGiven: requests.length === 0, ...landingInfoFields([]) };
+  if (!(err instanceof InscribeInputError)) return { assetConsentRequests: [], assetConsentGiven: true, ...landingInfoFields([]) };
+  const requests = consentRequestsOf(err);
+  return { assetConsentRequests: requests, assetConsentGiven: requests.length === 0, ...landingInfoOf(err) };
 }
 
 /** The batch builder's args for a wallet + fee rate. */
@@ -1043,16 +1037,15 @@ export class InscribeMintOrchestrator {
    * the transactions the resolved coin builds. Without a coin there is no
    * destination to confirm, so a coin with something leaving stays refused.
    */
-  private consentedSingle(leavings: InscribeLeaving[], chosenRareSat: ChosenRareSat | null, ready: InscribeContent, wallet: InscribeWalletContext, feeRate: number, coin: TxnOutput | null): ConsentedBuild {
+  private consentedSingle(leavings: InscribeLeaving[], chosenRareSat: ChosenRareSat | null, ready: InscribeContent, wallet: InscribeWalletContext, feeRate: number, coin: TxnOutput | null): ConsentedLanding {
     if (leavings.length === 0 && !chosenRareSat) return NOTHING_LANDS;
     if (!coin) {
       if (leavings.length > 0) throw leavings[0].refusal;
       return NOTHING_LANDS;
     }
     const args = this.singleArgs(ready, wallet, feeRate, coin);
-    return consentedBuild(
+    return consentedLanding(
       leavings,
-      chosenRareSat,
       inscribeFlowOf(createInscribeTransactionsOf(args), this.deps.network),
       inscribeConsentContext({
         action: 'inscribe',
@@ -1062,6 +1055,7 @@ export class InscribeMintOrchestrator {
         spentCoinScripts: args.satSource ? [args.satSource.scriptPubKey] : [],
         tipAddress: args.tip && args.tip.value > 0 ? args.tip.address : null,
       }),
+      chosenRareSat,
       this.assetConsents,
     );
   }
@@ -1086,7 +1080,7 @@ export class InscribeMintOrchestrator {
   }
 
   /** The same for a batch: its satpoint coins, checked on the build for the resolved coin. */
-  private consentedBatch(leavings: InscribeLeaving[], chosenRareSat: ChosenRareSat | null, ready: InscribeBatchContent, wallet: InscribeWalletContext, feeRate: number, coin: TxnOutput | null): ConsentedBuild {
+  private consentedBatch(leavings: InscribeLeaving[], chosenRareSat: ChosenRareSat | null, ready: InscribeBatchContent, wallet: InscribeWalletContext, feeRate: number, coin: TxnOutput | null): ConsentedLanding {
     if (leavings.length === 0 && !chosenRareSat) return NOTHING_LANDS;
     if (!coin) {
       if (leavings.length > 0) throw leavings[0].refusal;
@@ -1098,9 +1092,8 @@ export class InscribeMintOrchestrator {
     const built = args.parents.length > 0 || args.mode === 'satpoints'
       ? createBatchChildInscribeTransactions(args)
       : createBatchInscribeTransactions({ ...args, walletType: wallet.type });
-    return consentedBuild(
+    return consentedLanding(
       leavings,
-      chosenRareSat,
       inscribeFlowOf(built, this.deps.network),
       inscribeConsentContext({
         action: 'inscribe',
@@ -1110,6 +1103,7 @@ export class InscribeMintOrchestrator {
         spentCoinScripts: ready.inscriptions.flatMap((entry) => (entry.satpoint ? [entry.satpoint.scriptPubKey] : [])),
         tipAddress: args.tip && args.tip.value > 0 ? args.tip.address : null,
       }),
+      chosenRareSat,
       this.assetConsents,
     );
   }
