@@ -528,7 +528,7 @@ export class Cat21MintOrchestrator {
             network: this.deps.network,
             broadcast: (txHex: string) => {
               beforeSending();
-              const mint = { hex: txHex, recipient: wallet.ordinalsAddress, payer: wallet.paymentAddress };
+              const mint = { hex: txHex, recipient: wallet.ordinalsAddress, payer: wallet.paymentAddress, sentBefore: wallet.type === KnownOrdinalWalletType.xpub };
               return from(sendCatMint(mint, this.deps.history.storage, (h) => sendUnlessOut(h, 'mint', { send: (x) => this.deps.broadcast(x), txStatus: (id) => this.deps.txStatus(id) })).then((sent) => {
                 this.patch({ historyError: sent.historyError });
                 return sent.txId;

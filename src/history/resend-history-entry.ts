@@ -1,4 +1,4 @@
-import { type TxFailureFieldsSet, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
+import { type TxFailureFieldsSet, resendFailure } from '../cat21-broadcast/tx-failure-message.js';
 import type { InscribeBroadcastTransport } from '../inscribe/inscribe-package-broadcast.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import type { HistoryNodePorts } from './check-history-entry.js';
@@ -35,7 +35,7 @@ export async function resendFromWalletHistory(
   const refreshed = await refreshWalletHistory(stores, node);
   const finding = refreshed.checked[txid]?.finding ?? 'confirmed';
   const out = finding === 'waiting' || finding === 'confirmed' || finding === 'commit-only';
-  return { ...refreshed, failure: out ? null : sendFailure(refused ?? refreshed.checked[txid]?.reason ?? 'the node does not know the transaction after it was sent') };
+  return { ...refreshed, failure: out ? null : resendFailure(refused ?? refreshed.checked[txid]?.reason ?? 'the node does not know the transaction after it was sent') };
 }
 
 /** Null when it was handed over, otherwise the node's reason. */

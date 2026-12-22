@@ -54,7 +54,7 @@ async function resend(entry: CatMintHistoryEntry | InscribeHistoryEntry, options
   await stores.storage.save([entry]);
   const { node, packages, sent } = fakeNode(options);
   const r = await resendFromWalletHistory(stores, (entry.kind === 'inscribe' ? COMMIT : MINT).txid, node, packages);
-  return { sent, stored: stores.entries[0].status, failure: r.failure?.failureCode ?? null, raw: r.failure?.errorMessage ?? null };
+  return { sent, stored: stores.entries[0].status, failure: r.failure?.failureCode ?? null, raw: r.failure?.errorMessage ?? null, ...(r.failure && { sentence: r.failure.userMessage }) };
 }
 
 it('a mint goes out as it was signed and waits again', async () => {
@@ -66,7 +66,8 @@ it('a refusal of a mint the node has is a success', async () => {
 });
 
 it('a mint the node refuses stays missing, with the reason', async () => {
-  expect(await resend(mint, { refuse: 'min relay fee not met' })).toEqual({ sent: [[MINT.hex]], stored: 'missing', failure: 'fee-below-relay-minimum', raw: 'min relay fee not met' });
+  expect(await resend(mint, { refuse: 'min relay fee not met' })).toEqual({ sent: [[MINT.hex]], stored: 'missing', failure: 'fee-below-relay-minimum', raw: 'min relay fee not met',
+    sentence: 'The fee rate is below what Bitcoin nodes accept right now. Raise the fee rate and try again.' });
 });
 
 it('an inscribe goes out as a pair', async () => {
@@ -76,6 +77,7 @@ it('an inscribe goes out as a pair', async () => {
 it('a pair the dry run refuses is not sent', async () => {
   expect(await resend(pair, { refusePackage: 'min relay fee not met' })).toEqual({
     sent: [], stored: 'commit-missing', failure: 'fee-below-relay-minimum', raw: 'min relay fee not met; min relay fee not met',
+    sentence: 'The fee rate is below what Bitcoin nodes accept right now. Raise the fee rate and try again.',
   });
 });
 

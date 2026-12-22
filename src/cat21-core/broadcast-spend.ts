@@ -1,7 +1,7 @@
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
-import { BroadcastOutcomeUnknownError, BroadcastSpend, SignedTxHex } from '../cat21-broadcast/broadcast-response.js';
+import { BroadcastOutcomeUnknownError, BroadcastSpend, signedTxOf } from '../cat21-broadcast/broadcast-response.js';
 import { Network, toScureNetwork } from '../network.js';
 import { BroadcastOutcome, BroadcastPort } from './ports.js';
 
@@ -48,19 +48,6 @@ export function spendOfSignedTx(
     if (hex.encode(output.script) !== payerScript) amountSum += output.amount;
   }
   return { feeSats: Number(inputSum - outputSum), amountSats: Number(amountSum) };
-}
-
-/**
- * The signed transaction with its txid, or `null` when the hex does not parse
- * as a transaction (then no txid can be named for it).
- */
-function signedTxOf(signedTxHex: string): SignedTxHex | null {
-  try {
-    const tx = btc.Transaction.fromRaw(hex.decode(signedTxHex), { allowUnknownInputs: true, allowUnknownOutputs: true });
-    return { txid: tx.id, hex: signedTxHex };
-  } catch {
-    return null;
-  }
 }
 
 /**

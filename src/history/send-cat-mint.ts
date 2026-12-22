@@ -1,27 +1,23 @@
-import { describeTxFailure, type TxFailureCode } from '../cat21-broadcast/tx-failure-message.js';
+import { describeTxFailure, isSurelyUnsent } from '../cat21-broadcast/tx-failure-message.js';
 import { txidOf } from '../inscribe/wire-txid.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { recordWalletHistory, type WalletHistoryStorage } from './wallet-history-store.js';
 import type { CatMintHistoryEntry } from './wallet-history.js';
 
 /**
- * Failures after which the transaction is surely on no node. Any other one
- * leaves the mint open: it may have been sent, so the node is asked later.
- */
-const REFUSED: ReadonlySet<TxFailureCode> = new Set<TxFailureCode>([
-  'fee-below-relay-minimum', 'replacement-fee-too-low', 'unconfirmed-chain-too-long', 'fee-above-node-maximum', 'not-standard', 'broadcast-busy',
-]);
-
-/**
  * Keep a signed mint in the wallet history, send it, and mark it `not-sent`
- * when it was clearly refused. Rejects with the failure of `send`.
+ * when it surely did not go out (`isSurelyUnsent`); any other failure leaves it
+ * open, and the node is asked later. Rejects with the failure of `send`.
+ *
+ * `mint.sentBefore`: whether the signed transaction may have reached a server
+ * already, as from a wallet outside the browser, which can send by itself.
  *
  * A history that cannot be written does not stop the mint: unlike an inscribe,
  * whose second transaction would be lost, a mint is complete once it is sent.
  * `historyError` then says why it is on no list.
  */
 export async function sendCatMint(
-  mint: { hex: string; recipient: string; payer: string },
+  mint: { hex: string; recipient: string; payer: string; sentBefore: boolean },
   storage: WalletHistoryStorage,
   send: (hex: string) => Promise<string>,
 ): Promise<{ txId: string; historyError: string | null }> {
@@ -40,7 +36,7 @@ export async function sendCatMint(
   try {
     return { txId: await send(mint.hex), historyError };
   } catch (err) {
-    if (entry && REFUSED.has(describeTxFailure(errorMessage(err)).code)) {
+    if (entry && isSurelyUnsent(describeTxFailure(errorMessage(err)).code, mint)) {
       // A mark that cannot be written leaves the entry open, and the next check asks the node.
       await recordWalletHistory(storage, { ...entry, status: 'not-sent' }).catch(() => undefined);
     }

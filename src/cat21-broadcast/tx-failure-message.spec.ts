@@ -12,7 +12,7 @@
 import { describe, expect, it } from '@jest/globals';
 
 import {
-  coinsUnavailableFailure, describeTxFailure, isSurelyUnsent, NO_TX_FAILURE, bidUnreadableFailure,
+  coinsUnavailableFailure, describeTxFailure, isSurelyUnsent, resendFailure, NO_TX_FAILURE, bidUnreadableFailure,
   previewFailure, sendFailure, txFailureFields,
 } from './tx-failure-message.js';
 
@@ -39,8 +39,8 @@ describe('describeTxFailure: Core v30.2 reject reasons', () => {
     [electrs('max feerate exceeded'), 'fee-above-node-maximum'],
     [electrs('bad-txns-nonstandard-inputs'), 'not-standard'],
     [electrs('non-final'), 'not-standard'],
-    [electrs('mempool-script-verify-flag-failed (Signature must be zero for failed CHECK(MULTI)SIG operation)'), 'not-standard'],
-    [electrs('mandatory-script-verify-flag-failed (Invalid Schnorr signature)'), 'not-standard'],
+    [electrs('mempool-script-verify-flag-failed (Signature must be zero for failed CHECK(MULTI)SIG operation)'), 'signature-or-script-refused'],
+    [electrs('mandatory-script-verify-flag-failed (Invalid Schnorr signature)'), 'signature-or-script-refused'],
     // src/policy/policy.cpp
     [electrs('dust'), 'not-standard'],
     [electrs('tx-size'), 'not-standard'],
@@ -133,7 +133,7 @@ describe('isSurelyUnsent', () => {
     [electrs('txn-already-in-mempool'), false],
     [electrs('txn-same-nonwitness-data-in-mempool'), false],
     [electrs('a reason nobody has seen yet'), false],
-    ['The network is busy and did not take the transaction. Nothing was sent. Try again shortly.', false],
+    ['The network is busy and did not take the transaction. Nothing was sent. Try again shortly.', true],
     ['The transaction may have been sent. Check your wallet activity before you try again. (broadcast HTTP 502: )', false],
     ['Failed to fetch', false],
     ['HTTP 404: not found', false],
@@ -142,5 +142,24 @@ describe('isSurelyUnsent', () => {
   it.each(answers)('%s: %s when it is the first time, never when it was sent before', (raw, sure) => {
     const { code } = describeTxFailure(raw);
     expect([isSurelyUnsent(code, { sentBefore: false }), isSurelyUnsent(code, { sentBefore: true })]).toEqual([sure, false]);
+  });
+});
+
+describe('resendFailure: the sentence of a second attempt', () => {
+  it.each([
+    [electrs('min relay fee not met'), 'The fee rate is below what Bitcoin nodes accept right now. Raise the fee rate and try again.'],
+    [electrs('insufficient fee'), 'This replaces a pending transaction and has to pay more than it did. Raise the fee rate and try again.'],
+    [electrs('too-long-mempool-chain'), 'Too many of your transactions are still waiting for confirmation. Wait for one to confirm, then try again.'],
+    [electrs('max feerate exceeded'), 'The fee is above the safety limit of the node that would send it. Lower the fee rate and try again.'],
+    [electrs('dust'), 'Bitcoin nodes do not pass on this transaction as it was built. Please report this.'],
+    [electrs('mempool-script-verify-flag-failed (Invalid Schnorr signature)'), 'The network did not accept a signature or script in this transaction. Sign it again, or try another wallet.'],
+    ['The network is busy and did not take the transaction. Nothing was sent. Try again in 7 seconds.', 'The network is busy and did not take the transaction. Try again shortly.'],
+  ])('%s: does not claim that nothing was sent', (raw, sentence) => {
+    expect(resendFailure(raw)).toEqual({ ...sendFailure(raw), userMessage: sentence });
+    expect(sendFailure(raw).userMessage).toMatch(/nothing was sent/i);
+  });
+
+  it('any other failure reads as on the first attempt', () => {
+    expect(resendFailure('Failed to fetch')).toEqual(sendFailure('Failed to fetch'));
   });
 });

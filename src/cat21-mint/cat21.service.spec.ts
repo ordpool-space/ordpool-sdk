@@ -5,6 +5,7 @@ import * as btc from '@scure/btc-signer';
 
 import { BroadcastOutcomeUnknownError } from '../cat21-broadcast/broadcast-response.js';
 import { READ_TIMEOUT_MS } from '../cat21-core/request-limit.js';
+import { historyTx } from '../history/history-tx.fixtures.js';
 import { Network } from '../network.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { Cat21SdkConfig } from './cat21-sdk-config.js';
@@ -159,6 +160,7 @@ describe('Cat21Service.getTransactionHex', () => {
 
 
 describe('Cat21Service.postTransaction', () => {
+  const SIGNED = historyTx(1);
 
   it('POSTs to /api/tx with the raw hex payload', async () => {
     const { service, fetchMock } = buildService();
@@ -178,14 +180,15 @@ describe('Cat21Service.postTransaction', () => {
     ['a server that breaks off', async () => { throw new TypeError('Failed to fetch'); }],
     ['an edge error page', async () => httpFail('upstream timed out')],
     ['a page instead of a txid', async () => textOk('<!doctype html>')],
-  ])('%s: the transaction may have been sent', async (_name, answer) => {
+  ])('%s: the transaction may have been sent, and the error names it', async (_name, answer) => {
     jest.useFakeTimers();
     try {
       const { service, fetchMock } = buildService();
       fetchMock.mockImplementation(answer);
-      const sent = firstValueFrom(service.postTransaction('0200beef')).catch((e: unknown) => e);
+      const sent = firstValueFrom(service.postTransaction(SIGNED.hex)).catch((e: unknown) => e);
       await jest.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
-      expect(await sent).toBeInstanceOf(BroadcastOutcomeUnknownError);
+      const err = await sent as BroadcastOutcomeUnknownError;
+      expect([err instanceof BroadcastOutcomeUnknownError, err.signedTx]).toEqual([true, SIGNED]);
     } finally {
       jest.useRealTimers();
     }

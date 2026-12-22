@@ -7,7 +7,7 @@ import {
   broadcastVia,
   txidFromBroadcastResponse,
 } from './broadcast-response.js';
-import { describeTxFailure, sendFailure } from './tx-failure-message.js';
+import { describeTxFailure, isSurelyUnsent, sendFailure } from './tx-failure-message.js';
 
 // Response shapes from the ordpool backend's electrs proxy
 // (ordpool backend/src/electrs-proxy-middleware.ts, the no-free-slot branch:
@@ -203,5 +203,22 @@ describe('broadcastVia', () => {
     expect({ maybeSent: err instanceof BroadcastOutcomeUnknownError, detail: (err as BroadcastOutcomeUnknownError).detail })
       .toEqual({ maybeSent: true, detail: 'broadcast request failed: Failed to fetch' });
     expect(describeTxFailure((err as Error).message).code).toBe('broadcast-outcome-unknown');
+  });
+});
+
+describe('only the busy answer of the family backend says that surely nothing was sent', () => {
+  it.each([
+    ['503 with its own text', 503, BROADCAST_BUSY_BODY, true],
+    ['503 after it forwarded the transaction', 503, 'upstream timeout', false],
+    ['503 with the page of a server in between', 503, '<html><body>503 Service Unavailable</body></html>', false],
+    ['503 with its text inside another page', 503, `<html><body>${BROADCAST_BUSY_BODY}</body></html>`, false],
+    ['502', 502, BROADCAST_BUSY_BODY, false],
+    ['504', 504, BROADCAST_BUSY_BODY, false],
+    ['200 with the busy text', 200, BROADCAST_BUSY_BODY, false],
+  ])('%s', async (_name, status, body, sure) => {
+    const err = await broadcastVia(async () => new Response(body, { status }))('00').catch((e: unknown) => e) as Error;
+    const { code } = describeTxFailure(err.message);
+    expect([code, isSurelyUnsent(code, { sentBefore: false }), isSurelyUnsent(code, { sentBefore: true })])
+      .toEqual([sure ? 'broadcast-busy' : 'broadcast-outcome-unknown', sure, false]);
   });
 });

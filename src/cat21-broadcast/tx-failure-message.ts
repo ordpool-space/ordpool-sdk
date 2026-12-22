@@ -1,5 +1,5 @@
 import type { SentenceCount, ToldSentence } from '../cat21-core/asset-names.js';
-import { BROADCAST_NOT_SENT_LEAD, BROADCAST_OUTCOME_UNKNOWN_LEAD } from './broadcast-response.js';
+import { BROADCAST_NOT_SENT_LEAD, BROADCAST_OUTCOME_UNKNOWN_LEAD } from './broadcast-leads.js';
 
 /**
  * Why a cat-touching transaction did not go out, said in one plain sentence
@@ -47,6 +47,8 @@ export type TxFailureCode =
   | 'unconfirmed-chain-too-long'
   | 'fee-above-node-maximum'
   | 'not-standard'
+  /** A signature or another script of the transaction does not check out; Core reports both under one text. */
+  | 'signature-or-script-refused'
   | 'wallet-declined'
   /** The wallet was disconnected or switched before it signed; nothing was sent, or for a bid nothing was published. */
   | 'wallet-left'
@@ -128,6 +130,8 @@ const MESSAGES: Record<TxFailureCode, string> = {
     'The fee is above the safety limit of the node that would send it. Nothing was sent. Lower the fee rate and try again.',
   'not-standard':
     'Bitcoin nodes do not pass on this transaction as it was built. Nothing was sent. Please report this.',
+  'signature-or-script-refused':
+    'The network did not accept a signature or script in this transaction, so nothing was sent. Sign it again, or try another wallet.',
   'wallet-declined':
     'The signature was declined in the wallet. Nothing was sent.',
   'wallet-left': WALLET_LEFT,
@@ -186,7 +190,8 @@ const PATTERNS: ReadonlyArray<[TxFailureCode, ReadonlyArray<string>]> = [
   ['already-sent', ['txn-already-in-mempool', 'txn-already-known', 'txn-same-nonwitness-data-in-mempool', 'transaction outputs already in utxo set']],
   ['unconfirmed-chain-too-long', ['too-long-mempool-chain']],
   ['fee-above-node-maximum', ['max-fee-exceeded', 'max feerate exceeded', 'fee exceeds maximum configured by user']],
-  ['not-standard', ['bad-txns-nonstandard-inputs', 'script-verify-flag']],
+  ['signature-or-script-refused', ['script-verify-flag-failed']],
+  ['not-standard', ['bad-txns-nonstandard-inputs']],
   ['wallet-declined', ['user rejected', 'user denied', 'user canceled', 'user cancelled', 'request rejected']],
   ['network-unreachable', ['failed to fetch', 'fetch failed', 'networkerror', 'econnrefused', 'etimedout', 'network request failed', 'load failed']],
 ];
@@ -214,10 +219,12 @@ export function describeTxFailure(detail: string): TxFailure {
  * Bitcoin Core v30.2 gives each of them before a transaction enters its
  * mempool to stay, and it announces one only after that
  * (`BroadcastTransaction`, src/node/transaction.cpp; `MemPoolAccept`,
- * src/validation.cpp).
+ * src/validation.cpp). `broadcast-busy` is the family backend's own answer,
+ * given before it forwards anything (`BroadcastNotSentError`).
  */
 const REFUSED_UNSENT: ReadonlySet<TxFailureCode> = new Set<TxFailureCode>([
   'fee-below-relay-minimum', 'replacement-fee-too-low', 'unconfirmed-chain-too-long', 'fee-above-node-maximum', 'not-standard',
+  'signature-or-script-refused', 'broadcast-busy',
 ]);
 
 /**
@@ -225,13 +232,14 @@ const REFUSED_UNSENT: ReadonlySet<TxFailureCode> = new Set<TxFailureCode>([
  * network, so trying again cannot pay twice. False is not "it was sent": look
  * the txid up first.
  *
- * - `sentBefore`: whether this very txid was handed to any server before, with
- *   whatever result. Then it is never sure: another node may still hold it,
- *   whatever this one says now.
+ * - `sentBefore`: whether this very txid was handed to any server before, also
+ *   when that attempt ended without a clear answer, or whether a wallet outside
+ *   the browser may have sent it itself. Then it is never sure: another node may
+ *   still hold it, whatever this one says now.
  * - A coin that is spent is not on the list, because a node answers the same
  *   for a payment of one's own that is already in a block
- *   (src/validation.cpp:855-870). A busy or failing server is not either: a
- *   server in between can answer so after the node took the transaction.
+ *   (src/validation.cpp:855-870). A failing server is not either, whatever its
+ *   5xx: a server in between can answer so after the node took the transaction.
  * - It judges the answer of one server. Sent to several, every one of them
  *   has to have refused.
  */
@@ -253,6 +261,17 @@ const failureOf = (code: TxFailureCode, raw: string): TxFailureFieldsSet =>
 export function sendFailure(raw: string): TxFailureFieldsSet {
   const { code } = describeTxFailure(raw);
   return failureOf(code, raw);
+}
+
+/**
+ * Sending a transaction again failed: the reason as in `sendFailure`, without
+ * the claim that nothing was sent, which only a first attempt can make
+ * (`isSurelyUnsent`).
+ */
+export function resendFailure(raw: string): TxFailureFieldsSet {
+  const failure = sendFailure(raw);
+  if (!isSurelyUnsent(failure.failureCode, { sentBefore: false })) return failure;
+  return { ...failure, userMessage: failure.userMessage.replace(/ Nothing was sent\.|, so nothing was sent/, '') };
 }
 
 /**

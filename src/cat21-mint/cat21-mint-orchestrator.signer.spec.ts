@@ -58,8 +58,8 @@ function waitFor(o: Cat21MintOrchestrator, pred: (s: MintSnapshot) => boolean): 
   });
 }
 
-async function ready(o: Cat21MintOrchestrator): Promise<void> {
-  await o.setWallet(wallet);
+async function ready(o: Cat21MintOrchestrator, type = wallet.type): Promise<void> {
+  await o.setWallet({ ...wallet, type });
   o.setFeeRate(10);
   await waitFor(o, (s) => s.fundingRecommendation.status === 'auto');
 }
@@ -86,10 +86,11 @@ describe('Cat21MintOrchestrator — sign + broadcast (signer mocked)', () => {
   });
 
   it.each([
-    ['sent', null, 'pending'],
-    ['refused by the node', 'min relay fee not met', 'not-sent'],
-    ['sent with an unknown outcome', 'Failed to fetch', 'pending'],
-  ])('the signed mint is in the history before it is sent, with its own addresses: %s', async (_, reason, status) => {
+    ['sent', null, 'pending', KnownOrdinalWalletType.cat21wallet],
+    ['refused by the node', 'min relay fee not met', 'not-sent', KnownOrdinalWalletType.cat21wallet],
+    ['refused, but the wallet outside the browser may have sent it', 'min relay fee not met', 'pending', KnownOrdinalWalletType.xpub],
+    ['sent with an unknown outcome', 'Failed to fetch', 'pending', KnownOrdinalWalletType.cat21wallet],
+  ])('the signed mint is in the history before it is sent, with its own addresses: %s', async (_, reason, status, type) => {
     const signed = historyTx(1);
     mockSignSingleFundingInput.mockImplementation((input: { broadcast: (h: string) => any }) =>
       input.broadcast(signed.hex).pipe(map((txid: string) => ({ txId: txid }))));
@@ -99,7 +100,7 @@ describe('Cat21MintOrchestrator — sign + broadcast (signer mocked)', () => {
       history,
       broadcast: async () => { atSend.push(history.entries[0].status); if (reason) throw new Error(reason); return signed.txid; },
     }));
-    await ready(o);
+    await ready(o, type);
     await o.mint().catch(() => undefined);
     expect({ atSend, entries: history.entries, historyError: o.getSnapshot().historyError }).toEqual({
       atSend: ['pending'], historyError: null,

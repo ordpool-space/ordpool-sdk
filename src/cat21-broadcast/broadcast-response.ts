@@ -1,4 +1,8 @@
+import { txidOf } from '../inscribe/wire-txid.js';
 import { errorMessage } from '../wallet/wallet-error.js';
+import { BROADCAST_NOT_SENT_LEAD, BROADCAST_OUTCOME_UNKNOWN_LEAD } from './broadcast-leads.js';
+
+export { BROADCAST_NOT_SENT_LEAD, BROADCAST_OUTCOME_UNKNOWN_LEAD };
 
 /**
  * Reading the answer of a family backend's `POST /api/tx` (the endpoint a
@@ -22,13 +26,6 @@ import { errorMessage } from '../wallet/wallet-error.js';
 /** The body the backend sends with its no-free-slot `503`. */
 export const BROADCAST_BUSY_BODY = 'busy, retry shortly';
 
-/**
- * The first two sentences of every `BroadcastNotSentError`. `describeTxFailure`
- * reads them as `broadcast-busy`, so the error keeps its kind when only its
- * text travels on (an orchestrator's `errorMessage`).
- */
-export const BROADCAST_NOT_SENT_LEAD = 'The network is busy and did not take the transaction. Nothing was sent.';
-
 /** A txid as electrs returns it: 64 hex characters. */
 const TXID = /^[0-9a-f]{64}$/i;
 
@@ -51,12 +48,6 @@ export class BroadcastNotSentError extends Error {
     this.retryAfterSeconds = retryAfterSeconds;
   }
 }
-
-/**
- * The first two sentences of every `BroadcastOutcomeUnknownError`.
- * `describeTxFailure` reads them as `broadcast-outcome-unknown`.
- */
-export const BROADCAST_OUTCOME_UNKNOWN_LEAD = 'The transaction may have been sent. Check your wallet activity before you try again.';
 
 /** A signed transaction as it goes on the wire, with its txid. */
 export interface SignedTxHex {
@@ -91,7 +82,9 @@ export class BroadcastOutcomeUnknownError extends Error {
   readonly spend: BroadcastSpend | null;
 
   /**
-   * The transaction that may have gone out, set by the cores that signed it.
+   * The transaction that may have gone out, set by `broadcastVia` and by the
+   * cores that signed it; `null` where only an answer was read, or when the hex
+   * is no transaction. A page shows its txid and looks it up.
    * Sending the same signed hex again is safe: the node either takes it or
    * answers that it already has it, so a UI can offer it to copy and resend.
    */
@@ -106,6 +99,18 @@ export class BroadcastOutcomeUnknownError extends Error {
     this.detail = detail;
     this.spend = options.spend ?? null;
     this.signedTx = options.signedTx ?? null;
+  }
+}
+
+/**
+ * The signed transaction with its txid, or `null` when the hex does not parse
+ * as a transaction (then no txid can be named for it).
+ */
+export function signedTxOf(signedTxHex: string): SignedTxHex | null {
+  try {
+    return { txid: txidOf(signedTxHex), hex: signedTxHex };
+  } catch {
+    return null;
   }
 }
 
@@ -155,7 +160,8 @@ export async function txidFromBroadcastResponse(response: Response): Promise<str
  *
  * A rejected `post` (a network error, an abort) throws
  * `BroadcastOutcomeUnknownError`: the request may have reached the node before
- * the connection failed, so the caller checks before it sends again.
+ * the connection failed, so the caller checks before it sends again. Every such
+ * error names the transaction (`signedTx`), its txid computed from the hex.
  */
 export function broadcastVia(post: (hex: string) => Promise<Response>): (hex: string) => Promise<string> {
   return async (hex: string): Promise<string> => {
@@ -163,8 +169,13 @@ export function broadcastVia(post: (hex: string) => Promise<Response>): (hex: st
     try {
       response = await post(hex);
     } catch (err) {
-      throw new BroadcastOutcomeUnknownError(`broadcast request failed: ${errorMessage(err)}`);
+      throw new BroadcastOutcomeUnknownError(`broadcast request failed: ${errorMessage(err)}`, { signedTx: signedTxOf(hex), cause: err });
     }
-    return txidFromBroadcastResponse(response);
+    try {
+      return await txidFromBroadcastResponse(response);
+    } catch (err) {
+      if (!(err instanceof BroadcastOutcomeUnknownError)) throw err;
+      throw new BroadcastOutcomeUnknownError(err.detail, { signedTx: signedTxOf(hex), cause: err });
+    }
   };
 }
