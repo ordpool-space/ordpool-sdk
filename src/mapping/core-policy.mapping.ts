@@ -154,10 +154,10 @@ export const CORE_POLICY_MAPPING: readonly MappingRow[] = [
   {
     id: 'FEE-01',
     source: 'DEFAULT_MIN_RELAY_TX_FEE{100} sat/kvB, policy.h:66; "min relay fee not met", validation.cpp:952-957',
-    code: 'BITCOIN_MIN_RELAY_FEE_SAT_PER_KVB / _PER_VBYTE and isRelayableFeeRate (cat21-fee/min-relay-fee.ts:14,17,24-26); gates cat21-operation-gate.ts:344-348, inscribe-operation-gate.ts:401-405; fee-rate-input.ts:37-38; orchestrators cat21-mint-orchestrator.ts:351, cat21-transfer-orchestrator.ts:324, cat21-create-bid-orchestrator.ts:323, inscribe-mint-orchestrator.ts:716. inscribe-orchestrator.ts:72-74 and inscribe-child-orchestrator.ts:47 take a rate without the check',
+    code: 'BITCOIN_MIN_RELAY_FEE_SAT_PER_KVB / _PER_VBYTE and isRelayableFeeRate (cat21-fee/min-relay-fee.ts:14,17,24-26); gates cat21-operation-gate.ts:344-348, inscribe-operation-gate.ts:401-405; fee-rate-input.ts:37-38; setFeeRate of cat21-mint-orchestrator.ts, cat21-transfer-orchestrator.ts, cat21-create-bid-orchestrator.ts, inscribe-mint-orchestrator.ts. inscribeAndBroadcast (inscribe-orchestrator.ts) and inscribeChildAndBroadcast (inscribe-child-orchestrator.ts) take a rate without the check',
     variants: 'mint, transfer, bid, inscribe; gates, orchestrators, typed input',
     status: 'deliberate',
-    note: 'D-11: the inscribe and child-inscribe orchestrators accept a rate below 0.1 sat/vB from a direct SDK caller; the testmempoolaccept dry run (inscribe-package-broadcast.ts:15-16,119) refuses such a pair before anything is sent',
+    note: 'D-11: the inscribe and child-inscribe orchestrators accept a rate below 0.1 sat/vB from a direct SDK caller; the testmempoolaccept dry run (broadcastCommitAndReveal in inscribe-package-broadcast.ts) refuses such a pair before anything is sent',
     tests: [
       { file: 'src/cat21-fee/min-relay-fee.spec.ts', title: 'matches Bitcoin Core DEFAULT_MIN_RELAY_TX_FEE as of v29.1 (100 sat/kvB)' },
       { file: 'src/cat21-fee/min-relay-fee.spec.ts', title: 'derives 0.1 sat/vByte (100 / 1000)' },
@@ -232,7 +232,7 @@ export const CORE_POLICY_MAPPING: readonly MappingRow[] = [
   {
     id: 'WEIGHT-03',
     source: "MAX_PACKAGE_COUNT{25}, MAX_PACKAGE_WEIGHT = 404'000, packages.h:19,24",
-    code: 'commit + reveal go out as a 2-tx package (inscribe/inscribe-package-broadcast.ts:94); no code computes the package weight',
+    code: 'commit + reveal go out as a 2-tx package (broadcastCommitAndReveal, inscribe/inscribe-package-broadcast.ts); no code computes the package weight',
     variants: 'inscribe',
     status: 'open',
     note: 'Not in the deviation list. A reveal near 400000 leaves the commit a budget no code checks; the dry run refuses an oversized package before anything is sent. UNBELEGT whether reachable',
@@ -364,7 +364,7 @@ export const CORE_POLICY_MAPPING: readonly MappingRow[] = [
   {
     id: 'V1-M1',
     source: 'testmempoolaccept of a package runs with m_allow_replacement false and m_package_feerates false, validation.cpp:507-520; a conflict is "bip125-replacement-disallowed", :841-843; each tx meets the mempool minimum alone, :961',
-    code: 'broadcastCommitAndReveal dry run first (inscribe/inscribe-package-broadcast.ts:15-16,94,119)',
+    code: 'broadcastCommitAndReveal dry run first (inscribe/inscribe-package-broadcast.ts)',
     variants: 'inscribe commit + reveal',
     status: 'open',
     note: 'Verifier row (core-policy.verify1 missing row 1). A commit that replaces an earlier stuck commit is always refused in the dry run although submitpackage might take it, and a cheap commit cannot be carried by its reveal. Reachability of the replacement case is UNBELEGT',
