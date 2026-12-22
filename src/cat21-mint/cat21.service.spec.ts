@@ -7,7 +7,7 @@ import { Network } from '../network.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { Cat21SdkConfig } from './cat21-sdk-config.js';
 import { Cat21Service } from './cat21.service.js';
-import { MempoolTx, RecommendedFees, TxnOutput } from './cat21.service.types.js';
+import { MempoolTx, PENDING_MINTS_INCOMPLETE_SENTENCE, RecommendedFees, TxnOutput } from './cat21.service.types.js';
 import { nothingOnCoinPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 
 
@@ -172,6 +172,11 @@ describe('Cat21Service.postTransaction', () => {
   });
 });
 
+
+it('the sentence of an incomplete reading names what failed and that the list may be old', () => {
+  expect(PENDING_MINTS_INCOMPLETE_SENTENCE)
+    .toBe('We could not check your waiting mints just now, so this list may be out of date. We will ask again.');
+});
 
 describe('Cat21Service.pendingMints$', () => {
 

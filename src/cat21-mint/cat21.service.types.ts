@@ -136,6 +136,17 @@ export interface RecommendedFees {
 export interface PendingMintsReading {
   /** The mints that wait. For an address that could not be read, those of its last reading. */
   mints: PendingMint[];
-  /** False when an address could not be read just now: then an empty list does not say that nothing waits. */
+  /**
+   * False when an address could not be read just now: then an empty list does
+   * not say that nothing waits, and the page shows `PENDING_MINTS_INCOMPLETE_SENTENCE`.
+   */
   complete: boolean;
 }
+
+/**
+ * What every page says while a reading of the waiting mints is not complete:
+ * in the place of "nothing waits" when the list is empty, once above the list
+ * when it has entries, until the next complete reading.
+ */
+export const PENDING_MINTS_INCOMPLETE_SENTENCE =
+  'We could not check your waiting mints just now, so this list may be out of date. We will ask again.';
