@@ -4,6 +4,7 @@ import * as btc from '@scure/btc-signer';
 import {
   catchError,
   concatMap,
+  EMPTY,
   forkJoin,
   from,
   interval,
@@ -34,7 +35,7 @@ import {
 } from './cat21.service.helper.js';
 import {
   MempoolTx,
-  PendingMint,
+  PendingMintsReading,
   RecommendedFees,
   SimulateTransactionResult,
   TxnOutput,
@@ -84,6 +85,11 @@ export class Cat21Service {
 
   private readonly network: Network;
   readonly mempoolApiUrl: string;
+  /**
+   * The fee rates, read again every 30 s. It never ends with an error; until
+   * the first reading succeeds it has no value, so a page that needs one to
+   * go on gives itself a start value.
+   */
   readonly recommendedFees$: Observable<RecommendedFees>;
 
   private txHexCache: { [transactionId: string]: string } = {}; // Cache object
@@ -105,7 +111,9 @@ export class Cat21Service {
     // first — field initializers would run before the constructor sets it.
     this.recommendedFees$ = interval(RECOMMENDED_FEES_POLL_MS).pipe(
       startWith(0),
-      switchMap(() => fetchJson<RecommendedFees>(`${this.mempoolApiUrl}/api/v1/fees/precise`)),
+      switchMap(() => fetchJson<RecommendedFees>(`${this.mempoolApiUrl}/api/v1/fees/precise`)
+        // A reading that fails gives no value: the last one stays, and the next one is asked for as usual.
+        .pipe(catchError(() => EMPTY))),
       map(roundRecommendedFees),
       shareReplay({ bufferSize: 1, refCount: true }),
     );
@@ -321,7 +329,11 @@ export class Cat21Service {
    * mempool (not localStorage), a mint started from another device is
    * picked up by the next poll cycle.
    *
-   * Empty `addresses` returns `of([])` immediately — no polling, no
+   * An address that could not be read makes the reading incomplete
+   * (`complete: false`) and keeps the mints of its last reading, so a waiting
+   * cat does not vanish from a page because a server did not answer.
+   *
+   * Empty `addresses` is one complete, empty reading: no polling, no
    * subscription overhead. Useful when a component renders before a
    * wallet is connected.
    *
@@ -329,27 +341,33 @@ export class Cat21Service {
    * polling chain. Multiple subscribers of the SAME returned
    * observable share the chain via `shareReplay({refCount:true})`.
    */
-  pendingMints$(addresses: string[]): Observable<PendingMint[]> {
-    if (addresses.length === 0) return of([]);
+  pendingMints$(addresses: string[]): Observable<PendingMintsReading> {
+    if (addresses.length === 0) return of({ mints: [], complete: true });
 
     const querySet = new Set(addresses);
     // First-seen timestamps, kept in the closure across poll cycles
     // so a tx that's been in the mempool for several intervals reports
     // when we first saw it — not when the latest poll fired.
     const firstSeen = new Map<string, string>();
+    const lastRead = new Map<string, MempoolTx[]>();
 
     return interval(PENDING_MINTS_POLL_MS).pipe(
       startWith(0),
       switchMap(() => {
         const requests = addresses.map((addr) =>
           fetchJson<MempoolTx[]>(`${this.mempoolApiUrl}/api/address/${addr}/txs/mempool`)
-            .pipe(catchError(() => of([] as MempoolTx[]))),
+            .pipe(
+              tap((txs) => lastRead.set(addr, txs)),
+              map(() => true),
+              catchError(() => of(false)),
+            ),
         );
         return forkJoin(requests);
       }),
-      map((arrays) => {
+      map((read) => {
+        const arrays = addresses.map((addr) => lastRead.get(addr) ?? []);
         const nowIso = new Date().toISOString();
-        const result = selectMatchingPendingMints(arrays, querySet, firstSeen, nowIso);
+        const mints = selectMatchingPendingMints(arrays, querySet, firstSeen, nowIso);
 
         // GC entries that left the mempool (mined) so the closure
         // doesn't accumulate stale txids across a long session.
@@ -357,7 +375,7 @@ export class Cat21Service {
         for (const arr of arrays) for (const tx of arr) currentIds.add(tx.txid);
         gcFirstSeen(firstSeen, currentIds);
 
-        return result;
+        return { mints, complete: read.every(Boolean) };
       }),
       shareReplay({ bufferSize: 1, refCount: true }),
     );

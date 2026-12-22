@@ -132,3 +132,10 @@ export interface RecommendedFees {
   minimumFee: number;
 }
 
+/** One reading of the mempool for a set of addresses (`Cat21Service.pendingMints$`). */
+export interface PendingMintsReading {
+  /** The mints that wait. For an address that could not be read, those of its last reading. */
+  mints: PendingMint[];
+  /** False when an address could not be read just now: then an empty list does not say that nothing waits. */
+  complete: boolean;
+}

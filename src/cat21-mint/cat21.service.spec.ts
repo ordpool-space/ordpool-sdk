@@ -197,10 +197,10 @@ describe('Cat21Service.pendingMints$', () => {
     ...overrides,
   });
 
-  it('returns of([]) without polling when given an empty address list', async () => {
+  it('is one complete, empty reading without polling when given an empty address list', async () => {
     const { service, fetchMock } = buildService();
     const value = await firstValueFrom(service.pendingMints$([]));
-    expect(value).toEqual([]);
+    expect(value).toEqual({ mints: [], complete: true });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -215,8 +215,8 @@ describe('Cat21Service.pendingMints$', () => {
 
     expect(calledUrls(fetchMock)).toContain(`${mempoolApiUrl}/api/address/${ORDINALS}/txs/mempool`);
     expect(calledUrls(fetchMock)).toContain(`${mempoolApiUrl}/api/address/${PAYMENT}/txs/mempool`);
-    expect(value).toHaveLength(1);
-    expect(value[0]).toMatchObject({
+    expect(value).toMatchObject({ complete: true, mints: [expect.anything()] });
+    expect(value.mints[0]).toMatchObject({
       txid: 'a'.repeat(64),
       vsize: 176,
       fee: 880,
@@ -238,7 +238,7 @@ describe('Cat21Service.pendingMints$', () => {
       .mockResolvedValueOnce(jsonOk([])); // poll 3, addr 2
 
     const emissions: number[] = [];
-    const sub = service.pendingMints$([ORDINALS, PAYMENT]).subscribe((mints) => {
+    const sub = service.pendingMints$([ORDINALS, PAYMENT]).subscribe(({ mints }) => {
       emissions.push(mints.length);
     });
 
@@ -268,7 +268,7 @@ describe('Cat21Service.pendingMints$', () => {
     jest.setSystemTime(start);
 
     const emissions: string[] = [];
-    const sub = service.pendingMints$([ORDINALS]).subscribe((mints) => {
+    const sub = service.pendingMints$([ORDINALS]).subscribe(({ mints }) => {
       if (mints.length) emissions.push(mints[0].seenAt);
     });
 
@@ -293,18 +293,24 @@ describe('Cat21Service.pendingMints$', () => {
     sub.unsubscribe();
   });
 
-  it('survives a per-address electrs failure by treating it as an empty list (one address down does not kill the chain)', async () => {
+  it('an address that cannot be read makes the reading incomplete, and the other one still counts', async () => {
     const { service, fetchMock } = buildService();
-    // ORDINALS endpoint returns a mint; PAYMENT endpoint errors out.
-    fetchMock.mockResolvedValueOnce(jsonOk([sampleMint()]));
-    fetchMock.mockResolvedValueOnce(httpFail('electrs is grumpy'));
-
+    fetchMock.mockResolvedValueOnce(httpFail('electrs down')).mockResolvedValueOnce(jsonOk([sampleMint({ vout: [{ scriptpubkey_address: PAYMENT, value: 546 }] })]));
     const promise = firstValueFrom(service.pendingMints$([ORDINALS, PAYMENT]));
     await jest.advanceTimersByTimeAsync(0);
-    const value = await promise;
+    expect(await promise).toMatchObject({ complete: false, mints: [{ recipientAddress: PAYMENT }] });
+  });
 
-    expect(value).toHaveLength(1);
-    expect(value[0].txid).toBe('a'.repeat(64));
+  it('a waiting mint stays while its address cannot be read, and goes once a reading without it succeeds', async () => {
+    const { service, fetchMock } = buildService();
+    fetchMock.mockResolvedValueOnce(jsonOk([sampleMint()])).mockResolvedValueOnce(httpFail('electrs down')).mockResolvedValueOnce(jsonOk([]));
+    const readings: Array<[number, boolean]> = [];
+    const sub = service.pendingMints$([ORDINALS]).subscribe(({ mints, complete }) => readings.push([mints.length, complete]));
+    await jest.advanceTimersByTimeAsync(0);
+    await jest.advanceTimersByTimeAsync(30_000);
+    await jest.advanceTimersByTimeAsync(30_000);
+    sub.unsubscribe();
+    expect(readings).toEqual([[1, true], [1, false], [0, true]]);
   });
 });
 
@@ -372,6 +378,20 @@ describe('Cat21Service.recommendedFees$', () => {
     expect(emissions).toEqual([5, 7, 6]);
 
     sub.unsubscribe();
+  });
+
+  it('a reading that fails gives no value and ends nothing: the last one stays, the next one arrives', async () => {
+    const { service, fetchMock } = buildService();
+    const fees = (hourFee: number) => jsonOk({ fastestFee: 9, halfHourFee: 8, hourFee, economyFee: 2, minimumFee: 1 });
+    fetchMock.mockResolvedValueOnce(httpFail('no mempool data yet')).mockResolvedValueOnce(fees(5))
+      .mockResolvedValueOnce(httpFail('down')).mockResolvedValueOnce(fees(6));
+    const seen: Array<number | string> = [];
+    const sub = service.recommendedFees$.subscribe({ next: (f) => seen.push(f.hourFee), error: () => seen.push('ended') });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(seen).toEqual([]);
+    for (let i = 0; i < 3; i++) await jest.advanceTimersByTimeAsync(30_000);
+    sub.unsubscribe();
+    expect(seen).toEqual([5, 6]);
   });
 
   it('shares one polling chain across multiple subscribers (refCount semantics)', async () => {

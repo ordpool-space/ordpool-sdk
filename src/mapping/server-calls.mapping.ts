@@ -81,7 +81,7 @@ export const SERVER_CALLS: ServerCall[] = [
     answers: [
       { when: 'a mint to the address waits in the mempool', reads: 'one pending mint', test: esploraTest('pendingMints$ shows a mint in the mempool, and none once it is in a block') },
       { when: 'the address has nothing in the mempool, or its mint is confirmed', reads: 'no pending mint', test: esploraTest('pendingMints$ shows a mint in the mempool, and none once it is in a block') },
-      { when: 'the server answers with an error', reads: 'no pending mint, the same as nothing waiting', test: null },
+      { when: 'the server answers with an error', reads: 'an incomplete reading, the mints of the last one stay', test: esploraTest('pendingMints$ says that an address the server refuses was not read') },
     ],
   },
   {
@@ -89,7 +89,7 @@ export const SERVER_CALLS: ServerCall[] = [
     neverMalformed: 'takes no value',
     answers: [
       { when: 'the backend has fee estimates', reads: 'the five rates, rounded', test: null },
-      { when: 'the backend has no block or mempool data yet', reads: 'an error that ends the polling', test: null },
+      { when: 'the backend has no block or mempool data yet', reads: 'no value, the last one stays and it is read again', test: null },
     ],
   },
   {

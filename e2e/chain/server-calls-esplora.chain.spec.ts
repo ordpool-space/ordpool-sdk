@@ -166,7 +166,12 @@ describe.each(SERVERS)('esplora answers of $name', ({ url, mempoolApiUrl }) => {
     await waitForUtxoMatching(recipient, (u) => u.txid === mint, 'the mint in the mempool');
     const waiting = await firstValueFrom(service().pendingMints$([recipient]));
     await waitForElectrsSync(mineBlocks(1));
-    expect([waiting.map((m) => [m.txid, m.recipientAddress]), await firstValueFrom(service().pendingMints$([recipient]))]).toEqual([[[mint, recipient]], []]);
+    expect([{ ...waiting, mints: waiting.mints.map((m) => [m.txid, m.recipientAddress]) }, await firstValueFrom(service().pendingMints$([recipient]))])
+      .toEqual([{ mints: [[mint, recipient]], complete: true }, { mints: [], complete: true }]);
+  });
+
+  it('pendingMints$ says that an address the server refuses was not read', async () => {
+    expect(await firstValueFrom(service().pendingMints$([holder, brokenAddress(holder)]))).toEqual({ mints: [], complete: false });
   });
 
   it('makeWatchOnlyProbe sees the cat, and leaves its coin out of the funds', async () => {
