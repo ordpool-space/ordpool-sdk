@@ -23,9 +23,16 @@ import {
 } from '../wallet.service.types.js';
 import { childRevealParentIndexes, mergeParentSigAndBroadcast, prepareBidAcceptWalletFacing } from './child-reveal-finalize.helper.js';
 import { operationNamedDefaults } from './operation-named-defaults.js';
+import { createRequestSpacing } from './request-spacing.js';
 import { signingTargetsToInputsToSign } from './signing-targets.helper.js';
 import { wrapSignMessage } from './wrap-sign-message.js';
 
+/**
+ * Every request to Xverse goes through this one spacing: a request that
+ * meets the closing window of the one before it can hang without a window or
+ * an answer (`request-spacing.ts`).
+ */
+const spaced = createRequestSpacing();
 
 /**
  * Xverse — sats-connect v4 `signTransaction` (callback-style).
@@ -48,7 +55,7 @@ function callXverseSignTransaction(
   message: string,
 ): Observable<string> {
   const psbtBase64 = base64.encode(psbtBytes);
-  return new Observable<string>((observer) => {
+  return spaced(() => new Observable<string>((observer) => {
     const capture = captureXverseFailure();
     signTransaction({
       getProvider: capture.getProvider as Parameters<typeof signTransaction>[0]['getProvider'],
@@ -70,7 +77,7 @@ function callXverseSignTransaction(
       },
       onCancel: () => observer.error(capture.failure()),
     });
-  });
+  }));
 }
 
 /**
@@ -167,7 +174,7 @@ function callXverseSignPsbtModern(
   signInputs: Record<string, number[]>,
 ): Observable<Uint8Array> {
   const psbt = base64.encode(psbtBytes);
-  return from(request('signPsbt', { psbt, signInputs, broadcast: false })).pipe(
+  return spaced(() => from(request('signPsbt', { psbt, signInputs, broadcast: false }))).pipe(
     map((resp) => {
       if (resp.status !== 'success') {
         throw new Error(
@@ -189,7 +196,7 @@ export const xverseSigner: WalletSigner = {
   providerId: KnownOrdinalWalletType.xverse,
   ...operationNamedDefaults(legacy),
   signMessage: (input: SignMessageArgs): Observable<SignMessageResult> =>
-    wrapSignMessage(() => callXverseSignMessage(input.address, input.message)),
+    spaced(() => wrapSignMessage(() => callXverseSignMessage(input.address, input.message))),
 
   /**
    * Child-inscription reveal: the wallet signs ONLY input 0 (its parent

@@ -1,7 +1,7 @@
 import { describe, expect, it, jest, beforeEach } from '@jest/globals';
 import { base64 } from '@scure/base';
 import * as btc from '@scure/btc-signer';
-import { firstValueFrom, lastValueFrom, of } from 'rxjs';
+import { firstValueFrom, lastValueFrom, Observable, of, switchMap } from 'rxjs';
 import { BitcoinNetworkType, SignTransactionOptions, SignTransactionResponse } from 'sats-connect';
 
 import { Network } from '../../network.js';
@@ -30,6 +30,7 @@ import { signTransaction, request, MessageSigningProtocols } from 'sats-connect'
 import { broadcastSignedPsbt } from '../psbt-extract.js';
 import { mergeParentSigAndBroadcast } from './child-reveal-finalize.helper.js';
 
+import { REQUEST_SPACING_MS } from './request-spacing.js';
 import { xverseSigner } from './xverse.signer.js';
 
 
@@ -331,5 +332,41 @@ describe('xverseSigner.signMessage', () => {
       message: 'x',
       network: Network.Mainnet,
     }))).rejects.toThrow('user rejected');
+  });
+});
+
+describe('xverseSigner: a request never meets the closing window of the one before it', () => {
+  const signTransactionMock = signTransaction as unknown as jest.Mock;
+  const requestMock = request as unknown as jest.Mock;
+  const psbtBytes = new Uint8Array([0x70, 0x73, 0x62, 0x74, 0xff]);
+  const broadcast = ((_hex: string) => of('UNUSED')) as never;
+
+  it.each([
+    ['a commit (signTransaction)', () => xverseSigner.signSingleFundingInput({ psbtBytes, paymentAddress: 'bc1qpayment', network: Network.Mainnet, broadcast })],
+    ['a reveal (signPsbt)', () => xverseSigner.signChildRevealParentInputs({ psbtBytes, finalizePsbtBytes: psbtBytes, ordinalsAddress: 'bc1pordinals', ordinalsPublicKey: '02'.repeat(32), network: Network.Mainnet, broadcast })],
+    ['a message (signMessage)', () => xverseSigner.signMessage({ address: 'bc1pordinals', message: 'hello', network: Network.Mainnet } as never)],
+  ])('%s right after a commit\'s answer is sent one spacing later', async (_name, next) => {
+    const sentAt: number[] = [];
+    signTransactionMock.mockReset().mockImplementation(((args: SignTransactionOptions) => {
+      sentAt.push(Date.now());
+      args.onFinish({ psbtBase64: 'cHNidP8B' } as SignTransactionResponse);
+    }) as never);
+    requestMock.mockReset().mockImplementation((async () => {
+      sentAt.push(Date.now());
+      return { status: 'success', result: { psbt: 'cHNidP8B', signature: 'c2ln' } };
+    }) as never);
+    (broadcastSignedPsbt as unknown as jest.Mock).mockReset().mockReturnValue(of({ txId: 'COMMIT' }) as never);
+    (mergeParentSigAndBroadcast as unknown as jest.Mock).mockReset().mockReturnValue(of({ txId: 'REVEAL' }) as never);
+
+    jest.useFakeTimers({ now: 1_700_000_000_000 });
+    try {
+      const done: unknown[] = [];
+      xverseSigner.signSingleFundingInput({ psbtBytes, paymentAddress: 'bc1qpayment', network: Network.Mainnet, broadcast })
+        .pipe(switchMap(() => next() as Observable<unknown>)).subscribe((v) => done.push(v));
+      await jest.advanceTimersByTimeAsync(3 * REQUEST_SPACING_MS);
+      expect({ requests: sentAt.length, distance: sentAt[1] - sentAt[0], answers: done.length }).toEqual({ requests: 2, distance: REQUEST_SPACING_MS, answers: 1 });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
