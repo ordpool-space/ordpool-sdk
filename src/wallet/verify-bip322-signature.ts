@@ -4,6 +4,8 @@ import { schnorr } from '@noble/curves/secp256k1';
 import { sha256 } from '@noble/hashes/sha2';
 import { concatBytes } from '@noble/hashes/utils';
 
+import { isP2trScript } from '../cat21-script/p2tr-script.js';
+
 /**
  * Result of `verifyBip322Signature`. On success, `ok: true` — the
  * BIP-322 "simple" signature is valid for the given P2TR ordinals
@@ -181,7 +183,7 @@ function decodeP2TRAddress(address: string): { scriptPubKey: Uint8Array; xOnlyPu
       `address ${JSON.stringify(address)} does not decode against mainnet, testnet3, or regtest`
     );
   }
-  if (scriptPubKey.length !== 34 || scriptPubKey[0] !== 0x51 || scriptPubKey[1] !== 0x20) {
+  if (!isP2trScript(scriptPubKey)) {
     throw new Error(`not p2tr: scriptPubKey is not a taproot witness program`);
   }
   return { scriptPubKey, xOnlyPubkey: scriptPubKey.slice(2, 34) };

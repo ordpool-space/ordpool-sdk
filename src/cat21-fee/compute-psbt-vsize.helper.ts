@@ -1,5 +1,6 @@
 import * as btc from '@scure/btc-signer';
 
+import { isP2trScript } from '../cat21-script/p2tr-script.js';
 import { getDummyKeypair } from './dummy-keypair.js';
 
 /**
@@ -27,8 +28,7 @@ const DUMMY_P2WPKH_WITNESS = [new Uint8Array(72), new Uint8Array(33)];
  * shape. Unknown/absent script falls back to the larger P2WPKH shape.
  */
 function dummyWitnessForNonSignable(script: Uint8Array | undefined): Uint8Array[] {
-  // P2TR scriptPubKey: OP_1 (0x51) PUSH32 (0x20) <32-byte key> = 34 bytes.
-  if (script && script.length === 34 && script[0] === 0x51 && script[1] === 0x20) {
+  if (script && isP2trScript(script)) {
     return [DUMMY_TAPROOT_KEYPATH_WITNESS];
   }
   return DUMMY_P2WPKH_WITNESS;

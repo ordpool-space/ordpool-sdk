@@ -2,6 +2,8 @@ import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
+import { isP2trScript } from '../cat21-script/p2tr-script.js';
+
 /**
  * Cryptographic signature verification for a bid PSBT, the half the
  * structural validator (`validateCat21BidPsbt`) cannot do on its own.
@@ -59,10 +61,6 @@ export type BidSignatureVerification =
 function outpointKey(input: ReturnType<btc.Transaction['getInput']>): string {
   const txid = input.txid ? hex.encode(input.txid) : '';
   return `${txid}:${input.index}`;
-}
-
-function isP2tr(script: Uint8Array): boolean {
-  return script.length === 34 && script[0] === 0x51 && script[1] === 0x20;
 }
 
 function isP2wpkh(script: Uint8Array): boolean {
@@ -167,7 +165,7 @@ export function verifyBidInputSignatures(
       continue; // unsigned input (e.g. seller input 0): prevout pinned, nothing to verify
     }
 
-    if (isP2tr(prevout.script)) {
+    if (isP2trScript(prevout.script)) {
       const sigs: Uint8Array[] = [];
       if (input.tapKeySig && input.tapKeySig.length > 0) sigs.push(input.tapKeySig);
       if (witness && witness.length > 0) {

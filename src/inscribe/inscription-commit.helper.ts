@@ -5,6 +5,7 @@ import type { TransactionInputUpdate } from '@scure/btc-signer/psbt';
 import { formatCount, formatSatAmount } from '../format/mempool-format.js';
 import { getMinimumUtxoSize } from '../cat21-script/address-format.js';
 
+import { isP2trScript } from '../cat21-script/p2tr-script.js';
 import { CAT21_LOCK_TIME, assertCat21LockTime } from '../cat21-protocol/cat21-lock-time.js';
 import { CAT21_POSTAGE_SATS } from '../cat21-protocol/cat21-postage.js';
 import { INSCRIBE_COMMIT_INPUT_SEQUENCE } from '../cat21-protocol/cat21-sequence.js';
@@ -351,7 +352,7 @@ export function buildInscribeCommitPsbt(args: InscribeCommitArgs): InscribeCommi
     if ((args.satOffset ?? 0) !== 0) {
       throw new Error('pass satOffset (a sat in the funding UTXO) or satSource, not both');
     }
-    if (source.tapInternalKey.length !== 32) {
+    if (!isP2trScript(source.scriptPubKey) || source.tapInternalKey.length !== 32) {
       failInscribe(
       'sat-utxo-must-be-taproot',
       'satSource must be a P2TR UTXO with its 32-byte x-only internal key',

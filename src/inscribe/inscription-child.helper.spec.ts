@@ -253,6 +253,24 @@ describe('buildChildInscribeRevealTx — guards', () => {
     expect(() => child(330)).not.toThrow();
   });
 
+  it.each(['parent', 'satpoint'] as const)('refuses a %s that is no Taproot coin, even with a 32-byte key beside it', (role) => {
+    const c = commitStub();
+    const taproot = parentUtxo();
+    const segwit = { ...taproot.utxo, scriptPubKey: btc.p2wpkh(secp256k1.getPublicKey(PARENT_PRIV, true), scureNetwork).script };
+    const reveal = (utxo: typeof taproot.utxo) => () => buildChildInscribeRevealTx({
+      commitTxid: '0'.repeat(64), commitVout: 0,
+      commitOutputValueSats: 5000,
+      commitOutputScript: c.commitOutputScript,
+      taproot: c.taproot,
+      ephemeralPrivKey: new Uint8Array(32).fill(0x11),
+      ...(role === 'parent' ? { parent: { ...taproot, utxo } } : { satpointInputs: [utxo] }),
+      recipientAddress: recipientAddress(),
+      network: NETWORK,
+    });
+    expect(reveal(segwit)).toThrow('scriptPubKey must be a P2TR output script');
+    expect(reveal(taproot.utxo)).not.toThrow();
+  });
+
   it('rejects a bad ephemeral key length', () => {
     const c = commitStub();
     expect(() => buildChildInscribeRevealTx({

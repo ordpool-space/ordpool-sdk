@@ -11,6 +11,7 @@ import { schnorr } from '@noble/curves/secp256k1';
 
 import { CAT21_LOCK_TIME, assertCat21LockTime } from '../cat21-protocol/cat21-lock-time.js';
 import { getMinimumUtxoSize } from '../cat21-script/address-format.js';
+import { isP2trScript } from '../cat21-script/p2tr-script.js';
 import { resolveInscribePostage } from './inscription-commit.helper.js';
 import { REVEAL_INPUT_SEQUENCE, assertRevealOutputsClearDust } from './inscription-reveal.helper.js';
 import { Network, toScureNetwork } from '../network.js';
@@ -234,6 +235,9 @@ export function buildChildInscribeRevealTx(args: ChildInscribeRevealArgs): Child
         `(its sats are preserved on return); got ${parent.utxo.value}`,
       );
     }
+    if (!isP2trScript(parent.utxo.scriptPubKey)) {
+      throw new Error('parent.utxo.scriptPubKey must be a P2TR output script: the wallet signs its reveal inputs with a Taproot key');
+    }
     if (parent.utxo.tapInternalKey.length !== 32) {
       throw new Error('parent.utxo.tapInternalKey must be a 32-byte x-only key (P2TR parent)');
     }
@@ -242,6 +246,9 @@ export function buildChildInscribeRevealTx(args: ChildInscribeRevealArgs): Child
   for (const utxo of satpointInputs) {
     if (!Number.isInteger(utxo.value) || utxo.value <= 0) {
       throw new Error(`satpoint input value must be a positive integer; got ${utxo.value}`);
+    }
+    if (!isP2trScript(utxo.scriptPubKey)) {
+      throw new Error('satpoint input scriptPubKey must be a P2TR output script: the wallet signs its reveal inputs with a Taproot key');
     }
     if (utxo.tapInternalKey.length !== 32) {
       throw new Error('satpoint input tapInternalKey must be a 32-byte x-only key (P2TR)');

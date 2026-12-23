@@ -126,6 +126,12 @@ describe('satSource', () => {
     expect(Number(reveal.getOutput(0).amount)).toBe(546 + 100);
   });
 
+  it('refuses a satSource that is no Taproot coin, even with a 32-byte key beside it', () => {
+    const { script } = btc.p2wpkh(secp256k1.getPublicKey(PAYMENT_PRIV, true), scureNetwork);
+    expect(() => build({ satSource: { ...source(20_000, 5_000), scriptPubKey: script } }))
+      .toThrow(expect.objectContaining({ code: 'sat-utxo-must-be-taproot' }));
+  });
+
   it('refuses satOffset and satSource together', () => {
     expect(() => build({ satOffset: 1_000, satSource: source(20_000, 0) }))
       .toThrow('pass satOffset (a sat in the funding UTXO) or satSource, not both');
