@@ -179,7 +179,7 @@ export const CORE_POLICY_MAPPING: readonly MappingRow[] = [
   {
     id: 'FEE-03',
     source: 'GetFee rounds up: EvaluateFeeUp, feerate.cpp:24, feefrac.h:211',
-    code: 'feeSatsAtRate (cat21-fee/fee-sats.ts:17-28): ceil with a 1e-6 sat tolerance for f64 noise; used by mint.core.ts:224,241, create-bid.core.ts:244,257-258, transfer.core.ts:244,254-255, inscription-fee.helper.ts:263',
+    code: 'feeSatsAtRate (cat21-fee/fee-sats.ts:17-28): ceil with a 1e-6 sat tolerance for f64 noise; used by mint.core.ts:224,241, create-bid.core.ts:244,257-258, transfer.core.ts:244,254-255, inscription-fee.helper.ts:262',
     variants: 'mint, transfer, bid, inscribe; every fractional rate from 0.1',
     status: 'match',
     tests: [
