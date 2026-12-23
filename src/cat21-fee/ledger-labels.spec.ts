@@ -22,6 +22,7 @@ describe('LEDGER_LABELS', () => {
       paidFrom: LEDGER_LABELS.paidFrom,
       price: LEDGER_LABELS.price,
       catSatsBack: LEDGER_LABELS.catSatsBack,
+      catSatsWithCat: LEDGER_LABELS.catSatsWithCat,
       tipTo: LEDGER_LABELS.tipTo('bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0'),
     }).toEqual({
       networkFee: 'Network fee',
@@ -33,6 +34,7 @@ describe('LEDGER_LABELS', () => {
       paidFrom: 'Paid from',
       price: 'Price',
       catSatsBack: 'Cat\u2019s sats back to you',
+      catSatsWithCat: 'Sats that come with the cat',
       tipTo: 'Tip to bc1p0xlx\u2026vqzk5jj0',
     });
   });

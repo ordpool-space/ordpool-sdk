@@ -33,6 +33,11 @@ export const LEDGER_LABELS = {
    * the coin the cat sat on, which the seller gets back together with the price.
    */
   catSatsBack: 'Cat\u2019s sats back to you',
+  /**
+   * The buyer's row on a bid: the value of the coin the cat sits on. The buyer pays
+   * it to the seller on top of the price and receives it with the cat.
+   */
+  catSatsWithCat: 'Sats that come with the cat',
   /** A tip paid as its own output, the address shortened to its first and last eight characters: the page puts the full `address` in the row's `title`. */
   tipTo: (address: string): string => `Tip to ${shortenIdentifier(address)}`,
   /** The funding coin the action spends. */
