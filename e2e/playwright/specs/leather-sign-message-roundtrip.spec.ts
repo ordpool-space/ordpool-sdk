@@ -5,6 +5,7 @@ import * as fs from 'node:fs';
 
 import { clickApprovalAndRequireClose, waitForApprovalPopup, closeLeftoverExtensionPages } from '../approval-popup';
 import { buildAskMessage } from '../../../src/cat21-ask/build-ask-message';
+import { buildCat21SessionMessage, CAT21_SESSION_VALIDITY_MS } from '../../../src/cat21-session/session-message';
 import { Network } from '../../../src/network';
 import { onboardLeather } from '../onboard-leather';
 import { installLeatherOfflineRoutes } from '../leather-offline-routes';
@@ -151,4 +152,19 @@ test('sign a BIP-322 message via Leather: real extension signs, SDK verifies', a
   console.log(`[leather-sign-message] ask verified=${askResult.verified} reason=${askResult.reason}`);
   expect(askResult.reason).toBeNull();
   expect(askResult.verified).toBe(true);
+
+  // The session text of the orderbook, one long line: the wallet signs it as it is.
+  const sessionMessage = buildCat21SessionMessage({
+    address: wallet.ordinalsAddress,
+    validUntilIso: new Date(Date.now() + CAT21_SESSION_VALIDITY_MS).toISOString(),
+  });
+  const sessionKnownPages = new Set(context.pages());
+  const sessionPromise = harness.evaluate(
+    (args) => window.ordpoolSdkHarness.signMessage(args),
+    { walletType: 'leather' as const, address: wallet.ordinalsAddress, message: sessionMessage },
+  );
+  await approveSignMessagePopup(context, sessionKnownPages);
+  const sessionResult = await sessionPromise;
+  expect(sessionResult.reason).toBeNull();
+  expect(sessionResult.verified).toBe(true);
 });
