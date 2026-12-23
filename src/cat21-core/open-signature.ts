@@ -1,8 +1,10 @@
 import { defer, firstValueFrom, from, Observable, Subscription, take } from 'rxjs';
 
-import { NO_TX_FAILURE, WALLET_LEFT, WALLET_LEFT_UNPUBLISHED } from '../cat21-broadcast/tx-failure-message.js';
+import { describeTxFailure, NO_TX_FAILURE, WALLET_LEFT, WALLET_LEFT_UNPUBLISHED } from '../cat21-broadcast/tx-failure-message.js';
+import { errorMessage, WalletRequestError } from '../wallet/wallet-error.js';
 import type { WalletIdentityFields } from '../wallet/wallet-identity.js';
 import { dropWalletWaiting } from '../wallet/wallet-waiting.js';
+import { signsOutsideTheBrowser } from '../wallet/wallet.service.types.js';
 
 /**
  * The time between a click and its result, for every orchestrator that asks
@@ -17,10 +19,13 @@ import { dropWalletWaiting } from '../wallet/wallet-waiting.js';
  * thrown away any more and the result is reported whatever the page shows.
  */
 
-/** The wallet was disconnected or switched before it signed. The message is the sentence for the person. */
+/**
+ * The wallet was disconnected or switched before it signed. The message is the
+ * sentence for the person; `cause` is the wallet's own refusal when it gave one.
+ */
 export class WalletLeftError extends Error {
-  constructor(result: 'sent' | 'published') {
-    super(result === 'sent' ? WALLET_LEFT : WALLET_LEFT_UNPUBLISHED);
+  constructor(result: 'sent' | 'published', options?: ErrorOptions) {
+    super(result === 'sent' ? WALLET_LEFT : WALLET_LEFT_UNPUBLISHED, options);
     this.name = 'WalletLeftError';
   }
 }
@@ -51,6 +56,11 @@ function stillConnected(now: WalletIdentityFields | null, asked: WalletIdentityF
     && (now.paymentAddress ?? '') === (asked.paymentAddress ?? '')
     && sameKey(now.ordinalsPublicKey, asked.ordinalsPublicKey)
     && sameKey(now.paymentPublicKey, asked.paymentPublicKey);
+}
+
+/** Whether the wallet itself refused the request. A check of the SDK that failed is no answer of the wallet. */
+function refusedByWallet(err: unknown): boolean {
+  return err instanceof WalletRequestError || describeTxFailure(errorMessage(err)).code === 'wallet-declined';
 }
 
 /** What every snapshot of an orchestrator that signs carries. */
@@ -99,6 +109,11 @@ export class OpenSignature {
    * is closed before that value or an error is handed on, so a snapshot written
    * for it goes through.
    *
+   * A refusal of a wallet that is not the connected one any more comes out as
+   * `WalletLeftError`, because trying again would not ask that wallet. It stays
+   * as it is once something is on its way, and for a wallet outside the browser,
+   * which may have sent what it was given.
+   *
    * Unsubscribing before `beforeSending` ends the request like nobody asked:
    * `work` is unsubscribed and a late signature sends nothing. Unsubscribing
    * after it does not stop `work`, because a cancelled request can still have
@@ -132,7 +147,11 @@ export class OpenSignature {
         mine.sending = true;
       }, assertOpen)).pipe(take(1)).subscribe({
         next: (result) => { close(); page.next(result); },
-        error: (err: unknown) => { close(); page.error(err); },
+        error: (err: unknown) => {
+          const left = !mine.sending && !signsOutsideTheBrowser(wallet.type) && !stillConnected(this.connected(), wallet) && refusedByWallet(err);
+          close();
+          page.error(left ? new WalletLeftError(this.result, { cause: err }) : err);
+        },
         complete: () => { close(); page.complete(); },
       }));
       return undefined;

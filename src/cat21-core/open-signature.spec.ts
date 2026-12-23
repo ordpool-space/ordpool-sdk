@@ -2,13 +2,15 @@
  * @test-kind unit
  * Real:   OpenSignature, run and run$
  * Faked:  the connected wallet, and the work: a signature and a request the test answers by hand
- * Proves: run and run$ keep the same promises about a wallet that leaves, a request that is given up and the
+ * Proves: run and run$ keep the same promises about a wallet that leaves or refuses, a request that is given up and the
  *         way back that ends with sending; a page that unsubscribes stops an unsent request and never a sent one
  */
 import { describe, expect, it } from '@jest/globals';
 import { concatMap, firstValueFrom, map, Observable, Subject, tap, throwError } from 'rxjs';
 
 import type { WalletIdentityFields } from '../wallet/wallet-identity.js';
+import { WalletRequestError } from '../wallet/wallet-error.js';
+import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { OpenSignature, REQUEST_LEFT_OPEN, WalletLeftError, type BeforeSending } from './open-signature.js';
 
 const WALLET: WalletIdentityFields = { type: 'xverse', ordinalsAddress: 'bc1p-a', paymentAddress: 'bc1q-a' } as WalletIdentityFields;
@@ -16,9 +18,9 @@ const OTHER: WalletIdentityFields = { ...WALLET, ordinalsAddress: 'bc1p-b' };
 
 type Work = (beforeSending: BeforeSending, beforeNextRequest: () => void) => Observable<string>;
 /** Both ways to start the same work; the outcome as text. */
-const WAYS: Array<[string, (o: OpenSignature, work: Work) => Promise<string>]> = [
-  ['run', (o, work) => o.run(WALLET, (before, next) => firstValueFrom(work(before, next)))],
-  ['run$', (o, work) => firstValueFrom(o.run$(WALLET, work))],
+const WAYS: Array<[string, (o: OpenSignature, work: Work, wallet?: WalletIdentityFields) => Promise<string>]> = [
+  ['run', (o, work, wallet = WALLET) => o.run(wallet, (before, next) => firstValueFrom(work(before, next)))],
+  ['run$', (o, work, wallet = WALLET) => firstValueFrom(o.run$(wallet, work))],
 ];
 
 function setup() {
@@ -93,6 +95,47 @@ describe.each(WAYS)('%s', (_, start) => {
     const refused = await outcomeOf(start(t.o, () => throwError(() => new Error('refused'))));
     const thrown = await outcomeOf(start(t.o, () => { throw new Error('no signer'); }));
     expect([refused, thrown, t.isOpen()]).toEqual([{ left: false, message: 'refused' }, { left: false, message: 'no signer' }, false]);
+  });
+
+  describe('the wallet refuses', () => {
+    const REFUSALS: Array<[string, Error]> = [
+      ['a rejection by its text', new Error('User rejected request')],
+      ['a WalletRequestError', new WalletRequestError('Request was cancelled', null)],
+    ];
+    /** What the page hears when `asked` answers with `err` after `change`. */
+    const heard = async (err: Error, change: (t: ReturnType<typeof setup>) => void, asked = WALLET) => {
+      const t = setup();
+      t.page.wallet = asked;
+      const outcome = start(t.o, t.work, asked).then(() => null, (e: unknown) => e as Error);
+      change(t);
+      (t.log.includes('sent') ? t.answer : t.signature).error(err);
+      return { err: await outcome, open: t.isOpen() };
+    };
+
+    it.each(REFUSALS.flatMap(([what, err]) => [[what, 'disconnected', err, null], [what, 'switched', err, OTHER]] as const))('%s, after it was %s: the wallet left, with the refusal as its cause', async (_what, _how, err, now) => {
+      const got = await heard(err, (t) => { t.page.wallet = now; });
+      expect([got.err, got.err?.message, got.err?.cause, got.open]).toEqual([expect.any(WalletLeftError), LEFT.message, err, false]);
+      expect(got.err?.cause).toBe(err);
+    });
+
+    it.each(REFUSALS)('%s, still connected or connected again: the refusal itself', async (_what, err) => {
+      expect((await heard(err, () => {})).err).toBe(err);
+      expect((await heard(err, (t) => { t.page.wallet = null; t.page.wallet = WALLET; })).err).toBe(err);
+    });
+
+    it.each(REFUSALS)('%s, once sending began: the refusal itself', async (_what, err) => {
+      expect((await heard(err, (t) => { t.signature.next('signed'); t.page.wallet = null; })).err).toBe(err);
+    });
+
+    it.each(REFUSALS)('%s, from a wallet outside the browser that may have sent it: the refusal itself', async (_what, err) => {
+      const outside = { ...WALLET, type: KnownOrdinalWalletType.xpub };
+      expect((await heard(err, (t) => { t.page.wallet = null; }, outside)).err).toBe(err);
+    });
+
+    it('a check of the SDK that fails after the wallet left keeps its own words', async () => {
+      const err = new Error('Your wallet returned a different transaction than the one it was asked to sign, so nothing was published.');
+      expect((await heard(err, (t) => { t.page.wallet = null; })).err).toBe(err);
+    });
   });
 
   it('a wallet that left is not asked a second time', async () => {

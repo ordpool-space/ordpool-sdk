@@ -28,6 +28,7 @@ jest.mock('./child-reveal-finalize.helper', () => {
 });
 import { signTransaction, request, MessageSigningProtocols } from 'sats-connect';
 import { broadcastSignedPsbt } from '../psbt-extract.js';
+import { WalletRequestError } from '../wallet-error.js';
 import { mergeParentSigAndBroadcast } from './child-reveal-finalize.helper.js';
 
 import { REQUEST_SPACING_MS } from './request-spacing.js';
@@ -125,7 +126,9 @@ describe('xverseSigner.signSingleFundingInput', () => {
       broadcast: () => of('unused'),
     });
 
-    await expect(lastValueFrom(result$)).rejects.toThrow('Request was cancelled');
+    const err = await lastValueFrom(result$).catch((e: unknown) => e as Error);
+    expect(err).toBeInstanceOf(WalletRequestError);
+    expect(err).toMatchObject({ message: 'Request was cancelled' });
   });
 
   it('a provider error swallowed by sats-connect reaches the caller with its own text (getProvider wraps the provider)', async () => {
@@ -144,7 +147,9 @@ describe('xverseSigner.signSingleFundingInput', () => {
         network: Network.Mainnet,
         broadcast: () => of('unused'),
       });
-      await expect(lastValueFrom(result$)).rejects.toThrow('Wallet is locked');
+      const err = await lastValueFrom(result$).catch((e: unknown) => e as Error);
+      expect(err).toBeInstanceOf(WalletRequestError);
+      expect(err).toMatchObject({ message: 'Wallet is locked', cause: new Error('Wallet is locked') });
     } finally {
       delete (window as unknown as Record<string, unknown>).XverseProviders;
     }

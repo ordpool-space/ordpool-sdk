@@ -22,7 +22,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'CON-02',
     source: 'sats-connect `getProviderOrThrow`: `getProvider?.() || window.XverseProviders?.BitcoinProvider || window.BitcoinProvider`, no `btc_providers` (`@sats-connect/core` 0.10.0 `dist/index.mjs:159-165`)',
-    code: 'detect `wallet/wallet.service.helper.ts:52-54`; provider order `wallet/xverse-legacy-failure.ts:23-26`; comment `wallet/connectors/xverse.connector.ts:14-24`',
+    code: 'detect `wallet/wallet.service.helper.ts:52-54`; provider order `wallet/xverse-legacy-failure.ts:25-28`; comment `wallet/connectors/xverse.connector.ts:14-24`',
     variants: 'Xverse',
     status: 'match',
     tests: [
@@ -96,7 +96,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'CON-09',
     source: 'sats-connect `getAddress` catches every provider error and calls `options.onCancel?.()` with no argument (`dist/index.mjs:46-60`)',
-    code: '`wallet/xverse-legacy-failure.ts:21-50` (`captureXverseFailure`), used at `wallet/connectors/xverse.connector.ts:36-38,60-62`',
+    code: '`wallet/xverse-legacy-failure.ts:23-52` (`captureXverseFailure`), used at `wallet/connectors/xverse.connector.ts:36-38,60-62`',
     variants: 'Xverse',
     status: 'match',
     tests: [
@@ -449,7 +449,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'PSBT-05',
     source: 'sats-connect legacy `signTransaction` payload `{network, message, psbtBase64, inputsToSign, broadcast?}`, response `{psbtBase64, txId?}` (`dist/index.d.ts:236-261`); every provider error goes to `onCancel` (`dist/index.mjs:2588-2604`)',
-    code: '`wallet/signers/xverse.signer.ts:44-74,93-103`; failure capture `wallet/xverse-legacy-failure.ts:21-50`',
+    code: '`wallet/signers/xverse.signer.ts:44-74,93-103`; failure capture `wallet/xverse-legacy-failure.ts:23-52`',
     variants: 'Xverse; single funding input (mint, inscribe commit)',
     status: 'match',
     tests: [
@@ -724,7 +724,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'ERR-03',
     source: 'sats-connect legacy callbacks: provider error goes to `onCancel()` (`dist/index.mjs:56-59,2601-2604`)',
-    code: '`wallet/xverse-legacy-failure.ts:42-48`; `wallet/connectors/xverse.connector.ts:60-62`, `wallet/signers/xverse.signer.ts:71`',
+    code: '`wallet/xverse-legacy-failure.ts:44-50`; `wallet/connectors/xverse.connector.ts:60-62`, `wallet/signers/xverse.signer.ts:71`',
     variants: 'Xverse',
     status: 'match',
     tests: [

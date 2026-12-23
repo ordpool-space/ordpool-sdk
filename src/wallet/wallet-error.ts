@@ -14,8 +14,8 @@ export class WalletRequestError extends Error {
   /** The wallet's error code (4001 is a user rejection in EIP-1193 and Leather's RPC), or null. */
   readonly code: number | string | null;
 
-  constructor(message: string, code: number | string | null) {
-    super(message);
+  constructor(message: string, code: number | string | null, options?: ErrorOptions) {
+    super(message, options);
     this.name = 'WalletRequestError';
     this.code = code;
   }
