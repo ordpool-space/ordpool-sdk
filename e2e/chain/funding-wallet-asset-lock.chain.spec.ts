@@ -6,7 +6,8 @@
  * Proves: a cat parked on an address of the funding wallet is locked by
  *         `lockFundingWalletAssetCoins`, so Bitcoin Core's coin selection
  *         never spends it as money, while a plain coin of the same wallet
- *         stays spendable.
+ *         stays spendable; and the coins of a wallet with more than 1,000 of
+ *         them are all read, past the batch limit of cat21-ord.
  *
  * LOAD-BEARING: without the lock, a later spec's `sendtoaddress` can pick
  * such a coin and hand the cat to its recipient as payment. An ord wallet
@@ -16,9 +17,12 @@
 import { describe, expect, it } from '@jest/globals';
 
 import {
+  ORD_STOCK_URL,
+  ORD_URL,
   cat21OrdKeyOfMint,
   lockFundingWalletAssetCoins,
   mineBlocks,
+  ordBatchOutputs,
   rpc,
   rpcJson,
   waitForCatAtAddress,
@@ -64,5 +68,11 @@ describe('the funding wallet never spends a parked asset as money', () => {
     const locked = lockedOutpoints();
     expect(locked).toContain(`${catTxid}:0`);
     expect(locked).not.toContain(`${plainTxid}:${plain.n}`);
+  });
+
+  it.each([['cat21-ord', ORD_URL], ['stock ord', ORD_STOCK_URL]])('%s: 1,001 coins, more than cat21-ord takes in one request, are answered in the order asked', async (_, url) => {
+    const [a, b] = rpcJson<Array<{ txid: string; vout: number }>>(WALLET, 'listunspent', '1').map((u) => `${u.txid}:${u.vout}`);
+    const asked = Array.from({ length: 1_001 }, (_, i) => (i === 1_000 ? b : a));
+    expect((await ordBatchOutputs(url, asked)).map((o) => o.outpoint)).toEqual(asked);
   });
 });

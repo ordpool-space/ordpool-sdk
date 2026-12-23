@@ -790,6 +790,20 @@ export declare function ordStockWalletOutputs(walletName: string): Array<{
     amount: number;
     inscriptions?: string[];
 }>;
+/** One output as ord's `POST /outputs` reports it; stock ord names `inscriptions` and `runes`, cat21-ord under `--index-cat21` names `cats`. */
+export interface OrdBatchOutput {
+    outpoint: string;
+    indexed?: boolean;
+    inscriptions?: string[] | null;
+    cats?: string[] | null;
+    runes?: Record<string, unknown> | null;
+}
+/**
+ * Every outpoint's answer from one ord's `POST /outputs`, in request order,
+ * asked in as many requests as the ord's batch limit needs. Throws on a status
+ * other than 200.
+ */
+export declare function ordBatchOutputs(baseUrl: string, outpoints: string[]): Promise<OrdBatchOutput[]>;
 /**
  * Locks, persistently, every confirmed coin of the shared funding wallet
  * that carries an inscription (stock ord), a cat (cat21-ord) or a rune, or

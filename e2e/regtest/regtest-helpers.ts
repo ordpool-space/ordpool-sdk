@@ -1813,7 +1813,7 @@ export function ordStockWalletOutputs(walletName: string): Array<{ output: strin
 }
 
 /** One output as ord's `POST /outputs` reports it; stock ord names `inscriptions` and `runes`, cat21-ord under `--index-cat21` names `cats`. */
-interface OrdBatchOutput {
+export interface OrdBatchOutput {
   outpoint: string;
   indexed?: boolean;
   inscriptions?: string[] | null;
@@ -1821,15 +1821,26 @@ interface OrdBatchOutput {
   runes?: Record<string, unknown> | null;
 }
 
-/** `POST /outputs` on one ord: every outpoint's answer, in request order. Throws on a status other than 200. */
-async function ordBatchOutputs(baseUrl: string, outpoints: string[]): Promise<OrdBatchOutput[]> {
-  const res = await fetch(`${baseUrl}/outputs`, {
-    method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-    body: JSON.stringify(outpoints),
-  });
-  if (!res.ok) throw new Error(`${baseUrl}/outputs returned ${res.status}: ${await res.text()}`);
-  return (await res.json()) as OrdBatchOutput[];
+/** The most outpoints cat21-ord takes in one `POST /outputs`; it answers 400 to more. */
+const ORD_BATCH_LIMIT = 1_000;
+
+/**
+ * Every outpoint's answer from one ord's `POST /outputs`, in request order,
+ * asked in as many requests as the ord's batch limit needs. Throws on a status
+ * other than 200.
+ */
+export async function ordBatchOutputs(baseUrl: string, outpoints: string[]): Promise<OrdBatchOutput[]> {
+  const answers: OrdBatchOutput[] = [];
+  for (let i = 0; i < outpoints.length; i += ORD_BATCH_LIMIT) {
+    const res = await fetch(`${baseUrl}/outputs`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify(outpoints.slice(i, i + ORD_BATCH_LIMIT)),
+    });
+    if (!res.ok) throw new Error(`${baseUrl}/outputs returned ${res.status}: ${await res.text()}`);
+    answers.push(...((await res.json()) as OrdBatchOutput[]));
+  }
+  return answers;
 }
 
 /** True when ord reports anything on the output, or has not indexed it. */

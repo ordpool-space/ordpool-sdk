@@ -97,6 +97,7 @@ exports.waitForCat21OrdSatpoint = waitForCat21OrdSatpoint;
 exports.getStockOrdOutput = getStockOrdOutput;
 exports.ordStockWalletReceive = ordStockWalletReceive;
 exports.ordStockWalletOutputs = ordStockWalletOutputs;
+exports.ordBatchOutputs = ordBatchOutputs;
 exports.lockFundingWalletAssetCoins = lockFundingWalletAssetCoins;
 exports.fundUninscribed = fundUninscribed;
 exports.getStockOrdContent = getStockOrdContent;
@@ -1424,16 +1425,26 @@ function ordStockWalletReceive(walletName) {
 function ordStockWalletOutputs(walletName) {
     return JSON.parse(ordStockWalletCli(walletName, 'outputs'));
 }
-/** `POST /outputs` on one ord: every outpoint's answer, in request order. Throws on a status other than 200. */
+/** The most outpoints cat21-ord takes in one `POST /outputs`; it answers 400 to more. */
+const ORD_BATCH_LIMIT = 1_000;
+/**
+ * Every outpoint's answer from one ord's `POST /outputs`, in request order,
+ * asked in as many requests as the ord's batch limit needs. Throws on a status
+ * other than 200.
+ */
 async function ordBatchOutputs(baseUrl, outpoints) {
-    const res = await fetch(`${baseUrl}/outputs`, {
-        method: 'POST',
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-        body: JSON.stringify(outpoints),
-    });
-    if (!res.ok)
-        throw new Error(`${baseUrl}/outputs returned ${res.status}: ${await res.text()}`);
-    return (await res.json());
+    const answers = [];
+    for (let i = 0; i < outpoints.length; i += ORD_BATCH_LIMIT) {
+        const res = await fetch(`${baseUrl}/outputs`, {
+            method: 'POST',
+            headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+            body: JSON.stringify(outpoints.slice(i, i + ORD_BATCH_LIMIT)),
+        });
+        if (!res.ok)
+            throw new Error(`${baseUrl}/outputs returned ${res.status}: ${await res.text()}`);
+        answers.push(...(await res.json()));
+    }
+    return answers;
 }
 /** True when ord reports anything on the output, or has not indexed it. */
 function carriesAnything(o) {
