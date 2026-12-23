@@ -76,7 +76,7 @@ const DEFAULT_FEES = {
 // that of each request, as from a backend that just read the rates: a page that
 // ignores an old rate shows its fiat column. A posted `time` stays as posted.
 const { ordpoolPricesFixture } = createRequire(import.meta.url)('../../dist-e2e/regtest/ordpool-prices-fixture.js');
-const { isOrdpoolPublicRoute } = createRequire(import.meta.url)('../../dist-e2e/regtest/ordpool-public-routes.js');
+const { isOrdpoolPublicRoute, ordpoolPublicQuery } = createRequire(import.meta.url)('../../dist-e2e/regtest/ordpool-public-routes.js');
 const { time: _capturedTime, ...DEFAULT_PRICES } = ordpoolPricesFixture().body;
 let currentPrices = { ...DEFAULT_PRICES };
 
@@ -151,10 +151,7 @@ function jsonResponse(res, body) {
   res.end(body);
 }
 
-function proxyToElectrs(req, res) {
-  const upstreamPath = req.url.startsWith('/api/')
-    ? req.url.slice('/api'.length) // /api/address/.../utxo → /address/.../utxo
-    : req.url;
+function proxyToElectrs(req, res, upstreamPath) {
   // Strip browser-side hop-by-hop / cache / origin headers — electrs
   // doesn't need them and the stub's own `host:` is misleading once the
   // request is forwarded.
@@ -167,7 +164,7 @@ function proxyToElectrs(req, res) {
     hostname: electrs.hostname,
     port: electrs.port || 80,
     method: req.method,
-    path: upstreamPath || '/',
+    path: upstreamPath,
     headers: upstreamHeaders,
   }, (upRes) => {
     const headers = {
@@ -427,7 +424,15 @@ const server = http.createServer((req, res) => {
       res.end();
       return;
     }
-    proxyToElectrs(req, res);
+    // /api/address/.../utxo → /address/.../utxo, with the query as the ordpool backend passes it on
+    const query = ordpoolPublicQuery(req.url.slice('/api'.length));
+    if ('status' in query) {
+      console.log(`[api] ${req.method} ${req.url} → ${query.status}, ${query.body}`);
+      res.writeHead(query.status, { 'content-type': 'text/plain; charset=utf-8', ...CORS_BASE });
+      res.end(query.body);
+      return;
+    }
+    proxyToElectrs(req, res, query.url);
     return;
   }
   res.writeHead(404, { 'content-type': 'text/html; charset=utf-8', ...CORS_BASE });

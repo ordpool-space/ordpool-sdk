@@ -8,7 +8,8 @@
  *         a body that is not a JSON object is refused; the
  *         barrel exports the fixture with its source and date, a fresh copy per call; esplora is reachable under
  *         /api only, as on api.ordpool.space: /api/<path> reaches electrs as /<path>, /<path> answers 404; an
- *         esplora route the ordpool backend does not open answers an empty 404 and never reaches electrs
+ *         esplora route the ordpool backend does not open answers an empty 404 and never reaches electrs,
+ *         and a query is treated as that backend treats it
  */
 import { ChildProcess } from 'node:child_process';
 import { createServer as createHttpServer, Server } from 'node:http';
@@ -136,5 +137,14 @@ describe('fees-electrs-stub serves esplora under /api only, as api.ordpool.space
     electrsPaths.length = 0;
     const { status } = await fetch(`${strictBase}/api/txs/outspends?txids=${'aa'.repeat(32)}`);
     expect({ status, electrsPaths }).toEqual({ status: 200, electrsPaths: [`/txs/outspends?txids=${'aa'.repeat(32)}`] });
+  });
+
+  it('drops a parameter the ordpool backend drops, and refuses a paged history without asking electrs', async () => {
+    electrsPaths.length = 0;
+    const dropped = await fetch(`${strictBase}/api/address/bc1qx/txs?max_txs=500`);
+    const paged = await fetch(`${strictBase}/api/address/bc1qx/txs?limit=25`);
+    expect({ dropped: dropped.status, paged: [paged.status, paged.headers.get('access-control-allow-origin'), await paged.text()], electrsPaths }).toEqual({
+      dropped: 200, paged: [501, '*', 'paging needs the rbitcoin upstream'], electrsPaths: ['/address/bc1qx/txs'],
+    });
   });
 });

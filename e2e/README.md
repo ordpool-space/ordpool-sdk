@@ -209,7 +209,10 @@ with `time` set to the moment of the request;
 it), empty cat21-indexer bodies (`/api/status`,
 `/api/cats/numbers/:ipp/:p`, `/api/cats/:ipp/:p`), and proxies the esplora
 routes the ordpool backend opens under `/api` to electrs
-(`isOrdpoolPublicRoute`); every other one is an empty 404, as in production. It also answers `GET /output/<txid>:<vout>`:
+(`isOrdpoolPublicRoute`); every other one is an empty 404, as in production.
+A query is treated as that backend treats it with electrs behind it
+(`ordpoolPublicQuery`): an unknown or malformed parameter is dropped, a paged
+history (`limit`, `order`, `offset`) answers 501. It also answers `GET /output/<txid>:<vout>`:
 
 - with `ORDPOOL_BACKEND_URL` set to the real ordpool backend (only a local
   address: localhost or the compose service; anything else stops the stub at
