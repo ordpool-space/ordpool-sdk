@@ -201,12 +201,13 @@ export const CORE_POLICY_MAPPING: readonly MappingRow[] = [
   {
     id: 'FEE-06',
     source: 'vsize = ceil(max(weight, sigop cost x 20) / 4), policy.cpp:376-379, DEFAULT_BYTES_PER_SIGOP{20} policy.h:46',
-    code: "vsizeWithMaxSignatures (cat21-fee/compute-psbt-vsize.helper.ts:67-86) uses scure's tx.vsize or ceil((weight + extra) / 4)",
-    variants: 'P2WPKH, P2TR, P2SH-P2WPKH, P2PKH inputs; the outputs we build',
+    code: "vsizeWithMaxSignatures (cat21-fee/compute-psbt-vsize.helper.ts:71-93) uses scure's tx.vsize or ceil((weight + extra) / 4)",
+    variants: 'P2WPKH, P2TR, P2SH-P2WPKH, P2PKH inputs, alone and mixed; the outputs we build',
     status: 'match',
     tests: [
       { file: 'src/cat21-fee/vsize-max-signatures.spec.ts', title: 'bounds every real signature length on a shape where one byte moves the vsize' },
       { file: 'src/cat21-fee/vsize-max-signatures.spec.ts', title: 'bounds a P2PKH payer too, where each signature byte weighs 4' },
+      { file: 'src/cat21-fee/vsize-max-signatures.spec.ts', title: 'measures %s as large as the signed bytes' },
     ],
   },
   {

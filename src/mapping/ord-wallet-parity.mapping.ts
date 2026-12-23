@@ -348,7 +348,7 @@ export const ORD_WALLET_PARITY_MAPPING: readonly MappingRow[] = [
   {
     id: 'SEND-12',
     source: 'the fee estimate assumes every input is a taproot key-path spend (TB:451-475)',
-    code: 'the fee is sized on the vsize of a dummy-signed build with the real input types (cat21-core/transfer.core.ts:222-223, cat21-fee/compute-psbt-vsize.helper.ts:97-111)',
+    code: 'the fee is sized on the vsize of a dummy-signed build with the real input types (cat21-core/transfer.core.ts:222-223, cat21-fee/compute-psbt-vsize.helper.ts:104-118)',
     variants: 'transfer; P2TR and P2WPKH payment inputs',
     status: 'deliberate',
     note: 'ord\'s model fits only its own taproot wallet; the SDK pays the chosen rate on the real transaction. With all-taproot inputs both give the same vsize',
