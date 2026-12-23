@@ -128,6 +128,20 @@ describe('Cat21AcceptBidOrchestrator — seller sign + broadcast (signer mocked)
     expect(o.getSnapshot().channel).toBe('mempool');
   });
 
+  it('acceptBid() sends nothing when a browser wallet hands back a settle whose buyer signature changed', async () => {
+    const broadcast = jest.fn(async () => ({ txid: 'settle-txid', channel: 'mempool' as const }));
+    mockSignBidAccept.mockImplementation((input: { psbtBytes: Uint8Array; broadcast: (h: string) => any }) => {
+      const changed = btc.Transaction.fromRaw(hex.decode(settleHex(input.psbtBytes)));
+      const [sig, pubKey] = changed.getInput(1).finalScriptWitness!; // why: settleHex finalized it
+      changed.updateInput(1, { finalScriptWitness: [new Uint8Array(sig.length).fill(1), pubKey] }, true);
+      return input.broadcast(changed.hex);
+    });
+    const o = new Cat21AcceptBidOrchestrator(deps({ broadcast }));
+    parsed(o);
+    await expect(o.acceptBid()).rejects.toThrow('Settle refused: the buyer input 1 signature changed after signing');
+    expect(broadcast).not.toHaveBeenCalled();
+  });
+
   it('acceptBid() with a second cat on the UTXO not named: refused before the signer, the sentence names Cat #2, the error keeps ord\'s wording', async () => {
     const o = new Cat21AcceptBidOrchestrator(deps({
       // Both cats on the first sat (a bonus cat): only the missing name stops the accept.

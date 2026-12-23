@@ -17,10 +17,11 @@
  * Role 2 — the watch-only user is the SELLER (`signBidAccept`):
  *   the cat lives at the wallet's own bech32m (tr() descriptor)
  *   address; a raw-key buyer builds + pre-signs the bid;
- *   walletprocesspsbt signs the Taproot cat input 0 and finalizes
- *   everything (the buyer's P2WPKH partialSig on input 1 is
- *   finalizable without the key); `psbtExportSigner.signBidAccept`
- *   broadcasts the settled trade.
+ *   walletprocesspsbt signs the Taproot cat input 0;
+ *   `psbtExportSigner.signBidAccept` broadcasts the settled trade. A bid
+ *   made in our apps arrives with the buyer's inputs final
+ *   (`finalizeBidBuyerInputs`), one made elsewhere may carry partial
+ *   signatures, and a wallet returns its own input finalized or open.
  */
 
 import { describe, expect, it, beforeAll } from '@jest/globals';
@@ -33,6 +34,7 @@ import { Cat21ParserService, DigitalArtifactType } from 'ordpool-parser';
 import { createTransaction } from '../../src/cat21-mint/cat21.service.helper';
 import { TxnOutput } from '../../src/cat21-mint/cat21.service.types';
 import { buildCat21BidPsbt, validateCat21BidPsbt } from '../../src/cat21-bid/cat21-bid.helper';
+import { finalizeBidBuyerInputs } from '../../src/cat21-bid/finalize-bid-buyer-inputs';
 import { Network, toScureNetwork } from '../../src/network';
 import { toPaymentAddress } from '../../src/wallet/address-types';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
@@ -230,7 +232,11 @@ describe('psbt-export signer BID roundtrips on regtest (external offline wallet 
   });
 
 
-  it('SELLER role: cat at the wallet Taproot address, raw-key buyer pre-signs, walletprocesspsbt finish-signs input 0, signBidAccept broadcasts; buyer owns the cat', async () => {
+  it.each([
+    { buyerFinal: false, walletFinalizes: true },
+    { buyerFinal: true, walletFinalizes: false },
+    { buyerFinal: true, walletFinalizes: true },
+  ])('SELLER role, buyer inputs final: $buyerFinal, wallet finalizes: $walletFinalizes: cat at the wallet Taproot address, walletprocesspsbt signs input 0, signBidAccept broadcasts; buyer owns the cat', async ({ buyerFinal, walletFinalizes }) => {
 
     // ── Watch-only SELLER: cat minted to the wallet's own tr() address ──
     const seller = await newFundedWalletPayment();
@@ -310,7 +316,7 @@ describe('psbt-export signer BID roundtrips on regtest (external offline wallet 
     });
     const buyerSigned = btc.Transaction.fromPSBT(bid.psbt, { allowUnknownInputs: true });
     buyerSigned.signIdx(buyerPriv, 1, [btc.SigHash.ALL]);
-    const buyerSignedBytes = buyerSigned.toPSBT();
+    const buyerSignedBytes = buyerFinal ? finalizeBidBuyerInputs(buyerSigned.toPSBT()) : buyerSigned.toPSBT();
 
     // Seller-side validation gate (the same gate a hot wallet runs).
     const validation = validateCat21BidPsbt({
@@ -322,11 +328,13 @@ describe('psbt-export signer BID roundtrips on regtest (external offline wallet 
     });
     expect(validation.ok).toBe(true);
 
-    // External wallet finish-signs: its Taproot cat input 0 plus
-    // finalization of the buyer's already-signed P2WPKH input 1.
+    // External wallet signs its Taproot cat input 0. Core calls a PSBT
+    // complete only when every input is final.
     const unsignedBase64 = base64.encode(buyerSignedBytes);
-    const accepted = externalWalletSign(unsignedBase64, true);
-    expect(accepted.complete).toBe(true);
+    const accepted = externalWalletSign(unsignedBase64, walletFinalizes);
+    expect(accepted.complete).toBe(walletFinalizes);
+    const returned = btc.Transaction.fromPSBT(base64.decode(accepted.psbt), { allowUnknownInputs: true });
+    expect([0, 1].map((i) => !!returned.getInput(i).finalScriptWitness?.length)).toEqual([walletFinalizes, buyerFinal || walletFinalizes]);
 
     let capturedTxHex: string | undefined;
     const signerResult = await firstValueFrom(psbtExportSigner.signBidAccept({

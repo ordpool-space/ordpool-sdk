@@ -103,13 +103,14 @@ export const WALLET_SIGNED_PARTLY_UNPUBLISHED =
   'Your wallet\'s signature does not cover the whole transaction, so nothing was published.';
 
 /** Why the PSBT that came back from a wallet outside the browser is not used; nothing was sent. */
-export type SignedPsbtProblemCode = 'signed-psbt-unreadable' | 'signed-psbt-unsigned' | 'signed-psbt-different';
+export type SignedPsbtProblemCode = 'signed-psbt-unreadable' | 'signed-psbt-unsigned' | 'signed-psbt-different' | 'signed-psbt-invalid';
 
 /** One sentence per problem, for the field, the file upload and the failure alike. */
 export const SIGNED_PSBT_PROBLEMS: Record<SignedPsbtProblemCode, string> = {
   'signed-psbt-unreadable': 'This is not a PSBT. Paste the signed PSBT as base64 or hex, or upload the file.',
   'signed-psbt-unsigned': 'This PSBT is not signed yet. Sign it in your wallet, then upload or paste the signed one.',
   'signed-psbt-different': 'This is a different transaction than the one you exported. Upload or paste the one you just signed.',
+  'signed-psbt-invalid': 'The signature in this PSBT is not valid. Sign the PSBT again in your wallet, then upload or paste it.',
 };
 
 const MESSAGES: Record<TxFailureCode, string> = {
@@ -181,6 +182,7 @@ const PATTERNS: ReadonlyArray<[TxFailureCode, ReadonlyArray<string>]> = [
   ['signed-psbt-unreadable', [SIGNED_PSBT_PROBLEMS['signed-psbt-unreadable'].toLowerCase()]],
   ['signed-psbt-unsigned', [SIGNED_PSBT_PROBLEMS['signed-psbt-unsigned'].toLowerCase()]],
   ['signed-psbt-different', [SIGNED_PSBT_PROBLEMS['signed-psbt-different'].toLowerCase()]],
+  ['signed-psbt-invalid', [SIGNED_PSBT_PROBLEMS['signed-psbt-invalid'].toLowerCase()]],
   ['replacement-fee-too-low', ['insufficient fee', 'too many potential replacements']],
   ['fee-below-relay-minimum', ['min relay fee not met', 'mempool min fee not met', 'mempool full']],
   ['inputs-missing-or-spent', [
@@ -227,6 +229,9 @@ const REFUSED_UNSENT: ReadonlySet<TxFailureCode> = new Set<TxFailureCode>([
   'signature-or-script-refused', 'broadcast-busy',
 ]);
 
+/** What a wallet handed back is not used: the page stops before it asks any node. */
+const STOPPED_BEFORE_SENDING: ReadonlySet<string> = new Set([...Object.keys(SIGNED_PSBT_PROBLEMS), 'wallet-changed-transaction', 'wallet-signed-partly']);
+
 /**
  * Whether a transaction whose sending failed with `code` is surely not on the
  * network, so trying again cannot pay twice. False is not "it was sent": look
@@ -244,7 +249,7 @@ const REFUSED_UNSENT: ReadonlySet<TxFailureCode> = new Set<TxFailureCode>([
  *   has to have refused.
  */
 export function isSurelyUnsent(code: TxFailureCode, { sentBefore }: { sentBefore: boolean }): boolean {
-  return !sentBefore && REFUSED_UNSENT.has(code);
+  return !sentBefore && (REFUSED_UNSENT.has(code) || STOPPED_BEFORE_SENDING.has(code));
 }
 
 /** The failure fields, always written together. */

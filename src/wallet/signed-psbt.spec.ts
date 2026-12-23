@@ -83,7 +83,11 @@ describe('readSignedPsbt', () => {
   });
 
   it('says nothing about an empty field', () => {
-    expect(['', '  \n', new Uint8Array()].map((r) => readSignedPsbt(r, EXPORTED))).toEqual(Array(3).fill({ text: '', problem: null }));
+    expect(['', '  \n'].map((r) => readSignedPsbt(r, EXPORTED))).toEqual(Array(2).fill({ text: '', problem: null }));
+  });
+
+  it('says that an empty file is no PSBT', () => {
+    expect(readSignedPsbt(new Uint8Array(), EXPORTED)).toMatchObject({ text: '', problem: { code: 'signed-psbt-unreadable' } });
   });
 
   it('says when nothing was signed, and keeps the text for the field', () => {
@@ -120,6 +124,16 @@ describe('the watch-only signer', () => {
     expect(await Promise.all(CHANGED.map(([, returned]) => run(path, returned)))).toEqual(CHANGED.map(() => ({ sent: 0, code: 'signed-psbt-different' })));
     expect(await run(path, EXPORTED)).toEqual({ sent: 0, code: 'signed-psbt-unsigned' });
     expect(await run(path, sign(build()))).toEqual({ sent: path === 'signBidCreatePsbt' ? 0 : 1, code: null });
+  });
+
+  it('a signature that does not cover the whole transaction is refused by the signer itself, in the words of the action', async () => {
+    const open = build();
+    for (const i of [0, 1]) open.updateInput(i, { sighashType: btc.SigHash.SINGLE });
+    open.sign(KEY, [btc.SigHash.SINGLE]);
+    const sentence = "Your wallet's signature does not cover the whole transaction, so nothing was";
+    expect(readSignedPsbt(open.toPSBT(), EXPORTED).problem).toEqual({ code: 'wallet-signed-partly', sentence: `${sentence} sent.` });
+    expect(await Promise.all(['signSingleFundingInput', 'signBidAccept', 'signBidCreatePsbt'].map((path) => run(path, open.toPSBT()))))
+      .toEqual(['sent', 'sent', 'published'].map((end) => ({ sent: 0, code: `WalletSignedPartlyError: ${sentence} ${end}.` })));
   });
 
   it('a transaction signed only in part is handed on for a bid, and never sent', async () => {

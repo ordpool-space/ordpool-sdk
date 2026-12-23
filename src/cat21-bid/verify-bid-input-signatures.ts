@@ -1,8 +1,8 @@
-import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
 import { isP2trScript } from '../cat21-script/p2tr-script.js';
+import { ecdsaVerifies, keyPathVerifies } from '../wallet/input-signature.js';
 
 /**
  * Cryptographic signature verification for a bid PSBT, the half the
@@ -177,21 +177,12 @@ export function verifyBidInputSignatures(
       if (sigs.length === 0) {
         return fail('signature-missing', `input ${i} taproot input carries no key-path signature`, i);
       }
-      const xOnlyPubkey = prevout.script.slice(2); // OP_1 PUSH32 <x-only key>
       for (const sigBytes of sigs) {
         // 64-byte sig = SIGHASH_DEFAULT; 65-byte carries the flag in the last byte.
         if (sigBytes.length !== 64 && sigBytes.length !== 65) {
           return fail('signature-invalid', `input ${i} taproot signature is ${sigBytes.length} bytes`, i);
         }
-        const sig = sigBytes.length === 65 ? sigBytes.slice(0, 64) : sigBytes;
-        const hashType = sigBytes.length === 65 ? sigBytes[64] : btc.SigHash.DEFAULT;
-        let verified: boolean;
-        try {
-          verified = schnorr.verify(sig, tx.preimageWitnessV1(i, scripts, hashType, amounts), xOnlyPubkey);
-        } catch {
-          verified = false;
-        }
-        if (!verified) {
+        if (!keyPathVerifies(tx, i, scripts, amounts, sigBytes)) {
           return fail('signature-invalid', `input ${i} taproot schnorr signature does not verify`, i);
         }
       }
@@ -219,19 +210,7 @@ export function verifyBidInputSignatures(
         if (!pubkeyOwnsP2wpkh(pubKey, prevout.script)) {
           return fail('signature-invalid', `input ${i} P2WPKH pubkey does not match the prevout key hash`, i);
         }
-        const der = sigWithFlag.slice(0, -1);
-        const hashType = sigWithFlag[sigWithFlag.length - 1];
-        let verified: boolean;
-        try {
-          const digest = tx.preimageWitnessV0(i, scriptCode, hashType, BigInt(prevout.amountSats));
-          // scure signs ECDSA as DER; @noble's verify takes the 64-byte
-          // compact form, so re-encode before verifying.
-          const compact = secp256k1.Signature.fromDER(der).toCompactRawBytes();
-          verified = secp256k1.verify(compact, digest, pubKey);
-        } catch {
-          verified = false;
-        }
-        if (!verified) {
+        if (!ecdsaVerifies(pubKey, sigWithFlag, (hashType) => tx.preimageWitnessV0(i, scriptCode, hashType, BigInt(prevout.amountSats)))) {
           return fail('signature-invalid', `input ${i} P2WPKH ECDSA signature does not verify`, i);
         }
       }

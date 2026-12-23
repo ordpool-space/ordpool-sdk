@@ -22,7 +22,8 @@ const satpointOf = (sat: number): string => `${'f'.repeat(64)}:0:${sat % 1_000_0
 
 // Plain NODE unit test — no jsdom. Builds a REAL buyer-signed bid.
 
-const SELLER_KEY = hex.decode('030000000000000000000000000000000000000000000000000000000000000002');
+const SELLER_PRIV = new Uint8Array(32).fill(2);
+const SELLER_KEY = secp256k1.getPublicKey(SELLER_PRIV, true);
 const SELLER_P2TR = btc.p2tr(SELLER_KEY.slice(1, 33), undefined, btc.NETWORK);
 const SELLER_PAYMENT = btc.p2wpkh(SELLER_KEY, btc.NETWORK).address!;
 
@@ -222,8 +223,9 @@ describe('assertSettleMatchesBid: the checks ord runs after the seller signed (a
 
   it('a settle broadcast that may have gone out carries the signed settle and its txid', async () => {
     const settled = btc.Transaction.fromPSBT(bid);
-    settled.finalizeIdx(1);
-    settled.updateInput(0, { finalScriptWitness: [new Uint8Array(64).fill(7)] }, true);
+    settled.updateInput(0, { tapInternalKey: SELLER_KEY.slice(1) }, true);
+    settled.signIdx(SELLER_PRIV, 0, [btc.SigHash.ALL, btc.SigHash.DEFAULT]);
+    settled.finalize();
     const original = new BroadcastOutcomeUnknownError('broadcast HTTP 502: (empty body)');
     const err = await acceptBid(params({ walletType: KnownOrdinalWalletType.xpub }), {
       catUtxoContent: oneCatUtxoPort,
@@ -238,15 +240,16 @@ describe('assertSettleMatchesBid: the checks ord runs after the seller signed (a
   it('acceptBid never broadcasts a settle whose buyer signature changed', async () => {
     const broadcast = jest.fn(async () => ({ txid: 'x', channel: 'mempool' as const }));
     const tampered = btc.Transaction.fromPSBT(bid);
-    tampered.finalizeIdx(1);
-    const w = tampered.getInput(1).finalScriptWitness!; // why: finalizeIdx(1) above set it
+    tampered.updateInput(0, { tapInternalKey: SELLER_KEY.slice(1) }, true);
+    tampered.signIdx(SELLER_PRIV, 0, [btc.SigHash.ALL, btc.SigHash.DEFAULT]);
+    tampered.finalize();
+    const w = tampered.getInput(1).finalScriptWitness!; // why: finalize() above set it
     tampered.updateInput(1, { finalScriptWitness: [new Uint8Array(w[0].length).fill(1), ...w.slice(1)] }, true);
-    tampered.updateInput(0, { finalScriptWitness: [new Uint8Array(64).fill(7)] }, true);
     await expect(acceptBid(params({ walletType: KnownOrdinalWalletType.xpub }), {
       catUtxoContent: oneCatUtxoPort,
       broadcast: { broadcast },
       promptForSignedPsbt: async () => base64.encode(tampered.toPSBT()),
-    })).rejects.toThrow('Settle refused: the buyer input 1 signature changed after signing');
+    })).rejects.toThrow('This is a different transaction than the one you exported. Upload or paste the one you just signed.');
     expect(broadcast).not.toHaveBeenCalled();
   });
 });

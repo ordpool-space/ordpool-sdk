@@ -1,6 +1,7 @@
 import * as btc from '@scure/btc-signer';
 import { map, Observable } from 'rxjs';
 
+import { finalizeOpenInputs } from './finalize-open-inputs.js';
 import { SignAndBroadcastInput, SignMultiInputAndBroadcastInput } from './wallet.service.types.js';
 
 /**
@@ -22,12 +23,10 @@ type BroadcastingInput = Pick<SignAndBroadcastInput | SignMultiInputAndBroadcast
  *
  *  1. Wallets sign and hand back a PSBT (preferably with partial
  *     sigs, where the wallet API exposes a "don't finalize" option).
- *  2. `@scure/btc-signer.finalize()` combines partial sigs into
+ *  2. `finalizeOpenInputs` combines partial sigs into
  *     `finalScriptWitness`. Some wallets always finalize themselves
- *     (Leather v6.x has no opt-out, Unisat with `autoFinalized:true`)
- *     — finalize() throws "Not enough partial sign" in that case;
- *     safe to ignore because the wallet's pre-populated witness is
- *     already in place. Re-throw anything else.
+ *     (Leather v6.x has no opt-out, Unisat with `autoFinalized:true`),
+ *     all inputs or only their own; those stay as they are.
  *  3. `extract()` produces the wire-format bytes; we serialise to hex.
  */
 export function extractWireTxFromPsbt(signedPsbtBytes: Uint8Array): string {
@@ -37,47 +36,11 @@ export function extractWireTxFromPsbt(signedPsbtBytes: Uint8Array): string {
   // an unknown tapLeafScript unless this opt is set. No effect on standard
   // inputs (P2WPKH / P2TR key-path), so it's inert for mint/transfer/bid.
   const tx = btc.Transaction.fromPSBT(signedPsbtBytes, { allowUnknownInputs: true });
-  try {
-    tx.finalize();
-  } catch (e) {
-    const detail = e instanceof Error ? e.message : String(e);
-    // Two failure modes look the same to scure ("Not enough partial
-    // sign") but mean opposite things:
-    //   (A) Some wallets (Leather v6.x, Unisat autoFinalized:true)
-    //       return a PSBT where every input already carries a
-    //       `finalScriptWitness`. scure throws because it can't
-    //       find partialSig fields, but the wire tx is complete.
-    //   (B) A different signing path stripped inputs 1..N sigs
-    //       (some wallets don't preserve inputs they didn't sign).
-    //       scure throws for the same reason, but tx.hex would have
-    //       empty witnesses on those inputs — broadcast lands in
-    //       mempool as `mandatory-script-verify-flag-failed`.
-    //
-    // Distinguish by checking which inputs are actually missing their
-    // finalized script. A legacy (P2PKH) input carries a
-    // `finalScriptSig` and NO witness; a segwit input carries a
-    // `finalScriptWitness`. An input is only truly missing when it has
-    // neither. If none are missing (A), swallow. If any are (B),
-    // re-throw with scure's message plus the input indexes so the
-    // caller can surface something actionable ("your wallet dropped
-    // signatures on input N") instead of a downstream script-verify
-    // failure that looks like our own bug.
-    const missing: number[] = [];
-    for (let i = 0; i < tx.inputsLength; i++) {
-      const input = tx.getInput(i);
-      const hasWitness = !!input.finalScriptWitness && input.finalScriptWitness.length > 0;
-      const hasScriptSig = !!input.finalScriptSig && input.finalScriptSig.length > 0;
-      if (!hasWitness && !hasScriptSig) {
-        missing.push(i);
-      }
-    }
-    if (missing.length > 0) {
-      throw new Error(
-        `PSBT finalize failed on input(s) ${missing.join(', ')} of ${tx.inputsLength}: ${detail}`,
-      );
-    }
-    // All inputs have a witness — the wallet pre-finalized. Ignore
-    // scure's throw and proceed with the wire tx.
+  const failed = finalizeOpenInputs(tx);
+  if (failed.length > 0) {
+    // Named by input: a wallet that drops signatures it did not make would
+    // otherwise only show as a script failure at the node.
+    throw new Error(`PSBT finalize failed on input(s) ${failed.map((f) => f.index).join(', ')} of ${tx.inputsLength}: ${failed[0].detail}`);
   }
   return tx.hex;
 }

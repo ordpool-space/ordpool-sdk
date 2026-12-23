@@ -22,7 +22,7 @@ import { finalizedTxHex, signedPsbtBytes } from '../signed-psbt.js';
  *     the frontend renders a download / paste dialog and emits the
  *     user's signed PSBT (base64 or hex).
  *  2. We refuse anything but the exported transaction with a new
- *     signature (`signedPsbtBytes`), then finalize it via scure.
+ *     valid signature (`signedPsbtBytes`), then finalize what is still open.
  *  3. We delegate broadcasting to `input.broadcast(txHex)` — same
  *     mempool-POST path as Leather.
  *
@@ -36,7 +36,8 @@ import { finalizedTxHex, signedPsbtBytes } from '../signed-psbt.js';
  * was wired. Shared by every watch-only path.
  */
 function promptForSignedBytes(
-  input: SignAndBroadcastInput | SignMultiInputAndBroadcastInput | SignPsbtOnlyInput,
+  input: Pick<SignPsbtOnlyInput, 'psbtBytes' | 'promptForSignedPsbt'>,
+  result: 'sent' | 'published',
 ): Observable<Uint8Array> {
   if (!input.promptForSignedPsbt) {
     return throwError(() => new Error(
@@ -46,22 +47,21 @@ function promptForSignedBytes(
   return input.promptForSignedPsbt({
     base64: base64.encode(input.psbtBytes),
     hex: hex.encode(input.psbtBytes),
-  }).pipe(map((signedPsbt) => signedPsbtBytes(signedPsbt, input.psbtBytes)));
+  }).pipe(map((signedPsbt) => signedPsbtBytes(signedPsbt, input.psbtBytes, result)));
 }
 
 /**
  * Prompt for the externally-signed PSBT, finalize it and broadcast. External
  * wallets may return either a partial-sig PSBT (BIP-174 partial sigs, no
- * final_scriptWitness) which we finalize, or an already-finalized one (scure
- * rejects a re-finalize with "Not enough partial sign"); `isFinal` picks the
- * path. Both broadcast the same on-chain bytes via `tx.hex`. Shared by the
+ * final_scriptWitness) which we finalize, an already-finalized one, or a mix
+ * of both. All broadcast the same on-chain bytes via `tx.hex`. Shared by the
  * single- and multi-input paths: the watch-only wallet reads the whole PSBT
  * and signs every input it owns regardless, so neither path differs here.
  */
 function promptFinalizeAndBroadcast(
   input: SignAndBroadcastInput | SignMultiInputAndBroadcastInput,
 ): Observable<{ txId: string }> {
-  return promptForSignedBytes(input).pipe(
+  return promptForSignedBytes(input, 'sent').pipe(
     switchMap((signedBytes) => {
       return input.broadcast(finalizedTxHex(signedBytes)).pipe(map((txId) => ({ txId })));
     }),
@@ -85,19 +85,21 @@ const legacy = {
     return promptFinalizeAndBroadcast(input);
   },
 
-  /**
-   * Buyer-side bid-create with a watch-only signer: hand the unsigned
-   * PSBT to the user, get back a PSBT that carries buyer-side partial
-   * signatures but NO finalization on input 0. Return those bytes; the
-   * orchestrator surfaces them as the bid artifact.
-   */
+  /** The parent inputs of a child inscription's reveal; the caller merges the signatures and broadcasts. */
   signPsbtOnly(input: SignPsbtOnlyInput): Observable<Uint8Array> {
-    return promptForSignedBytes(input);
+    return promptForSignedBytes(input, 'sent');
   },
 };
 
 export const psbtExportSigner: WalletSigner = {
   providerId: KnownOrdinalWalletType.xpub,
   ...operationNamedDefaults(legacy),
+  /**
+   * Buyer-side bid-create with a watch-only signer: hand the unsigned
+   * PSBT to the user, get back a PSBT that carries buyer-side partial
+   * signatures but NO finalization on input 0. Return those bytes; the
+   * orchestrator surfaces them as the bid artifact.
+   */
+  signBidCreatePsbt: (input) => promptForSignedBytes(input, 'published'),
   signMessage: unsupportedSignMessage('PSBT-export (watch-only)'),
 };

@@ -13,7 +13,7 @@ import { handOut } from './hand-out.js';
 import { describe, expect, it } from '@jest/globals';
 
 import {
-  coinsUnavailableFailure, describeTxFailure, WALLET_LEFT, WALLET_CHANGED_TRANSACTION, SIGNED_PSBT_PROBLEMS, COIN_SPENT_SENTENCES, handedOutFailure, isSurelyUnsent, resendFailure, NO_TX_FAILURE, bidUnreadableFailure,
+  coinsUnavailableFailure, describeTxFailure, WALLET_LEFT, WALLET_CHANGED_TRANSACTION, WALLET_SIGNED_PARTLY, SIGNED_PSBT_PROBLEMS, COIN_SPENT_SENTENCES, handedOutFailure, isSurelyUnsent, resendFailure, NO_TX_FAILURE, bidUnreadableFailure,
   previewFailure, sendFailure, txFailureFields,
 } from './tx-failure-message.js';
 
@@ -138,6 +138,7 @@ describe('isSurelyUnsent', () => {
     ['The transaction may have been sent. Check your wallet activity before you try again. (broadcast HTTP 502: )', false],
     ['Failed to fetch', false],
     ['HTTP 404: not found', false],
+    ...[...Object.values(SIGNED_PSBT_PROBLEMS), WALLET_CHANGED_TRANSACTION, WALLET_SIGNED_PARTLY].map((sentence): [string, boolean] => [sentence, true]),
   ];
 
   it.each(answers)('%s: %s when it is the first time, never when it was sent before', (raw, sure) => {
@@ -179,7 +180,7 @@ describe('after the transaction was handed to a wallet outside the browser', () 
   });
 
   it('a failure that claims nothing reads as always', () => {
-    for (const raw of ['Failed to fetch', SIGNED_PSBT_PROBLEMS['signed-psbt-different'], COIN_SPENT_SENTENCES.mint]) expect(handedOutFailure(raw)).toEqual(sendFailure(raw));
+    for (const raw of ['Failed to fetch', ...Object.values(SIGNED_PSBT_PROBLEMS), COIN_SPENT_SENTENCES.mint]) expect(handedOutFailure(raw)).toEqual(sendFailure(raw));
   });
 
   it('handOut: the usual sentence until the prompt is asked, the careful one from then on, also when it is refused', async () => {
