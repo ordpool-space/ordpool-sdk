@@ -111,7 +111,7 @@ test('sign a BIP-322 message via Leather: real extension signs, SDK verifies', a
   const signKnownPages = new Set(context.pages());
   const resultPromise = harness.evaluate(
     (args) => window.ordpoolSdkHarness.signMessage(args),
-    { walletType: 'leather' as const, address: wallet.ordinalsAddress, message: MESSAGE },
+    { walletType: 'leather' as const, address: wallet.ordinalsAddress, message: MESSAGE, network: 'mainnet' as const },
   );
   await approveSignMessagePopup(context, signKnownPages);
 
@@ -144,7 +144,7 @@ test('sign a BIP-322 message via Leather: real extension signs, SDK verifies', a
   const askKnownPages = new Set(context.pages());
   const askPromise = harness.evaluate(
     (args) => window.ordpoolSdkHarness.signMessage(args),
-    { walletType: 'leather' as const, address: wallet.ordinalsAddress, message: askMessage },
+    { walletType: 'leather' as const, address: wallet.ordinalsAddress, message: askMessage, network: 'mainnet' as const },
   );
   await approveSignMessagePopup(context, askKnownPages);
   const askResult = await askPromise;

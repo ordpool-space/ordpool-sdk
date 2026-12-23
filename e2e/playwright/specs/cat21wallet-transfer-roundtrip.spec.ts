@@ -33,10 +33,8 @@ import { launchWalletContext } from '../launch-wallet-context';
  * Cat21 Wallet TRANSFER roundtrip on regtest — full popup-driven path.
  *
  * 1. Onboard Cat21 Wallet with the BIP-39 test seed.
- * 2. Open the harness, call connectCat21Wallet → mainnet bc1q / bc1p, then
- *    derive the regtest bcrt1q + bcrt1p from the same pubkeys via
- *    @scure/btc-signer (same trick every other cat21wallet spec uses)
- *    addresses returned directly by the wallet (no mainnet-keys trick).
+ * 2. Open the harness, connect on regtest: the wallet returns its
+ *    bcrt1q payment and bcrt1p ordinals address.
  * 3. Fund the bcrt1q via local bitcoind, mine, wait for electrs.
  * 4. Mint via SDK + wallet popup. Cat lands at the wallet's bcrt1p
  *    ordinals address; change lands at the bcrt1q payment address.
@@ -150,30 +148,12 @@ test('transfer a cat21 on regtest via Cat21 Wallet: mint via popup, transfer via
   );
   await shot(harness, '01-harness-loaded');
 
-  // ── Connect on mainnet; derive regtest equivalents inline ──
-  // Cat21 Wallet's `getAddresses` `network: 'regtest'` parameter is
-  // not honored by the shipping binary — it returns mainnet addresses
-  // either way. The cross-network-keys trick used by Leather/Unisat
-  // /OKX/Wizz applies here too: cat21-wallet inherits Leather's
-  // universal coin-type-0 derivation, so the bcrt1q / bcrt1p script
-  // bytes derived from the mainnet pubkeys are identical to what the
-  // wallet computes internally on regtest — only the bech32 HRP
-  // differs. The wallet's signPsbt matches by script bytes, so a
-  // PSBT carrying regtest-HRP addresses signs cleanly under
-  // network='regtest'.
+  // ── Connect on regtest; the wallet returns its regtest addresses and keys ──
   const connectKnownPages = new Set(context.pages());
-  const connectResultPromise = harness.evaluate(() => window.ordpoolSdkHarness.connectCat21Wallet());
+  const connectResultPromise = harness.evaluate(() => window.ordpoolSdkHarness.connectCat21Wallet('regtest'));
   await approveCat21WalletConnectPopup(context, connectKnownPages);
-  const walletMainnet = await connectResultPromise;
+  const wallet = await connectResultPromise;
   await closeLeftoverExtensionPages(context, connectKnownPages);
-  const regtestNetwork = toScureNetwork(Network.Regtest);
-  const regtestPaymentAddress = btc.p2wpkh(hexBytes(walletMainnet.paymentPublicKey), regtestNetwork).address!;
-  const regtestOrdinalsAddress = btc.p2tr(hexBytes(walletMainnet.ordinalsPublicKey), undefined, regtestNetwork).address!;
-  const wallet = {
-    ...walletMainnet,
-    paymentAddress: regtestPaymentAddress,
-    ordinalsAddress: regtestOrdinalsAddress,
-  };
   // eslint-disable-next-line no-console
   console.log(`[cat21wallet-transfer] regtest payment  = ${wallet.paymentAddress}`);
   // eslint-disable-next-line no-console

@@ -122,7 +122,7 @@ test('sign a BIP-322 message via OKX: real extension signs, SDK verifies', async
 
   const resultPromise = harness.evaluate(
     (args) => window.ordpoolSdkHarness.signMessage(args),
-    { walletType: 'okx' as const, address: wallet.ordinalsAddress, message: MESSAGE },
+    { walletType: 'okx' as const, address: wallet.ordinalsAddress, message: MESSAGE, network: 'mainnet' as const },
   );
   await approveSignMessagePopup(context, 'single-line');
 
@@ -154,7 +154,7 @@ test('sign a BIP-322 message via OKX: real extension signs, SDK verifies', async
   expect(askMessage.split('\n').length).toBe(11);
   const askPromise = harness.evaluate(
     (args) => window.ordpoolSdkHarness.signMessage(args),
-    { walletType: 'okx' as const, address: wallet.ordinalsAddress, message: askMessage },
+    { walletType: 'okx' as const, address: wallet.ordinalsAddress, message: askMessage, network: 'mainnet' as const },
   );
   await approveSignMessagePopup(context, 'ask-message');
   const askResult = await askPromise;

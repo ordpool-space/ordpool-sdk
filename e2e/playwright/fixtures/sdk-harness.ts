@@ -71,12 +71,12 @@ declare global {
 
       /**
        * Sign-message roundtrip: the connected wallet signs `message` under its
-       * mainnet-view ordinals `address` (BIP-322), and the harness verifies the
+       * ordinals `address` on `network` (BIP-322), and the harness verifies the
        * returned signature with the SDK's `verifyBip322Signature`. Proves the
        * SignMessage capability end-to-end (real extension → valid signature).
        * No chain interaction — message signing never broadcasts.
        */
-      signMessage(input: { walletType: KnownOrdinalWalletType; address: string; message: string }): Promise<{
+      signMessage(input: { walletType: KnownOrdinalWalletType; address: string; message: string; network: 'mainnet' | 'regtest' }): Promise<{
         signature: string;
         verified: boolean;
         reason: string | null;
@@ -134,7 +134,8 @@ declare global {
         signingSupported: boolean;
       }>;
       detectCat21Wallet(): boolean;
-      connectCat21Wallet(): Promise<{
+      /** Connect on `network`; the addresses and keys come back as the wallet derives them there. */
+      connectCat21Wallet(network: 'mainnet' | 'regtest'): Promise<{
         type: KnownOrdinalWalletType;
         ordinalsAddress: string;
         ordinalsPublicKey: string;
@@ -643,7 +644,7 @@ window.ordpoolSdkHarness = {
   detectCat21Wallet(): boolean {
     return cat21walletConnector.detect(window);
   },
-  async connectCat21Wallet() {
+  async connectCat21Wallet(network) {
     // Cat21 Wallet injects window.Cat21Provider; it can also be
     // discovered via the WBIP004 window.btc_providers array.
     // cat21walletConnector.detect() handles both paths.
@@ -674,8 +675,8 @@ window.ordpoolSdkHarness = {
       log('connectCat21Wallet.no-provider', dump);
       throw new Error('Cat21 Wallet provider not injected on the harness page within 15s. ' + dump);
     }
-    statusEl().textContent = `connecting to cat21-wallet…`;
-    const info = await firstValueFrom(cat21walletConnector.connect(Network.Mainnet));
+    statusEl().textContent = `connecting to cat21-wallet on ${network}…`;
+    const info = await firstValueFrom(cat21walletConnector.connect(networkFrom(network)));
     statusEl().textContent = `connected: ${info.paymentAddress}`;
     log('connectCat21Wallet.result', info);
     return info;
@@ -928,11 +929,9 @@ function deriveRegtestAddresses(paymentPublicKeyHex: string) {
  * and hands the signed bytes back; we finalize via scure and
  * broadcast via input.broadcast (WE broadcast convention).
  *
- * Uses the cross-network-keys trick: Cat21 Wallet is mainnet-only
- * by ADR-7, so we tell it `network: 'mainnet'` while passing a
- * regtest-encoded PSBT. The P2WPKH script hash is HRP-agnostic so
- * the wallet's "is this my address?" check matches against its
- * mainnet bc1q derivation and signing succeeds.
+ * Cat21 Wallet knows regtest: the specs connect and sign on `'regtest'`
+ * and use the addresses and keys it returns there, so the key it signs
+ * with is the key behind the coin, whatever path it derives on regtest.
  */
 
 /**
@@ -1035,6 +1034,10 @@ function asWalletType(t: `${KnownOrdinalWalletType}`): KnownOrdinalWalletType {
   return t as KnownOrdinalWalletType;
 }
 
+function networkFrom(network: 'mainnet' | 'regtest'): Network {
+  return network === 'mainnet' ? Network.Mainnet : Network.Regtest;
+}
+
 function signerNetworkFor(walletType: KnownOrdinalWalletType): Network {
   switch (walletType) {
     case KnownOrdinalWalletType.xverse:
@@ -1090,16 +1093,16 @@ function walletSidePaymentAddressFor(
  * Sign-message roundtrip driver. Calls the wallet's real `signMessage`
  * provider RPC via the SDK signer, then verifies the returned BIP-322
  * signature with `verifyBip322Signature` — the exact check
- * `WalletService.signMessage` runs. `address` is the mainnet-view ordinals
- * address from connect (what the wallet signs under); no regtest shim, since
- * message signing never touches the chain.
+ * `WalletService.signMessage` runs. `address` is the ordinals address the wallet
+ * returned from connect on `network` (what it signs under); message signing
+ * never touches the chain.
  */
-async function signMessage(input: { walletType: KnownOrdinalWalletType; address: string; message: string }) {
+async function signMessage(input: { walletType: KnownOrdinalWalletType; address: string; message: string; network: 'mainnet' | 'regtest' }) {
   const signer = findSignerOrThrow(input.walletType);
   const result = await firstValueFrom(signer.signMessage({
     address: input.address,
     message: input.message,
-    network: Network.Mainnet,
+    network: networkFrom(input.network),
   }));
   const verify = verifyBip322Signature({
     address: input.address,
@@ -1256,18 +1259,11 @@ async function runOperation(input: RunOperationInput): Promise<RunOperationResul
 
     // 2) reveal — the wallet signs input 0 (parent, P2TR key-path at the
     // ordinals address); input 1 (commit) is already finalized with the
-    // ephemeral key. The parent's tapInternalKey is the wallet's MAINNET
-    // BIP-86 ordinals key. Index-based signers (Leather family) derive
-    // their signing key from the network arg, so they must sign with the
-    // network whose BIP-86 key matches. BIP-84 payment keys are network-
-    // invariant, BIP-86 taproot keys are not — so cat21wallet (regtest
-    // signer network) needs an explicit mainnet override for the taproot
-    // input, while leather already carries mainnet as its signer network.
-    // Schnorr commits to script bytes, not the bech32 HRP, so the regtest
-    // PSBT verifies against the mainnet-derived signature.
-    const walletSignNetwork = input.walletType === KnownOrdinalWalletType.cat21wallet
-      ? Network.Mainnet
-      : sNetwork;
+    // ephemeral key. Index-based signers (Leather family) derive their
+    // signing key from the network arg, so it is the network the parent's
+    // tapInternalKey was read on: regtest for cat21wallet, mainnet for
+    // leather. Schnorr commits to script bytes, not the bech32 HRP, so the
+    // regtest PSBT verifies against leather's mainnet-derived signature.
     // eslint-disable-next-line no-console
     console.log('[child] reveal-sign-start');
     let capturedRevealHex: string | undefined;
@@ -1277,7 +1273,7 @@ async function runOperation(input: RunOperationInput): Promise<RunOperationResul
         finalizePsbtBytes: built.revealPsbt,
         ordinalsAddress: input.parentReturnAddress,
         ordinalsPublicKey: input.parentUtxo.tapInternalKeyHex,
-        network: walletSignNetwork,
+        network: sNetwork,
         broadcast: (txHex: string) => {
           capturedRevealHex = txHex;
           // eslint-disable-next-line no-console
@@ -1400,28 +1396,13 @@ async function runTransferOperation(
     fee: input.feeSats,
   });
 
-  // Cat21 Wallet inherits Leather's keychain. For BIP-84 P2WPKH the
-  // wallet derives the same private key regardless of the signPsbt
-  // `network` argument (the mint roundtrip's regtest path proves this).
-  // For BIP-86 Taproot the wallet's derivation differs by network on
-  // the shipping binary, so signing the Taproot cat at input 0 with
-  // `network: 'regtest'` produces a signature that doesn't verify
-  // against our PSBT's tapInternalKey (derived from the wallet's
-  // MAINNET BIP-86 pubkey). Pass `network: 'mainnet'` for cat21wallet
-  // so the wallet picks the matching mainnet BIP-86 key on input 0.
-  // Schnorr commits to script bytes, not bech32 HRP — the regtest
-  // PSBT bytes verify against the mainnet-derived signature.
-  const walletSignNetwork = input.walletType === KnownOrdinalWalletType.cat21wallet
-    ? Network.Mainnet
-    : Network.Regtest;
-
   let capturedTxHex: string | undefined;
   await firstValueFrom(signer.signTransfer({
     psbtBytes:         built.psbt,
     ordinalsAddress:   input.ordinalsAddress,
     paymentAddress:    input.paymentAddress,
     fundingInputCount: input.fundingInputs.length,
-    network:           walletSignNetwork,
+    network:           Network.Regtest,
     broadcast: (txHex: string) => {
       capturedTxHex = txHex;
       return of(computeTxidFromHex(txHex));
@@ -1481,18 +1462,11 @@ async function runCreateBidOperation(
     fee: input.feeSats,
   });
 
-  // Same network-uniform-keys reasoning as `runTransferOperation`.
-  // BIP-84 funding inputs sign correctly under any network argument,
-  // but we keep the cat21wallet path uniform with the other operations
-  // for predictability.
-  const walletSignNetwork = input.walletType === KnownOrdinalWalletType.cat21wallet
-    ? Network.Mainnet
-    : Network.Regtest;
   const signedPsbt = await firstValueFrom(signer.signBidCreatePsbt({
     psbtBytes:         built.psbt,
     paymentAddress:    input.paymentAddress,
     fundingInputCount: input.buyerInputs.length,
-    network:           walletSignNetwork,
+    network:           Network.Regtest,
   }));
   return {
     kind: 'createBid',
@@ -1515,20 +1489,12 @@ async function runAcceptBidOperation(
   const signer = findSignerOrThrow(asWalletType(input.walletType));
   const psbtBytes = hexToBytes(input.psbtHex);
 
-  // Same network-uniform-keys reasoning as `runTransferOperation`:
-  // the wallet's BIP-86 ordinals key differs by network argument, so
-  // for cat21wallet pass `network: 'mainnet'` so the wallet selects
-  // the same key our PSBT's tapInternalKey was derived from.
-  const walletSignNetwork = input.walletType === KnownOrdinalWalletType.cat21wallet
-    ? Network.Mainnet
-    : Network.Regtest;
-
   let capturedTxHex: string | undefined;
   await firstValueFrom(signer.signBidAccept({
     psbtBytes,
     ordinalsAddress: input.ordinalsAddress,
     ordinalsPublicKey: input.ordinalsPublicKey,
-    network:         walletSignNetwork,
+    network:         Network.Regtest,
     broadcast: (txHex: string) => {
       capturedTxHex = txHex;
       return of(computeTxidFromHex(txHex));

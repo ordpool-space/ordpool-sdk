@@ -16,7 +16,7 @@ import { HARNESS_URL } from '../../regtest/regtest-helpers';
  *   (testid-driven, same flow as cat21wallet-onboard.spec.ts)
  * - Open the SDK harness page (HARNESS_URL) which
  *   imports the real `cat21walletConnector`
- * - Drive `window.ordpoolSdkHarness.connectCat21Wallet()` — this
+ * - Drive `window.ordpoolSdkHarness.connectCat21Wallet(network)` — this
  *   calls `Cat21Provider.request('getAddresses')` inside the
  *   content script
  * - Approve the connection-request popup via its
@@ -32,11 +32,21 @@ import { HARNESS_URL } from '../../regtest/regtest-helpers';
 const EXT_PATH = path.resolve(__dirname, '../../extensions/cat21wallet');
 const RESULTS_DIR = path.resolve(__dirname, '../../../test-results');
 
-// Expected derivations for `abandon × 11 + about` on mainnet:
+// Expected derivations for `abandon × 11 + about`:
 //   m/84'/0'/0'/0/0  BIP-84 P2WPKH  Native SegWit  = paymentAddress
 //   m/86'/0'/0'/0/0  BIP-86 P2TR    Taproot        = ordinalsAddress
-const EXPECTED_PAYMENT_ADDRESS = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
-const EXPECTED_ORDINALS_ADDRESS = 'bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr';
+// The wallet at CAT21_WALLET_SHA (e2e/build-pins.env) derives with coin type 0
+// on regtest too, so both rows are the same keys.
+const EXPECTED = {
+  mainnet: {
+    paymentAddress: 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu',
+    ordinalsAddress: 'bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr',
+  },
+  regtest: {
+    paymentAddress: 'bcrt1qcr8te4kr609gcawutmrza0j4xv80jy8zeqchgx',
+    ordinalsAddress: 'bcrt1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqvg32hk',
+  },
+} as const;
 
 let context: BrowserContext;
 let extensionId: string;
@@ -79,42 +89,44 @@ test.afterAll(async () => {
   await context?.close();
 });
 
-test('cat21walletConnector.connect via the harness page returns the BIP-84 / BIP-86 mainnet addresses for the test seed', async () => {
-  const harness = await context.newPage();
-  await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+for (const network of ['mainnet', 'regtest'] as const) {
+  test(`cat21walletConnector.connect via the harness page returns the BIP-84 / BIP-86 ${network} addresses for the test seed`, async () => {
+    const harness = await context.newPage();
+    await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
 
-  await harness.waitForFunction(
-    () => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true,
-    undefined,
-  );
-  await shot(harness, '01-harness-loaded');
+    await harness.waitForFunction(
+      () => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true,
+      undefined,
+    );
+    await shot(harness, `${network}-01-harness-loaded`);
 
-  // Cat21Provider.request('getAddresses') opens a connection-
-  // request popup on a new chrome-extension:// page. Listen for it,
-  // then click `get-addresses-approve-button` (the OnboardingSelectors
-  // enum exposes this testid in the bundle).
-  const knownPages = new Set(context.pages());
-  const resultPromise = harness.evaluate(() => window.ordpoolSdkHarness.connectCat21Wallet());
+    // Cat21Provider.request('getAddresses') opens a connection-
+    // request popup on a new chrome-extension:// page. Listen for it,
+    // then click `get-addresses-approve-button` (the OnboardingSelectors
+    // enum exposes this testid in the bundle).
+    const knownPages = new Set(context.pages());
+    const resultPromise = harness.evaluate((n) => window.ordpoolSdkHarness.connectCat21Wallet(n), network);
 
-  // The approval surface is the `get-addresses-approve-button` testid on
-  // whichever chrome-extension:// page renders it; the helper requires the
-  // popup to close after the click.
-  await approveCat21WalletConnectPopup(context, knownPages);
+    // The approval surface is the `get-addresses-approve-button` testid on
+    // whichever chrome-extension:// page renders it; the helper requires the
+    // popup to close after the click.
+    await approveCat21WalletConnectPopup(context, knownPages);
 
-  const info = await resultPromise;
-  // eslint-disable-next-line no-console
-  console.log(`[cat21wallet:sdk-handshake] payment  = ${info.paymentAddress}`);
-  // eslint-disable-next-line no-console
-  console.log(`[cat21wallet:sdk-handshake] ordinals = ${info.ordinalsAddress}`);
-  await shot(harness, '03-after-connect');
+    const info = await resultPromise;
+    // eslint-disable-next-line no-console
+    console.log(`[cat21wallet:sdk-handshake] payment  = ${info.paymentAddress}`);
+    // eslint-disable-next-line no-console
+    console.log(`[cat21wallet:sdk-handshake] ordinals = ${info.ordinalsAddress}`);
+    await shot(harness, `${network}-03-after-connect`);
 
-  expect(info.signingSupported).toBe(true);
-  expect(info.paymentAddress).toBe(EXPECTED_PAYMENT_ADDRESS);
-  expect(info.ordinalsAddress).toBe(EXPECTED_ORDINALS_ADDRESS);
-  // Compressed payment pubkey = 33 bytes = 66 hex.
-  expect(info.paymentPublicKey).toMatch(/^[0-9a-f]{66}$/);
-  // Taproot pubkey is x-only (32 bytes = 64 hex) by SDK contract.
-  // Cat21 Wallet v6.x returns it in compressed form (66 hex); the SDK's
-  // parseCat21WalletAddressResponse normalises via toXOnlyPubkeyHex.
-  expect(info.ordinalsPublicKey).toMatch(/^[0-9a-f]{64}$/);
-});
+    expect(info.signingSupported).toBe(true);
+    expect(info.paymentAddress).toBe(EXPECTED[network].paymentAddress);
+    expect(info.ordinalsAddress).toBe(EXPECTED[network].ordinalsAddress);
+    // Compressed payment pubkey = 33 bytes = 66 hex.
+    expect(info.paymentPublicKey).toMatch(/^[0-9a-f]{66}$/);
+    // Taproot pubkey is x-only (32 bytes = 64 hex) by SDK contract.
+    // Cat21 Wallet v6.x returns it in compressed form (66 hex); the SDK's
+    // parseCat21WalletAddressResponse normalises via toXOnlyPubkeyHex.
+    expect(info.ordinalsPublicKey).toMatch(/^[0-9a-f]{64}$/);
+  });
+}
