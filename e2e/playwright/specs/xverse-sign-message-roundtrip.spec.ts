@@ -112,7 +112,7 @@ test('sign a BIP-322 message via Xverse: real extension signs, SDK verifies', as
   const signKnownPages = new Set(context.pages());
   const resultPromise = harness.evaluate(
     (args) => window.ordpoolSdkHarness.signMessage(args),
-    { walletType: 'xverse' as const, address: wallet.ordinalsAddress, message: MESSAGE },
+    { walletType: 'xverse' as const, address: wallet.ordinalsAddress, message: MESSAGE, network: 'mainnet' as const },
   );
   await approveSignMessagePopup(context, signKnownPages);
   await closeLeftoverExtensionPages(context, signKnownPages);
@@ -146,7 +146,7 @@ test('sign a BIP-322 message via Xverse: real extension signs, SDK verifies', as
   const askKnownPages = new Set(context.pages());
   const askPromise = harness.evaluate(
     (args) => window.ordpoolSdkHarness.signMessage(args),
-    { walletType: 'xverse' as const, address: wallet.ordinalsAddress, message: askMessage },
+    { walletType: 'xverse' as const, address: wallet.ordinalsAddress, message: askMessage, network: 'mainnet' as const },
   );
   await approveSignMessagePopup(context, askKnownPages);
   const askResult = await askPromise;
@@ -162,7 +162,7 @@ test('sign a BIP-322 message via Xverse: real extension signs, SDK verifies', as
   const sessionKnownPages = new Set(context.pages());
   const sessionPromise = harness.evaluate(
     (args) => window.ordpoolSdkHarness.signMessage(args),
-    { walletType: 'xverse' as const, address: wallet.ordinalsAddress, message: sessionMessage },
+    { walletType: 'xverse' as const, address: wallet.ordinalsAddress, message: sessionMessage, network: 'mainnet' as const },
   );
   await approveSignMessagePopup(context, sessionKnownPages);
   const sessionResult = await sessionPromise;

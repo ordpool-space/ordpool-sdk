@@ -128,21 +128,12 @@ test('accept a CAT-21 bid on regtest via Cat21 Wallet: mint, buyer builds PSBT, 
   );
   await shot(harness, '01-harness-loaded');
 
-  // ── Connect on mainnet; derive regtest equivalents inline ──
-  // See cat21wallet-transfer-roundtrip.spec.ts for why we don't rely
-  // on the wallet's `network: 'regtest'` argument to getAddresses.
+  // ── Connect on regtest; the wallet returns its regtest addresses and keys ──
   const connectKnownPages = new Set(context.pages());
-  const connectResultPromise = harness.evaluate(() => window.ordpoolSdkHarness.connectCat21Wallet());
+  const connectResultPromise = harness.evaluate(() => window.ordpoolSdkHarness.connectCat21Wallet('regtest'));
   await approveCat21WalletConnectPopup(context, connectKnownPages);
-  const walletMainnet = await connectResultPromise;
+  const wallet = await connectResultPromise;
   await closeLeftoverExtensionPages(context, connectKnownPages);
-  const regtestPaymentAddress = btc.p2wpkh(hexBytes(walletMainnet.paymentPublicKey), regtestNetwork).address!;
-  const regtestOrdinalsAddress = btc.p2tr(hexBytes(walletMainnet.ordinalsPublicKey), undefined, regtestNetwork).address!;
-  const wallet = {
-    ...walletMainnet,
-    paymentAddress: regtestPaymentAddress,
-    ordinalsAddress: regtestOrdinalsAddress,
-  };
   expect(wallet.paymentAddress).toMatch(/^bcrt1q/);
   expect(wallet.ordinalsAddress).toMatch(/^bcrt1p/);
   // eslint-disable-next-line no-console

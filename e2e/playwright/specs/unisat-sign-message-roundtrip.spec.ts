@@ -121,7 +121,7 @@ test('sign a BIP-322 message via Unisat (Taproot mode): real extension signs, SD
   const signKnownPages = new Set(context.pages());
   const resultPromise = harness.evaluate(
     (args) => window.ordpoolSdkHarness.signMessage(args),
-    { walletType: 'unisat' as const, address: wallet.ordinalsAddress, message: MESSAGE },
+    { walletType: 'unisat' as const, address: wallet.ordinalsAddress, message: MESSAGE, network: 'mainnet' as const },
   );
   await approveSignMessagePopup(context, signKnownPages);
 
@@ -154,7 +154,7 @@ test('sign a BIP-322 message via Unisat (Taproot mode): real extension signs, SD
   const askKnownPages = new Set(context.pages());
   const askPromise = harness.evaluate(
     (args) => window.ordpoolSdkHarness.signMessage(args),
-    { walletType: 'unisat' as const, address: wallet.ordinalsAddress, message: askMessage },
+    { walletType: 'unisat' as const, address: wallet.ordinalsAddress, message: askMessage, network: 'mainnet' as const },
   );
   await approveSignMessagePopup(context, askKnownPages);
   const askResult = await askPromise;
@@ -170,7 +170,7 @@ test('sign a BIP-322 message via Unisat (Taproot mode): real extension signs, SD
   const sessionKnownPages = new Set(context.pages());
   const sessionPromise = harness.evaluate(
     (args) => window.ordpoolSdkHarness.signMessage(args),
-    { walletType: 'unisat' as const, address: wallet.ordinalsAddress, message: sessionMessage },
+    { walletType: 'unisat' as const, address: wallet.ordinalsAddress, message: sessionMessage, network: 'mainnet' as const },
   );
   await approveSignMessagePopup(context, sessionKnownPages);
   const sessionResult = await sessionPromise;

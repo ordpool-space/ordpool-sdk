@@ -24,13 +24,13 @@ import { HARNESS_URL } from '../../regtest/regtest-helpers';
  * validates the returned signature against that address + message.
  *
  * No chain interaction: message signing never builds a PSBT or broadcasts, so
- * there is no funding / UTXO / mine step. The address the wallet signs under is
- * its mainnet-view ordinals address (bc1p) from connect — that is what the
- * signature must verify against, so no regtest address shim is used here.
+ * there is no funding / UTXO / mine step. It runs once on mainnet and once on
+ * regtest: the signature must verify against the ordinals address the wallet
+ * returned from connect on that network.
  *
  * Flow:
  *  1. Onboard Cat21 Wallet with the BIP-39 test seed.
- *  2. Open the harness; connectCat21Wallet → mainnet bc1q / bc1p.
+ *  2. Open the harness; connect on the network of the run.
  *  3. `harness.signMessage({ address: ordinalsAddress, message })` → the
  *     extension opens its RpcSignBip322Message popup.
  *  4. Approve the message-sign popup (the generic Sign/Confirm/Approve match).
@@ -83,92 +83,94 @@ test.afterAll(async () => {
   await context?.close();
 });
 
-test('sign a BIP-322 message via Cat21 Wallet: real extension signs, SDK verifies', async () => {
+for (const network of ['mainnet', 'regtest'] as const) {
+  test(`sign a BIP-322 message on ${network} via Cat21 Wallet: real extension signs, SDK verifies`, async () => {
 
-  const harness = await context.newPage();
-  await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
-  await harness.waitForFunction(
-    () => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true,
-    undefined,
-  );
-  await shot(harness, '01-harness-loaded');
+    const harness = await context.newPage();
+    await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+    await harness.waitForFunction(
+      () => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true,
+      undefined,
+    );
+    await shot(harness, `${network}-01-harness-loaded`);
 
-  const connectKnownPages = new Set(context.pages());
-  const connectResultPromise = harness.evaluate(() => window.ordpoolSdkHarness.connectCat21Wallet());
-  await approveCat21WalletConnectPopup(context, connectKnownPages);
-  const wallet = await connectResultPromise;
-  await closeLeftoverExtensionPages(context, connectKnownPages);
-  console.log(`[cat21wallet-sign-message] ordinals address = ${wallet.ordinalsAddress}`);
-  expect(wallet.ordinalsAddress).toMatch(/^bc1p/);
+    const connectKnownPages = new Set(context.pages());
+    const connectResultPromise = harness.evaluate((n) => window.ordpoolSdkHarness.connectCat21Wallet(n), network);
+    await approveCat21WalletConnectPopup(context, connectKnownPages);
+    const wallet = await connectResultPromise;
+    await closeLeftoverExtensionPages(context, connectKnownPages);
+    console.log(`[cat21wallet-sign-message] ordinals address = ${wallet.ordinalsAddress}`);
+    expect(wallet.ordinalsAddress).toMatch(network === 'mainnet' ? /^bc1p/ : /^bcrt1p/);
 
-  const signKnownPages = new Set(context.pages());
-  const resultPromise = harness.evaluate(
-    (args) => window.ordpoolSdkHarness.signMessage(args),
-    { walletType: 'cat21wallet' as const, address: wallet.ordinalsAddress, message: MESSAGE },
-  );
-  await approveCat21WalletSignPopup({
-    context,
-    knownPages: signKnownPages,
-    screenshot: p => shot(p, '02a-sign-message-approval'),
+    const signKnownPages = new Set(context.pages());
+    const resultPromise = harness.evaluate(
+      (args) => window.ordpoolSdkHarness.signMessage(args),
+      { walletType: 'cat21wallet' as const, address: wallet.ordinalsAddress, message: MESSAGE, network },
+    );
+    await approveCat21WalletSignPopup({
+      context,
+      knownPages: signKnownPages,
+      screenshot: p => shot(p, `${network}-02a-sign-message-approval`),
+    });
+
+    const result = await resultPromise;
+    console.log(`[cat21wallet-sign-message] signature=${result.signature}`);
+    console.log(`[cat21wallet-sign-message] message=${JSON.stringify(MESSAGE)} verified=${result.verified} reason=${result.reason}`);
+
+    expect(result.signature.length).toBeGreaterThan(0);
+    expect(result.reason).toBeNull();
+    expect(result.verified).toBe(true);
+
+    // ── The REAL ask message: multi-line, exactly what the shipping
+    // sell flow signs (build-ask-message.ts joins 10 fields with \n).
+    // A wallet that normalizes newlines (CRLF conversion, trailing trim,
+    // or a UI rejecting them) would produce unverifiable ask
+    // signatures while the single-line roundtrip above stays green.
+    const askMessage = buildAskMessage({
+      catNumber: 42,
+      cats: [42],
+      inscriptions: [],
+      askSats: 21_000,
+      payTo: wallet.paymentAddress,
+      catTxid: 'ab49227cce490e2137872f7d08924187ee4f4bc7e8b3bda7ac63d7bba1d897df',
+      catVout: 0,
+      ordinalsAddress: wallet.ordinalsAddress,
+      network: network === 'mainnet' ? Network.Mainnet : Network.Regtest,
+      signedAt: 1_756_944_000,
+    });
+    expect(askMessage.split('\n').length).toBe(11);
+    const askKnownPages = new Set(context.pages());
+    const askPromise = harness.evaluate(
+      (args) => window.ordpoolSdkHarness.signMessage(args),
+      { walletType: 'cat21wallet' as const, address: wallet.ordinalsAddress, message: askMessage, network },
+    );
+    await approveCat21WalletSignPopup({
+      context,
+      knownPages: askKnownPages,
+      screenshot: p => shot(p, `${network}-03a-ask-sign-approval`),
+    });
+    const askResult = await askPromise;
+    console.log(`[cat21wallet-sign-message] ask verified=${askResult.verified} reason=${askResult.reason}`);
+    expect(askResult.reason).toBeNull();
+    expect(askResult.verified).toBe(true);
+
+    // The session text of the orderbook, one long line: the wallet signs it as it is.
+    const sessionMessage = buildCat21SessionMessage({
+      address: wallet.ordinalsAddress,
+      validUntilIso: new Date(Date.now() + CAT21_SESSION_VALIDITY_MS).toISOString(),
+    });
+    const sessionKnownPages = new Set(context.pages());
+    const sessionPromise = harness.evaluate(
+      (args) => window.ordpoolSdkHarness.signMessage(args),
+      { walletType: 'cat21wallet' as const, address: wallet.ordinalsAddress, message: sessionMessage, network },
+    );
+    await approveCat21WalletSignPopup({
+      context,
+      knownPages: sessionKnownPages,
+      screenshot: p => shot(p, `${network}-04a-session-sign-approval`),
+    });
+    const sessionResult = await sessionPromise;
+    expect(sessionResult.reason).toBeNull();
+    expect(sessionResult.verified).toBe(true);
   });
-
-  const result = await resultPromise;
-  console.log(`[cat21wallet-sign-message] signature=${result.signature}`);
-  console.log(`[cat21wallet-sign-message] message=${JSON.stringify(MESSAGE)} verified=${result.verified} reason=${result.reason}`);
-
-  expect(result.signature.length).toBeGreaterThan(0);
-  expect(result.reason).toBeNull();
-  expect(result.verified).toBe(true);
-
-  // ── The REAL ask message: multi-line, exactly what the shipping
-  // sell flow signs (build-ask-message.ts joins 10 fields with \n).
-  // A wallet that normalizes newlines (CRLF conversion, trailing trim,
-  // or a UI rejecting them) would produce unverifiable ask
-  // signatures while the single-line roundtrip above stays green.
-  const askMessage = buildAskMessage({
-    catNumber: 42,
-    cats: [42],
-    inscriptions: [],
-    askSats: 21_000,
-    payTo: wallet.paymentAddress,
-    catTxid: 'ab49227cce490e2137872f7d08924187ee4f4bc7e8b3bda7ac63d7bba1d897df',
-    catVout: 0,
-    ordinalsAddress: wallet.ordinalsAddress,
-    network: Network.Mainnet,
-    signedAt: 1_756_944_000,
-  });
-  expect(askMessage.split('\n').length).toBe(11);
-  const askKnownPages = new Set(context.pages());
-  const askPromise = harness.evaluate(
-    (args) => window.ordpoolSdkHarness.signMessage(args),
-    { walletType: 'cat21wallet' as const, address: wallet.ordinalsAddress, message: askMessage },
-  );
-  await approveCat21WalletSignPopup({
-    context,
-    knownPages: askKnownPages,
-    screenshot: p => shot(p, '03a-ask-sign-approval'),
-  });
-  const askResult = await askPromise;
-  console.log(`[cat21wallet-sign-message] ask verified=${askResult.verified} reason=${askResult.reason}`);
-  expect(askResult.reason).toBeNull();
-  expect(askResult.verified).toBe(true);
-
-  // The session text of the orderbook, one long line: the wallet signs it as it is.
-  const sessionMessage = buildCat21SessionMessage({
-    address: wallet.ordinalsAddress,
-    validUntilIso: new Date(Date.now() + CAT21_SESSION_VALIDITY_MS).toISOString(),
-  });
-  const sessionKnownPages = new Set(context.pages());
-  const sessionPromise = harness.evaluate(
-    (args) => window.ordpoolSdkHarness.signMessage(args),
-    { walletType: 'cat21wallet' as const, address: wallet.ordinalsAddress, message: sessionMessage },
-  );
-  await approveCat21WalletSignPopup({
-    context,
-    knownPages: sessionKnownPages,
-    screenshot: p => shot(p, '04a-session-sign-approval'),
-  });
-  const sessionResult = await sessionPromise;
-  expect(sessionResult.reason).toBeNull();
-  expect(sessionResult.verified).toBe(true);
-});
+}

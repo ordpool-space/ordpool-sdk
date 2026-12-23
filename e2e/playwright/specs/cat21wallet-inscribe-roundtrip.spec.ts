@@ -90,21 +90,17 @@ test('inscribe an artifact on regtest via Cat21 Wallet: build commit+reveal in S
   );
 
   const connectKnownPages = new Set(context.pages());
-  const connectResultPromise = harness.evaluate(() => window.ordpoolSdkHarness.connectCat21Wallet());
+  const connectResultPromise = harness.evaluate(() => window.ordpoolSdkHarness.connectCat21Wallet('regtest'));
   await approveCat21WalletConnectPopup(context, connectKnownPages);
   const wallet = await connectResultPromise;
   await closeLeftoverExtensionPages(context, connectKnownPages);
 
-  const regtest = await harness.evaluate(
-    (pk: string) => window.ordpoolSdkHarness.deriveRegtestAddresses(pk),
-    wallet.paymentPublicKey,
-  );
-  expect(regtest.paymentAddress).toMatch(/^bcrt1q/);
-  expect(regtest.ordinalsAddress).toMatch(/^bcrt1p/);
+  expect(wallet.paymentAddress).toMatch(/^bcrt1q/);
+  expect(wallet.ordinalsAddress).toMatch(/^bcrt1p/);
 
-  rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', regtest.paymentAddress, String(FUND_AMOUNT_BTC));
+  rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', wallet.paymentAddress, String(FUND_AMOUNT_BTC));
   await waitForElectrsSync(mineBlocks(1));
-  const utxo = await waitForUtxoAt(regtest.paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
+  const utxo = await waitForUtxoAt(wallet.paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
 
   const signKnownPages = new Set(context.pages());
   const signedPromise = harness.evaluate(
@@ -113,9 +109,9 @@ test('inscribe an artifact on regtest via Cat21 Wallet: build commit+reveal in S
       kind: 'inscribe' as const,
       walletType: 'cat21wallet' as const,
       utxo: { txid: utxo.txid, vout: utxo.vout, value: utxo.value },
-      paymentAddress: regtest.paymentAddress,
+      paymentAddress: wallet.paymentAddress,
       paymentPublicKey: wallet.paymentPublicKey,
-      recipientAddress: regtest.ordinalsAddress,
+      recipientAddress: wallet.ordinalsAddress,
       bodyHex: utf8ToHex(INSCRIPTION_BODY_TEXT),
       contentType: INSCRIPTION_CONTENT_TYPE,
       feeRatePerVbyte: 5,

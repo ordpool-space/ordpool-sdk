@@ -32,8 +32,7 @@ import { launchWalletContext } from '../launch-wallet-context';
  * commit input is already finalized with the ephemeral key.
  *
  * 1. Onboard Cat21 Wallet with the BIP-39 test seed; connect via the
- *    harness (mainnet keys), derive the regtest bcrt1q / bcrt1p from
- *    the same pubkeys (every cat21wallet spec uses this trick).
+ *    harness on regtest, which returns its bcrt1q / bcrt1p addresses.
  * 2. Inscribe a PLAIN PARENT at the wallet's ordinals address (one sign
  *    popup for the commit; the reveal is ephemeral-signed by the SDK).
  *    Broadcast, confirm. The parent inscription now sits at
@@ -143,28 +142,22 @@ test('inscribe a parent then a child via Cat21 Wallet: wallet signs the reveal p
     undefined,
   );
 
-  // ── Connect on mainnet; derive regtest equivalents inline ──
-  // cat21-wallet returns mainnet addresses regardless of the network
-  // arg; the bcrt1q/bcrt1p script bytes derived from the same pubkeys
-  // are identical to what the wallet computes internally on regtest
-  // (only the bech32 HRP differs), and the wallet's signPsbt matches by
-  // script bytes. Same trick every cat21wallet spec uses.
+  // ── Connect on regtest; the wallet returns its regtest addresses and keys ──
   const connectKnownPages = new Set(context.pages());
-  const connectResultPromise = harness.evaluate(() => window.ordpoolSdkHarness.connectCat21Wallet());
+  const connectResultPromise = harness.evaluate(() => window.ordpoolSdkHarness.connectCat21Wallet('regtest'));
   await approveCat21WalletConnectPopup(context, connectKnownPages);
-  const walletMainnet = await connectResultPromise;
+  const wallet = await connectResultPromise;
   await closeLeftoverExtensionPages(context, connectKnownPages);
 
   const regtestNetwork = toScureNetwork(Network.Regtest);
-  const paymentAddress = btc.p2wpkh(hexBytes(walletMainnet.paymentPublicKey), regtestNetwork).address!;
-  const ordinalsAddress = btc.p2tr(hexBytes(walletMainnet.ordinalsPublicKey), undefined, regtestNetwork).address!;
+  const { paymentAddress, ordinalsAddress } = wallet;
   expect(paymentAddress).toMatch(/^bcrt1q/);
   expect(ordinalsAddress).toMatch(/^bcrt1p/);
 
   // The parent's P2TR scriptPubKey (OP_1 || 0x20 || TWEAKED key) and its
   // UNTWEAKED tapInternalKey — the wallet re-derives the BIP-86 tweak on
   // sign. tapInternalKey = the wallet's x-only ordinals pubkey.
-  const ordinalsXOnlyHex = walletMainnet.ordinalsPublicKey;
+  const ordinalsXOnlyHex = wallet.ordinalsPublicKey;
   expect(ordinalsXOnlyHex.length, 'x-only ordinals pubkey').toBe(64);
   const parentScriptPubKeyHex = bytesHex(btc.p2tr(hexBytes(ordinalsXOnlyHex), undefined, regtestNetwork).script);
 
@@ -178,7 +171,7 @@ test('inscribe a parent then a child via Cat21 Wallet: wallet signs the reveal p
       walletType: 'cat21wallet' as const,
       utxo: parentFunding,
       paymentAddress,
-      paymentPublicKey: walletMainnet.paymentPublicKey,
+      paymentPublicKey: wallet.paymentPublicKey,
       recipientAddress: ordinalsAddress,
       bodyHex: utf8ToHex(PARENT_BODY_TEXT),
       contentType: CONTENT_TYPE,
@@ -220,7 +213,7 @@ test('inscribe a parent then a child via Cat21 Wallet: wallet signs the reveal p
       walletType: 'cat21wallet' as const,
       utxo: childFunding,
       paymentAddress,
-      paymentPublicKey: walletMainnet.paymentPublicKey,
+      paymentPublicKey: wallet.paymentPublicKey,
       recipientAddress: ordinalsAddress,
       bodyHex: utf8ToHex(CHILD_BODY_TEXT),
       contentType: CONTENT_TYPE,

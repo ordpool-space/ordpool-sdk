@@ -17,21 +17,14 @@ import { launchWalletContext } from '../launch-wallet-context';
  * extension. Combines Pipeline B's wallet (Playwright + Cat21 Wallet)
  * with the regtest stack (bitcoind + electrs on localhost).
  *
- * Cat21 Wallet supports a `regtest` network mode (both mainnet and
- * regtest use the `bcrt` HRP; `regtest` is the standard Bitcoin term
- * — the wallet also accepts Leather's legacy Stacks-era `devnet`
- * alias for backwards compatibility, but every new consumer should
- * use `regtest`). No cross-network trick needed — getAddresses
- * already returns the BIP-84 / BIP-86 mainnet derivations (we
- * hard-derive the regtest variants from the same pubkey via
- * @scure/btc-signer), and signPsbt accepts `network: 'regtest'`
- * directly (see `toLeatherNetworkString` in `src/network.ts`).
+ * Cat21 Wallet supports a `regtest` network mode: getAddresses returns
+ * its regtest addresses and signPsbt signs with the keys behind them
+ * (see `toLeatherNetworkString` in `src/network.ts`).
  *
  * Flow:
  *  1. Onboard Cat21 Wallet with the BIP-39 test seed.
- *  2. Open the harness; call connectCat21Wallet → mainnet bc1q / bc1p.
- *  3. Derive the regtest equivalents (deriveRegtestAddresses, same
- *     helper Unisat uses).
+ *  2. Open the harness; connect on regtest.
+ *  3. Take the bcrt1q payment and bcrt1p ordinals address it returns.
  *  4. Fund the bcrt1q via local bitcoind.
  *  5. Build CAT-21 PSBT; sign via Cat21Provider.request('signPsbt',
  *     {broadcast: false, network: 'regtest'}); extract wire-format
@@ -109,40 +102,24 @@ test('mint a cat21 on regtest via Cat21 Wallet: build PSBT in SDK, sign in popup
   await shot(harness, '01-harness-loaded');
 
   const connectKnownPages = new Set(context.pages());
-  const connectResultPromise = harness.evaluate(() => window.ordpoolSdkHarness.connectCat21Wallet());
+  const connectResultPromise = harness.evaluate(() => window.ordpoolSdkHarness.connectCat21Wallet('regtest'));
   await approveCat21WalletConnectPopup(context, connectKnownPages);
   const wallet = await connectResultPromise;
   await closeLeftoverExtensionPages(context, connectKnownPages);
   // eslint-disable-next-line no-console
-  console.log(`[cat21wallet-mint] mainnet payment = ${wallet.paymentAddress}`);
-  // BIP-84 m/84'/0'/0'/0/0 derivation of `abandon × 11 + about` on
-  // mainnet — pinned because Cat21 Wallet is configured for devnet here
-  // but its connector returns the mainnet payment address from the
-  // same seed. Any drift in the bundled extension's derivation
-  // (e.g. an internal upgrade that bumps the default account index)
-  // surfaces here as a concrete diff rather than passing on /^bc1q/.
-  expect(wallet.paymentAddress).toBe('bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu');
+  console.log(`[cat21wallet-mint] regtest payment = ${wallet.paymentAddress}`);
+  // eslint-disable-next-line no-console
+  console.log(`[cat21wallet-mint] regtest ordinals = ${wallet.ordinalsAddress}`);
+  expect(wallet.paymentAddress).toMatch(/^bcrt1q/);
+  expect(wallet.ordinalsAddress).toMatch(/^bcrt1p/);
 
-  // Same network-agnostic-keys trick we use for Unisat: derive
-  // bcrt1q + bcrt1p from the same compressed pubkey.
-  const regtest = await harness.evaluate(
-    (pk: string) => window.ordpoolSdkHarness.deriveRegtestAddresses(pk),
-    wallet.paymentPublicKey,
-  );
+  const fundTxid = rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', wallet.paymentAddress, String(FUND_AMOUNT_BTC)).trim();
   // eslint-disable-next-line no-console
-  console.log(`[cat21wallet-mint] regtest payment = ${regtest.paymentAddress}`);
-  // eslint-disable-next-line no-console
-  console.log(`[cat21wallet-mint] regtest ordinals = ${regtest.ordinalsAddress}`);
-  expect(regtest.paymentAddress).toMatch(/^bcrt1q/);
-  expect(regtest.ordinalsAddress).toMatch(/^bcrt1p/);
-
-  const fundTxid = rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', regtest.paymentAddress, String(FUND_AMOUNT_BTC)).trim();
-  // eslint-disable-next-line no-console
-  console.log(`[cat21wallet-mint] funded ${regtest.paymentAddress} with ${FUND_AMOUNT_BTC} BTC in tx ${fundTxid}`);
+  console.log(`[cat21wallet-mint] funded ${wallet.paymentAddress} with ${FUND_AMOUNT_BTC} BTC in tx ${fundTxid}`);
   const newTip = mineBlocks(1);
   await waitForElectrsSync(newTip);
 
-  const utxo = await waitForUtxoAt(regtest.paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
+  const utxo = await waitForUtxoAt(wallet.paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
   // eslint-disable-next-line no-console
   console.log(`[cat21wallet-mint] using UTXO ${utxo.txid}:${utxo.vout} value=${utxo.value}`);
 
@@ -153,9 +130,9 @@ test('mint a cat21 on regtest via Cat21 Wallet: build PSBT in SDK, sign in popup
       kind: 'mint' as const,
       walletType: 'cat21wallet' as const,
       utxo: { txid: utxo.txid, vout: utxo.vout, value: utxo.value },
-      paymentAddress: regtest.paymentAddress,
+      paymentAddress: wallet.paymentAddress,
       paymentPublicKey: wallet.paymentPublicKey,
-      recipientAddress: regtest.ordinalsAddress,
+      recipientAddress: wallet.ordinalsAddress,
       feeSats: 1500,
     },
   );
@@ -176,7 +153,7 @@ test('mint a cat21 on regtest via Cat21 Wallet: build PSBT in SDK, sign in popup
   console.log(`[cat21wallet-mint] locktime=${esploraTx.locktime}  block_hash=${esploraTx.status.block_hash}`);
   expect(esploraTx.locktime).toBe(21);
   // The cat LANDED: vout[0] pays the recipient ordinals address at 546.
-  assertCatLandsAtRecipient(esploraTx, regtest.ordinalsAddress);
+  assertCatLandsAtRecipient(esploraTx, wallet.ordinalsAddress);
   expect(esploraTx.status.block_hash).toBeTruthy();
   assertAllInputsSighashAll(esploraTx);
 
