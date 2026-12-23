@@ -1822,7 +1822,7 @@ export interface OrdBatchOutput {
 }
 
 /** The most outpoints cat21-ord takes in one `POST /outputs`; it answers 400 to more. */
-const ORD_BATCH_LIMIT = 1_000;
+const ORD_BATCH_LIMIT = 1_000_000;
 
 /**
  * Every outpoint's answer from one ord's `POST /outputs`, in request order,
