@@ -35,6 +35,11 @@ jobs:
 
     - run: npm run test
 
+    # Two tabs of one site share storage and Web Locks only in a real browser.
+    - name: Install the browser of the page specs
+      run: npx playwright install --with-deps chromium
+    - run: npm run test:e2e:pages
+
     # dist/ is NOT checked in — regenerated per-install via the prepare hook.
     # Build it once, then check BOTH entry points it serves.
     #

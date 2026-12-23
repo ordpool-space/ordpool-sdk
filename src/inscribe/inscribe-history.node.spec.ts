@@ -21,7 +21,7 @@ import {
   refreshInscribeHistory,
   resumePendingReveal,
   statusAfter,
-  unreadableInscribeEntries,
+  unreadableInscribeEntries, pageQueue
 } from './inscribe-history.js';
 
 // Plain NODE unit test (esploraTxStatus needs fetch's Response). Commit and
@@ -58,6 +58,7 @@ function memoryStorage(initial: unknown = undefined): InscribeHistoryStorage & {
     saved,
     load: () => value,
     save: (history) => { saved.push(history); value = JSON.parse(JSON.stringify(history)); },
+    exclusive: pageQueue(),
   };
 }
 
@@ -310,7 +311,7 @@ describe('recordInscribe / refreshInscribeHistory over a storage port', () => {
     ['cuts the commit', () => [{ ...RECORD, commit: { ...RECORD.commit, hex: '' } }]],
     ['holds other values', () => [null, {}]],
   ])('recordInscribe rejects when the storage takes the record but %s', async (_what, load) => {
-    await expect(recordInscribe({ load, save: () => undefined }, RECORD)).rejects.toThrow('the storage does not return the record it was given');
+    await expect(recordInscribe({ load, save: () => undefined, exclusive: pageQueue() }, RECORD)).rejects.toThrow('the storage does not return the record it was given');
   });
 
   it.each([['a list with other entries', [{ v: 2, reveal: 'kept as it is' }, null]], ['a value that is no list', '[{"v":1,"com']])('an entry that cannot be read is stored again and named: %s', async (_what, before) => {
@@ -484,5 +485,37 @@ describe('inscribeStatusSentence', () => {
       'We could not check your inscription just now. We will ask again.',
       'Your inscription was sent. Waiting for it to be confirmed in a block.',
     ]);
+  });
+});
+
+describe('exclusive: one piece of work on a stored list after the other', () => {
+  /** Two pieces of work through two storages of the same key: the order they ran in. */
+  const order = async (key: string) => {
+    const open = () => ({ getItem: () => null, setItem: () => undefined });
+    const log: string[] = [];
+    const work = (name: string) => browserInscribeHistory(open, key).exclusive(async () => {
+      log.push(`${name} in`);
+      await new Promise((resolve) => setImmediate(resolve));
+      log.push(`${name} out`);
+      if (name === 'a') throw new Error('a failed');
+      return name;
+    });
+    const settled = await Promise.allSettled([work('a'), work('b')]);
+    return { log, settled };
+  };
+  const APART = { log: ['a in', 'a out', 'b in', 'b out'], settled: [{ status: 'rejected', reason: new Error('a failed') }, { status: 'fulfilled', value: 'b' }] };
+
+  it('without Web Locks the page keeps its own work apart, and a failure lets the next one in', async () => {
+    const navigator = jest.replaceProperty(globalThis, 'navigator', {} as Navigator);
+    try { expect(await order('no-locks')).toEqual(APART); } finally { navigator.restore(); }
+  });
+
+  it('with Web Locks it asks for the lock named after the key', async () => {
+    const asked: string[] = [];
+    const queue = pageQueue();
+    const locks = { request: (name: string, work: () => Promise<unknown>) => { asked.push(name); return queue(work); } };
+    const navigator = jest.replaceProperty(globalThis, 'navigator', { locks } as unknown as Navigator);
+    try { expect(await order('mine')).toEqual(APART); } finally { navigator.restore(); }
+    expect(asked).toEqual(['wallet-history:mine', 'wallet-history:mine']);
   });
 });

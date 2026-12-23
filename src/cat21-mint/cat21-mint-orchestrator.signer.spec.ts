@@ -1,3 +1,4 @@
+import { pageQueue } from '../inscribe/inscribe-history.js';
 import { historyTx } from '../history/history-tx.fixtures.js';
 import { memoryWalletHistory } from '../testing/inscribe-transport.js';
 import { hex } from '@scure/base';
@@ -112,7 +113,7 @@ describe('Cat21MintOrchestrator — sign + broadcast (signer mocked)', () => {
     const signed = historyTx(1);
     mockSignSingleFundingInput.mockImplementation((input: { broadcast: (h: string) => any }) =>
       input.broadcast(signed.hex).pipe(map((txid: string) => ({ txId: txid }))));
-    const full = { load: () => null, save: () => { throw new Error('quota'); } };
+    const full = { load: () => null, save: () => { throw new Error('quota'); }, exclusive: pageQueue() };
     const o = new Cat21MintOrchestrator(deps({ history: { storage: full, earlier: full } }));
     await ready(o);
     await o.mint();

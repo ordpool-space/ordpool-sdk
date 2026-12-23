@@ -19,7 +19,7 @@ export type WalletHistoryStorage = InscribeHistoryStorage;
 
 export interface WalletHistoryStores {
   storage: WalletHistoryStorage;
-  /** The list of `InscribeHistoryRecord`s, or null when the page never kept one. */
+  /** The list of `InscribeHistoryRecord`s under a key of its own, or null when the page never kept one. */
   earlier: InscribeHistoryStorage | null;
 }
 
@@ -56,27 +56,31 @@ export async function loadWalletHistory(stores: WalletHistoryStores): Promise<Pi
  * sent or handed out.
  */
 export async function recordWalletHistory(storage: WalletHistoryStorage, entry: WalletHistoryEntry): Promise<void> {
-  const before = await storage.load();
-  await saveMakingRoom(storage, addToWalletHistory(readWalletHistory(before), entry), unreadableWalletHistoryEntries(before));
-  const kept = readWalletHistory(await storage.load()).find((e) => historyEntryTxid(e) === historyEntryTxid(entry));
-  // Read through the same reader on both sides, so the order of the fields does not matter.
-  if (!kept || JSON.stringify(kept) !== JSON.stringify(readWalletHistory([entry])[0])) {
-    throw new Error('the storage does not return the entry it was given');
-  }
+  return storage.exclusive(async () => {
+    const before = await storage.load();
+    await saveMakingRoom(storage, addToWalletHistory(readWalletHistory(before), entry), unreadableWalletHistoryEntries(before));
+    const kept = readWalletHistory(await storage.load()).find((e) => historyEntryTxid(e) === historyEntryTxid(entry));
+    // Read through the same reader on both sides, so the order of the fields does not matter.
+    if (!kept || JSON.stringify(kept) !== JSON.stringify(readWalletHistory([entry])[0])) {
+      throw new Error('the storage does not return the entry it was given');
+    }
+  });
 }
 
 /** Take one entry off the list, on the person's request. */
 export async function removeFromWalletHistory(stores: WalletHistoryStores, txid: string): Promise<void> {
-  const own = await stores.storage.load();
-  const entries = readWalletHistory(own);
-  if (entries.some((e) => historyEntryTxid(e) === txid)) {
-    await stores.storage.save([...entries.filter((e) => historyEntryTxid(e) !== txid), ...unreadableWalletHistoryEntries(own)]);
-  }
-  const old = await stores.earlier?.load();
-  const records = readInscribeHistory(old);
-  if (records.some((r) => r.commit.txid === txid)) {
-    await stores.earlier?.save([...records.filter((r) => r.commit.txid !== txid), ...unreadableInscribeEntries(old)]);
-  }
+  return exclusiveOnBoth(stores, async () => {
+    const own = await stores.storage.load();
+    const entries = readWalletHistory(own);
+    if (entries.some((e) => historyEntryTxid(e) === txid)) {
+      await stores.storage.save([...entries.filter((e) => historyEntryTxid(e) !== txid), ...unreadableWalletHistoryEntries(own)]);
+    }
+    const old = await stores.earlier?.load();
+    const records = readInscribeHistory(old);
+    if (records.some((r) => r.commit.txid === txid)) {
+      await stores.earlier?.save([...records.filter((r) => r.commit.txid !== txid), ...unreadableInscribeEntries(old)]);
+    }
+  });
 }
 
 /**
@@ -84,7 +88,8 @@ export async function removeFromWalletHistory(stores: WalletHistoryStores, txid:
  * missing (`checkHistoryEntry`) and save the outcome.
  *
  * The checks take time and another tab may write meanwhile, so the outcome goes
- * into the lists as they are stored afterwards. An entry written in between
+ * into the lists as they are stored afterwards, read and saved in one
+ * `exclusive` that no question to the node is part of. An entry written in between
  * keeps what it says there, unless its transaction was seen in a block.
  */
 export async function refreshWalletHistory(stores: WalletHistoryStores, ports: HistoryNodePorts): Promise<WalletHistoryRefresh> {
@@ -101,22 +106,29 @@ export async function refreshWalletHistory(stores: WalletHistoryStores, ports: H
     return unchanged || found.outcome.finding === 'confirmed' ? found.outcome.entry : stored;
   };
 
-  const own = await stores.storage.load();
-  const old = await stores.earlier?.load();
-  const unreadable = { own: unreadableWalletHistoryEntries(own), old: unreadableInscribeEntries(old) };
-  const records = readInscribeHistory(old).map((record) => ({ record, entry: after(entryOfRecord(record)) }));
-  const moving = records.flatMap(({ entry }) => (entry?.status === 'confirmed' ? [entry] : []));
-  const staying = records.flatMap(({ record, entry }) => (entry && entry.status !== 'confirmed' ? [{ ...record, status: entry.status as InscribeHistoryRecord['status'] }] : []));
-  let entries = moving.reduce(addToWalletHistory, readWalletHistory(own).flatMap((stored) => after(stored) ?? []));
-  let saveError: string | null = null;
-  try {
-    entries = await saveMakingRoom(stores.storage, entries, unreadable.own);
-    // Only now: until the entry is saved here, the record there is the only trace of it.
-    if (records.length > 0) await stores.earlier?.save([...staying, ...unreadable.old]);
-  } catch (err) {
-    saveError = errorMessage(err);
-  }
-  return { entries: joined(entries, staying), checked, unreadable: [...unreadable.own, ...unreadable.old], saveError };
+  return exclusiveOnBoth(stores, async () => {
+    const own = await stores.storage.load();
+    const old = await stores.earlier?.load();
+    const unreadable = { own: unreadableWalletHistoryEntries(own), old: unreadableInscribeEntries(old) };
+    const records = readInscribeHistory(old).map((record) => ({ record, entry: after(entryOfRecord(record)) }));
+    const moving = records.flatMap(({ entry }) => (entry?.status === 'confirmed' ? [entry] : []));
+    const staying = records.flatMap(({ record, entry }) => (entry && entry.status !== 'confirmed' ? [{ ...record, status: entry.status as InscribeHistoryRecord['status'] }] : []));
+    let entries = moving.reduce(addToWalletHistory, readWalletHistory(own).flatMap((stored) => after(stored) ?? []));
+    let saveError: string | null = null;
+    try {
+      entries = await saveMakingRoom(stores.storage, entries, unreadable.own);
+      // Only now: until the entry is saved here, the record there is the only trace of it.
+      if (records.length > 0) await stores.earlier?.save([...staying, ...unreadable.old]);
+    } catch (err) {
+      saveError = errorMessage(err);
+    }
+    return { entries: joined(entries, staying), checked, unreadable: [...unreadable.own, ...unreadable.old], saveError };
+  });
+}
+
+/** `work` alone on both lists. Always the page's own first: two tabs that take two locks in different orders wait for each other forever. */
+function exclusiveOnBoth<T>({ storage, earlier }: WalletHistoryStores, work: () => Promise<T>): Promise<T> {
+  return storage.exclusive(() => (earlier ? earlier.exclusive(work) : work()));
 }
 
 /** Entries and records as one list, newest first. A transaction in both is shown once, as the entry. */

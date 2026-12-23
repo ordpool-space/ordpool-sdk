@@ -19,7 +19,7 @@ import { Cat21MintOrchestrator } from '../../src/cat21-mint/cat21-mint-orchestra
 import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.service';
 import { Cat21TransferOrchestrator } from '../../src/cat21-transfer/cat21-transfer-orchestrator';
 import { parseCatId } from '../../src/cat21-core/cat-id';
-import { esploraTxStatus } from '../../src/inscribe/inscribe-history';
+import { esploraTxStatus, pageQueue } from '../../src/inscribe/inscribe-history';
 import { esploraInscribeTransport } from '../../src/inscribe/inscribe-package-broadcast';
 import { InscribeMintOrchestrator } from '../../src/inscribe/inscribe-mint-orchestrator';
 import { esploraHistoryNode } from '../../src/history/esplora-history-node';
@@ -258,7 +258,8 @@ describe('an exported inscription whose commit the wallet sent itself', () => {
   /** What the browser keeps: text, so a page opened later reads it back from nothing else. */
   function browser() {
     let stored = '[]';
-    return { open: (): WalletHistoryStores => ({ earlier: null, storage: { load: () => JSON.parse(stored) as unknown, save: (h) => { stored = JSON.stringify(h); } } }) };
+    const exclusive = pageQueue();
+    return { open: (): WalletHistoryStores => ({ earlier: null, storage: { load: () => JSON.parse(stored) as unknown, save: (h) => { stored = JSON.stringify(h); }, exclusive } }) };
   }
   const node = esploraHistoryNode([ELECTRS_URL]);
 

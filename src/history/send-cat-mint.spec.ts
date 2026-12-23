@@ -4,6 +4,7 @@
  * Faked:  the storage (in memory) and the sending
  * Proves: the mint is kept before it is sent, only a clear refusal marks it as not sent, and a full storage does not stop it
  */
+import { pageQueue } from '../inscribe/inscribe-history.js';
 import { expect, it } from '@jest/globals';
 
 import { memoryWalletHistory } from '../testing/inscribe-transport.js';
@@ -43,6 +44,6 @@ it('a clear refusal leaves the mint open when a wallet may have sent it itself',
 
 it('a storage without room does not stop the mint, and says why it is on no list', async () => {
   const sent: string[] = [];
-  const result = await sendCatMint(mint, { load: () => null, save: () => { throw new Error('quota'); } }, async (h) => { sent.push(h); return MINT.txid; });
+  const result = await sendCatMint(mint, { load: () => null, save: () => { throw new Error('quota'); }, exclusive: pageQueue() }, async (h) => { sent.push(h); return MINT.txid; });
   expect([result, sent]).toEqual([{ txId: MINT.txid, historyError: 'quota' }, [MINT.hex]]);
 });

@@ -5,12 +5,14 @@ import type {
 } from '../inscribe/inscribe-package-broadcast.js';
 import { readWalletHistory, type WalletHistoryEntry } from '../history/wallet-history.js';
 import type { WalletHistoryStores } from '../history/wallet-history-store.js';
+import { pageQueue } from '../inscribe/inscribe-history.js';
 import { txidOf } from '../inscribe/wire-txid.js';
 
 /** A wallet history in memory, for specs; `entries` is what is stored now. */
 export function memoryWalletHistory(): WalletHistoryStores & { readonly entries: WalletHistoryEntry[] } {
   let entries: WalletHistoryEntry[] = [];
-  return { get entries() { return entries; }, storage: { load: () => entries, save: (history) => { entries = readWalletHistory(history); } }, earlier: null };
+  const exclusive = pageQueue();
+  return { get entries() { return entries; }, storage: { load: () => entries, save: (history) => { entries = readWalletHistory(history); }, exclusive }, earlier: null };
 }
 
 /**

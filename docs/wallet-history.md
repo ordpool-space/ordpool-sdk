@@ -22,12 +22,16 @@ const mint = new Cat21MintOrchestrator({
 });
 ```
 
-One key per network. `txStatus` is required on the mint, transfer and accept-bid orchestrators: a wallet outside the browser can send what it signed by itself, and only the node can tell that from a coin somebody else spent.
+One key per network, and a different one for `earlier`. `txStatus` is required on the mint, transfer and accept-bid orchestrators: a wallet outside the browser can send what it signed by itself, and only the node can tell that from a coin somebody else spent.
 
 - The node has the transaction: the action resolves with its txid, no error is shown.
 - It does not, or does not answer: the action rejects with the code `mint-coin-spent`, `transfer-coin-spent` or `accept-coin-spent`. Show `userMessage`, and add nothing about whether anything was sent.
 
 `historyError` on the mint snapshot says that the cat was sent and could not be kept in the list. It is not a failed mint.
+
+## Several tabs
+
+Every tab reads and writes the same lists. `browserInscribeHistory` keeps the tabs apart with a Web Lock per key, which browsers offer only to pages served over https or from localhost. Without it the work is kept apart within one page only. A storage of your own has to bring `exclusive`; `pageQueue()` is one for a value no other tab can reach.
 
 ## Showing the list
 
@@ -53,7 +57,7 @@ A waiting cat has no number and no traits yet. Its picture is `MooncatParser.par
 
 An inscribe can reject with `commit-outcome-unknown`. The error carries both signed transactions in `signedPair`. **If `details.kept` is `false`, the browser could not keep them: show `signedPair.reveal` with a button that copies it. Without that button the sentence must not be shown**, because it asks the person to copy.
 
-"Nothing was sent" is only true when `inscribeSentNothing(error)` says so.
+"Nothing was sent" is only true when `inscribeSentNothing(error, wallet.type)` says so.
 
 ## Before a page goes back to an older version
 

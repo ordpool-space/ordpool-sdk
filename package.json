@@ -128,6 +128,7 @@
     "test:e2e:regtest:down": "docker compose -f e2e/docker-compose.regtest.yml down -v",
     "test:e2e:regtest": "jest --config e2e/jest.config.regtest.js",
     "test:e2e:playwright": "playwright test --config=e2e/playwright/playwright.config.ts",
+    "test:e2e:pages": "playwright test --config=e2e/pages/playwright.config.ts",
     "e2e:harness:build": "node e2e/playwright/build-harness.js",
     "e2e:harness:serve": "node e2e/playwright/fixtures-server.js",
     "build:brotli-wasm": "bash scripts/build-brotli-wasm.sh",

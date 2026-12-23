@@ -5,6 +5,7 @@
  * Proves: what is stored after recording, refreshing and removing, that a record moves over only once it is
  *         confirmed and saved here, and that nothing still needed is dropped when there is no room
  */
+import { pageQueue } from '../inscribe/inscribe-history.js';
 import { describe, expect, it } from '@jest/globals';
 
 import type { InscribeHistoryRecord } from '../inscribe/inscribe-history.js';
@@ -30,6 +31,7 @@ function store(initial: unknown[] | null = null, limit = Infinity) {
       if (next.length > limit) throw new Error('quota');
       text = next;
     },
+    exclusive: pageQueue(),
     get list() { return text === null ? null : JSON.parse(text) as unknown[]; },
   };
 }
@@ -64,7 +66,7 @@ describe('recordWalletHistory', () => {
   });
 
   it('rejects when the storage does not give the entry back', async () => {
-    await expect(recordWalletHistory({ load: () => null, save: () => undefined }, mint)).rejects.toThrow('does not return the entry');
+    await expect(recordWalletHistory({ load: () => null, save: () => undefined, exclusive: pageQueue() }, mint)).rejects.toThrow('does not return the entry');
   });
 });
 

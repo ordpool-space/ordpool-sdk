@@ -254,6 +254,33 @@ export interface InscribeHistoryStorage {
   load(): unknown | Promise<unknown>;
   /** Replaces the stored value: the records, then any entry that could not be read as one. */
   save(history: readonly unknown[]): void | Promise<void>;
+  /**
+   * Runs `work` while no other work on the same stored value runs, in this tab
+   * or in another one. A list is read, changed and saved as a whole, so two
+   * tabs doing that at once lose what one of them wrote. Not reentrant: `work`
+   * calls `load` and `save`, never this. `pageQueue` is one for a value that
+   * only this page can reach.
+   */
+  exclusive<T>(work: () => Promise<T>): Promise<T>;
+}
+
+/** An `InscribeHistoryStorage.exclusive` for a value that only this page can reach: one piece of work after the other. */
+export function pageQueue(): InscribeHistoryStorage['exclusive'] {
+  let last: Promise<unknown> = Promise.resolve();
+  return (work) => {
+    const mine = last.then(work);
+    last = mine.catch(() => undefined);
+    return mine;
+  };
+}
+
+const pageQueues = new Map<string, InscribeHistoryStorage['exclusive']>();
+
+/** One queue per key, shared by every storage this page opens for it. */
+function pageQueueOf(key: string): InscribeHistoryStorage['exclusive'] {
+  const queue = pageQueues.get(key) ?? pageQueue();
+  pageQueues.set(key, queue);
+  return queue;
 }
 
 /**
@@ -261,6 +288,11 @@ export interface InscribeHistoryStorage {
  * for every access, because a browser that blocks site data already throws on
  * `window.localStorage`. Text that is no JSON is handed on as one entry, so it
  * counts as unreadable and stays stored.
+ *
+ * `exclusive` holds a Web Lock named after the key, across all tabs of the
+ * site. A page that is not served over https (or from localhost) has no Web
+ * Locks: there the work is only kept apart within the page, and a second tab
+ * writing in the same moment can overwrite an entry.
  */
 export function browserInscribeHistory(open: () => Pick<Storage, 'getItem' | 'setItem'>, key: string): InscribeHistoryStorage {
   return {
@@ -269,6 +301,10 @@ export function browserInscribeHistory(open: () => Pick<Storage, 'getItem' | 'se
       return text === null ? null : parseJson(text) ?? text;
     },
     save: (history) => open().setItem(key, JSON.stringify(history)),
+    exclusive: <T>(work: () => Promise<T>): Promise<T> => {
+      const locks = globalThis.navigator?.locks as LockManager | undefined;
+      return locks ? locks.request(`wallet-history:${key}`, work) as Promise<T> : pageQueueOf(key)(work);
+    },
   };
 }
 
@@ -307,15 +343,17 @@ export async function recordInscribe(
   record: InscribeHistoryRecord,
   cap: number = INSCRIBE_HISTORY_DEFAULT_CAP,
 ): Promise<InscribeHistoryRecord[]> {
-  const before = await storage.load();
-  const history = await saveMakingRoom(
-    storage, addToInscribeHistory(readInscribeHistory(before), record, cap), unreadableInscribeEntries(before),
-  );
-  const stored = await storage.load();
-  const readsBack = Array.isArray(stored) && (stored as Array<InscribeHistoryRecord | null>).some(r =>
-    r?.commit?.hex === record.commit.hex && r.reveal?.hex === record.reveal.hex && r.status === record.status);
-  if (!readsBack) throw new Error('the storage does not return the record it was given');
-  return history;
+  return storage.exclusive(async () => {
+    const before = await storage.load();
+    const history = await saveMakingRoom(
+      storage, addToInscribeHistory(readInscribeHistory(before), record, cap), unreadableInscribeEntries(before),
+    );
+    const stored = await storage.load();
+    const readsBack = Array.isArray(stored) && (stored as Array<InscribeHistoryRecord | null>).some(r =>
+      r?.commit?.hex === record.commit.hex && r.reveal?.hex === record.reveal.hex && r.status === record.status);
+    if (!readsBack) throw new Error('the storage does not return the record it was given');
+    return history;
+  });
 }
 
 /**
@@ -326,7 +364,7 @@ export async function recordInscribe(
  * they were: what was found out and resent holds either way.
  *
  * The checks take time, and another tab may write meanwhile, so the statuses go
- * into the history as it is stored after them. A record that was written in
+ * into the history as it is stored after them, read and saved in one `exclusive`. A record that was written in
  * between keeps what it says there, unless its reveal was seen in a block.
  */
 export async function refreshInscribeHistory(
@@ -342,18 +380,20 @@ export async function refreshInscribeHistory(
     results[record.commit.txid] = result;
     checked.set(record.commit.txid, { asked: record, status: statusAfter(record.status, result) });
   }
-  const now = await storage.load();
-  const unreadable = unreadableInscribeEntries(now);
-  const updated = capped(readInscribeHistory(now), cap).map((record) => {
-    const seen = checked.get(record.commit.txid);
-    const unchanged = seen?.asked.createdAt === record.createdAt && seen.asked.status === record.status;
-    return seen && (unchanged || seen.status === 'confirmed') ? { ...record, status: seen.status } : record;
+  return storage.exclusive(async () => {
+    const now = await storage.load();
+    const unreadable = unreadableInscribeEntries(now);
+    const updated = capped(readInscribeHistory(now), cap).map((record) => {
+      const seen = checked.get(record.commit.txid);
+      const unchanged = seen?.asked.createdAt === record.createdAt && seen.asked.status === record.status;
+      return seen && (unchanged || seen.status === 'confirmed') ? { ...record, status: seen.status } : record;
+    });
+    try {
+      return { history: await saveMakingRoom(storage, updated, unreadable), results, unreadable, saveError: null };
+    } catch (err) {
+      return { history: updated, results, unreadable, saveError: errText(err) };
+    }
   });
-  try {
-    return { history: await saveMakingRoom(storage, updated, unreadable), results, unreadable, saveError: null };
-  } catch (err) {
-    return { history: updated, results, unreadable, saveError: errText(err) };
-  }
 }
 
 /** Options for {@link esploraTxStatus}. */

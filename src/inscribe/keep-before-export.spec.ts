@@ -5,6 +5,7 @@
  * Proves: the finished reveal is stored before the commit is handed out, stays stored unless the pair goes out, and
  *         nothing is handed out when it cannot be stored or the payment address is a legacy one
  */
+import { pageQueue } from './inscribe-history.js';
 import { describe, expect, it, jest } from '@jest/globals';
 import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
 import { base64 } from '@scure/base';
@@ -56,6 +57,7 @@ function limited(limit: number, kept: WalletHistoryEntry[] = []) {
       if (JSON.stringify(list).length > limit) throw new Error('quota');
       entries = readWalletHistory(list);
     },
+    exclusive: pageQueue(),
   };
   return { ...recordingInscribeTransport(), history: { storage, earlier: null } };
 }
@@ -110,7 +112,7 @@ describe.each(['single', 'batch'] as const)('%s inscribe with a wallet outside t
     }],
   ])('%s: the entry stays an export, since the wallet that signed may still send the commit', async (_, over) => {
     const transport = { ...recordingInscribeTransport(), ...over } as ReturnType<typeof recordingInscribeTransport>;
-    await expect(FLOWS[flow]({ transport, prompt: signs })).rejects.toThrow();
+    await expect(FLOWS[flow]({ transport, prompt: signs })).rejects.toMatchObject({ userMessage: expect.stringContaining('If you sent the first transaction from your wallet, ') });
     expect(transport.history.entries).toMatchObject([{ status: 'exported', commit: { hex: null } }]);
   });
 
