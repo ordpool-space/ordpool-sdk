@@ -1,5 +1,5 @@
 import { hex } from '@scure/base';
-import { dedupeUtxosByOutpoint } from '../cat21-core/dedupe-utxos.js';
+import { checkedUtxos } from '../cat21-core/dedupe-utxos.js';
 import * as btc from '@scure/btc-signer';
 import {
   catchError,
@@ -72,6 +72,13 @@ const PENDING_MINTS_POLL_MS = 30_000;
  */
 const RECOMMENDED_FEES_POLL_MS = 30_000;
 
+/** Throws unless every tier of the answer is a rate. */
+function checkedFees(fees: RecommendedFees): RecommendedFees {
+  const tiers = [fees.fastestFee, fees.halfHourFee, fees.hourFee, fees.economyFee, fees.minimumFee];
+  if (!tiers.every((rate) => Number.isFinite(rate) && rate >= 0)) throw new Error('the fee rates are incomplete');
+  return fees;
+}
+
 /**
  * The time limit of a request that is asked again every `pollMs`. It ends well
  * before the next turn: a poll drops the running request when its turn comes,
@@ -120,9 +127,8 @@ export class Cat21Service {
     this.recommendedFees$ = interval(RECOMMENDED_FEES_POLL_MS).pipe(
       startWith(0),
       switchMap(() => fetchJson<RecommendedFees>(`${this.mempoolApiUrl}/api/v1/fees/precise`, polledReadLimit(RECOMMENDED_FEES_POLL_MS))
-        // A reading that fails gives no value: the last one stays, and the next one is asked for as usual.
-        .pipe(catchError(() => EMPTY))),
-      map(roundRecommendedFees),
+        // A reading that fails, or that lacks a tier, gives no value: the last one stays, and the next one is asked for as usual.
+        .pipe(map((fees) => roundRecommendedFees(checkedFees(fees))), catchError(() => EMPTY))),
       shareReplay({ bufferSize: 1, refCount: true }),
     );
   }
@@ -150,7 +156,7 @@ export class Cat21Service {
     }
 
     const $utxos = fetchJson<TxnOutput[]>(`${this.mempoolApiUrl}/api/address/${address}/utxo`)
-      .pipe(map(dedupeUtxosByOutpoint));
+      .pipe(map(checkedUtxos));
 
     if (isSegWit(address)) {
       return $utxos;

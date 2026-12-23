@@ -6,7 +6,8 @@
  * Faked:  the orchestrators' getUtxos / scan / cat content deps, in the ports' own declared types
  * Proves: when no coin pays, every orchestrator says which case it is, the amount and the wallet's
  *         payment address, in the approved words; a coin of exactly that amount pays, one sat less does
- *         not; the amount is known for an empty wallet too; and the answer goes with its status
+ *         not; the amount is known for an empty wallet too; the answer goes with its status; and a
+ *         server's list with a coin without a value counts as not loaded
  */
 import { memoryWalletHistory } from '../testing/inscribe-transport.js';
 import { describe, expect, it } from '@jest/globals';
@@ -97,6 +98,14 @@ const ACTIONS: Array<[string, string, (getUtxos: () => Promise<TxnOutput[]>) => 
     return o;
   }],
 ];
+
+it.each(ACTIONS)('%s: a coin without a value means the coins did not load, never a page that computes with it', async (_name, _subject, start) => {
+  const o = await start(async () => [...coins(100_000), { ...coins(1)[0], vout: 7, value: undefined as unknown as number }]);
+  const { state, errorMessage, failureCode } = o.getSnapshot() as Answer & { state: string; errorMessage: string; failureCode: string };
+  expect({ state, errorMessage, failureCode }).toEqual({
+    state: 'error', failureCode: 'coins-unavailable', errorMessage: `Failed to load UTXOs: the coin ${coins(1)[0].txid}:7 has no valid value`,
+  });
+});
 
 describe.each(ACTIONS)('%s nothing pays for', (_name, subject, start) => {
   const answerFor = async (...values: number[]): Promise<Answer> => {

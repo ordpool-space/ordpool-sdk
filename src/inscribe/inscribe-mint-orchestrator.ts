@@ -54,7 +54,7 @@ import { prepareInscribeFundingInput } from './inscription-input-adapter.js';
 import { preConnectWallet } from '../cat21-fee/pre-connect-funding.js';
 import type { InscribeBeforeConnectEstimate } from './inscribe-pre-connect-estimate.js';
 import type { InscribeBroadcastTransport } from './inscribe-package-broadcast.js';
-import { dedupeUtxosByOutpoint } from '../cat21-core/dedupe-utxos.js';
+import { checkedUtxos } from '../cat21-core/dedupe-utxos.js';
 import { assertPinnedContentFresh, sameSelection, SnapshotStore, withShownContent } from '../cat21-core/orchestrator-support.js';
 import {
   createInscribeTransactionsOf,
@@ -833,11 +833,11 @@ export class InscribeMintOrchestrator {
     this.patch({ state: 'loading-utxos' });
     this.resolvedParents.clear();
     try {
-      // Deduped here, not only in the SDK's own electrs readers: `getUtxos` is a
+      // Checked and deduped here, not only in the SDK's own electrs readers: `getUtxos` is a
       // CONSUMER-supplied port, and electrs can list the same outpoint twice around
       // the moment a tx confirms. A consumer wiring its own fetch would otherwise
       // double-count a funding row and show a doubled balance.
-      this.utxos = dedupeUtxosByOutpoint(await this.deps.getUtxos(wallet.paymentAddress));
+      this.utxos = checkedUtxos(await this.deps.getUtxos(wallet.paymentAddress));
       this.utxosRead = true;
       this.patch({ state: 'ready' });
     } catch (err) {

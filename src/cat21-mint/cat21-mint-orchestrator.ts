@@ -35,7 +35,7 @@ import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { createTransaction } from './cat21.service.helper.js';
 import { MintBeforeConnectEstimate, estimateMintBeforeConnect } from './mint-pre-connect-estimate.js';
 import { TxnOutput } from './cat21.service.types.js';
-import { dedupeUtxosByOutpoint } from '../cat21-core/dedupe-utxos.js';
+import { checkedUtxos } from '../cat21-core/dedupe-utxos.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { sendCatMint } from '../history/send-cat-mint.js';
@@ -401,11 +401,11 @@ export class Cat21MintOrchestrator {
     this.recomputeSeq++;
     this.patch({ state: 'loading-utxos' });
     try {
-      // Deduped here, not only in the SDK's own electrs readers: `getUtxos` is a
+      // Checked and deduped here, not only in the SDK's own electrs readers: `getUtxos` is a
       // CONSUMER-supplied port, and electrs can list the same outpoint twice around
       // the moment a tx confirms. A consumer wiring its own fetch would otherwise
       // double-count a funding row and show a doubled balance.
-      this.utxos = dedupeUtxosByOutpoint(await this.deps.getUtxos(wallet.paymentAddress));
+      this.utxos = checkedUtxos(await this.deps.getUtxos(wallet.paymentAddress));
       this.utxosRead = true;
       this.patch({ state: 'ready' });
     } catch (err) {

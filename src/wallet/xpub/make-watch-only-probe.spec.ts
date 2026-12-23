@@ -99,6 +99,15 @@ describe('makeWatchOnlyProbe', () => {
     expect(result).toEqual({ funded: false, fundedSats: 0, hasCat: false });
   });
 
+  it('fails when a coin of the answer has no value, rather than counting it into the balance', async () => {
+    mockFetch((url) => {
+      if (url.startsWith(ESPLORA)) return { body: [{ txid: 'a'.repeat(64), vout: 0, status: { confirmed: true } }] };
+      if (url.startsWith(CAT21ORD) && url.includes('/address/')) return { body: { cat_numbers: [] } };
+      return { body: url.startsWith(ORD) ? CLEAN_OUTPUT : NO_CATS };
+    });
+    await expect(makeWatchOnlyProbe(CONFIG)('bcrt1pbroken')).rejects.toThrow(`the coin ${'a'.repeat(64)}:0 has no valid value`);
+  });
+
   it('returns unfunded for an address with no UTXOs (esplora 404)', async () => {
     mockFetch((url) => {
       if (url.startsWith(ESPLORA)) return { body: 'not found', status: 404 };

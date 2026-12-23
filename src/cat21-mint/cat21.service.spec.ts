@@ -79,6 +79,12 @@ describe('Cat21Service.getUtxos', () => {
     expect(result).toEqual(utxos);
   });
 
+  it('a coin without a value fails the reading', async () => {
+    const { service, fetchMock } = buildService();
+    fetchMock.mockResolvedValue(jsonOk([{ txid: 'a'.repeat(64), vout: 0, status: { confirmed: true } }]));
+    await expect(firstValueFrom(service.getUtxos('bc1qexample'))).rejects.toThrow(`the coin ${'a'.repeat(64)}:0 has no valid value`);
+  });
+
   it('fans out to /tx/<txid>/hex for each UTXO when the address is legacy', async () => {
     const { service, fetchMock } = buildService();
     const utxos = [
@@ -483,6 +489,23 @@ describe('Cat21Service.recommendedFees$', () => {
     for (let i = 0; i < 3; i++) await jest.advanceTimersByTimeAsync(30_000);
     sub.unsubscribe();
     expect(seen).toEqual([5, 6]);
+  });
+
+  it.each<[string, unknown]>([
+    ['null', null],
+    ['a missing tier', { fastestFee: 9, halfHourFee: 8, economyFee: 2, minimumFee: 1 }],
+    ['a tier that is a text', { fastestFee: 9, halfHourFee: 8, hourFee: '5', economyFee: 2, minimumFee: 1 }],
+  ])('an answer that is %s gives no value and ends nothing', async (_name, wrong) => {
+    const { service, fetchMock } = buildService();
+    fetchMock.mockResolvedValueOnce(jsonOk(wrong))
+      .mockResolvedValueOnce(jsonOk({ fastestFee: 9, halfHourFee: 8, hourFee: 6, economyFee: 2, minimumFee: 1 }));
+    const seen: Array<number | string> = [];
+    const sub = service.recommendedFees$.subscribe({ next: (f) => seen.push(f.hourFee), error: () => seen.push('ended') });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(seen).toEqual([]);
+    await jest.advanceTimersByTimeAsync(30_000);
+    sub.unsubscribe();
+    expect(seen).toEqual([6]);
   });
 
   it('shares one polling chain across multiple subscribers (refCount semantics)', async () => {

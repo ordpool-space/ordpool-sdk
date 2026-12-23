@@ -36,7 +36,7 @@ import { findSignerOrThrow } from '../wallet/signers/index.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { TxnOutput } from '../cat21-mint/cat21.service.types.js';
 import { Cat21Holding } from './cat21-transfer.types.js';
-import { dedupeUtxosByOutpoint } from '../cat21-core/dedupe-utxos.js';
+import { checkedUtxos } from '../cat21-core/dedupe-utxos.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, previewFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
@@ -333,11 +333,11 @@ export class Cat21TransferOrchestrator {
     this.recomputeSeq++;
     this.patch({ state: 'loading-utxos' });
     try {
-      // Deduped here, not only in the SDK's own electrs readers: `getUtxos` is a
+      // Checked and deduped here, not only in the SDK's own electrs readers: `getUtxos` is a
       // CONSUMER-supplied port, and electrs can list the same outpoint twice around
       // the moment a tx confirms. A consumer wiring its own fetch would otherwise
       // double-count a funding row and show a doubled balance.
-      this.utxos = dedupeUtxosByOutpoint(await this.deps.getUtxos(wallet.paymentAddress));
+      this.utxos = checkedUtxos(await this.deps.getUtxos(wallet.paymentAddress));
       this.utxosRead = true;
       this.patch({ state: 'ready' });
     } catch (err) {

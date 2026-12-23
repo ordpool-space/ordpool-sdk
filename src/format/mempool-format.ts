@@ -48,6 +48,21 @@ export function formatBitcoinAmount(btc: number | string): string {
 }
 
 /**
+ * Whether a value is an amount of sats: a whole number from 0 to
+ * `Number.MAX_SAFE_INTEGER`, or a bigint from 0. False for `NaN`, `Infinity`,
+ * fractions, negative numbers, texts, `null` and `undefined`. For a value from
+ * outside (a server's answer, an agent's request) before it is shown or used.
+ */
+export function isSatAmount(value: unknown): value is number | bigint {
+  return typeof value === 'bigint' ? value >= 0n : Number.isSafeInteger(value) && (value as number) >= 0;
+}
+
+/** Refuses what is no whole number of sats. A negative one passes: a difference between two amounts can be shown. */
+function assertWholeSats(by: string, sats: number | bigint): void {
+  if (typeof sats !== 'bigint' && !Number.isSafeInteger(sats)) throw new RangeError(`${by}: not a whole number: ${sats}`);
+}
+
+/**
  * A whole number of sats, grouped in threes with a space.
  *
  *   1234567  ->  "1 234 567"
@@ -60,8 +75,12 @@ export function formatBitcoinAmount(btc: number | string): string {
  * Every family surface, ordpool.space included, writes sat amounts with this
  * formatter (through {@link formatSatAmount}), so the same amount reads the
  * same on every site.
+ *
+ * @throws When `sats` is not a whole number (`NaN`, a fraction, a text), rather
+ *         than showing it as an amount. `isSatAmount` tells before.
  */
 export function formatSats(sats: number | bigint): string {
+  assertWholeSats('formatSats', sats);
   const negative = sats < 0;
   return (negative ? '-' : '') + grouped((negative ? -sats : sats).toString());
 }
@@ -217,6 +236,7 @@ export function formatFiatAmount(
   ratePerBtc: number | null,
   options: FiatDisplayOptions,
 ): string | null {
+  assertWholeSats('formatFiatAmount', sats);
   if (ratePerBtc == null) return null;
 
   const locale = options.locale ?? 'en-US';

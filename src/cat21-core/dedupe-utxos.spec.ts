@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from '@jest/globals';
 
-import { dedupeUtxosByOutpoint } from './dedupe-utxos.js';
+import { checkedUtxos, dedupeUtxosByOutpoint } from './dedupe-utxos.js';
 import * as core from '../core.js';
 
 const TXID = 'a8e8467c132d2198513552b56c4768f989c4af739a9d83b5df7cc60c6c2e708d';
@@ -50,5 +50,20 @@ describe('dedupeUtxosByOutpoint', () => {
 
   it('is exported from ordpool-sdk/core', () => {
     expect(core.dedupeUtxosByOutpoint).toBe(dedupeUtxosByOutpoint);
+  });
+});
+
+describe('checkedUtxos', () => {
+  it('gives one entry per outpoint, a coin of 0 sats included', () => {
+    const empty = { txid: 'c'.repeat(64), vout: 1, value: 0, status: { confirmed: true } };
+    expect(checkedUtxos([PENDING, empty, CONFIRMED])).toEqual([CONFIRMED, empty]);
+  });
+
+  it.each([[undefined], [null], ['1000'], [1.5], [-1], [NaN], [1n]])('refuses the whole list for one coin with the value %p, naming the coin', (value) => {
+    expect(() => checkedUtxos([CONFIRMED, { ...PENDING, vout: 3, value: value as number }])).toThrow(`the coin ${TXID}:3 has no valid value`);
+  });
+
+  it.each([[null], [{}], ['busy']])('refuses %p, which is no list', (answer) => {
+    expect(() => checkedUtxos(answer as never)).toThrow('the list of coins is no list');
   });
 });

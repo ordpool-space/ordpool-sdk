@@ -22,7 +22,7 @@
  */
 
 import { assertAddressOnScanNetwork, type ContentScanSetting } from '../../cat21-mint/content-scan-setting.js';
-import { dedupeUtxosByOutpoint } from '../../cat21-core/dedupe-utxos.js';
+import { checkedUtxos } from '../../cat21-core/dedupe-utxos.js';
 import { catsAtAddress } from './cats-at-address.js';
 import { classifyOutpoint } from './classify-outpoint.js';
 import { type ReadLimit, withinReadLimit } from '../../cat21-core/request-limit.js';
@@ -103,7 +103,7 @@ function fetchUtxos(esploraApiUrl: string, address: string, limit: ReadLimit): P
     if (!response.ok) {
       throw new Error(`makeWatchOnlyProbe: ${url} returned ${response.status}`);
     }
-    return dedupeUtxosByOutpoint((await response.json()) as EsploraUtxo[]);
+    return checkedUtxos((await response.json()) as EsploraUtxo[]);
   });
 }
 
