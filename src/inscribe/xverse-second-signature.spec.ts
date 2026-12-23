@@ -109,6 +109,8 @@ describe('a batch with a parent on Xverse, two signatures', () => {
     const { o, transport, page } = await readyBatch();
     let settled = false;
     void o.mint().finally(() => { settled = true; });
+    // The reveal is asked for first, however long that takes; then time passes without an answer.
+    while (!requests.some((r) => r.what === 'reveal')) await new Promise((resolve) => { setTimeout(resolve, 5); });
     await new Promise((resolve) => { setTimeout(resolve, 4 * REQUEST_SPACING_MS); });
     expect({ asked: requests.map((r) => r.what), calls: transport.calls, settled, page: page() })
       .toEqual({ asked: ['commit', 'reveal'], calls: [], settled: false, page: { state: 'minting', signing: '2 of 2', told: false } });
