@@ -35,8 +35,6 @@ beforeAll(async () => {
   await waitForOrdStockReady();
   const address = rpc('-rpcwallet=ordpool-e2e', 'getnewaddress', '', 'bech32m').trim();
   coin = await seedPalindromeCoin({ address, valueSats: 300_000 });
-  // The seed waits for stock ord; the scan reads cat21-ord too.
-  await waitForOrdSync(Number(rpc('getblockcount').trim()));
 });
 
 describe('isFewDigitPalindrome', () => {

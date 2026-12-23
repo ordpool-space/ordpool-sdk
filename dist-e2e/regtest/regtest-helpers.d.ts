@@ -110,6 +110,19 @@ export declare function mineBlockWithRawTxs(rawTxHexes: string[]): number;
  */
 export declare function waitForElectrsSync(targetHeight: number): Promise<void>;
 /**
+ * Mines `n` blocks and returns their tip once electrs and both ords have
+ * indexed it. A content scan asks stock ord and cat21-ord about the same coin,
+ * and one that is behind makes the coin count as not checked, so every helper
+ * that hands out a coin mines its last block here. The stack must run both ords
+ * (`--with-cat21-ord --with-ord-stock`).
+ *
+ * The height is enough for an ord: its updater writes a block's header, outputs,
+ * inscriptions, sat ranges and runes in one database transaction, so `/status`
+ * never reports a height whose outputs `/output` does not know. electrs has its
+ * own wait for the block's transactions.
+ */
+export declare function mineIndexed(n?: number): Promise<number>;
+/**
  * Wait for a UTXO matching `predicate` to appear at `address`.
  * `waitForElectrsSync` guarantees the block and its transactions;
  * electrs indexes them into per-address UTXO sets only after that. Any
@@ -627,8 +640,8 @@ export interface SeededInscribedCoin {
  * ord and why pointing it at cat21-ord is the mutation that proves the guard
  * depends on it.
  *
- * Mines and waits for electrs and stock ord, so the coin is scannable on
- * return.
+ * Mines and waits for electrs and both ords ({@link mineIndexed}), so the coin
+ * is scannable on return.
  *
  * **The coin usually carries a notable sat too, so never assert on a generic
  * "has content" signal.** Every coin on regtest descends from a coinbase, and
@@ -684,9 +697,9 @@ export interface SeededRareSatCoin {
  * the input's earliest sats, the boundary sat among them, at offset 0.
  *
  * The rarity is read back from ord rather than asserted here, so a caller
- * checks a rendered row against ord's own verdict. Blocks are mined and both
- * electrs and stock ord are waited on, so the coin is scannable when this
- * returns.
+ * checks a rendered row against ord's own verdict. Blocks are mined and
+ * electrs and both ords are waited on ({@link mineIndexed}), so the coin is
+ * scannable when this returns.
  *
  * @param address Where to seed it. Defaults to a fresh address of the regtest
  *                wallet; pass the wallet address under test to have the coin
@@ -897,7 +910,7 @@ export declare function fundOrdStockWallet(walletName: string, btc?: string): Pr
 /**
  * Pay `outputs` (address -> BTC amount string) from ONE `ordpool-e2e` coin
  * that stock ord reports as carrying no inscription, then mine a block and
- * wait for electrs and stock ord. The funder wallet also receives
+ * wait for electrs and both ords. The funder wallet also receives
  * inscriptions from other specs, and if Core's coin selection spent one of
  * those, the recipients would get an inscribed sat: an ord wallet then sees
  * its funding as ordinal and refuses it with "no cardinal utxos". Returns

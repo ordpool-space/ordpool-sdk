@@ -50,6 +50,7 @@ exports.mineBlocks = mineBlocks;
 exports.fundWithFreshCoinbase = fundWithFreshCoinbase;
 exports.mineBlockWithRawTxs = mineBlockWithRawTxs;
 exports.waitForElectrsSync = waitForElectrsSync;
+exports.mineIndexed = mineIndexed;
 exports.waitForUtxoMatching = waitForUtxoMatching;
 exports.waitForUtxoAt = waitForUtxoAt;
 exports.waitForUtxoOf = waitForUtxoOf;
@@ -279,6 +280,24 @@ async function waitForElectrsSync(targetHeight) {
     });
 }
 /**
+ * Mines `n` blocks and returns their tip once electrs and both ords have
+ * indexed it. A content scan asks stock ord and cat21-ord about the same coin,
+ * and one that is behind makes the coin count as not checked, so every helper
+ * that hands out a coin mines its last block here. The stack must run both ords
+ * (`--with-cat21-ord --with-ord-stock`).
+ *
+ * The height is enough for an ord: its updater writes a block's header, outputs,
+ * inscriptions, sat ranges and runes in one database transaction, so `/status`
+ * never reports a height whose outputs `/output` does not know. electrs has its
+ * own wait for the block's transactions.
+ */
+async function mineIndexed(n = 1) {
+    const tip = mineBlocks(n);
+    await waitForElectrsSync(tip);
+    await Promise.all([waitForOrdStockSync(tip), waitForOrdSync(tip)]);
+    return tip;
+}
+/**
  * Wait for a UTXO matching `predicate` to appear at `address`.
  * `waitForElectrsSync` guarantees the block and its transactions;
  * electrs indexes them into per-address UTXO sets only after that. Any
@@ -420,13 +439,8 @@ async function getCat21OrdOutputCats(outpoint) {
  */
 async function fundCommonSats(paymentAddress, amountBtc) {
     const txid = sendFromWalletChangeFirst(paymentAddress, amountBtc);
-    const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await mineIndexed();
     await waitForUtxoOf(paymentAddress, txid, Math.round(amountBtc * 1e8));
-    // Both ord instances must have indexed the funding block before any content
-    // scan, or /output 404s -> scan-failed -> no auto-pick.
-    await waitForOrdStockSync(tip);
-    await waitForOrdSync(tip);
 }
 async function postTx(hexPayload) {
     const res = await fetch(`${exports.ELECTRS_URL}/tx`, {
@@ -970,9 +984,7 @@ async function seedRuneCoin(options = {}) {
         throw new Error(`seedRuneCoin: ord reported no rune location: ${JSON.stringify(result)}`);
     const [txid, voutText] = location.split(':');
     const vout = Number(voutText);
-    const tip = mineBlocks(2);
-    await waitForElectrsSync(tip);
-    await waitForOrdStockSync(tip);
+    await mineIndexed(2);
     const output = await getStockOrdOutput(`${txid}:${vout}`);
     const entry = output.runes?.[runeName];
     if (!entry) {
@@ -993,9 +1005,7 @@ async function seedRuneCoin(options = {}) {
         sendArgs.push(options.address, `${options.sendAmount ?? '1000'}:${runeName}`);
         const sent = ordStockWalletCli(walletName, ...sendArgs);
         const sentTxid = JSON.parse(sent).txid;
-        const sentTip = mineBlocks(1);
-        await waitForElectrsSync(sentTip);
-        await waitForOrdStockSync(sentTip);
+        await mineIndexed();
         const moved = await findRuneOutput(sentTxid, runeName, options.address);
         if (options.valueSats !== undefined && moved.value !== options.valueSats) {
             throw new Error(`seedRuneCoin: the rune landed on a ${moved.value}-sat coin, not the ${options.valueSats} asked for. ` +
@@ -1101,8 +1111,8 @@ function uniqueSeedWalletName(base) {
  * ord and why pointing it at cat21-ord is the mutation that proves the guard
  * depends on it.
  *
- * Mines and waits for electrs and stock ord, so the coin is scannable on
- * return.
+ * Mines and waits for electrs and both ords ({@link mineIndexed}), so the coin
+ * is scannable on return.
  *
  * **The coin usually carries a notable sat too, so never assert on a generic
  * "has content" signal.** Every coin on regtest descends from a coinbase, and
@@ -1139,9 +1149,7 @@ async function seedInscribedCoin(options) {
         '--postage', `${postageSats}sat`,
         '--destination', options.address,
     ]);
-    const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
-    await waitForOrdStockSync(tip);
+    await mineIndexed();
     const inscriptionId = `${reveal}i0`;
     await waitForOrdStockInscription(inscriptionId);
     // Read the coin back from ord rather than assuming the reveal's shape, and
@@ -1207,9 +1215,9 @@ async function firstSatOf(seed, outpoint, assetId, answer) {
  * the input's earliest sats, the boundary sat among them, at offset 0.
  *
  * The rarity is read back from ord rather than asserted here, so a caller
- * checks a rendered row against ord's own verdict. Blocks are mined and both
- * electrs and stock ord are waited on, so the coin is scannable when this
- * returns.
+ * checks a rendered row against ord's own verdict. Blocks are mined and
+ * electrs and both ords are waited on ({@link mineIndexed}), so the coin is
+ * scannable when this returns.
  *
  * @param address Where to seed it. Defaults to a fresh address of the regtest
  *                wallet; pass the wallet address under test to have the coin
@@ -1253,9 +1261,7 @@ async function seedRareSatCoin(options = {}) {
     const funded = JSON.parse(rpc(RPC_WALLET_ARG, 'fundrawtransaction', raw, JSON.stringify({ changePosition: 1 })));
     const signed = JSON.parse(rpc(RPC_WALLET_ARG, 'signrawtransactionwithwallet', funded.hex));
     const txid = rpc('sendrawtransaction', signed.hex).trim();
-    const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
-    await waitForOrdStockSync(tip);
+    await mineIndexed();
     const output = await getStockOrdOutput(`${txid}:0`);
     const sat = output.sat_ranges[0][0];
     const { rarity } = await getStockOrdSat(sat);
@@ -1335,9 +1341,7 @@ async function seedPalindromeCoin(options) {
     const funded = JSON.parse(rpc(RPC_WALLET_ARG, 'fundrawtransaction', raw, JSON.stringify({ changePosition: 2 })));
     const signed = JSON.parse(rpc(RPC_WALLET_ARG, 'signrawtransactionwithwallet', funded.hex));
     const txid = rpc('sendrawtransaction', signed.hex).trim();
-    const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
-    await waitForOrdStockSync(tip);
+    await mineIndexed();
     const output = await getStockOrdOutput(`${txid}:1`);
     if (output.value !== valueSats) {
         throw new Error(`seedPalindromeCoin: ${txid}:1 holds ${output.value} sats, not the ${valueSats} asked for`);
@@ -1487,9 +1491,7 @@ async function fundUninscribed() {
     const fundingAddr = rpc(RPC_WALLET_ARG, 'getnewaddress', '', 'bech32');
     const fundingPubkey = new Uint8Array(Buffer.from(JSON.parse(rpc(RPC_WALLET_ARG, 'getaddressinfo', fundingAddr)).pubkey, 'hex'));
     rpc(RPC_WALLET_ARG, 'sendtoaddress', fundingAddr, '1.0');
-    const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
-    await waitForOrdStockSync(tip);
+    await mineIndexed();
     const utxo = await waitForUtxoAt(fundingAddr, 100_000_000);
     const onIt = await getStockOrdOutputInscriptions(`${utxo.txid}:${utxo.vout}`);
     if (onIt.length > 0) {
@@ -1685,7 +1687,7 @@ async function fundOrdStockWallet(walletName, btc = '2.0') {
 /**
  * Pay `outputs` (address -> BTC amount string) from ONE `ordpool-e2e` coin
  * that stock ord reports as carrying no inscription, then mine a block and
- * wait for electrs and stock ord. The funder wallet also receives
+ * wait for electrs and both ords. The funder wallet also receives
  * inscriptions from other specs, and if Core's coin selection spent one of
  * those, the recipients would get an inscribed sat: an ord wallet then sees
  * its funding as ordinal and refuses it with "no cardinal utxos". Returns
@@ -1710,9 +1712,7 @@ async function sendFromCleanFunderCoin(outputs) {
     }
     // change_position after the payments keeps output i = the i-th payment.
     const sent = JSON.parse(rpc(RPC_WALLET_ARG, 'send', JSON.stringify(Object.entries(outputs).map(([address, btc]) => ({ [address]: btc }))), 'null', 'unset', 'null', JSON.stringify({ inputs: [input], add_inputs: false, change_position: Object.keys(outputs).length })));
-    const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
-    await waitForOrdStockSync(tip);
+    await mineIndexed();
     return sent.txid;
 }
 // ---------------------------------------------------------------------------
@@ -1817,7 +1817,7 @@ async function seedCat(options) {
     // wallet's change, so the funding coin, and the cat minted on its first sat,
     // carries nothing else.
     const fundingTxid = sendFromWalletChangeFirst(fundingAddress, Number((fundingSats / 1e8).toFixed(8)));
-    let tip = mineBlocks(1);
+    const tip = mineBlocks(1);
     await waitForElectrsSync(tip);
     const funding = await waitForUtxoOf(fundingAddress, fundingTxid, fundingSats);
     // lockTime 21 IS the mint: cat21-ord indexes any such output as a cat.
@@ -1838,10 +1838,8 @@ async function seedCat(options) {
     tx.signIdx(key.privateKey, 0, [btc.SigHash.ALL]);
     tx.finalize();
     const txid = await postTx(tx.hex);
-    tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await mineIndexed();
     await waitForTxConfirmed(txid);
-    await waitForOrdSync(tip);
     // cat21-ord is the authority that this is a cat AND that it sits at O.
     const inscriptionId = cat21OrdKeyOfMint(txid);
     const indexed = await waitForCatAtAddress(inscriptionId, options.ordinalsAddress);
@@ -1933,11 +1931,8 @@ async function seedCatCoin(options) {
         tx.signIdx(key.privateKey, i, [btc.SigHash.ALL]);
     tx.finalize();
     const txid = await postTx(tx.hex);
-    const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await mineIndexed();
     await waitForTxConfirmed(txid);
-    await waitForOrdSync(tip);
-    await waitForOrdStockSync(tip);
     const outpoint = `${txid}:0`;
     const catId = cat21OrdKeyOfMint(txid);
     const indexed = await waitForCatAtAddress(catId, options.ordinalsAddress);
@@ -2026,11 +2021,8 @@ function moveKey(seed) {
                 tx.signIdx(privateKey, i, [btc.SigHash.ALL]);
             tx.finalize();
             const txid = await postTx(tx.hex);
-            const tip = mineBlocks(1);
-            await waitForElectrsSync(tip);
+            await mineIndexed();
             await waitForTxConfirmed(txid);
-            await waitForOrdSync(tip);
-            await waitForOrdStockSync(tip);
             return txid;
         },
     };
