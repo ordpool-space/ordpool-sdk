@@ -316,7 +316,8 @@ describe('Cat21TransferOrchestrator (framework-agnostic)', () => {
     await o.setWallet(wallet);
     o.setCatUtxo(cat);
     o.setRecipientAddress(ORDINALS_ADDR);
-    o.setFeeRate(5);   // recompute A -> gates[0]
+    o.setFeeRate(5);   // recompute A -> gates[0], once its check has started
+    for (let i = 0; i < 50 && gates.length < 1; i++) await flush();
     o.setFeeRate(50);  // recompute B (newer) -> gates[1]
     for (let i = 0; i < 50 && gates.length < 2; i++) await flush();
     expect(gates.length).toBe(2);

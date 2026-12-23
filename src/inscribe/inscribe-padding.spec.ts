@@ -169,6 +169,24 @@ describe('InscribeMintOrchestrator: sourcing the padding coin', () => {
     expect(s.padding).toEqual({ utxo: cleanSpare, shortfallSats: SHORTFALL, automatic: true });
   });
 
+  it('checks at most five coins at once for the padding', async () => {
+    let running = 0;
+    let peak = 0;
+    const o = new InscribeMintOrchestrator(deps({
+      getUtxos: async () => [coin('a', 100_000), ...['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].map((id) => coin(id, 250))],
+      scan: {
+        classify: async () => {
+          peak = Math.max(peak, ++running);
+          await new Promise((r) => setTimeout(r, 1));
+          running--;
+          return 'clean';
+        },
+      },
+    }));
+    const s = await settle(o, content());
+    expect({ padding: s.padding?.utxo.value, peak }).toEqual({ padding: 250, peak: 5 });
+  });
+
   it('never offers the padding coin as funding as well', async () => {
     const o = new InscribeMintOrchestrator(deps());
     await settle(o, content());

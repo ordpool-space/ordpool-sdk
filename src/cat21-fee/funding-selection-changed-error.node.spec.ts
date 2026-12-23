@@ -255,12 +255,13 @@ describe('FundingSelectionChangedError as data', () => {
 
 describe('FundingSelectionChangedError names why the pin was dropped', () => {
   it.each([
-    ['gone', 'is no longer available'],
-    ['below-requirement', 'no longer covers this action at the current fee rate'],
-    ['contents-changed', 'now carries assets that were not shown when it was selected'],
-    ['not-scanned', 'has not been checked for assets yet'],
+    ['gone', 'is no longer available. Confirm a funding UTXO again.'],
+    ['below-requirement', 'no longer covers this action at the current fee rate. Confirm a funding UTXO again.'],
+    ['contents-changed', 'now carries assets that were not shown when it was selected. Confirm a funding UTXO again.'],
+    ['scan-failed', 'could not be checked just now, so nothing was signed. Try again in a moment.'],
+    ['not-scanned', 'has not been checked for assets yet. Confirm a funding UTXO again.'],
   ] as const)('%s', (reason, text) => {
     const err = new FundingSelectionChangedError({ txid: '0'.repeat(64), vout: 0, reason }, { status: 'scanning', recommended: null, candidates: [] });
-    expect(err.message).toBe(`The selected funding UTXO 00000000…00000000:0 ${text}. Confirm a funding UTXO again.`);
+    expect(err.message).toBe(`The selected funding UTXO 00000000…00000000:0 ${text}`);
   });
 });

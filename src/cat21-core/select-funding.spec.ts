@@ -189,8 +189,8 @@ describe('the wallet topology decides whether a dirty-only wallet proceeds or bl
     expect(resolveFundingPick(rec, 2_000)).toBeNull();
     // An explicit expert-mode pick of that coin, shown as unchecked, is still the user's call.
     expect(resolveFundingPick(rec, 2_000, { txid: failing.txid, vout: 0, bucket: 'failed' })?.bucket).toBe('failed');
-    // Pinned without having been shown as unchecked, it reads as shown clean and is dropped.
-    expect(describeFundingPick(rec, 2_000, { txid: failing.txid, vout: 0 }).droppedSelection?.reason).toBe('contents-changed');
+    // Pinned without having been shown as unchecked, it reads as shown clean and is dropped as unchecked.
+    expect(describeFundingPick(rec, 2_000, { txid: failing.txid, vout: 0 }).droppedSelection?.reason).toBe('scan-failed');
   });
 
   it('a failed coin that fits tighter never displaces the named asset coin behind a notice', async () => {
@@ -203,6 +203,25 @@ describe('the wallet topology decides whether a dirty-only wallet proceeds or bl
     expect(rec.status).toBe('asset-notice');
     expect(resolveFundingPick(rec, 2_000)?.value).toBe(9_000);
     expect(resolveFundingPick(rec, 2_000)?.bucket).toBe('assets');
+  });
+});
+
+describe('why a pinned coin whose content did not hold is not spent', () => {
+  const X = 'a'.repeat(64) + 'i0';
+  const Y = 'b'.repeat(64) + 'i0';
+  const holding = (ids: string[], incomplete = false): UtxoAssetDetail => ({ inscriptionIds: ids, runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete });
+  it.each([
+    ['a failed check', {}, { bucket: 'failed' }, 'scan-failed'],
+    ['a check still running', {}, { bucket: 'scanning' }, 'not-scanned'],
+    ['a new asset', { bucket: 'assets', assets: holding([X]) }, { bucket: 'assets', assets: holding([X, Y]) }, 'contents-changed'],
+    ['a partial answer that names only what was shown', { bucket: 'assets', assets: holding([X]) }, { bucket: 'assets', assets: holding([X], true) }, 'scan-failed'],
+    ['a partial answer that names nothing, on a coin shown clean', {}, { bucket: 'assets', assets: holding([], true) }, 'scan-failed'],
+    ['a partial answer that names something new', {}, { bucket: 'assets', assets: holding([Y], true) }, 'contents-changed'],
+    ['assets the answer does not name', {}, { bucket: 'assets' }, 'contents-changed'],
+  ] as const)('%s', (_name, pin, current, reason) => {
+    const coin = { ...u('a', 9_000), ...current };
+    expect(pinContentHeld(pin, coin)).toBe(false);
+    expect(describeFundingPick({ status: 'expert-required', recommended: coin, candidates: [coin] }, 2_000, { txid: coin.txid, vout: 0, ...pin }).droppedSelection?.reason).toBe(reason);
   });
 });
 

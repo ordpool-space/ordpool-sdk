@@ -3,7 +3,7 @@
  * and that coin is no longer the one that would be spent: it left the wallet's
  * coin set (`gone`), or it no longer covers the action at this fee rate
  * (`below-requirement`), or it now carries assets that were not shown when it
- * was pinned (`contents-changed`).
+ * was pinned (`contents-changed`), or it could not be checked (`scan-failed`).
  *
  * The plan would otherwise fall back to the SDK's own recommendation, a coin
  * the caller never confirmed. On a separate-payment-address wallet that coin
@@ -28,11 +28,13 @@ import { toFundingCoinJson } from './funding-coin-json.js';
 
 export type { CoinSentenceParts } from './coin-sentence.js';
 
+/** How the message goes on after the coin it names. */
 const DROP_REASON_TEXT: Record<DroppedSelection['reason'], string> = {
-  'gone': 'is no longer available',
-  'below-requirement': 'no longer covers this action at the current fee rate',
-  'contents-changed': 'now carries assets that were not shown when it was selected',
-  'not-scanned': 'has not been checked for assets yet',
+  'gone': 'is no longer available. Confirm a funding UTXO again.',
+  'below-requirement': 'no longer covers this action at the current fee rate. Confirm a funding UTXO again.',
+  'contents-changed': 'now carries assets that were not shown when it was selected. Confirm a funding UTXO again.',
+  'scan-failed': 'could not be checked just now, so nothing was signed. Try again in a moment.',
+  'not-scanned': 'has not been checked for assets yet. Confirm a funding UTXO again.',
 };
 
 /** Stable code for a dropped funding pick. */
@@ -78,7 +80,7 @@ export class FundingSelectionChangedError extends Error {
     const messageParts: CoinSentenceParts = {
       before: 'The selected funding UTXO ',
       outpoint: { txid: droppedSelection.txid, vout: droppedSelection.vout },
-      after: ` ${DROP_REASON_TEXT[droppedSelection.reason]}. Confirm a funding UTXO again.`,
+      after: ` ${DROP_REASON_TEXT[droppedSelection.reason]}`,
     };
     super(coinSentenceText(messageParts));
     this.messageParts = messageParts;

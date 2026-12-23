@@ -10,6 +10,7 @@
  * `makeWatchOnlyProbe` excludes it from spendable funds, conservatively).
  */
 
+import { catReads, coinChecks } from '../../cat21-core/slots.js';
 import { OrdHttpStatusError } from '../../cat21-ord/ord-http-status-error.js';
 import { type ReadLimit, withinReadLimit } from '../../cat21-core/request-limit.js';
 import { CatOnOutpoint, UtxoAssetDetail, UtxoClassification } from '../../cat21-core/ports.js';
@@ -39,6 +40,11 @@ export interface ClassifyOutpointOptions {
    * then carries every cat with `number: null`.
    */
   catNumbers?: boolean;
+  /**
+   * Called when the check has its place and its requests go out. A caller's
+   * own time limit for a coin starts here, or it counts the waiting too.
+   */
+  onStart?: () => void;
 }
 
 export interface OutpointClassification extends UtxoContentClassification {
@@ -53,10 +59,18 @@ export interface OutpointClassification extends UtxoContentClassification {
   catSat: number | null;
 }
 
-export async function classifyOutpoint(
+/** Reads what an outpoint carries. At most `COIN_CHECKS_AT_ONCE` of these run at once, whoever asks. */
+export function classifyOutpoint(
   outpoint: string,
   options: ClassifyOutpointOptions,
 ): Promise<OutpointClassification> {
+  return coinChecks.run(() => {
+    options.onStart?.();
+    return readOutpoint(outpoint, options);
+  }, options.signal);
+}
+
+async function readOutpoint(outpoint: string, options: ClassifyOutpointOptions): Promise<OutpointClassification> {
   const [ord, cat21Ord] = await Promise.all([
     fetchOutput<OrdOutputResponse>(options.ordApiUrl, outpoint, options),
     fetchOutput<Cat21OrdOutputResponse>(options.cat21OrdApiUrl, outpoint, options),
@@ -64,7 +78,7 @@ export async function classifyOutpoint(
   const classification = await classifyUtxoContent(ord, cat21Ord, options.contentScan, options.signal);
   const lookUp = options.catNumbers ?? true;
   const cats = await Promise.all(classification.catIds.map(async (catId): Promise<CatOnOutpoint> => {
-    const record = lookUp ? await lookupCatRecord(options.cat21OrdApiUrl, catId, options) : null;
+    const record = lookUp ? await catReads.run(() => lookupCatRecord(options.cat21OrdApiUrl, catId, options), options.signal) : null;
     return { catId, number: record?.number ?? null, sat: catSatIn(outpoint, record) };
   }));
   return { outpoint, ...classification, cats, catSat: sharedCatSat(cats) };

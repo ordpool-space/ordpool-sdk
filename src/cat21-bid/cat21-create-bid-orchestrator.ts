@@ -18,7 +18,7 @@ import { base64, hex } from '@scure/base';
 import { buildBid, CreateBidCoreParams, CreateBidStatus, simulateCreateBid } from '../cat21-core/create-bid.core.js';
 import { DroppedSelection, FundingPinContent } from '../cat21-core/select-funding.js';
 import { ContentScanPort, CoreFundingUtxo } from '../cat21-core/ports.js';
-import { assertPinnedContentFresh, makeUtxosPort, sameSelection, SnapshotStore, toCoreFundingPin, toCoreFundingUtxo, withShownContent } from '../cat21-core/orchestrator-support.js';
+import { assertPinnedContentFresh, makeUtxosPort, sameSelection, scanWhile, SnapshotStore, toCoreFundingPin, toCoreFundingUtxo, withShownContent } from '../cat21-core/orchestrator-support.js';
 import {
   AnnotatedFundingUtxo,
   emptyRecommendation,
@@ -473,6 +473,8 @@ export class Cat21CreateBidOrchestrator {
       feeRate: null, selectedFundingUtxo: null, simulation: null, catUtxoContent: null, bid: null, ...NO_TX_FAILURE,
       resolvedFundingUtxo: null, resolvedFundingStatus: 'scanning', droppedSelection: null,
       state: this.wallet ? 'ready' : 'idle',
+      // A recompute still running belongs to the form that is gone: it checks no further coin and shows nothing.
+      ...this.settle(++this.recomputeSeq),
     });
   }
 
@@ -525,7 +527,7 @@ export class Cat21CreateBidOrchestrator {
       this.patch({ resolvedFundingStatus: 'scanning' });
     }
     try {
-      const sim = await simulateCreateBid(params, { utxos: this.utxosPort(), scan: this.deps.scan, catUtxoContent: this.deps.catUtxoContent });
+      const sim = await simulateCreateBid(params, { utxos: this.utxosPort(), scan: scanWhile(this.deps.scan, () => seq === this.recomputeSeq), catUtxoContent: this.deps.catUtxoContent });
       if (seq !== this.recomputeSeq) return; // a newer input superseded this run
       this.patch({
         fundingRecommendation: liftRecommendationByOutpoint(sim.recommendation, this.utxos),

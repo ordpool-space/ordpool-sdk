@@ -14,6 +14,7 @@
  * node itself knows it (`refusalOf`), so it is asked before a transaction
  * counts as missing.
  */
+import { coinByCoin } from '../cat21-core/slots.js';
 import * as btc from '@scure/btc-signer';
 import { hex } from '@scure/base';
 
@@ -134,17 +135,17 @@ async function seenCommit(entry: InscribeHistoryEntry, ports: HistoryNodePorts):
 
 /** An exported pair is dropped only when one of its coins is spent elsewhere, deep enough that no usual reorganisation gives it back. */
 async function checkExported(entry: InscribeHistoryEntry, ports: HistoryNodePorts): Promise<CheckedHistoryEntry> {
-  const buried = await Promise.all((entry.commitInputs ?? []).map(async (coin) => {
+  const buried = await coinByCoin(entry.commitInputs ?? [], async (coin) => {
     const spender = await ports.spenderOf(coin);
     return spender.by !== null && spender.by !== entry.commit.txid && spender.height !== null
       && await ports.tipHeight() - spender.height + 1 >= EXPORT_OBSOLETE_CONFIRMATIONS;
-  }));
+  });
   return buried.includes(true) ? { entry: null, finding: 'exported-obsolete' } : { entry, finding: 'exported' };
 }
 
 /** Why the node does not know a transaction, from who spends its coins. Rejects when that cannot be told. */
 async function whyMissing(tx: HistoryTx, ports: HistoryNodePorts): Promise<'missing' | 'replaced-unconfirmed' | 'replaced-confirmed'> {
-  const answers = await Promise.allSettled(coinsOf(tx).map((coin) => ports.spenderOf(coin)));
+  const answers = (await coinByCoin(coinsOf(tx), (coin) => Promise.allSettled([ports.spenderOf(coin)]))).flat();
   const others = answers.flatMap((a) => (a.status === 'fulfilled' && a.value.by !== null && a.value.by !== tx.txid ? [a.value] : []));
   if (others.some((s) => s.height !== null)) return 'replaced-confirmed';
   if (others.length > 0) return 'replaced-unconfirmed';

@@ -12,6 +12,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
+import { COIN_CHECKS_AT_ONCE } from '../cat21-core/slots.js';
 import { SCAN_WITHOUT_PALINDROMES } from '../testing/content-scan.js';
 import { Network } from '../network.js';
 import { assertAddressOnScanNetwork, ContentScanSetting, rarePalindromesOn } from './content-scan-setting.js';
@@ -204,6 +205,8 @@ describe('the scanner while a check runs', () => {
     const started = (globalThis.fetch as unknown as jest.Mock).mock.calls.length;
     await s.classify(OUTPOINT).catch(() => undefined);
     await new Promise((resolve) => { setImmediate(resolve); });
-    expect((globalThis.fetch as unknown as jest.Mock).mock.calls.length).toBe(started + 2);
+    // `OUTPOINT` was asked about before the reset and waited behind the five that run, so it is not read either.
+    expect(started).toBe(2 * COIN_CHECKS_AT_ONCE);
+    expect((globalThis.fetch as unknown as jest.Mock).mock.calls.length).toBe(started);
   });
 });

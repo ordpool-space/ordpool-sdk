@@ -24,6 +24,7 @@
  *   - payment identity   = the highest-funded address, else receive index 0
  */
 
+import { coinByCoin } from '../../cat21-core/slots.js';
 import { Network } from '../../network.js';
 import {
   deriveWatchOnlyAddresses,
@@ -76,7 +77,8 @@ export interface ScanWatchOnlyArgs {
 
 /**
  * Derive the receive window, probe every address, and auto-pick the
- * ordinals + payment identities. Probes run concurrently.
+ * ordinals + payment identities. Probes run concurrently, at most
+ * `COIN_CHECKS_AT_ONCE` at a time.
  */
 export async function scanWatchOnly(args: ScanWatchOnlyArgs): Promise<WatchOnlyScanResult> {
   const gapLimit = args.gapLimit ?? 20;
@@ -91,7 +93,7 @@ export async function scanWatchOnly(args: ScanWatchOnlyArgs): Promise<WatchOnlyS
     count: gapLimit,
   });
 
-  const probes = await Promise.all(derived.map((a) => args.probe(a.address)));
+  const probes = await coinByCoin(derived, (a) => args.probe(a.address));
   const scanned: ScannedAddress[] = derived.map((address, i) => ({ address, probe: probes[i] }));
 
   const fallback = derived[0]; // receive index 0 is always the default identity
