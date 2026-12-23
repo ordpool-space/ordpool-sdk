@@ -20,6 +20,10 @@ import { base58, base64 } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
 import { executeMint } from '../../src/cat21-core/mint.core';
+import { computePsbtVsize } from '../../src/cat21-fee/compute-psbt-vsize.helper';
+import { feeSatsAtRate } from '../../src/cat21-fee/fee-sats';
+import { prepareTransferCatInput, prepareTransferFundingInput } from '../../src/cat21-transfer/cat21-transfer-input-adapter';
+import { buildCat21TransferPsbt } from '../../src/cat21-transfer/cat21-transfer.helper';
 import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.service';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import { BroadcastPort, ContentScanPort, SignPort, UtxosPort } from '../../src/cat21-core/ports';
@@ -111,6 +115,51 @@ describe('fractional fee rates on regtest (bitcoind v30.2)', () => {
       const tip = mineBlocks(1);
       await waitForElectrsSync(tip);
     });
+  });
+
+  it('a Taproot coin moved with a P2PKH coin paying is accepted at 0.1 sat/vB', async () => {
+    const rate = 0.1;
+    const priv = secp256k1.utils.randomPrivateKey();
+    const pub = secp256k1.getPublicKey(priv, true);
+    const taproot = btc.p2tr(pub.subarray(1, 33), undefined, scure, true).address!;
+    const legacy = btc.p2pkh(pub, scure).address!;
+    const change = btc.p2wpkh(pub, scure).address!;
+    await fundCommonSats(taproot, 0.0001);
+    await fundCommonSats(legacy, 0.001);
+    const [moved] = await getUtxos(taproot);
+    const [payer] = await getUtxos(legacy);
+    const payerHex = rpc('getrawtransaction', payer.txid);
+
+    const build = (recipientAddress: string, feeSats: number, isSimulation: boolean) => {
+      const own = { paymentPublicKey: pub, isSimulation, network: net };
+      return buildCat21TransferPsbt({
+        walletType: KnownOrdinalWalletType.unisat,
+        network: net,
+        catUtxo: prepareTransferCatInput({ ...own, utxo: { ...moved, status: { confirmed: true } }, paymentAddress: taproot }),
+        fundingInputs: [prepareTransferFundingInput({ ...own, utxo: { ...payer, status: { confirmed: true }, transactionHex: payerHex }, paymentAddress: legacy })],
+        destinations: { recipientAddress, senderChangeAddress: change },
+        feeSats,
+      });
+    };
+    const freshTaproot = () => btc.p2tr(schnorr.getPublicKey(schnorr.utils.randomPrivateKey()), undefined, scure, true).address!;
+    const measured = computePsbtVsize({ psbt: build(freshTaproot(), 1_000, true).psbt, network: scure });
+    const feeSats = feeSatsAtRate(measured, rate);
+
+    // About every second ECDSA signature has 71 bytes instead of 72. Only the longest one fills the measured size, so
+    // another recipient is taken until the signature has 72.
+    let signed: btc.Transaction;
+    let signature: Uint8Array;
+    do {
+      signed = btc.Transaction.fromPSBT(build(freshTaproot(), feeSats, false).psbt);
+      signed.sign(priv);
+      signed.finalize();
+      [signature] = btc.Script.decode(signed.getInput(1).finalScriptSig!) as Uint8Array[];
+    } while (signature.length !== 72);
+
+    const entry = mempoolEntry(await postTx(signed.hex));
+    expect({ measured, ...entry, covers: coversRate(entry, rate) }).toEqual({ measured: 291, vsize: 291, feeSats: 30, covers: true });
+    const tip = mineBlocks(1);
+    await waitForElectrsSync(tip);
   });
 
   describe.each([1.5, 0.1])('inscribe at %s sat/vB', (rate) => {

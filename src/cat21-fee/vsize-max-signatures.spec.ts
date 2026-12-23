@@ -65,6 +65,68 @@ describe('vsizeWithMaxSignatures', () => {
   });
 });
 
+describe('a transaction that mixes SegWit and P2PKH inputs', () => {
+  const [ours, dummy] = [new Uint8Array(32).fill(7), getDummyKeypair(net).dummyPrivateKey];
+  type Kind = 'p2tr' | 'p2wpkh' | 'p2pkh';
+
+  /** Unsigned, with inputs of `kinds` that `key` can sign. */
+  const unsigned = (key: Uint8Array, kinds: Kind[]) => {
+    const pub = secp256k1.getPublicKey(key, true);
+    const [tr, wpkh, pkh] = [btc.p2tr(pub.slice(1), undefined, net), btc.p2wpkh(pub, net), btc.p2pkh(pub, net)];
+    const tx = new btc.Transaction({ lockTime: 21 });
+    kinds.forEach((kind, i) => {
+      const txid = new Uint8Array(32).fill(i + 1);
+      if (kind === 'p2pkh') {
+        const prev = new btc.Transaction();
+        prev.addInput({ txid, index: 0, witnessUtxo: { script: wpkh.script, amount: 60_000n } });
+        prev.addOutput({ script: pkh.script, amount: 50_000n });
+        prev.sign(key);
+        prev.finalize();
+        tx.addInput({ txid: prev.id, index: 0, nonWitnessUtxo: prev.extract() });
+      } else {
+        const script = kind === 'p2tr' ? tr.script : wpkh.script;
+        tx.addInput({ txid, index: 0, witnessUtxo: { script, amount: 50_000n }, ...(kind === 'p2tr' ? { tapInternalKey: tr.tapInternalKey } : {}) });
+      }
+    });
+    tx.addOutputAddress(recipient, 546n, net);
+    tx.addOutputAddress(wpkh.address!, 10_000n, net);
+    return tx;
+  };
+
+  /** BIP 141 on the bytes that go out, each ECDSA signature counted at 72. */
+  const sizeOnTheWire = (kinds: Kind[]) => {
+    const tx = unsigned(ours, kinds);
+    tx.sign(ours);
+    tx.finalize();
+    let weight = 3 * tx.toBytes(true, false).length + tx.extract().length;
+    kinds.forEach((kind, i) => {
+      const input = tx.getInput(i);
+      if (kind === 'p2wpkh') weight += 72 - input.finalScriptWitness![0].length;
+      if (kind === 'p2pkh') weight += 4 * (72 - (btc.Script.decode(input.finalScriptSig!)[0] as Uint8Array).length);
+    });
+    return Math.ceil(weight / 4);
+  };
+
+  const coins = (count: number, kind: Kind) => Array<Kind>(count).fill(kind);
+  it.each<[string, Kind[], number]>([
+    ['a Taproot cat paid from one P2PKH coin', ['p2tr', 'p2pkh'], 291],
+    ['a Taproot cat paid from eleven P2PKH coins', ['p2tr', ...coins(11, 'p2pkh')], 1773],
+    ['a Taproot cat paid from twelve P2PKH coins', ['p2tr', ...coins(12, 'p2pkh')], 1921],
+    ['a P2WPKH cat paid from one P2PKH coin', ['p2wpkh', 'p2pkh'], 301],
+    // Bitcoin writes the number of inputs in one byte up to 252 and in three from 253.
+    ['252 inputs, one of them Taproot', ['p2tr', ...coins(251, 'p2pkh')], 37353],
+    ['253 inputs, one of them Taproot', ['p2tr', ...coins(252, 'p2pkh')], 37503],
+    ['a Taproot cat paid from eleven P2WPKH coins', ['p2tr', ...coins(11, 'p2wpkh')], 890],
+    ['one P2WPKH coin alone', ['p2wpkh'], 153],
+    ['252 P2WPKH coins', coins(252, 'p2wpkh'), 17221],
+    ['253 P2WPKH coins', coins(253, 'p2wpkh'), 17291],
+    ['P2PKH coins alone', ['p2pkh', 'p2pkh'], 380],
+  ])('measures %s as large as the signed bytes', (_, kinds, vsize) => {
+    const measured = computePsbtVsize({ psbt: unsigned(dummy, kinds).toPSBT(), network: net });
+    expect({ measured, wire: sizeOnTheWire(kinds) }).toEqual({ measured: vsize, wire: vsize });
+  });
+});
+
 describe('the batch commit preview does not depend on the dummy signature', () => {
   it('reports one commit vsize across funding txids', () => {
     // The dummy signs over the REAL funding txid, so its DER length varies per
