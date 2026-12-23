@@ -20,6 +20,10 @@
       "types": "./dist/core.d.ts",
       "default": "./dist/core.js"
     },
+    "./core-without-signers": {
+      "types": "./dist/core-without-signers.d.ts",
+      "default": "./dist/core-without-signers.js"
+    },
     "./format": {
       "types": "./dist/format/index.d.ts",
       "default": "./dist/format/index.js"
