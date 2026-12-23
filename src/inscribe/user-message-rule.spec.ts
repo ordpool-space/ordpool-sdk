@@ -103,7 +103,7 @@ describe('every sentence without a checkbox opens with a capital and names an in
   });
 
   it('the stale confirmation and every set-aside pick', () => {
-    const lines = [CONSENT_STALE.userMessage, ...(['gone', 'below-requirement', 'contents-changed', 'not-scanned'] as const).map((reason) => droppedPickLine({ reason }) ?? '')];
+    const lines = [CONSENT_STALE.userMessage, ...(['gone', 'below-requirement', 'contents-changed', 'scan-failed', 'not-scanned'] as const).map((reason) => droppedPickLine({ reason }) ?? '')];
     expect(lines.filter((l) => breaches(l).length > 0)).toEqual([]);
   });
 

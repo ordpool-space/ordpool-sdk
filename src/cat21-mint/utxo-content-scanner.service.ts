@@ -1,5 +1,6 @@
+import { catReads, COIN_CHECKS_AT_ONCE, coinChecks } from '../cat21-core/slots.js';
 import { readRuneBalances } from './rune-amount.js';
-import { EMPTY, BehaviorSubject, Observable, catchError, firstValueFrom, forkJoin, from, mergeMap, of, shareReplay, tap } from 'rxjs';
+import { EMPTY, BehaviorSubject, Observable, catchError, defer, firstValueFrom, forkJoin, from, mergeMap, of, shareReplay, tap } from 'rxjs';
 
 import { CatOnOutpoint, ContentScanPort, UtxoAssetDetail, UtxoClassification } from '../cat21-core/ports.js';
 import { Cat21SdkConfig } from './cat21-sdk-config.js';
@@ -33,7 +34,23 @@ export const AUTO_SCAN_MAX_VALUE_SAT = 50_000;
  * connection limit so we batch 5 outpoints (= 10 requests) at a time
  * to leave one slot for unrelated traffic.
  */
-const AUTO_SCAN_CONCURRENCY = 5;
+const AUTO_SCAN_CONCURRENCY = COIN_CHECKS_AT_ONCE;
+
+/** `check`, subscribed to once `coinChecks` has a place. `signal` ends the waiting. */
+function withPlace<T>(check: Observable<T>, signal: AbortSignal): Observable<T> {
+  return new Observable<T>((subscriber) => {
+    const stopWaiting = () => subscriber.error(signal.reason);
+    signal.addEventListener('abort', stopWaiting);
+    const leave = coinChecks.take(() => {
+      signal.removeEventListener('abort', stopWaiting);
+      subscriber.add(check.subscribe(subscriber));
+    });
+    return () => {
+      signal.removeEventListener('abort', stopWaiting);
+      leave();
+    };
+  });
+}
 
 /**
  * Per-outpoint asset scanner backed by our ord instance
@@ -153,10 +170,11 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
     this.setState(outpoint, { kind: 'scanning' });
 
     const { signal } = this.scans;
-    const flight: Observable<UtxoScanState> = forkJoin({
+    // `defer`: a request starts with the call that makes it, so it is made only once the check has its place.
+    const check = defer(() => forkJoin({
       ord: this.fetchOrd(outpoint),
       cat21Ord: this.fetchCat21Ord(outpoint),
-    }).pipe(
+    })).pipe(
       mergeMap(async ({ ord, cat21Ord }): Promise<UtxoScanState> => {
         const c = await classifyUtxoContent(ord, cat21Ord, this.config.contentScan, signal);
         // The rule lives in `scanOutcome`, shared with `contentScanVerdictOf`.
@@ -182,6 +200,8 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
         };
         return { kind: 'scanned-with-assets', content };
       }),
+    );
+    const flight: Observable<UtxoScanState> = withPlace(check, signal).pipe(
       catchError((err: unknown): Observable<UtxoScanState> => {
         const message = err instanceof Error ? err.message : String(err);
         return of<UtxoScanState>({ kind: 'scan-failed', message });
@@ -269,7 +289,7 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
   private async catsOn(outpoint: string, catIds: CatId[]): Promise<CatOnOutpoint[]> {
     return Promise.all(catIds.map(async (catId): Promise<CatOnOutpoint> => {
       const key = `${outpoint}|${catId}`;
-      const record = this.catRecords.get(key) ?? await lookupCatRecord(this.config.cat21OrdApiUrl, catId);
+      const record = this.catRecords.get(key) ?? await catReads.run(() => lookupCatRecord(this.config.cat21OrdApiUrl, catId));
       if (record) this.catRecords.set(key, record);
       return { catId, number: record?.number ?? null, sat: catSatIn(outpoint, record) };
     }));

@@ -2,7 +2,7 @@ import { AnnotatedFundingUtxo, FundingRecommendation } from '../cat21-fee/fundin
 import { FundingPreviewStaleError, FundingSelectionChangedError } from '../cat21-fee/funding-selection-changed-error.js';
 import { previewStaleFailure, TxFailureFieldsSet } from '../cat21-broadcast/tx-failure-message.js';
 import { ContentScanPort, CoreFundingUtxo, UtxosPort } from './ports.js';
-import { classifyFundingCoin, FundingPinContent, pinContentHeld } from './select-funding.js';
+import { classifyFundingCoin, FundingPinContent, pinContentHeld, pinContentLost } from './select-funding.js';
 
 /**
  * A minimal reactive snapshot container shared by the operation orchestrators
@@ -106,7 +106,8 @@ export function withShownContent<U extends { txid: string; vout: number } & Fund
  * that turns a failed scan into an inscription), and spending the pin on the
  * old answer would spend an asset nobody was shown. So the pin's outpoint is
  * classified again through the same port, and a coin that now carries more
- * than was shown throws `FundingSelectionChangedError` (`contents-changed`)
+ * than was shown, or whose check fails, throws `FundingSelectionChangedError`
+ * (`contents-changed`, `scan-failed`)
  * after `onStale` has started a recompute, so the snapshot shows the drop too.
  */
 export async function assertPinnedContentFresh(
@@ -119,7 +120,21 @@ export async function assertPinnedContentFresh(
   const current = await classifyFundingCoin(scan, `${pin.txid}:${pin.vout}`);
   if (pinContentHeld(pin, { txid: pin.txid, vout: pin.vout, value: 0, ...current })) return;
   onStale();
-  throw new FundingSelectionChangedError({ txid: pin.txid, vout: pin.vout, reason: 'contents-changed' }, recommendation);
+  throw new FundingSelectionChangedError({ txid: pin.txid, vout: pin.vout, reason: pinContentLost(pin, current) }, recommendation);
+}
+
+/**
+ * `scan` for one recompute: a check still waiting when a newer recompute has
+ * taken over is not started. The rejection reads as a failed check, in a
+ * result nobody shows.
+ */
+export function scanWhile(scan: ContentScanPort, isCurrent: () => boolean): ContentScanPort {
+  return {
+    classify: async (outpoint) => {
+      if (!isCurrent()) throw new Error(`${outpoint} is not checked: a newer recompute took over`);
+      return scan.classify(outpoint);
+    },
+  };
 }
 
 /** Whether the preview in a snapshot belongs to the current inputs. */

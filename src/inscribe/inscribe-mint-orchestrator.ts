@@ -56,7 +56,8 @@ import { preConnectWallet } from '../cat21-fee/pre-connect-funding.js';
 import type { InscribeBeforeConnectEstimate } from './inscribe-pre-connect-estimate.js';
 import type { InscribeBroadcastTransport } from './inscribe-package-broadcast.js';
 import { checkedUtxos } from '../cat21-core/dedupe-utxos.js';
-import { assertPinnedContentFresh, sameSelection, SnapshotStore, withShownContent } from '../cat21-core/orchestrator-support.js';
+import { coinByCoin } from '../cat21-core/slots.js';
+import { assertPinnedContentFresh, sameSelection, scanWhile, SnapshotStore, withShownContent } from '../cat21-core/orchestrator-support.js';
 import {
   createInscribeTransactionsOf,
   InscribeAndBroadcastArgs,
@@ -1339,7 +1340,7 @@ export class InscribeMintOrchestrator {
     let chosenRareSat: ChosenRareSat | null;
     try {
       ready = await this.resolvePadding(ready, wallet, seq);
-      ({ leavings, chosenRareSat } = await readActionInputs(this.deps.scan, this.deps.catUtxoContent, singleActionInputs(ready)));
+      ({ leavings, chosenRareSat } = await readActionInputs(this.scanFor(seq), this.deps.catUtxoContent, singleActionInputs(ready)));
     } catch (err) {
       this.reportRecomputeFailure(seq, err);
       return;
@@ -1424,7 +1425,7 @@ export class InscribeMintOrchestrator {
         fundingRecommendation = await selectFunding<TxnOutput>(
           fundingCandidates,
           target,
-          this.deps.scan,
+          this.scanFor(seq),
           preferredTarget,
           resolveFundingTopology(this.deps.fundingTopology, wallet),
         );
@@ -1565,7 +1566,7 @@ export class InscribeMintOrchestrator {
       : await selectFunding<TxnOutput>(
         fundingCandidates,
         target,
-        this.deps.scan,
+        this.scanFor(seq),
         target + changeDustFloor(wallet.paymentAddress),
         resolveFundingTopology(this.deps.fundingTopology, wallet),
       ).catch(() => EMPTY_RECOMMENDATION);
@@ -1945,11 +1946,15 @@ export class InscribeMintOrchestrator {
     return { ...content, paddingUtxo: picked.utxo };
   }
 
+  private scanFor(seq: number): ContentScanPort {
+    return scanWhile(this.deps.scan, () => seq === this.recomputeSeq);
+  }
+
   /** The coins the content scan calls clean; a coin it cannot reach is not one. */
   private async cleanCoins(utxos: ReadonlyArray<TxnOutput>, exclude: ReadonlyArray<string>): Promise<TxnOutput[]> {
     const excluded = new Set(exclude);
     const eligible = utxos.filter((u) => !excluded.has(`${u.txid}:${u.vout}`));
-    await Promise.all(eligible.map(async (u) => {
+    await coinByCoin(eligible, async (u) => {
       const outpoint = `${u.txid}:${u.vout}`;
       if (this.scanVerdicts.has(outpoint)) return;
       try {
@@ -1957,7 +1962,7 @@ export class InscribeMintOrchestrator {
       } catch {
         this.scanVerdicts.set(outpoint, false);
       }
-    }));
+    });
     return eligible.filter((u) => this.scanVerdicts.get(`${u.txid}:${u.vout}`) === true);
   }
 

@@ -11,7 +11,9 @@
  *         even though the snapshot would let the CTA proceed on the asset-notice fallback; transfer and
  *         create-bid, which spend the previewed coin, refuse a preview that predates a new pin with a
  *         typed FundingPreviewStaleError that its guard tells apart from a changed selection; mint and
- *         inscribe clear a preview-stale refusal also when the next recompute ends in its early return.
+ *         inscribe clear a preview-stale refusal also when the next recompute ends in its early return;
+ *         a coin check that fails at the click refuses as `scan-failed`, and a replaced recompute starts
+ *         no further checks.
  */
 import { memoryWalletHistory } from '../testing/inscribe-transport.js';
 import { describe, expect, it } from '@jest/globals';
@@ -36,6 +38,7 @@ import {
 import * as mainEntry from '../index.js';
 import * as coreEntry from '../core.js';
 import { ContentScanPort, UtxoClassification } from './ports.js';
+import { COIN_CHECKS_AT_ONCE } from './slots.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
 import { normalizeInscriptionId, type CatUtxoContentPort } from './cat-utxo-content.js';
 
@@ -119,13 +122,13 @@ function settle(o: { subscribe(fn: (s: SnapLike) => void): () => void }, pred: (
   });
 }
 
-const HARNESSES: Array<() => Harness> = [
-  () => {
+const HARNESSES: Array<(d?: { scan: ContentScanPort; getUtxos: () => Promise<TxnOutput[]> }) => Harness> = [
+  (d = { scan, getUtxos }) => {
     let o!: Cat21MintOrchestrator;
     return {
       name: 'Cat21MintOrchestrator.mint',
       async start() {
-        o = new Cat21MintOrchestrator({ txStatus: async () => 'missing', history: memoryWalletHistory(), catUtxoContent: fallbackPort, getUtxos, scan, broadcast: async () => 'unused', network: Network.Mainnet, fundingTopology: 'derive' });
+        o = new Cat21MintOrchestrator({ txStatus: async () => 'missing', history: memoryWalletHistory(), catUtxoContent: fallbackPort, ...d, broadcast: async () => 'unused', network: Network.Mainnet, fundingTopology: 'derive' });
         await o.setWallet(wallet);
         o.setFeeRate(LOW);
       },
@@ -136,14 +139,14 @@ const HARNESSES: Array<() => Harness> = [
       snapshot: () => o.getSnapshot(),
     };
   },
-  () => {
+  (d = { scan, getUtxos }) => {
     let o!: InscribeMintOrchestrator;
     return {
       name: 'InscribeMintOrchestrator.mint',
       async start() {
         o = new InscribeMintOrchestrator({
           catUtxoContent: fallbackPort,
-          getUtxos, scan, transport: recordingInscribeTransport(), network: Network.Mainnet, fundingTopology: 'derive',
+          ...d, transport: recordingInscribeTransport(), network: Network.Mainnet, fundingTopology: 'derive',
         });
         await o.setWallet(wallet);
         o.setContent({ source: { kind: 'file', body: new TextEncoder().encode('hello cat'), contentType: 'text/plain' } });
@@ -156,12 +159,12 @@ const HARNESSES: Array<() => Harness> = [
       snapshot: () => o.getSnapshot(),
     };
   },
-  () => {
+  (d = { scan, getUtxos }) => {
     let o!: Cat21TransferOrchestrator;
     return {
       name: 'Cat21TransferOrchestrator.transfer',
       async start() {
-        o = new Cat21TransferOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, getUtxos, scan, broadcast: async () => 'unused', network: Network.Mainnet, fundingTopology: 'derive' });
+        o = new Cat21TransferOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, ...d, broadcast: async () => 'unused', network: Network.Mainnet, fundingTopology: 'derive' });
         await o.setWallet({ ...wallet, ordinalsPublicKey: ORDINALS_XONLY });
         o.setCatUtxo({ catNumber: 42, txid: 'f'.repeat(64), vout: 0, value: 546 });
         o.setRecipientAddress(ORDINALS_ADDR);
@@ -174,12 +177,12 @@ const HARNESSES: Array<() => Harness> = [
       snapshot: () => o.getSnapshot(),
     };
   },
-  () => {
+  (d = { scan, getUtxos }) => {
     let o!: Cat21CreateBidOrchestrator;
     return {
       name: 'Cat21CreateBidOrchestrator.createBid',
       async start() {
-        o = new Cat21CreateBidOrchestrator({ catUtxoContent: oneCatUtxoPort, getUtxos, scan, network: Network.Mainnet, fundingTopology: 'derive' });
+        o = new Cat21CreateBidOrchestrator({ catUtxoContent: oneCatUtxoPort, ...d, network: Network.Mainnet, fundingTopology: 'derive' });
         await o.setWallet(wallet);
         o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
         o.setTargetCat({
@@ -234,6 +237,62 @@ describe.each(HARNESSES.map((make) => [make().name, make] as const))('%s with a 
       fallback: FALLBACK.txid,
       prompts: [],
     });
+  });
+});
+
+describe.each(HARNESSES.map((make) => [make().name, make] as const))('%s with a coin check that fails at the click', (_name, make) => {
+  it('refuses as unchecked before any prompt, never as changed', async () => {
+    let answers = true;
+    const failing: ContentScanPort = {
+      classify: async (outpoint) => {
+        if (!answers) throw new Error('the index gave no answer');
+        return scan.classify(outpoint);
+      },
+    };
+    const h = make({ scan: failing, getUtxos });
+    await h.start();
+    h.pin();
+    await h.until((v) => v.status === 'ready' && v.resolvedTxid === PIN.txid);
+    answers = false;
+
+    const prompts: string[] = [];
+    const err: unknown = await h.execute(async (u) => { prompts.push(u.hex); return 'signed'; }).then(() => null, (e: unknown) => e);
+
+    if (!(err instanceof FundingSelectionChangedError)) throw new Error(`expected the error, got ${String(err)}`);
+    expect({ dropped: err.droppedSelection, message: err.message, prompts }).toEqual({
+      dropped: { txid: PIN.txid, vout: 0, reason: 'scan-failed' },
+      message: 'The selected funding UTXO aaaaaaaa…aaaaaaaa:0 could not be checked just now, so nothing was signed. Try again in a moment.',
+      prompts: [],
+    });
+    // The recompute the refusal starts shows the same reason, and still spends nothing unchecked.
+    expect((await h.until((v) => v.dropped !== null)).dropped).toBe('scan-failed');
+  });
+});
+
+describe.each(HARNESSES.map((make) => [make().name, make] as const))('%s with a recompute that a newer one replaces', (_name, make) => {
+  it('does not start the checks the first one still had waiting', async () => {
+    const coins = Array.from({ length: 12 }, (_, i): TxnOutput => ({ ...PIN, txid: i.toString(16).repeat(64), value: 500_000 + i }));
+    let started = 0;
+    const open: Array<() => void> = [];
+    let held = true;
+    const slow: ContentScanPort = {
+      classify: async () => {
+        started++;
+        if (held) await new Promise<void>((resolve) => open.push(resolve));
+        return 'clean';
+      },
+    };
+    const h = make({ scan: slow, getUtxos: async () => coins });
+    await h.start();
+    while (open.length < COIN_CHECKS_AT_ONCE) await new Promise((r) => setTimeout(r, 0));
+    const first = started;
+    h.setFeeRate(LOW + 1);
+    while (open.length < 2 * COIN_CHECKS_AT_ONCE) await new Promise((r) => setTimeout(r, 0));
+    held = false;
+    open.forEach((go) => go());
+    await h.until((v) => v.status === 'ready' && v.resolvedTxid !== null);
+    // Every coin for the recompute that counts, and only the ones already on their way for the other.
+    expect({ first, started }).toEqual({ first: COIN_CHECKS_AT_ONCE, started: COIN_CHECKS_AT_ONCE + coins.length });
   });
 });
 

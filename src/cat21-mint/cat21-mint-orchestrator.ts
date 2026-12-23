@@ -7,7 +7,7 @@ import { firstValueFrom, from } from 'rxjs';
 import { hex } from '@scure/base';
 
 import { ContentScanPort, CoreFundingUtxo } from '../cat21-core/ports.js';
-import { assertPinnedContentFresh, makeUtxosPort, sameSelection, SnapshotStore, toCoreFundingPin, toCoreFundingUtxo, withShownContent } from '../cat21-core/orchestrator-support.js';
+import { assertPinnedContentFresh, makeUtxosPort, sameSelection, scanWhile, SnapshotStore, toCoreFundingPin, toCoreFundingUtxo, withShownContent } from '../cat21-core/orchestrator-support.js';
 import { consentedMint, MintCoreParams, previewMint, MintStatus } from '../cat21-core/mint.core.js';
 import { actionInputRefusalOf, type ActionInputRefusal } from '../inscribe/action-input-check.js';
 import type { AssetConsent, AssetConsentRequest } from '../cat21-core/asset-consent.js';
@@ -659,7 +659,7 @@ export class Cat21MintOrchestrator {
       // offer another coin while it shows the refusal and its checkboxes.
       const { simulation: mintSim, refusal } = await previewMint(this.mintParams(wallet, paymentPublicKey, feeRate), {
         utxos: this.utxosPort(),
-        scan: this.deps.scan,
+        scan: scanWhile(this.deps.scan, () => seq === this.recomputeSeq),
         catUtxoContent: this.deps.catUtxoContent,
       });
       consentRefusal = refusal;

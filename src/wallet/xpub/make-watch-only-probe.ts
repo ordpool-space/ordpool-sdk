@@ -21,6 +21,7 @@
  *                 spendable.
  */
 
+import { coinByCoin } from '../../cat21-core/slots.js';
 import { assertAddressOnScanNetwork, type ContentScanSetting } from '../../cat21-mint/content-scan-setting.js';
 import { checkedUtxos } from '../../cat21-core/dedupe-utxos.js';
 import { catsAtAddress } from './cats-at-address.js';
@@ -66,25 +67,23 @@ export function makeWatchOnlyProbe(
       catsAtAddress(address, { cat21OrdApiUrl: config.cat21OrdApiUrl, signal: config.signal, timeoutMs: config.timeoutMs }),
     ]);
 
-    const classified = await Promise.all(
-      utxos.map(async (u) => {
-        try {
-          const c = await classifyOutpoint(`${u.txid}:${u.vout}`, {
-            ordApiUrl: config.ordApiUrl,
-            cat21OrdApiUrl: config.cat21OrdApiUrl,
-            contentScan: config.contentScan,
-            signal: config.signal,
-            timeoutMs: config.timeoutMs,
-            catNumbers: false,
-          });
-          return { value: u.value, clean: c.clean };
-        } catch {
-          // Unclassifiable outpoint (ord 404 / network): exclude from
-          // spendable funds rather than risk spending ordinals content.
-          return { value: u.value, clean: false };
-        }
-      }),
-    );
+    const classified = await coinByCoin(utxos, async (u) => {
+      try {
+        const c = await classifyOutpoint(`${u.txid}:${u.vout}`, {
+          ordApiUrl: config.ordApiUrl,
+          cat21OrdApiUrl: config.cat21OrdApiUrl,
+          contentScan: config.contentScan,
+          signal: config.signal,
+          timeoutMs: config.timeoutMs,
+          catNumbers: false,
+        });
+        return { value: u.value, clean: c.clean };
+      } catch {
+        // Unclassifiable outpoint (ord 404 / network): exclude from
+        // spendable funds rather than risk spending ordinals content.
+        return { value: u.value, clean: false };
+      }
+    });
 
     const spendable = classified.filter((r) => r.clean);
     return {

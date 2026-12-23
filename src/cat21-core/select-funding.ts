@@ -1,3 +1,4 @@
+import { coinByCoin } from './slots.js';
 import { FundingUtxo } from '../cat21-fee/coin-selection.helper.js';
 import {
   AnnotatedFundingUtxo,
@@ -107,17 +108,13 @@ export async function selectFunding<T extends FundingUtxo>(
 
   const bucketByOutpoint = new Map<string, UtxoScanBucket>();
   const assetsByOutpoint = new Map<string, UtxoAssetDetail>();
-  await Promise.all(
-    utxos
-      .filter((u) => u.value >= targetSats)
-      .map(async (u) => {
-        const content = await classifyFundingCoin(scan, outpoint(u));
-        bucketByOutpoint.set(outpoint(u), content.bucket);
-        if (content.assets) {
-          assetsByOutpoint.set(outpoint(u), content.assets);
-        }
-      }),
-  );
+  await coinByCoin(utxos.filter((u) => u.value >= targetSats), async (u) => {
+    const content = await classifyFundingCoin(scan, outpoint(u));
+    bucketByOutpoint.set(outpoint(u), content.bucket);
+    if (content.assets) {
+      assetsByOutpoint.set(outpoint(u), content.assets);
+    }
+  });
 
   const annotated = utxos.map((u): T & AnnotatedFundingUtxo => {
     const detail = assetsByOutpoint.get(outpoint(u));
@@ -155,15 +152,17 @@ export async function selectFunding<T extends FundingUtxo>(
  * `gone`: the outpoint left the candidate set. `below-requirement`: still
  * there, no longer covers at this rate. `contents-changed`: still there and
  * covering, but the scan now finds something on it that was not shown when it
- * was pinned (`pinContentHeld`). `not-scanned`: still there, but its scan has
- * no answer yet, so nothing is known about what it would spend. Different
+ * was pinned (`pinContentHeld`). `scan-failed`: still there and covering, but
+ * its scan failed or could not check all of it, and found nothing new; the
+ * coin may be as it was, so checking again is the remedy. `not-scanned`: still
+ * there, but its scan has no answer yet, so nothing is known about what it would spend. Different
  * remedies, so a reason rather than a
  * boolean.
  */
 export interface DroppedSelection {
   txid: string;
   vout: number;
-  reason: 'gone' | 'below-requirement' | 'contents-changed' | 'not-scanned';
+  reason: 'gone' | 'below-requirement' | 'contents-changed' | 'scan-failed' | 'not-scanned';
 }
 
 /**
@@ -215,6 +214,16 @@ export function pinContentHeld(pin: FundingPinContent, current: AnnotatedFunding
   return namedAssetKeys(current.assets).every((k) => seen.has(k));
 }
 
+/** Why a pinned coin whose content did not hold (`pinContentHeld`) is not spent. */
+export function pinContentLost(pin: FundingPinContent, current: Pick<AnnotatedFundingUtxo, 'bucket' | 'assets'>): 'contents-changed' | 'scan-failed' | 'not-scanned' {
+  if (isPendingBucket(current.bucket)) return 'not-scanned';
+  if (current.bucket === 'failed') return 'scan-failed';
+  if (!current.assets?.incomplete) return 'contents-changed';
+  // A partial answer that names nothing beyond what was shown says only that the rest could not be checked.
+  const seen = new Set(namedAssetKeys(pin.assets));
+  return namedAssetKeys(current.assets).every((k) => seen.has(k)) ? 'scan-failed' : 'contents-changed';
+}
+
 /**
  * The pick, plus why an explicit selection was replaced.
  *
@@ -246,8 +255,7 @@ export function describeFundingPick<T extends AnnotatedFundingUtxo>(
         vout: explicitSelection.vout,
         reason: !stillPresent ? 'gone'
           : !covers ? 'below-requirement'
-          : isPendingBucket(stillPresent.bucket) ? 'not-scanned'
-          : 'contents-changed',
+          : pinContentLost(explicitSelection, stillPresent),
       }
     : null;
   return { pick, droppedSelection };

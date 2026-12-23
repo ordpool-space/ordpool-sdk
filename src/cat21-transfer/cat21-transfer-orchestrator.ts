@@ -17,7 +17,7 @@ import {
 } from '../cat21-core/transfer.core.js';
 import { DroppedSelection, FundingPinContent } from '../cat21-core/select-funding.js';
 import { ContentScanPort, CoreFundingUtxo } from '../cat21-core/ports.js';
-import { assertPinnedContentFresh, makeUtxosPort, sameSelection, SnapshotStore, toCoreFundingPin, toCoreFundingUtxo, withShownContent } from '../cat21-core/orchestrator-support.js';
+import { assertPinnedContentFresh, makeUtxosPort, sameSelection, scanWhile, SnapshotStore, toCoreFundingPin, toCoreFundingUtxo, withShownContent } from '../cat21-core/orchestrator-support.js';
 import {
   AnnotatedFundingUtxo,
   emptyRecommendation,
@@ -543,7 +543,7 @@ export class Cat21TransferOrchestrator {
     try {
       sim = await simulateTransfer(
         this.paramsFor(wallet, cat, recipient, feeRate),
-        { utxos: this.utxosPort(), scan: this.deps.scan, catUtxoContent: this.deps.catUtxoContent },
+        { utxos: this.utxosPort(), scan: scanWhile(this.deps.scan, () => seq === this.recomputeSeq), catUtxoContent: this.deps.catUtxoContent },
       );
     } catch (err) {
       if (seq !== this.recomputeSeq) return;
