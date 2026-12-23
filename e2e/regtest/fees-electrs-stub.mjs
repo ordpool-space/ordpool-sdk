@@ -566,7 +566,8 @@ if (WS_ENABLED) {
   }
 }
 
-server.listen(PORT, () => {
+// HOST unset: every address, which the containers of the stack need.
+server.listen(PORT, process.env.HOST, () => {
   console.log(`fees-electrs-stub listening on :${server.address().port} → ${ELECTRS_URL}${WS_ENABLED ? ' (WS enabled)' : ''}`);
 });
 
