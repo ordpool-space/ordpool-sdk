@@ -33,6 +33,10 @@ describe('formatBitcoinAmount', () => {
   ])('%s: eight decimals without gaps, a grouped whole part, and the unit', (btc, shown) => {
     expect(formatBitcoinAmount(btc)).toBe(shown);
   });
+
+  it.each([[NaN], ['abc'], [Infinity], [-Infinity], ['Infinity']])('%s is refused, never shown as an amount', (btc) => {
+    expect(() => formatBitcoinAmount(btc)).toThrow(new RangeError(`formatBitcoinAmount: not an amount: ${btc}`));
+  });
 });
 
 describe('formatSatAmount', () => {

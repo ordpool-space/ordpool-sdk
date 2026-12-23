@@ -37,9 +37,13 @@ const ADDRESS_GAP = ' ';
  *
  *   0.00299046  ->  "0.00299046 BTC"
  *   1234.5      ->  "1 234.50000000 BTC" (both spaces U+00A0)
+ *
+ * @throws When `btc` is not a finite number, rather than showing "NaN" as an amount.
  */
 export function formatBitcoinAmount(btc: number | string): string {
-  const [whole, fraction] = (typeof btc === 'string' ? parseFloat(btc || '0') : btc).toFixed(8).split('.');
+  const amount = typeof btc === 'string' ? parseFloat(btc || '0') : btc;
+  if (!Number.isFinite(amount)) throw new RangeError(`formatBitcoinAmount: not an amount: ${btc}`);
+  const [whole, fraction] = amount.toFixed(8).split('.');
   return `${grouped(whole)}.${fraction}${NBSP}BTC`;
 }
 
