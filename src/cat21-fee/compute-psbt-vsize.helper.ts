@@ -63,18 +63,12 @@ const MAX_ECDSA_SIG_BYTES = 72;
  * makes the measurement independent of the dummy and an upper bound on any real
  * signature. Covers P2WPKH, P2SH-P2WPKH (witness bytes, weight 1) and P2PKH
  * (scriptSig bytes, weight 4). Schnorr signatures are fixed-length and untouched.
- *
- * In a transaction with any witness, every input has a witness field (BIP 144):
- * an input without one still carries its count, one zero byte. `@scure`'s
- * `weight` leaves that byte out, so it is added here for each P2PKH input.
  */
 export function vsizeWithMaxSignatures(tx: btc.Transaction): number {
   let extraWeight = 0;
-  let withoutWitness = 0;
   for (let i = 0; i < tx.inputsLength; i++) {
     const input = tx.getInput(i);
     const w = input.finalScriptWitness;
-    if (!w?.length) withoutWitness++;
     if (w && w.length === 2 && w[1].length === 33 && w[0].length < MAX_ECDSA_SIG_BYTES) {
       extraWeight += MAX_ECDSA_SIG_BYTES - w[0].length;
       continue;
@@ -88,7 +82,6 @@ export function vsizeWithMaxSignatures(tx: btc.Transaction): number {
       }
     }
   }
-  if (withoutWitness < tx.inputsLength) extraWeight += withoutWitness;
   return extraWeight === 0 ? tx.vsize : Math.ceil((tx.weight + extraWeight) / 4);
 }
 
