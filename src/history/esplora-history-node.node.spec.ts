@@ -49,3 +49,16 @@ it('txHex and tipHeight read their text, and nothing else', async () => {
     await told(node([200, '812']).ports.tipHeight()), await told(node([200, '']).ports.tipHeight()),
   ]).toEqual(['02ab', 'rejected', 812, 'rejected']);
 });
+
+describe('refusalOf', () => {
+  it.each<[string, number, unknown, unknown]>([
+    ['would be taken', 200, [{ txid: BY, allowed: true }], null],
+    ['is known', 200, [{ txid: BY, allowed: false, 'reject-reason': 'txn-already-known' }], 'txn-already-known'],
+    ['is refused without a reason', 200, [{ txid: BY, allowed: false }], 'rejected'],
+    ['an empty list', 200, [], 'rejected'],
+    ['a server error', 502, 'bad gateway', 'rejected'],
+  ])('%s', async (_, status, body, expected) => {
+    const n = node([status, JSON.stringify(body)]);
+    expect([await told(n.ports.refusalOf('02ab')), n.asked]).toEqual([expected, ['https://0/txs/test']]);
+  });
+});

@@ -8,7 +8,7 @@
  * kept the commit on its own, which is the reason the dry run exists.
  */
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
-import { coinsOf } from '../../src/history/check-history-entry';
+import { checkHistoryEntry, coinsOf } from '../../src/history/check-history-entry';
 import { esploraHistoryNode } from '../../src/history/esplora-history-node';
 import type { InscribeHistoryEntry } from '../../src/history/wallet-history';
 import { recordWalletHistory, refreshWalletHistory } from '../../src/history/wallet-history-store';
@@ -98,6 +98,14 @@ function inMempool(txid: string): boolean {
 /** The funding coin as the node sees it, mempool included; '' once spent. */
 function fundingCoin(f: { utxo: { txid: string; vout: number } }): string {
   return rpc('gettxout', f.utxo.txid, String(f.utxo.vout), 'true').trim();
+}
+
+function pendingEntry(pair: { commitTxId: string; commitHex: string; revealTxId: string; revealHex: string }): InscribeHistoryEntry {
+  const [commit, reveal] = [{ txid: pair.commitTxId, hex: pair.commitHex }, { txid: pair.revealTxId, hex: pair.revealHex }];
+  return {
+    v: 2, kind: 'inscribe', createdAt: Date.now(), recipients: [], payer: null, commit, reveal,
+    inscriptionIds: [`${pair.revealTxId}i0`], commitInputs: coinsOf(commit), status: 'pending',
+  };
 }
 
 describe('inscribe package broadcast on regtest (bitcoind behind electrs)', () => {
@@ -195,16 +203,39 @@ describe('inscribe package broadcast on regtest (bitcoind behind electrs)', () =
     expect(checked).toEqual({ [pair.commitTxId]: { finding: 'replaced-confirmed' } });
   });
 
+  it('an inscribe whose first transaction is in a block alone: only the second is sent', async () => {
+    const { pair } = await signedInscribe('first one mined');
+    await transport.sendTransaction(pair.commitHex);
+    await waitForElectrsSync(mineBlocks(1));
+    const { entry: kept, finding } = await checkHistoryEntry(pendingEntry(pair), esploraHistoryNode([ELECTRS_URL]));
+    expect([finding, kept?.status, inMempool(pair.revealTxId)]).toEqual(['waiting', 'pending', true]);
+  });
+
+  it('an inscribe in a block the index does not show yet stays as it is, and nothing is sent', async () => {
+    const node = esploraHistoryNode([ELECTRS_URL]);
+    const { pair } = await signedInscribe('index behind');
+    const entry = pendingEntry(pair);
+    const sent: string[] = [];
+    // What the index says between the block leaving the node's mempool and its own reading of the block.
+    const behind = {
+      ...node, txStatus: async () => 'missing' as const, spenderOf: async () => ({ by: null }),
+      sendTransaction: async (h: string) => { sent.push(h); return node.sendTransaction(h); },
+    };
+    const before = (await checkHistoryEntry(entry, behind)).finding;
+    await transport.sendTransaction(pair.commitHex);
+    await transport.sendTransaction(pair.revealHex);
+    await waitForElectrsSync(mineBlocks(1));
+    const { entry: kept, finding } = await checkHistoryEntry(entry, behind);
+    expect({ before, finding, kept, sent }).toEqual({ before: 'missing', finding: 'unavailable', kept: entry, sent: [] });
+  });
+
   it('a reveal that was held back is seen as missing and sent by the next refresh', async () => {
     const txStatus = esploraTxStatus([ELECTRS_URL]);
     const node = esploraHistoryNode([ELECTRS_URL]);
     const { pair } = await signedInscribe('held back');
     const history = memoryWalletHistory();
-    const [commit, reveal] = [{ txid: pair.commitTxId, hex: pair.commitHex }, { txid: pair.revealTxId, hex: pair.revealHex }];
-    const entry: InscribeHistoryEntry = {
-      v: 2, kind: 'inscribe', createdAt: Date.now(), recipients: [], payer: null, commit, reveal,
-      inscriptionIds: [`${pair.revealTxId}i0`], commitInputs: coinsOf(commit), status: 'pending',
-    };
+    const entry = pendingEntry(pair);
+    const { commit, reveal } = entry;
     await recordWalletHistory(history.storage, entry);
     const refresh = async () => {
       const { entries, checked } = await refreshWalletHistory(history, node);

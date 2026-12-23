@@ -12,6 +12,7 @@ import { txidOf } from '../inscribe/wire-txid.js';
 import { memoryWalletHistory } from '../testing/inscribe-transport.js';
 import type { HistoryNodePorts } from './check-history-entry.js';
 import { historyTx } from './history-tx.fixtures.js';
+import { historySentence } from './history-sentences.js';
 import { resendFromWalletHistory } from './resend-history-entry.js';
 import type { CatMintHistoryEntry, InscribeHistoryEntry } from './wallet-history.js';
 
@@ -29,6 +30,7 @@ function fakeNode({ known = [] as string[], refuse = null as string | null, refu
     spenderOf: async () => ({ by: null }),
     txHex: async () => { throw new Error('unknown'); },
     tipHeight: async () => 100,
+    refusalOf: async (hex) => refuse ?? (mempool.has(txidOf(hex)) ? 'txn-already-in-mempool' : null),
     sendTransaction: async (hex) => {
       sent.push([hex]);
       if (refuse) throw new Error(refuse);
@@ -65,9 +67,24 @@ it('a refusal of a mint the node has is a success', async () => {
   expect(await resend(mint, { known: [MINT.txid], refuse: 'txn-already-in-mempool' })).toEqual({ sent: [[MINT.hex]], stored: 'pending', failure: null, raw: null });
 });
 
+it('a refusal of a mint the node has in a block the index does not show yet is a success', async () => {
+  expect(await resend(mint, { refuse: 'Transaction outputs already in utxo set' })).toEqual({ sent: [[MINT.hex]], stored: 'missing', failure: null, raw: null });
+});
+
 it('a mint the node refuses stays missing, with the reason', async () => {
   expect(await resend(mint, { refuse: 'min relay fee not met' })).toEqual({ sent: [[MINT.hex]], stored: 'missing', failure: 'fee-below-relay-minimum', raw: 'min relay fee not met',
-    sentence: 'The fee rate is below what Bitcoin nodes accept right now. Raise the fee rate and try again.' });
+    sentence: 'The fee of this transaction is below what the network accepts right now. The fee cannot be changed, but you can send it again later, when fees are lower.' });
+});
+
+it('a mint that cannot replace another one for the same coin: the coin is used twice, and there is nothing to send again', async () => {
+  const stores = memoryWalletHistory();
+  await stores.storage.save([mint]);
+  const { node, packages } = fakeNode({ refuse: 'insufficient fee' });
+  const { checked, entries, failure } = await resendFromWalletHistory(stores, MINT.txid, node, packages);
+  expect([failure?.userMessage, historySentence(entries[0], checked[MINT.txid]?.finding)]).toEqual([
+    'Another transaction already spends the same coin, and this one does not pay enough to replace it, so it was not accepted. Its fee cannot be changed.',
+    { sentence: 'Another transaction spends the same coin. We are waiting to see which one is confirmed.', action: null },
+  ]);
 });
 
 it('an inscribe goes out as a pair', async () => {
@@ -77,7 +94,7 @@ it('an inscribe goes out as a pair', async () => {
 it('a pair the dry run refuses is not sent', async () => {
   expect(await resend(pair, { refusePackage: 'min relay fee not met' })).toEqual({
     sent: [], stored: 'commit-missing', failure: 'fee-below-relay-minimum', raw: 'min relay fee not met; min relay fee not met',
-    sentence: 'The fee rate is below what Bitcoin nodes accept right now. Raise the fee rate and try again.',
+    sentence: 'The fee of this transaction is below what the network accepts right now. The fee cannot be changed, but you can send it again later, when fees are lower.',
   });
 });
 

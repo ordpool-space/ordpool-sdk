@@ -359,20 +359,7 @@ export function esploraInscribeTransport(
 
   return {
     history: options.history,
-    async testPackage(hexes) {
-      const failures: string[] = [];
-      for (const base of bases) {
-        try {
-          const r = await post(`${base}/txs/test`, JSON.stringify(hexes), 'application/json');
-          const parsed = r.ok ? parseJson(r.text) : undefined;
-          if (Array.isArray(parsed)) return parsed as PackageAcceptResult[];
-          failures.push(`${base}: HTTP ${r.status} ${r.text.slice(0, 200)}`);
-        } catch (err) {
-          failures.push(`${base}: ${errText(err)}`);
-        }
-      }
-      throw new Error(failures.join(' | '));
-    },
+    testPackage: esploraTestPackage(endpoints, options),
 
     async submitPackage(hexes) {
       return Promise.all(bases.map(async (base): Promise<PackageSubmitOutcome> => {
@@ -412,6 +399,34 @@ function poster(options: Pick<EsploraInscribeTransportOptions, 'timeoutMs' | 'fe
     } finally {
       clearTimeout(timer);
     }
+  };
+}
+
+/**
+ * Core's `testmempoolaccept` over Esplora-compatible base URLs
+ * (`POST /txs/test`): what the node would say to these transactions now,
+ * without sending them. The first readable answer counts; without one it
+ * rejects.
+ */
+export function esploraTestPackage(
+  endpoints: ReadonlyArray<string>,
+  options: Pick<EsploraInscribeTransportOptions, 'timeoutMs' | 'fetchImpl'> = {},
+): (hexes: readonly string[]) => Promise<PackageAcceptResult[]> {
+  const bases = endpoints.map(e => e.replace(/\/+$/, ''));
+  const post = poster(options);
+  return async (hexes) => {
+    const failures: string[] = [];
+    for (const base of bases) {
+      try {
+        const r = await post(`${base}/txs/test`, JSON.stringify(hexes), 'application/json');
+        const parsed = r.ok ? parseJson(r.text) : undefined;
+        if (Array.isArray(parsed)) return parsed as PackageAcceptResult[];
+        failures.push(`${base}: HTTP ${r.status} ${r.text.slice(0, 200)}`);
+      } catch (err) {
+        failures.push(`${base}: ${errText(err)}`);
+      }
+    }
+    throw new Error(failures.join(' | '));
   };
 }
 

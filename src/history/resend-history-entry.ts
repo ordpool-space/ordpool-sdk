@@ -1,4 +1,4 @@
-import { type TxFailureFieldsSet, resendFailure } from '../cat21-broadcast/tx-failure-message.js';
+import { type TxFailureFieldsSet, describeTxFailure, resendFailure } from '../cat21-broadcast/tx-failure-message.js';
 import type { InscribeBroadcastTransport } from '../inscribe/inscribe-package-broadcast.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import type { HistoryNodePorts } from './check-history-entry.js';
@@ -15,8 +15,8 @@ export interface ResentHistoryEntry extends WalletHistoryRefresh {
  * asks for it, then refresh the history. The wallet is not needed.
  *
  * An inscribe goes out as a pair and only after the node accepted both in a dry
- * run. Whether it worked is asked of the node, never read from a refusal: one
- * that says the transaction is known already is a success.
+ * run. Whether it worked is what the refresh finds; a refusal because the node
+ * has the transaction already is a success too.
  */
 export async function resendFromWalletHistory(
   stores: WalletHistoryStores,
@@ -34,7 +34,8 @@ export async function resendFromWalletHistory(
   }
   const refreshed = await refreshWalletHistory(stores, node);
   const finding = refreshed.checked[txid]?.finding ?? 'confirmed';
-  const out = finding === 'waiting' || finding === 'confirmed' || finding === 'commit-only';
+  const out = finding === 'waiting' || finding === 'confirmed' || finding === 'commit-only'
+    || (refused !== null && describeTxFailure(refused).code === 'already-sent');
   return { ...refreshed, failure: out ? null : resendFailure(refused ?? refreshed.checked[txid]?.reason ?? 'the node does not know the transaction after it was sent') };
 }
 

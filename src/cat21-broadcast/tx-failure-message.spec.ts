@@ -149,8 +149,10 @@ describe('isSurelyUnsent', () => {
 
 describe('resendFailure: the sentence of a second attempt', () => {
   it.each([
-    [electrs('min relay fee not met'), 'The fee rate is below what Bitcoin nodes accept right now. Raise the fee rate and try again.'],
-    [electrs('insufficient fee'), 'This replaces a pending transaction and has to pay more than it did. Raise the fee rate and try again.'],
+    [electrs('min relay fee not met'), 'The fee of this transaction is below what the network accepts right now. The fee cannot be changed, but you can send it again later, when fees are lower.'],
+    [electrs('mempool min fee not met'), 'The fee of this transaction is below what the network accepts right now. The fee cannot be changed, but you can send it again later, when fees are lower.'],
+    [electrs('insufficient fee'), 'Another transaction already spends the same coin, and this one does not pay enough to replace it, so it was not accepted. Its fee cannot be changed.'],
+    [electrs('too many potential replacements'), 'This replaces a pending transaction and has to pay more than it did. Raise the fee rate and try again.'],
     [electrs('too-long-mempool-chain'), 'Too many of your transactions are still waiting for confirmation. Wait for one to confirm, then try again.'],
     [electrs('max feerate exceeded'), 'The fee is above the safety limit of the node that would send it. Lower the fee rate and try again.'],
     [electrs('dust'), 'Bitcoin nodes do not pass on this transaction as it was built. Please report this.'],

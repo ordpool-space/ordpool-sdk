@@ -48,6 +48,7 @@ function watched() {
     spenderOf: outside('spenderOf', async () => ({ by: null })),
     txHex: outside('txHex', async () => { throw new Error('unknown'); }),
     tipHeight: outside('tipHeight', async () => 100),
+    refusalOf: outside('refusalOf', async () => null),
     sendTransaction: outside('sendTransaction', async () => 'txid'),
   };
   const stores = { storage: list('own', [entry]), earlier: list('earlier', [record]) };

@@ -1,6 +1,6 @@
 /** The node questions of a history check over Esplora-compatible servers. */
 import { esploraTxStatus, type EsploraTxStatusOptions } from '../inscribe/inscribe-history.js';
-import { esploraSendTransaction } from '../inscribe/inscribe-package-broadcast.js';
+import { esploraSendTransaction, esploraTestPackage } from '../inscribe/inscribe-package-broadcast.js';
 import { parseJson } from '../inscribe/json-body.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import type { CoinSpender, HistoryNodePorts } from './check-history-entry.js';
@@ -38,8 +38,17 @@ export function esploraHistoryNode(endpoints: ReadonlyArray<string>, options: Es
     throw new Error(`${path} unavailable: ${failures.join(' | ')}`);
   }
 
+  const testPackage = esploraTestPackage(endpoints, options);
+
   return {
     txStatus: esploraTxStatus(endpoints, options),
+    refusalOf: async (signedHex) => {
+      const [check] = await testPackage([signedHex]);
+      if (check?.allowed === true) return null;
+      const reason = check?.['reject-reason'];
+      if (!reason) throw new Error('/txs/test: refused without a reason');
+      return reason;
+    },
     spenderOf: (outpoint) => {
       const [txid, vout] = outpoint.split(':');
       return ask(`/tx/${txid}/outspend/${vout}`, readSpender);

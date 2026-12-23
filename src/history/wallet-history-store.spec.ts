@@ -40,6 +40,7 @@ const node = (txs: Record<string, 'mempool' | 'confirmed'>, over: Partial<Histor
   spenderOf: async () => ({ by: null }),
   txHex: async () => { throw new Error('unknown'); },
   tipHeight: async () => 100,
+  refusalOf: async () => null,
   sendTransaction: async () => 'txid',
   ...over,
 });

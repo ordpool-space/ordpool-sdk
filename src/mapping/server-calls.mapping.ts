@@ -163,11 +163,13 @@ export const SERVER_CALLS: ServerCall[] = [
     ],
   },
   {
-    file: 'src/inscribe/inscribe-package-broadcast.ts', by: 'esploraInscribeTransport.testPackage', server: 'electrs', method: 'POST', path: '/txs/test',
+    file: 'src/inscribe/inscribe-package-broadcast.ts', by: 'esploraTestPackage, for esploraInscribeTransport.testPackage and esploraHistoryNode.refusalOf', server: 'electrs', method: 'POST', path: '/txs/test',
     answers: [
       { when: 'the node would take both', reads: 'both allowed', test: SENDS_PAIR },
       { when: 'the node would refuse one', reads: 'its reject-reason, nothing is sent', test: REFUSES_PAIR },
       { when: 'the commit is already in the mempool', reads: 'txn-already-in-mempool: the reveal is checked and sent alone', test: esploraTest('the same transaction sent again, in the mempool and in a block') },
+      { when: 'the transaction is in a block, its outputs unspent', reads: 'txn-already-known: not missing, whatever the index says', test: esploraTest('a transaction of a block the index does not show yet is never missing, its outputs unspent or spent') },
+      { when: 'the transaction is in a block, its outputs spent', reads: 'coins gone: not missing, whatever the index says', test: esploraTest('a transaction of a block the index does not show yet is never missing, its outputs unspent or spent') },
       { when: 'an entry is no transaction', reads: 'throws with the server\'s text', test: esploraTest('a package with an entry that is no transaction is refused by the check and by the send') },
     ],
   },

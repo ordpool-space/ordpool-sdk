@@ -224,6 +224,35 @@ describe.each(SERVERS)('esplora answers of $name', ({ url, mempoolApiUrl }) => {
     expect([before, (await checkHistoryEntry(entry, node)).finding]).toEqual(['missing', 'waiting']);
   });
 
+  it('a transaction of a block the index does not show yet is never missing, its outputs unspent or spent', async () => {
+    const node = esploraHistoryNode([url]);
+    // What the index says between the block leaving the node's mempool and its own reading of the block.
+    const behind = { ...node, txStatus: async () => 'missing' as const, spenderOf: async () => ({ by: null }) };
+    const address = newAddress();
+    const { txid, hex } = signedUnsent(address);
+    const entry = { v: 2 as const, kind: 'cat-mint' as const, createdAt: 1, recipients: [], payer: null, tx: { txid, hex }, status: 'pending' as const };
+    const seen = async () => {
+      const { entry: kept, finding } = await checkHistoryEntry(entry, behind);
+      return [await node.refusalOf(hex), finding, kept];
+    };
+    const unsent = await seen();
+    await node.sendTransaction(hex);
+    await waitForElectrsSync(mineBlocks(1));
+    const inABlock = await seen();
+    // Every output goes on, so none of them says any more that the transaction exists.
+    const { vout } = JSON.parse(rpc('decoderawtransaction', hex)) as { vout: Array<{ value: number; n: number }> };
+    const sats = vout.reduce((sum, o) => sum + Math.round(o.value * 1e8), 0) - 2_000;
+    const next = rpc('createrawtransaction', JSON.stringify(vout.map(({ n }) => ({ txid, vout: n }))), JSON.stringify([{ [newAddress()]: (sats / 1e8).toFixed(8) }])).trim();
+    await node.sendTransaction((JSON.parse(wallet('signrawtransactionwithwallet', next)) as { hex: string }).hex);
+    await waitForElectrsSync(mineBlocks(1));
+    expect({ unsent, inABlock, spentOn: await seen(), malformed: await outcome(node.refusalOf('00')) }).toEqual({
+      unsent: [null, 'missing', { ...entry, status: 'missing' }],
+      inABlock: ['txn-already-known', 'unavailable', entry],
+      spentOn: [expect.stringMatching(/missing-inputs|missingorspent/), 'unavailable', entry],
+      malformed: { rejected: true },
+    });
+  });
+
   it('a package with an entry that is no transaction is refused by the check and by the send', async () => {
     const tx = signedUnsent(newAddress());
     const sent = await transport.submitPackage([tx.hex, '00']);

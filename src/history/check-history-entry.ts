@@ -7,13 +7,21 @@
  * transaction counts as replaced only when the node names another one that
  * spends the same coin; that it does not know the transaction, or calls the
  * coin unspent, proves neither.
+ *
+ * `txStatus` and `spenderOf` are answered from an index that follows the node:
+ * when a block arrives while the index refreshes its mempool, a transaction of
+ * that block is in neither for a moment, and its coin reads as unspent. The
+ * node itself knows it (`refusalOf`), so it is asked before a transaction
+ * counts as missing.
  */
 import * as btc from '@scure/btc-signer';
 import { hex } from '@scure/base';
 
 import { errorMessage } from '../wallet/wallet-error.js';
 import { txidOf } from '../inscribe/wire-txid.js';
+import { COIN_GONE_REASONS, describeTxFailure } from '../cat21-broadcast/tx-failure-message.js';
 import type { TxChainStatus } from '../inscribe/inscribe-history.js';
+import { whatRefusalSays } from './core-refusal.js';
 import { confirmedHistoryEntry, type CatMintHistoryEntry, type HistoryTx, type InscribeHistoryEntry, type WalletHistoryEntry } from './wallet-history.js';
 
 /** Who spends a coin, as the node sees it now. `height` is the block of the spender. */
@@ -26,6 +34,8 @@ export interface HistoryNodePorts {
   spenderOf(outpoint: string): Promise<CoinSpender>;
   txHex(txid: string): Promise<string>;
   tipHeight(): Promise<number>;
+  /** Why the node would not take this signed transaction now, in Core's words (`testmempoolaccept`); null when it would. Sends nothing. */
+  refusalOf(signedHex: string): Promise<string | null>;
   /** Resolves to the txid or rejects with the node's reason. */
   sendTransaction(hex: string): Promise<string>;
 }
@@ -99,15 +109,19 @@ async function checkInscribe(entry: InscribeHistoryEntry, ports: HistoryNodePort
   };
 }
 
-/** Sends the kept reveal. Null once the node has it, also when it had it before; otherwise why it refused. */
+/** Sends the kept reveal. Null once the node has it, also when it had it before; otherwise why it refused. Rejects when that cannot be told. */
 async function sendReveal(entry: InscribeHistoryEntry, ports: HistoryNodePorts): Promise<string | null> {
   if (entry.reveal.hex === null) throw new Error('an unconfirmed entry holds its reveal');
   try {
     await ports.sendTransaction(entry.reveal.hex);
     return null;
   } catch (err) {
-    // Refused, or held already: the node is asked which of the two it is.
-    return (await ports.txStatus(entry.reveal.txid)) === 'missing' ? errorMessage(err) : null;
+    const reason = errorMessage(err);
+    if (describeTxFailure(reason).code === 'already-sent') return null;
+    if ((await ports.txStatus(entry.reveal.txid)) !== 'missing') return null;
+    // Core says this too of a transaction in a block whose outputs are spent.
+    if (COIN_GONE_REASONS.some((r) => reason.toLowerCase().includes(r))) throw err;
+    return reason;
   }
 }
 
@@ -137,7 +151,14 @@ async function whyMissing(tx: HistoryTx, ports: HistoryNodePorts): Promise<'miss
   const unread = answers.find((a) => a.status === 'rejected');
   if (unread) throw unread.reason;
   if (answers.some((a) => a.status === 'fulfilled' && a.value.by === tx.txid)) throw new Error(`the node names ${tx.txid} as a spender and does not know it`);
-  return 'missing';
+  if (tx.hex === null) throw new Error(`the history does not hold ${tx.txid}, so the node cannot be asked about it`);
+  const refusal = await ports.refusalOf(tx.hex);
+  if (refusal === null) return 'missing';
+  switch (whatRefusalSays(refusal)) {
+    case 'fee-too-low': return 'missing';
+    case 'conflict': return 'replaced-unconfirmed';
+    default: throw new Error(`the node refuses ${tx.txid} with ${refusal}, and the index shows neither it nor who spent its coins`);
+  }
 }
 
 /** The coins a signed transaction spends, `<txid>:<vout>`. */

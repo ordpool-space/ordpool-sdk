@@ -9,6 +9,7 @@ import { describe, expect, it } from '@jest/globals';
 
 import { HISTORY_PARENT_TXID, historyTx } from './history-tx.fixtures.js';
 import { checkHistoryEntry, coinsOf, type CoinSpender, type HistoryNodePorts } from './check-history-entry.js';
+import { CORE_REFUSALS } from './core-refusal.js';
 import { confirmedHistoryEntry, type CatMintHistoryEntry, type InscribeHistoryEntry } from './wallet-history.js';
 
 const PARENT = HISTORY_PARENT_TXID;
@@ -28,6 +29,7 @@ function node(txs: Record<string, 'mempool' | 'confirmed' | 'down'> = {}, spent:
     spenderOf: async (coin) => read(spent[coin] ?? { by: null }),
     txHex: async (txid) => { if (txid !== COMMIT.txid) throw new Error('unknown'); return COMMIT.hex; },
     tipHeight: async () => 100,
+    refusalOf: async () => null,
     sendTransaction: async (h) => { sent.push(h); return 'txid'; },
     ...over,
   };
@@ -56,6 +58,58 @@ describe('a cat mint', () => {
     ['no answer about it', [{ [MINT.txid]: 'down' }], ['unavailable', 'pending']],
   ])('%s', async (_, answers, expected) => {
     expect(await check(mint, node(...answers))).toEqual(expected);
+  });
+
+  const UNCHANGED: [string, string] = ['unavailable', 'pending'];
+  const NOT_THERE: [string, string] = ['missing', 'missing'];
+  const TWICE: [string, string] = ['replaced-unconfirmed', 'missing'];
+  const REFUSALS: Record<keyof typeof CORE_REFUSALS, [string, string]> = {
+    'txn-already-in-mempool': UNCHANGED,
+    'txn-already-known': UNCHANGED,
+    'txn-same-nonwitness-data-in-mempool': UNCHANGED,
+    'missing-inputs': UNCHANGED,
+    'bad-txns-inputs-missingorspent': UNCHANGED,
+    'insufficient fee': TWICE,
+    'too many potential replacements': TWICE,
+    'replacement-adds-unconfirmed': TWICE,
+    'bad-txns-spends-conflicting-tx': TWICE,
+    'bip125-replacement-disallowed': TWICE,
+    'txn-mempool-conflict': TWICE,
+    'min relay fee not met': NOT_THERE,
+    'mempool min fee not met': NOT_THERE,
+  };
+  it('every reason in the table of refusals has its case below', () => {
+    expect(Object.keys(REFUSALS)).toEqual(Object.keys(CORE_REFUSALS));
+  });
+
+  it.each<[string, string | null | Error, [string, string]]>([
+    ...Object.entries(REFUSALS).map(([reason, expected]): [string, string, [string, string]] => [`refuses it with ${reason}`, reason, expected]),
+    ['would take it', null, NOT_THERE],
+    ['refuses it with a reason that only contains one of the table', 'insufficient fee and mempool min fee not met', UNCHANGED],
+    ['refuses it with a name every object has', 'constructor', UNCHANGED],
+    ['refuses it with a reason that is not in the table', 'some-new-reason', UNCHANGED],
+    ['does not answer', new Error('no answer'), UNCHANGED],
+  ])('unknown to the index, its coins unspent there, and the node %s', async (_, refusal, expected) => {
+    const asked: string[] = [];
+    const refusalOf = async (h: string) => { asked.push(h); if (refusal instanceof Error) throw refusal; return refusal; };
+    expect([await check(mint, node({}, {}, { refusalOf })), asked]).toEqual([expected, [MINT.hex]]);
+  });
+
+  it('missing inputs end once another transaction in a block has the coin', async () => {
+    const refusalOf = async () => 'missing-inputs';
+    const spentBy = (spender: CoinSpender) => check(mint, node({}, { [C4]: spender }, { refusalOf }));
+    expect([await spentBy({ by: null }), await spentBy({ by: OTHER, height: 99 })]).toEqual([UNCHANGED, ['replaced-confirmed', 'missing']]);
+  });
+
+  it.each<[string, Parameters<typeof node>]>([
+    ['in the mempool', [{ [MINT.txid]: 'mempool' }]],
+    ['in a block', [{ [MINT.txid]: 'confirmed' }]],
+    ['replaced', [{}, { [C4]: { by: OTHER, height: null } }]],
+    ['unreadable', [{ [MINT.txid]: 'down' }]],
+  ])('one that is %s is not put to the node', async (_, [txs, spent]) => {
+    const asked: string[] = [];
+    await check(mint, node(txs, spent, { refusalOf: async (h) => { asked.push(h); return null; } }));
+    expect(asked).toEqual([]);
   });
 
   it('refused when it was sent: stays so, and is waiting once it shows up after all', async () => {
@@ -94,6 +148,22 @@ describe('an inscribe', () => {
   });
 });
 
+describe('an inscribe whose block the index does not have yet', () => {
+  it('neither transaction is known there, and the node calls the coins of the commit spent: nothing stored changes', async () => {
+    const asked: string[] = [];
+    const n = node({}, {}, { refusalOf: async (h) => { asked.push(h); return 'bad-txns-inputs-missingorspent'; } });
+    expect([await check(inscribe, n), asked, n.sent]).toEqual([['unavailable', 'pending'], [COMMIT.hex], []]);
+  });
+
+  it.each<[string, string, [string, string]]>([
+    ['has the reveal in a block', 'sendrawtransaction RPC error: {"code":-27,"message":"Transaction outputs already in utxo set"}', ['waiting', 'pending']],
+    ['calls the coins of the reveal spent', 'sendrawtransaction RPC error: {"code":-25,"message":"bad-txns-inputs-missingorspent"}', ['unavailable', 'pending']],
+  ])('only the commit is known there, and the node %s', async (_, reason, expected) => {
+    const n = node({ [COMMIT.txid]: 'confirmed' }, {}, { sendTransaction: async () => { throw new Error(reason); } });
+    expect(await check(inscribe, n)).toEqual(expected);
+  });
+});
+
 describe('an exported pair', () => {
   it('its commit shows up: the reveal is sent, and the entry holds both from then on', async () => {
     const n = node({ [COMMIT.txid]: 'mempool' });
@@ -116,7 +186,9 @@ describe('an exported pair', () => {
     ['spent elsewhere, 6 confirmations', { by: OTHER, height: 95 }, ['exported-obsolete', null]],
     ['spent by the commit itself', { by: COMMIT.txid, height: 1 }, ['exported', 'exported']],
     ['unreadable', 'down', ['unavailable', 'exported']],
-  ])('its commit unknown, its coin %s', async (_, spender, expected) => {
-    expect(await check(exported, node({}, { [`${PARENT}:1`]: spender }))).toEqual(expected);
+  ])('its commit unknown, its coin %s: nothing of it is sent to the node', async (_, spender, expected) => {
+    const asked: string[] = [];
+    const n = node({}, { [`${PARENT}:1`]: spender }, { refusalOf: async (h) => { asked.push(h); return null; } });
+    expect([await check(exported, n), asked, n.sent]).toEqual([expected, [], []]);
   });
 });

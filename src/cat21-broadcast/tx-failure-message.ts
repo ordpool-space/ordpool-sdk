@@ -268,13 +268,20 @@ export function sendFailure(raw: string): TxFailureFieldsSet {
   return failureOf(code, raw);
 }
 
+const RESEND_FEE_TOO_LOW = 'The fee of this transaction is below what the network accepts right now. The fee cannot be changed, but you can send it again later, when fees are lower.';
+const RESEND_CANNOT_REPLACE = 'Another transaction already spends the same coin, and this one does not pay enough to replace it, so it was not accepted. Its fee cannot be changed.';
+
 /**
  * Sending a transaction again failed: the reason as in `sendFailure`, without
  * the claim that nothing was sent, which only a first attempt can make
- * (`isSurelyUnsent`).
+ * (`isSurelyUnsent`). It is signed, so a fee that is too low cannot be raised.
+ * `replacement-fee-too-low` also stands for too many replaced transactions,
+ * which has nothing to do with what this one pays.
  */
 export function resendFailure(raw: string): TxFailureFieldsSet {
   const failure = sendFailure(raw);
+  if (failure.failureCode === 'fee-below-relay-minimum') return { ...failure, userMessage: RESEND_FEE_TOO_LOW };
+  if (raw.toLowerCase().includes('insufficient fee')) return { ...failure, userMessage: RESEND_CANNOT_REPLACE };
   if (!isSurelyUnsent(failure.failureCode, { sentBefore: false })) return failure;
   return { ...failure, userMessage: failure.userMessage.replace(/ Nothing was sent\.|, so nothing was sent/, '') };
 }
