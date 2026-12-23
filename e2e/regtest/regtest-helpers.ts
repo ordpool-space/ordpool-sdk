@@ -577,7 +577,7 @@ export async function waitForOrdReady(): Promise<void> {
   const timeoutMs = e2eTimeoutMs();
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const ok = await fetch(`${ORD_URL}/status`).then(r => r.ok).catch(() => false);
+    const ok = await fetch(`${ORD_URL}/status`, { headers: { Accept: 'application/json' } }).then(r => r.ok).catch(() => false);
     if (ok) return;
     await new Promise(r => setTimeout(r, 500));
   }

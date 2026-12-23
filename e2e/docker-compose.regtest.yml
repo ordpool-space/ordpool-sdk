@@ -184,8 +184,10 @@ services:
       - --http
       - --http-port=8080
       - --address=0.0.0.0
+      # Like production: only `Accept: application/json` gets an answer, anything else a 406.
+      - --disable-html
     ports:
-      - "${E2E_ORD_HOST_PORT:-8080}:8080"     # ord HTTP API + UI
+      - "${E2E_ORD_HOST_PORT:-8080}:8080"     # ord HTTP API
     volumes:
       - ord-data:/data
     # No healthcheck. The runtime image is debian:bookworm-slim with only

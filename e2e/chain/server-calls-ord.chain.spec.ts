@@ -57,6 +57,12 @@ beforeAll(async () => {
 });
 
 describe('cat21-ord', () => {
+  it('answers exactly `Accept: application/json` and refuses any other, as in production', async () => {
+    const status = (accept: string) => fetch(`${ORD_URL}/blockheight`, { headers: { Accept: accept } }).then((r) => r.status);
+    expect([await status('application/json'), await status('application/json, text/plain, */*'), await status('text/html'), await status('*/*')])
+      .toEqual([200, 406, 406, 406]);
+  });
+
   it('catsAtAddress of an address that never received anything is empty, and a malformed address throws', async () => {
     const address = newAddress();
     expect([

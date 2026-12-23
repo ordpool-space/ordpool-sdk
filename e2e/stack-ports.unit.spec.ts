@@ -165,6 +165,13 @@ describe('the compose files and scripts', () => {
   ];
   const envToService = new Map(Object.entries(SLOT_PORT_ENV).map(([s, e]) => [e, s as StackService]));
 
+  it.each(files)('%s runs cat21-ord without HTML, as production does, and the stock ord with it', (file) => {
+    const text = fs.readFileSync(path.join(e2eDir, file), 'utf8');
+    const ords = [...text.matchAll(/^    command:\n((?: {6}.*\n)+)/gm)].map((m) => m[1]).filter((c) => /^ {6}- ord$/m.test(c));
+    expect(ords.map((c) => ({ cats: c.includes('- --index-cat21\n'), noHtml: c.includes('- --disable-html\n') })))
+      .toEqual([{ cats: true, noHtml: true }, { cats: false, noHtml: false }]);
+  });
+
   it.each(files)('%s publishes only host ports from the slot variables, defaulting to slot 0', (file) => {
     const text = fs.readFileSync(path.join(e2eDir, file), 'utf8');
     const mappings = [...text.matchAll(/^\s*- "([^"]+):(\d+)"/gm)];

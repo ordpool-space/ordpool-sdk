@@ -301,7 +301,7 @@ jobs:
         if: matrix.wallet == 'cat21wallet'
         run: |
           for i in {1..120}; do
-            if curl -fsS "http://localhost:${E2E_ORD_HOST_PORT}/status" >/dev/null; then
+            if curl -fsS -H 'Accept: application/json' "http://localhost:${E2E_ORD_HOST_PORT}/status" >/dev/null; then
               echo "cat21-ord ready"
               exit 0
             fi
