@@ -24,6 +24,7 @@ import { SEED_USER_DATA_DIR } from '../global-setup';
 import { installXverseOfflineRoutes } from '../xverse-offline-routes';
 import { approveXverseConnect, approveXverseSignPopup, unlockXverse } from '../xverse-popup';
 import { launchWalletContext } from '../launch-wallet-context';
+import { watchPageHosts } from '../page-hosts';
 
 /**
  * Xverse TRANSFER roundtrip on regtest — proof the real Xverse binary
@@ -160,6 +161,7 @@ test('transfer a cat21 on regtest via Xverse: mint via popup, transfer via popup
 
   // ── Connect (native bcrt1q / bcrt1p on regtest) ──
   const harness = await context.newPage();
+  const pageHosts = watchPageHosts(harness);
   await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
   await harness.waitForFunction(() => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true, undefined);
 
@@ -302,4 +304,7 @@ test('transfer a cat21 on regtest via Xverse: mint via popup, transfer via popup
   expect(parsed!.type).toBe(DigitalArtifactType.Cat21);
   expect(parsed!.transactionId).toBe(transferTxid);
   expect(parsed!.getImage()).toMatch(/^<svg/);
+
+  // Connecting and signing sent the visitor's browser nowhere but to the page's own host.
+  expect(pageHosts).toEqual([new URL(HARNESS_URL).host]);
 });

@@ -10,6 +10,7 @@ import { onboardXverse } from '../onboard-xverse';
 import { installXverseOfflineRoutes } from '../xverse-offline-routes';
 import { approveXverseConnect, unlockXverse } from '../xverse-popup';
 import { launchWalletContext } from '../launch-wallet-context';
+import { watchPageHosts } from '../page-hosts';
 import { HARNESS_URL } from '../../regtest/regtest-helpers';
 
 /**
@@ -93,6 +94,7 @@ test('sign a BIP-322 message via Xverse: real extension signs, SDK verifies', as
   await shot(primer, '00-dashboard-ready');
 
   const harness = await context.newPage();
+  const pageHosts = watchPageHosts(harness);
   await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
   await harness.waitForFunction(
     () => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true,
@@ -150,4 +152,7 @@ test('sign a BIP-322 message via Xverse: real extension signs, SDK verifies', as
   console.log(`[xverse-sign-message] ask verified=${askResult.verified} reason=${askResult.reason}`);
   expect(askResult.reason).toBeNull();
   expect(askResult.verified).toBe(true);
+
+  // Connecting and signing sent the visitor's browser nowhere but to the page's own host.
+  expect(pageHosts).toEqual([new URL(HARNESS_URL).host]);
 });
