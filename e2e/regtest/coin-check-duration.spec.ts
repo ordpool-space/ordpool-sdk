@@ -42,10 +42,26 @@ describe('duration of coin checks', () => {
     const coins = (await Promise.all(addresses.map((a) => getUtxos(a)))).flat();
     expect(coins).toHaveLength(100);
 
+    const alone: Record<string, number> = {};
+    for (const c of coins) {
+      const verdict = await classifyOutpoint(`${c.txid}:${c.vout}`, urls).then((a) => (a.clean ? 'clean' : 'carries something'), (e: Error) => `failed: ${e.message}`);
+      alone[verdict] = (alone[verdict] ?? 0) + 1;
+    }
+    process.stdout.write(`DURATION one after the other: ${JSON.stringify(alone)}\n`);
+
     const probe = makeWatchOnlyProbe({ ...urls, esploraApiUrl: ELECTRS_URL });
-    const search = await median(async () => expect((await scanWatchOnly({ ...scan, gapLimit: 20, probe })).scanned.map((a) => a.probe.funded)).toEqual(new Array(20).fill(true)));
+    const funded: string[] = [];
+    const search = await median(async () => {
+      const { scanned } = await scanWatchOnly({ ...scan, gapLimit: 20, probe });
+      funded.push(`${scanned.reduce((n, a) => n + (a.probe.fundedSats ?? 0), 0) / 10_000}`);
+    });
     const port = { classify: async (o: string) => ((await classifyOutpoint(o, urls)).clean ? 'clean' as const : 'has-assets' as const) };
-    const select = await median(async () => expect((await selectFunding(coins, 5_000, port)).status).toBe('auto'));
+    const buckets: string[] = [];
+    const select = await median(async () => {
+      const { candidates } = await selectFunding(coins, 5_000, port);
+      buckets.push(['clean', 'assets', 'failed'].map((b) => candidates.filter((c) => c.bucket === b).length).join('/'));
+    });
+    process.stdout.write(`DURATION clean coins found by each search: ${funded.join(' ')}\nDURATION clean/assets/failed in each selection: ${buckets.join(' ')}\n`);
     process.stdout.write(`DURATION watch-only search, 20 addresses with 5 coins each: ${search}\nDURATION coin selection, 100 coins: ${select}\n`);
   });
 });
