@@ -1,7 +1,7 @@
 import { Observable, from, map, of } from 'rxjs';
 
 import type { CreateInscribeTransactionsResult } from './inscription.service.helper.js';
-import { type InscribeBroadcastTransport, type SignedCommitAndReveal, broadcastCommitAndReveal } from './inscribe-package-broadcast.js';
+import { type InscribeBroadcastTransport, type SignedFor, broadcastCommitAndReveal } from './inscribe-package-broadcast.js';
 import { txidOf } from './wire-txid.js';
 
 /*
@@ -56,7 +56,7 @@ export function sendPair<B extends {
   built: B,
   commitHex: string,
   revealHex: string,
-  whose: Pick<SignedCommitAndReveal, 'inscriptionCount' | 'recipients' | 'payer'>,
+  whose: SignedFor,
   beforeSending?: (commitIsOut: boolean) => void,
 ): Observable<SentInscribePair & { fees: B['fees'] }> {
   const commitTxId = txidOf(commitHex);

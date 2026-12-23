@@ -3,8 +3,8 @@ import { hex } from '@scure/base';
 
 import type { Network } from '../network.js';
 import { findSignerOrThrow } from '../wallet/signers/index.js';
-import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
-import type { InscribeBroadcastTransport, SignedCommitAndReveal } from './inscribe-package-broadcast.js';
+import { signsOutsideTheBrowser, type KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
+import type { InscribeBroadcastTransport, SignedFor } from './inscribe-package-broadcast.js';
 import { type SentInscribePair, holdSigned, sendPair } from './inscribe-signed-pair.js';
 import type { CreateInscribeTransactionsResult } from './inscription.service.helper.js';
 import { keptBeforeExport } from './keep-before-export.js';
@@ -21,7 +21,7 @@ export type FirstSigned = 'commit' | 'reveal';
  * signs in the order the two are sent.
  */
 export function firstSignedBy(walletType: KnownOrdinalWalletType): FirstSigned {
-  return walletType === KnownOrdinalWalletType.xpub ? 'reveal' : 'commit';
+  return signsOutsideTheBrowser(walletType) ? 'reveal' : 'commit';
 }
 
 /** Has the wallet sign the commit and its own inputs of the reveal (parents, satpoints), then sends both. Cancelling either request leaves nothing on the network. */
@@ -48,7 +48,7 @@ export function signCommitAndRevealAndSend<F>(
   return defer(() => {
     const signer = findSignerOrThrow(args.walletType);
     const first = firstSignedBy(args.walletType);
-    const whose: Pick<SignedCommitAndReveal, 'inscriptionCount' | 'recipients' | 'payer'> = { inscriptionCount: recipients.length, recipients, payer: args.paymentAddress };
+    const whose: SignedFor = { inscriptionCount: recipients.length, recipients, payer: args.paymentAddress, walletType: args.walletType };
     const commit = holdSigned(args.onCommitSigned, first === 'commit' ? args.beforeNextRequest : undefined);
     const reveal = holdSigned(undefined, first === 'reveal' ? args.beforeNextRequest : undefined);
 

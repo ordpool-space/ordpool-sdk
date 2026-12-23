@@ -40,6 +40,8 @@ import { recordWalletHistory, type WalletHistoryStores } from '../history/wallet
 import { esploraTxStatus, type TxChainStatus } from './inscribe-history.js';
 import { COIN_GONE_REASONS } from '../cat21-broadcast/tx-failure-message.js';
 import { parseJson } from './json-body.js';
+import { txidOf } from './wire-txid.js';
+import { signsOutsideTheBrowser, type KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 
 /** One entry of Core's `testmempoolaccept`, as electrs `POST /txs/test` returns it. */
 export interface PackageAcceptResult {
@@ -101,7 +103,15 @@ export interface SignedCommitAndReveal {
   recipients: readonly string[];
   /** The payment address of the wallet that signed the commit. */
   payer: string;
+  /** The wallet that signed. One outside the browser may have sent the commit by itself, whatever the node answers this page. */
+  walletType: KnownOrdinalWalletType;
 }
+
+/** What a signed pair is for, known before it is signed. */
+export type SignedFor = Pick<SignedCommitAndReveal, 'inscriptionCount' | 'recipients' | 'payer' | 'walletType'>;
+
+/** Said when the commit may have gone out by the wallet's own hand and the reveal is kept. */
+const IF_SENT_YOURSELF = 'If you sent the first transaction from your wallet, keep this page open or come back in this browser, so the second one can follow.';
 
 /** Reveal resends after a submission that may have left the commit alone. */
 const REVEAL_RESENDS = 3;
@@ -130,7 +140,7 @@ async function isOut(transport: InscribeBroadcastTransport, txid: string, reason
 /**
  * Validate, store, then send, the commit and reveal of one inscribe. Resolves once
  * both are in a mempool. Throws an {@link InscribeInputError} when nothing was
- * sent (`package-check-unavailable`, `package-rejected`, `pair-not-saved`,
+ * sent by this page (`package-check-unavailable`, `package-rejected`, `pair-not-saved`,
  * `package-not-accepted`) or when that cannot be told (`commit-outcome-unknown`), and an {@link InscribeRevealPendingError} when the
  * commit may be out but the reveal could not be sent. `beforeSending`: see
  * `InscribeAndBroadcastArgs.beforeSending`; what it throws comes out unchanged.
@@ -148,6 +158,8 @@ export async function broadcastCommitAndReveal(
     inscriptionIds: ids, commitInputs: coinsOf(signedPair.commit), status: 'pending',
   };
   const { storage } = transport.history;
+  /** `otherwise` claims that nothing was sent, which no page can say of a wallet that can send by itself. */
+  const told = (handedOut: string, otherwise: string) => (signsOutsideTheBrowser(pair.walletType) ? handedOut : otherwise);
 
   let checks: readonly PackageAcceptResult[];
   try {
@@ -156,7 +168,10 @@ export async function broadcastCommitAndReveal(
     throw new InscribeInputError(
       'package-check-unavailable',
       `testmempoolaccept unavailable: ${errText(err)}`,
-      'The network could not be reached to check the transactions. Nothing was sent and your funds were not touched; try again.',
+      told(
+        `The network could not be reached to check the transactions. ${IF_SENT_YOURSELF} If you did not, try again.`,
+        'The network could not be reached to check the transactions. Nothing was sent and your funds were not touched; try again.',
+      ),
       {},
       signedPair,
     );
@@ -167,8 +182,8 @@ export async function broadcastCommitAndReveal(
     throw new InscribeInputError(
       'commit-outcome-unknown',
       `testmempoolaccept: ${checks[0]?.['reject-reason']}, and the node does not say whether it has ${pair.commitTxId}${kept ? '' : '; the pair could not be stored'}`,
-      'The coin that pays for this is already spent. If you sent the first transaction from your wallet, '
-        + (kept ? 'keep this page open or come back in this browser, so the second one can follow.' : 'do not close this page before you have copied the second one: your browser could not keep it.')
+      'The coin that pays for this is already spent. '
+        + (kept ? IF_SENT_YOURSELF : 'If you sent the first transaction from your wallet, do not close this page before you have copied the second one: your browser could not keep it.')
         + ' If you did not, refresh your wallet and start again.',
       { checks, kept },
       signedPair,
@@ -186,7 +201,10 @@ export async function broadcastCommitAndReveal(
     throw new InscribeInputError(
       'package-rejected',
       `testmempoolaccept refused the package: ${reasons}`,
-      `The node would not accept these transactions (${reasons}), so nothing was sent and your funds were not touched.`,
+      told(
+        `The node would not accept these transactions (${reasons}). ${IF_SENT_YOURSELF} If you did not, start again.`,
+        `The node would not accept these transactions (${reasons}), so nothing was sent and your funds were not touched.`,
+      ),
       { checks },
       signedPair,
     );
@@ -201,7 +219,10 @@ export async function broadcastCommitAndReveal(
     throw new InscribeInputError(
       'pair-not-saved',
       `the signed pair could not be stored: ${errText(err)}`,
-      'Your browser could not save the second transaction, so nothing was sent. Free up storage for this site or leave private browsing, then try again.',
+      told(
+        `Your browser could not save the signed transactions. ${IF_SENT_YOURSELF} If you did not, free up storage for this site, then try again.`,
+        'Your browser could not save the second transaction, so nothing was sent. Free up storage for this site or leave private browsing, then try again.',
+      ),
       {},
       signedPair,
     );
@@ -222,7 +243,10 @@ export async function broadcastCommitAndReveal(
     throw new InscribeInputError(
       'package-not-accepted',
       `submitpackage accepted neither transaction: ${describeOutcomes(outcomes)}${unmarked}`,
-      'The transactions passed the check but were not accepted when sent. Nothing went out and your funds were not touched; try again.',
+      told(
+        `The transactions passed the check but were not accepted when sent. ${IF_SENT_YOURSELF} If you did not, try again.`,
+        'The transactions passed the check but were not accepted when sent. Nothing went out and your funds were not touched; try again.',
+      ),
       { outcomes },
       signedPair,
     );
@@ -391,7 +415,12 @@ function poster(options: Pick<EsploraInscribeTransportOptions, 'timeoutMs' | 'fe
   };
 }
 
-/** Send one transaction to every endpoint; resolves to the txid once one takes it, rejects with every reason otherwise. */
+/**
+ * Send one transaction to every endpoint; resolves to the txid once one takes
+ * it, rejects with every reason otherwise. Only an answer that is the txid of
+ * the sent transaction counts: a server in between can answer 200 with a page
+ * of its own.
+ */
 export function esploraSendTransaction(
   endpoints: ReadonlyArray<string>,
   options: Pick<EsploraInscribeTransportOptions, 'timeoutMs' | 'fetchImpl'> = {},
@@ -399,17 +428,17 @@ export function esploraSendTransaction(
   const bases = endpoints.map(e => e.replace(/\/+$/, ''));
   const post = poster(options);
   return async (hex) => {
+    const txid = txidOf(hex);
     const results = await Promise.all(bases.map(async base => {
       try {
         const r = await post(`${base}/tx`, hex, 'text/plain');
-        return r.ok ? { txid: r.text.trim() } : { error: `${base}: HTTP ${r.status} ${r.text.slice(0, 200)}` };
+        return r.ok && r.text.trim() === txid ? null : `${base}: HTTP ${r.status} ${r.ok ? 'without the txid of the sent transaction: ' : ''}${r.text.slice(0, 200)}`;
       } catch (err) {
-        return { error: `${base}: ${errText(err)}` };
+        return `${base}: ${errText(err)}`;
       }
     }));
-    const accepted = results.find((r): r is { txid: string } => 'txid' in r);
-    if (accepted) return accepted.txid;
-    throw new Error(results.map(r => ('error' in r ? r.error : '')).join(' | '));
+    if (results.includes(null)) return txid;
+    throw new Error(results.join(' | '));
   };
 }
 

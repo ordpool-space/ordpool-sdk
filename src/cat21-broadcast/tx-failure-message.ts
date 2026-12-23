@@ -274,6 +274,22 @@ export function resendFailure(raw: string): TxFailureFieldsSet {
   return { ...failure, userMessage: failure.userMessage.replace(/ Nothing was sent\.|, so nothing was sent/, '') };
 }
 
+const CHECK_WALLET_FIRST = ' Check your wallet activity before you try again: if you sent this before, it may already be on its way.';
+
+/**
+ * Something failed after the transaction was handed to a wallet outside the
+ * browser, which can send what it signed by itself: the reason as in
+ * `sendFailure`, and instead of the claim that nothing was sent the advice to
+ * look there first.
+ */
+export function handedOutFailure(raw: string): TxFailureFieldsSet {
+  const failure = sendFailure(raw);
+  const userMessage = failure.userMessage
+    .replace(' Nothing was sent.', CHECK_WALLET_FIRST)
+    .replace(', so nothing was sent.', `.${CHECK_WALLET_FIRST}`);
+  return { ...failure, userMessage };
+}
+
 /**
  * The cat UTXO must not move as asked (`CatUtxoRefusedError`). Nothing was
  * signed. `raw` is the refusal's own text (ord's wording on an accept

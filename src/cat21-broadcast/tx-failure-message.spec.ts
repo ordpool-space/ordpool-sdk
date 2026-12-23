@@ -9,10 +9,11 @@
  *         means no message; only a refusal by the node, of a transaction never sent
  *         before, says that surely nothing went out
  */
+import { handOut } from './hand-out.js';
 import { describe, expect, it } from '@jest/globals';
 
 import {
-  coinsUnavailableFailure, describeTxFailure, isSurelyUnsent, resendFailure, NO_TX_FAILURE, bidUnreadableFailure,
+  coinsUnavailableFailure, describeTxFailure, WALLET_LEFT, WALLET_CHANGED_TRANSACTION, SIGNED_PSBT_PROBLEMS, COIN_SPENT_SENTENCES, handedOutFailure, isSurelyUnsent, resendFailure, NO_TX_FAILURE, bidUnreadableFailure,
   previewFailure, sendFailure, txFailureFields,
 } from './tx-failure-message.js';
 
@@ -161,5 +162,33 @@ describe('resendFailure: the sentence of a second attempt', () => {
 
   it('any other failure reads as on the first attempt', () => {
     expect(resendFailure('Failed to fetch')).toEqual(sendFailure('Failed to fetch'));
+  });
+});
+
+describe('after the transaction was handed to a wallet outside the browser', () => {
+  const CHECK = 'Check your wallet activity before you try again: if you sent this before, it may already be on its way.';
+  it.each([
+    [electrs('min relay fee not met'), `The fee rate is below what Bitcoin nodes accept right now. ${CHECK} Raise the fee rate and try again.`],
+    [electrs('mempool-script-verify-flag-failed (Invalid Schnorr signature)'), `The network did not accept a signature or script in this transaction. ${CHECK} Sign it again, or try another wallet.`],
+    ['User rejected request', `The signature was declined in the wallet. ${CHECK}`],
+    [WALLET_LEFT, `You disconnected the wallet or switched accounts before it signed. ${CHECK} Connect it and try again.`],
+    [WALLET_CHANGED_TRANSACTION, `Your wallet returned a different transaction than the one it was asked to sign. ${CHECK}`],
+    ['The network is busy and did not take the transaction. Nothing was sent. Try again in 7 seconds.', `The network is busy and did not take the transaction. ${CHECK} Try again shortly.`],
+  ])('%s: the advice to look there stands in place of the claim', (raw, sentence) => {
+    expect(handedOutFailure(raw)).toEqual({ ...sendFailure(raw), userMessage: sentence });
+  });
+
+  it('a failure that claims nothing reads as always', () => {
+    for (const raw of ['Failed to fetch', SIGNED_PSBT_PROBLEMS['signed-psbt-different'], COIN_SPENT_SENTENCES.mint]) expect(handedOutFailure(raw)).toEqual(sendFailure(raw));
+  });
+
+  it('handOut: the usual sentence until the prompt is asked, the careful one from then on, also when it is refused', async () => {
+    const raw = 'User rejected request';
+    const asked: unknown[] = [];
+    const { prompt, failure } = handOut(async (unsigned) => { asked.push(unsigned); throw new Error(raw); });
+    expect(failure(raw)).toEqual(sendFailure(raw));
+    await expect(prompt!({ base64: 'b', hex: 'h' })).rejects.toThrow(raw);
+    expect([asked, failure(raw)]).toEqual([[{ base64: 'b', hex: 'h' }], handedOutFailure(raw)]);
+    expect(handOut(undefined).prompt).toBeUndefined();
   });
 });

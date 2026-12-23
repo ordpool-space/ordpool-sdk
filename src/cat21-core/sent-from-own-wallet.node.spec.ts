@@ -131,6 +131,15 @@ const FLOWS: Record<'mint' | 'transfer' | 'accept', (node: Node) => Promise<{ ou
 const MISSING = 'bad-txns-inputs-missingorspent';
 
 describe.each(['mint', 'transfer', 'accept'] as const)('%s, sent by the wallet that signed it', (flow) => {
+  it('the node refuses what was exported: nothing is called unsent', async () => {
+    const { o, act } = await FLOWS[flow]({ reason: 'min relay fee not met', status: async () => 'missing' });
+    await expect(act()).rejects.toThrow('min relay fee not met');
+    expect([o.getSnapshot().failureCode, o.getSnapshot().userMessage]).toEqual([
+      'fee-below-relay-minimum',
+      'The fee rate is below what Bitcoin nodes accept right now. Check your wallet activity before you try again: if you sent this before, it may already be on its way. Raise the fee rate and try again.',
+    ]);
+  });
+
   it.each<[string, TxChainStatus]>([[MISSING, 'confirmed'], [MISSING, 'mempool'], ['Inputs missing or spent', 'confirmed']])(
     '"%s" and the node has it (%s): done, without an error', async (reason, status) => {
       const { out, o, act } = await FLOWS[flow]({ reason, status: async () => status });

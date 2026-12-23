@@ -28,7 +28,8 @@ import { Cat21BidPreview, previewCat21Bid, validateCat21BidPsbt } from './cat21-
 import { Cat21BidValidation } from './cat21-bid.types.js';
 import { decodePastedPsbt } from './decode-pasted-psbt.js';
 import { errorMessage } from '../wallet/wallet-error.js';
-import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, bidUnreadableFailure, previewFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
+import { handOut } from '../cat21-broadcast/hand-out.js';
+import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, bidUnreadableFailure, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { sameInput } from '../cat21-core/orchestrator-support.js';
 
 /**
@@ -359,6 +360,7 @@ export class Cat21AcceptBidOrchestrator {
     if (!preview || this.snap.state !== 'parsed') throw new Error('No validated bid to accept');
     if (!expectedCat || !names || !expectedAddr || floor === null) throw new Error('Bid form incomplete');
 
+    const { prompt: ask, failure } = handOut(promptForSignedPsbt);
     this.patch({ state: 'accepting', ...NO_TX_FAILURE, successTxId: null, channel: null });
     try {
       const outcome = await this.signature.run(wallet, async (beforeSending) => {
@@ -384,13 +386,13 @@ export class Cat21AcceptBidOrchestrator {
             },
           },
           catUtxoContent: this.deps.catUtxoContent,
-          promptForSignedPsbt,
+          promptForSignedPsbt: ask,
         });
       });
       this.patch({ state: 'success', successTxId: outcome.txid, channel: outcome.channel });
       return outcome;
     } catch (err) {
-      this.patch({ state: 'error', ...preSignFailure(err, sendFailure, errorMessage(err)) });
+      this.patch({ state: 'error', ...preSignFailure(err, failure, errorMessage(err)) });
       throw err;
     }
   }

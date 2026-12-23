@@ -39,7 +39,8 @@ import { Cat21Holding } from './cat21-transfer.types.js';
 import { checkedUtxos } from '../cat21-core/dedupe-utxos.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
-import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, previewFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
+import { handOut } from '../cat21-broadcast/hand-out.js';
+import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { PreviewSnapshotFields, refuseStalePreview, sameInput } from '../cat21-core/orchestrator-support.js';
 
 /**
@@ -435,6 +436,7 @@ export class Cat21TransferOrchestrator {
     );
     await assertPinnedContentFresh(this.snap.selectedFundingUtxo, this.deps.scan, this.snap.fundingRecommendation, () => void this.recompute());
 
+    const { prompt: ask, failure } = handOut(promptForSignedPsbt);
     this.patch({ state: 'transferring', ...NO_TX_FAILURE, successTxId: null });
     try {
       const { txId } = await this.signature.run(wallet, async (beforeSending) => {
@@ -455,16 +457,14 @@ export class Cat21TransferOrchestrator {
               beforeSending();
               return from(sendUnlessOut(txHex, 'transfer', { send: (h) => this.deps.broadcast(h), txStatus: (id) => this.deps.txStatus(id) }));
             },
-            promptForSignedPsbt: promptForSignedPsbt
-              ? (unsigned) => from(promptForSignedPsbt(unsigned))
-              : undefined,
+            promptForSignedPsbt: ask && ((unsigned) => from(ask(unsigned))),
           }),
         );
       });
       this.patch({ state: 'success', successTxId: txId });
       return { txId };
     } catch (err) {
-      this.patch({ state: 'error', ...preSignFailure(err, sendFailure, errorMessage(err)) });
+      this.patch({ state: 'error', ...preSignFailure(err, failure, errorMessage(err)) });
       throw err;
     }
   }

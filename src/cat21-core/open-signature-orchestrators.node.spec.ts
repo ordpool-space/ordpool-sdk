@@ -207,7 +207,7 @@ const FLOWS: Flow[] = [
           history: {
             earlier: null,
             storage: {
-              load: () => transport.history.storage.load(),
+              ...transport.history.storage,
               // A stored pair is sent again later, so storing it counts as sending. An export is not: its reveal goes out only after its commit.
               save: async (h) => {
                 await transport.history.storage.save(h);
@@ -232,7 +232,8 @@ const FLOWS: Flow[] = [
   })),
 ];
 
-const SENT_NOTHING = 'You disconnected the wallet or switched accounts before it signed, so nothing was sent. Connect it and try again.';
+/** The prompt was open, so the wallet outside the browser may have sent what it was asked to sign. */
+const LEFT_AFTER_EXPORT = 'You disconnected the wallet or switched accounts before it signed. Check your wallet activity before you try again: if you sent this before, it may already be on its way. Connect it and try again.';
 const PUBLISHED_NOTHING = 'You disconnected the wallet or switched accounts before it signed, so nothing was published. Connect it and try again.';
 
 describe.each(FLOWS)('$name: the wallet changes while its signature is open', (flow) => {
@@ -255,7 +256,7 @@ describe.each(FLOWS)('$name: the wallet changes while its signature is open', (f
   const shown = (o: Orchestrator) => { const s = o.getSnapshot(); return { state: s.state, requestLeftOpen: s.requestLeftOpen }; };
   const left = flow.published
     ? { state: 'error', failureCode: 'wallet-left-unpublished', userMessage: PUBLISHED_NOTHING, requestLeftOpen: null }
-    : { state: 'error', failureCode: 'wallet-left', userMessage: SENT_NOTHING, requestLeftOpen: null };
+    : { state: 'error', failureCode: 'wallet-left', userMessage: LEFT_AFTER_EXPORT, requestLeftOpen: null };
 
   it('stays connected: signed and out', async () => {
     const { o, out, result, signNow } = await asked();
@@ -329,9 +330,8 @@ describe.each(FLOWS)('$name: the wallet changes while its signature is open', (f
 
 describe('inscribe on a chosen sat: the wallet is asked twice', () => {
   /** Clicked, with the first request open; `prompts` counts the requests that reached the person. */
-  async function askedForTheFirst() {
+  async function askedForTheFirst(transport = recordingInscribeTransport()) {
     const sent: string[] = [];
-    const transport = recordingInscribeTransport();
     const o = new InscribeMintOrchestrator({
       ...common, catUtxoContent: unreadCatUtxoPort,
       transport: { ...transport, submitPackage: async (hexes) => { sent.push(...hexes); return transport.submitPackage(hexes); } },
@@ -373,6 +373,16 @@ describe('inscribe on a chosen sat: the wallet is asked twice', () => {
     prompts[1]();
     expect([await result, sent.length]).toEqual(['done', 2]);
     expect(stored).toMatchObject({ commit: { hex: null }, reveal: { hex: sent[1] } });
+  });
+
+  it('both signed and the node refuses the pair: the wallet may have sent the commit, so nothing is called unsent', async () => {
+    const { o, sent, prompts, result, history } = await askedForTheFirst(recordingInscribeTransport({ refuseLast: 'dust' }));
+    prompts[0]();
+    while (prompts.length < 2) await tick();
+    prompts[1]();
+    await result;
+    expect([o.getSnapshot().failureCode, sent, history.entries.map((e) => e.status)]).toEqual(['package-rejected', [], ['exported']]);
+    expect(o.getSnapshot().userMessage).toContain('If you sent the first transaction from your wallet, ');
   });
 
   it('disconnected during the first request: no second one opens', async () => {

@@ -47,7 +47,8 @@ import { OrdEnvelopeField } from './inscription-envelope.js';
 import { SimulateInscribeFeesArgs, SimulateInscribeFeesResult, simulateInscribeFees } from './inscription-fee.helper.js';
 import { assertRevealWithinStandardWeight, RevealWeightVerdict, revealWeightVerdict } from './inscription-reveal.helper.js';
 import { RevealBreakdown } from './reveal-breakdown.js';
-import { NO_TX_FAILURE, coinsUnavailableFailure, previewFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
+import { handOut } from '../cat21-broadcast/hand-out.js';
+import { NO_TX_FAILURE, coinsUnavailableFailure, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import type { InscriptionPropertiesInput } from './inscription-properties.js';
 import { synthesizeEnvelopeFields, type CreateInscribeTransactionsArgs } from './inscription.service.helper.js';
 import { prepareInscribeFundingInput } from './inscription-input-adapter.js';
@@ -978,6 +979,7 @@ export class InscribeMintOrchestrator {
       throw err;
     }
 
+    const { prompt: ask, failure } = handOut(promptForSignedPsbt);
     this.patch({
       state: 'minting',
       ...NO_TX_FAILURE,
@@ -992,9 +994,7 @@ export class InscribeMintOrchestrator {
             actionInputs: { leavings: await this.withFundingSingle(leavings, ready, selected), assetConsents: this.assetConsents, ownAddresses: [wallet.ordinalsAddress] },
             transport: this.deps.transport,
             beforeSending,
-            promptForSignedPsbt: promptForSignedPsbt
-              ? (unsigned) => from(promptForSignedPsbt(unsigned))
-              : undefined,
+            promptForSignedPsbt: ask && ((unsigned) => from(ask(unsigned))),
           }),
         );
       });
@@ -1002,7 +1002,7 @@ export class InscribeMintOrchestrator {
       return result;
     } catch (err) {
       if (!this.reportMintRefusal(err)) {
-        this.patch({ state: 'error', ...inscribeFailure(err, sendFailure), signing: null });
+        this.patch({ state: 'error', ...inscribeFailure(err, failure), signing: null });
       }
       throw err;
     }
@@ -1159,6 +1159,7 @@ export class InscribeMintOrchestrator {
     const prompts = (batch.parents?.length ?? batch.parentIds?.length ?? 0) > 0 || batch.mode === 'satpoints' ? 2 : 1;
     const revealFirst = prompts === 2 && firstSignedBy(wallet.type) === 'reveal';
     const asked: ReadonlyArray<InscribeSigningStep['what']> = revealFirst ? [revealSignatureKind(batch), 'commit'] : ['commit', revealSignatureKind(batch)];
+    const { prompt: ask, failure } = handOut(promptForSignedPsbt);
     this.patch({
       state: 'minting',
       ...NO_TX_FAILURE,
@@ -1189,9 +1190,7 @@ export class InscribeMintOrchestrator {
               beforeNextRequest();
               this.patch({ signing: { step: 2, of: 2, what: asked[1] } });
             },
-            promptForSignedPsbt: promptForSignedPsbt
-              ? (unsigned) => from(promptForSignedPsbt(unsigned))
-              : undefined,
+            promptForSignedPsbt: ask && ((unsigned) => from(ask(unsigned))),
           }),
         );
       });
@@ -1200,7 +1199,7 @@ export class InscribeMintOrchestrator {
       return result;
     } catch (err) {
       if (!this.reportMintRefusal(err)) {
-        this.patch({ state: 'error', ...inscribeFailure(err, sendFailure), signing: null });
+        this.patch({ state: 'error', ...inscribeFailure(err, failure), signing: null });
       }
       throw err;
     }

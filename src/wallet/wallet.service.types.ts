@@ -487,6 +487,11 @@ export enum KnownOrdinalWalletType {
   xpub = 'xpub',
 }
 
+/** Whether a wallet signs outside the browser, from an exported PSBT. Such a wallet can also send what it signed by itself, unseen by the page. */
+export function signsOutsideTheBrowser(walletType: KnownOrdinalWalletType): boolean {
+  return walletType === KnownOrdinalWalletType.xpub;
+}
+
 export interface KnownOrdinalWallet {
   type: KnownOrdinalWalletType;
   label: string;

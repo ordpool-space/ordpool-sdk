@@ -31,7 +31,7 @@ import { sameWallet } from '../wallet/wallet-identity.js';
 import { CAT21_POSTAGE_SATS } from '../cat21-protocol/cat21-postage.js';
 import { Network } from '../network.js';
 import { findSignerOrThrow } from '../wallet/signers/index.js';
-import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
+import { signsOutsideTheBrowser, type KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { createTransaction } from './cat21.service.helper.js';
 import { MintBeforeConnectEstimate, estimateMintBeforeConnect } from './mint-pre-connect-estimate.js';
 import { TxnOutput } from './cat21.service.types.js';
@@ -40,7 +40,8 @@ import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { sendCatMint } from '../history/send-cat-mint.js';
 import type { WalletHistoryStores } from '../history/wallet-history-store.js';
-import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, previewFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
+import { handOut } from '../cat21-broadcast/hand-out.js';
+import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { PreviewSnapshotFields, refuseStalePreview } from '../cat21-core/orchestrator-support.js';
 
 /**
@@ -503,6 +504,7 @@ export class Cat21MintOrchestrator {
     }
     const transactionFee = BigInt(row.finalFeeSats);
 
+    const { prompt: ask, failure } = handOut(promptForSignedPsbt);
     this.patch({ state: 'minting', ...NO_TX_FAILURE, successTxId: null, historyError: null });
     try {
       const { txId } = await this.signature.run(wallet, async (beforeSending) => {
@@ -528,22 +530,20 @@ export class Cat21MintOrchestrator {
             network: this.deps.network,
             broadcast: (txHex: string) => {
               beforeSending();
-              const mint = { hex: txHex, recipient: wallet.ordinalsAddress, payer: wallet.paymentAddress, sentBefore: wallet.type === KnownOrdinalWalletType.xpub };
+              const mint = { hex: txHex, recipient: wallet.ordinalsAddress, payer: wallet.paymentAddress, sentBefore: signsOutsideTheBrowser(wallet.type) };
               return from(sendCatMint(mint, this.deps.history.storage, (h) => sendUnlessOut(h, 'mint', { send: (x) => this.deps.broadcast(x), txStatus: (id) => this.deps.txStatus(id) })).then((sent) => {
                 this.patch({ historyError: sent.historyError });
                 return sent.txId;
               }));
             },
-            promptForSignedPsbt: promptForSignedPsbt
-              ? (unsigned) => from(promptForSignedPsbt(unsigned))
-              : undefined,
+            promptForSignedPsbt: ask && ((unsigned) => from(ask(unsigned))),
           }),
         );
       });
       this.patch({ state: 'success', successTxId: txId });
       return { txId };
     } catch (err) {
-      this.patch({ state: 'error', ...preSignFailure(err, sendFailure, errorMessage(err)) });
+      this.patch({ state: 'error', ...preSignFailure(err, failure, errorMessage(err)) });
       throw err;
     }
   }

@@ -8,6 +8,9 @@
  * `null` for P because C failed first, and `submitpackage` kept P alone while
  * answering HTTP 200.
  */
+import { SIGNED_PSBT_PROBLEMS } from '../cat21-broadcast/tx-failure-message.js';
+import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
+import { pageQueue } from './inscribe-history.js';
 import { describe, expect, it } from '@jest/globals';
 
 import { memoryWalletHistory } from '../testing/inscribe-transport.js';
@@ -40,6 +43,7 @@ const PAIR: SignedCommitAndReveal = {
   inscriptionCount: 2,
   recipients: ['bcrt1pto', 'bcrt1pto'],
   payer: 'bcrt1qpayer',
+  walletType: KnownOrdinalWalletType.xverse,
 };
 
 const BOTH_ALLOWED: PackageAcceptResult[] = [
@@ -83,7 +87,7 @@ function scripted(script: {
   return {
     log,
     steps,
-    history: { earlier: null, storage: { load: () => stored, save: (saved) => { const h = saved as WalletHistoryEntry[]; steps.push(`keep ${h[0].status}`); script.save?.(h); stored = h; } } },
+    history: { earlier: null, storage: { load: () => stored, save: (saved) => { const h = saved as WalletHistoryEntry[]; steps.push(`keep ${h[0].status}`); script.save?.(h); stored = h; }, exclusive: pageQueue() } },
     testPackage: async (hexes) => { node(`test ${hexes.map(short).join(',')}`); return (script.test ?? (async () => BOTH_ALLOWED))(); },
     submitPackage: async (hexes) => { node(`submit ${hexes.map(short).join(',')}`); return (script.submit ?? (async () => [SUCCESS]))(); },
     sendTransaction: async (h) => { node(`send ${short(h)}`); return (script.send ?? (async () => REVEAL_TXID))(++sends); },
@@ -284,7 +288,7 @@ describe('broadcastCommitAndReveal, when the commit went out by another way', ()
   ])('the coin is gone and %s: the pair is kept and nothing is claimed', async (_, status) => {
     const t = scripted({ test: refusedAs('missing-inputs'), status });
     const err = await broadcastCommitAndReveal(t, PAIR).catch((e) => e);
-    expect([err.code, err.userMessage, inscribeSentNothing(err)]).toEqual([
+    expect([err.code, err.userMessage, inscribeSentNothing(err, PAIR.walletType)]).toEqual([
       'commit-outcome-unknown', `${GONE}keep this page open or come back in this browser, so the second one can follow.${AGAIN}`, false,
     ]);
     expect(t.steps).toEqual(['test c0,e7', 'ask c0', 'keep pending']);
@@ -301,7 +305,7 @@ describe('broadcastCommitAndReveal, when the commit went out by another way', ()
   it('another pending transaction spends the coin: refused, and nothing was sent', async () => {
     const t = scripted({ test: refusedAs('bip125-replacement-disallowed') });
     const err = await broadcastCommitAndReveal(t, PAIR).catch((e) => e);
-    expect([err.code, inscribeSentNothing(err), t.steps]).toEqual(['package-rejected', true, ['test c0,e7']]);
+    expect([err.code, inscribeSentNothing(err, PAIR.walletType), t.steps]).toEqual(['package-rejected', true, ['test c0,e7']]);
   });
 
   it('a reveal that is in a block already is done, also when its coin reads as gone', async () => {
@@ -324,6 +328,33 @@ describe('broadcastCommitAndReveal, when the commit went out by another way', ()
   });
 });
 
+describe('a wallet outside the browser may have sent the commit by itself', () => {
+  const OUTSIDE = { ...PAIR, walletType: KnownOrdinalWalletType.xpub };
+  const refused = async (): Promise<PackageAcceptResult[]> => [{ txid: COMMIT_TXID, allowed: false, 'reject-reason': 'min relay fee not met' }];
+  const IF_SENT = 'If you sent the first transaction from your wallet, keep this page open or come back in this browser, so the second one can follow. If you did not, ';
+  it.each<[string, Parameters<typeof scripted>[0], string]>([
+    ['package-check-unavailable', { test: async () => { throw new Error('down'); } }, `The network could not be reached to check the transactions. ${IF_SENT}try again.`],
+    ['package-rejected', { test: refused }, `The node would not accept these transactions (min relay fee not met). ${IF_SENT}start again.`],
+    ['pair-not-saved', { save: () => { throw new Error('quota'); } }, `Your browser could not save the signed transactions. ${IF_SENT}free up storage for this site, then try again.`],
+    ['package-not-accepted', { submit: async () => [NEITHER] }, `The transactions passed the check but were not accepted when sent. ${IF_SENT}try again.`],
+  ])('%s: only for it nothing is called unsent', async (code, script, sentence) => {
+    const [outside, inside] = await Promise.all([OUTSIDE, PAIR].map((pair) => broadcastCommitAndReveal(scripted(script), pair).catch((e) => e)));
+    expect([outside.code, outside.userMessage, inscribeSentNothing(outside, OUTSIDE.walletType)]).toEqual([code, sentence, false]);
+    expect([inside.code, inscribeSentNothing(inside, PAIR.walletType)]).toEqual([code, true]);
+    expect(inside.userMessage).toMatch(/nothing (was sent|went out)/i);
+  });
+
+  it.each<[string, unknown, boolean]>([
+    ['the export was not stored, so nothing was handed out', new InscribeInputError('export-not-saved', 'x', 'y'), true],
+    ['no coin', new InscribeInputError('insufficient-funds', 'x', 'y'), true],
+    ['a stale preview', Object.assign(new Error('changed'), { name: 'FundingPreviewStaleError' }), true],
+    ['the dialog was closed', new Error('User rejected request'), false],
+    ['another PSBT came back', new Error(SIGNED_PSBT_PROBLEMS['signed-psbt-different']), false],
+  ])('%s', (_, err, sure) => {
+    expect(inscribeSentNothing(err, KnownOrdinalWalletType.xpub)).toBe(sure);
+  });
+});
+
 describe('inscribeSentNothing', () => {
   it.each<[string, unknown, boolean]>([
     ['the wallet declined', new Error('User rejected request'), true],
@@ -334,7 +365,7 @@ describe('inscribeSentNothing', () => {
     ['a failure nobody has seen', new Error('something'), false],
     ['no error at all', undefined, false],
   ])('%s: %s', (_, err, sure) => {
-    expect(inscribeSentNothing(err)).toBe(sure);
+    expect(inscribeSentNothing(err, PAIR.walletType)).toBe(sure);
   });
 });
 
@@ -424,7 +455,7 @@ describe('esploraInscribeTransport', () => {
     ]);
   });
 
-  it('sends one transaction as text to /tx and resolves with the first txid an endpoint returns', async () => {
+  it('sends one transaction as text to /tx and resolves with its txid once an endpoint answers it', async () => {
     const seen: string[] = [];
     const t = esploraInscribeTransport(['https://a.example', 'https://b.example'], {
       history: memoryWalletHistory(),
@@ -433,8 +464,22 @@ describe('esploraInscribeTransport', () => {
         'https://b.example/tx': { status: 200, body: `${REVEAL_TXID}\n` },
       }, seen),
     });
-    expect(await t.sendTransaction('e7')).toBe(REVEAL_TXID);
-    expect(seen).toEqual(['POST https://a.example/tx text/plain e7', 'POST https://b.example/tx text/plain e7']);
+    expect(await t.sendTransaction(REVEAL.hex)).toBe(REVEAL_TXID);
+    expect(seen).toEqual([`POST https://a.example/tx text/plain ${REVEAL.hex}`, `POST https://b.example/tx text/plain ${REVEAL.hex}`]);
+  });
+
+  it.each([
+    ['a page of a server in between', '<!DOCTYPE html><title>Just a moment</title>'],
+    ['nothing', ''],
+    ['the txid of another transaction', COMMIT_TXID],
+  ])('200 with %s is not a sent transaction, and the reveal still counts as missing', async (_, body) => {
+    const seen: string[] = [];
+    const t = esploraInscribeTransport(['https://a.example'], { history: memoryWalletHistory(), fetchImpl: fakeFetch({ 'https://a.example/tx': { status: 200, body } }, seen) });
+    await expect(t.sendTransaction(REVEAL.hex)).rejects.toThrow(`https://a.example: HTTP 200 without the txid of the sent transaction: ${body}`);
+
+    const flow = scripted({ submit: async () => [{ endpoint: 'node', kind: 'failed', status: 502, body: '' }] });
+    const err = await broadcastCommitAndReveal({ ...flow, sendTransaction: t.sendTransaction }, PAIR).catch((e) => e);
+    expect([err.code, seen.length]).toEqual(['reveal-pending', 4]);
   });
 
   it('rejects a send that no endpoint accepted', async () => {
@@ -442,7 +487,7 @@ describe('esploraInscribeTransport', () => {
       history: memoryWalletHistory(),
       fetchImpl: fakeFetch({ 'https://a.example/tx': { status: 400, body: 'min relay fee not met' } }, []),
     });
-    await expect(t.sendTransaction('e7')).rejects.toThrow('https://a.example: HTTP 400 min relay fee not met');
+    await expect(t.sendTransaction(REVEAL.hex)).rejects.toThrow('https://a.example: HTTP 400 min relay fee not met');
   });
 
   it('refuses to exist without an endpoint', () => {

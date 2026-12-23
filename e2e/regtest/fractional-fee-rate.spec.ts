@@ -142,6 +142,7 @@ describe('fractional fee rates on regtest (bitcoind v30.2)', () => {
         inscriptionCount: 1,
         recipients: [],
         payer: built.commitAddress,
+        walletType: KnownOrdinalWalletType.xverse,
       });
 
       const commit = mempoolEntry(built.commitTxid);

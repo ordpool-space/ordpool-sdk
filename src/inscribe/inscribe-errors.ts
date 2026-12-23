@@ -11,6 +11,7 @@
 import type { SignedTxHex } from '../cat21-broadcast/broadcast-response.js';
 import { describeTxFailure, type TxFailureCode } from '../cat21-broadcast/tx-failure-message.js';
 import { errorMessage } from '../wallet/wallet-error.js';
+import { signsOutsideTheBrowser, type KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { formatTold, toldOf, type SentenceCount, type ToldSentence } from '../cat21-core/asset-names.js';
 import { keepNumbersOnOneLine } from '../format/mempool-format.js';
 
@@ -85,11 +86,7 @@ export type InscribeErrorCode =
   | 'commit-outcome-unknown'
   | 'reveal-pending';
 
-/**
- * For each code, whether the page surely sent neither transaction. A wallet
- * outside the browser can still have sent the commit by itself; that case is
- * what an `exported` history entry is for.
- */
+/** For each code, whether the page surely sent neither transaction. */
 const NOTHING_SENT: Record<InscribeErrorCode, boolean> = {
   'insufficient-funds': true, 'invalid-inscription-id': true, 'duplicate-gallery-item': true, 'duplicate-trait': true,
   'invalid-trait-value': true, 'invalid-json-metadata': true, 'properties-conflict': true, 'body-or-delegate-required': true,
@@ -106,11 +103,17 @@ const NOTHING_SENT: Record<InscribeErrorCode, boolean> = {
   'commit-outcome-unknown': false, 'reveal-pending': false,
 };
 
+/** The codes of `NOTHING_SENT` that come after the wallet signed: a wallet outside the browser may have sent the commit by itself. */
+const AFTER_SIGNING: ReadonlySet<InscribeErrorCode> = new Set<InscribeErrorCode>(['package-check-unavailable', 'package-rejected', 'pair-not-saved', 'package-not-accepted']);
+
+/** Codes of `describeTxFailure` that come before a wallet is asked. */
+const NOTHING_ASKED: ReadonlySet<string> = new Set<TxFailureCode>(['coins-unavailable', 'preview-failed', 'preview-stale']);
+
 /** Codes of `describeTxFailure` that stand for a signature that was never given or never used. */
 const NOTHING_SIGNED: ReadonlySet<string> = new Set<TxFailureCode>([
   'wallet-declined', 'wallet-left', 'wallet-changed-transaction', 'wallet-signed-partly',
-  'signed-psbt-unreadable', 'signed-psbt-unsigned', 'signed-psbt-different', 'coins-unavailable', 'preview-failed', 'preview-stale',
-]);
+  'signed-psbt-unreadable', 'signed-psbt-unsigned', 'signed-psbt-different', ...NOTHING_ASKED,
+] as TxFailureCode[]);
 
 /** The names of the errors that refuse an action before the wallet is asked. */
 const REFUSED_BEFORE_SIGNING: ReadonlySet<string> = new Set([
@@ -122,12 +125,17 @@ const REFUSED_BEFORE_SIGNING: ReadonlySet<string> = new Set([
  * person can start again without a second payment. Only failures known to
  * happen before anything is sent, or to be a refusal of everything, count; any
  * other answer is false.
+ *
+ * A wallet outside the browser can send the commit by itself once it was asked,
+ * so with one only a failure before that counts. Closing its dialog does not:
+ * the page cannot see what happened to what it handed out.
  */
-export function inscribeSentNothing(err: unknown): boolean {
+export function inscribeSentNothing(err: unknown, walletType: KnownOrdinalWalletType): boolean {
+  const outside = signsOutsideTheBrowser(walletType);
   if (err instanceof InscribeRevealPendingError) return false;
-  if (err instanceof InscribeInputError) return NOTHING_SENT[err.code];
+  if (err instanceof InscribeInputError) return NOTHING_SENT[err.code] && !(outside && AFTER_SIGNING.has(err.code));
   if (err instanceof Error && REFUSED_BEFORE_SIGNING.has(err.name)) return true;
-  return NOTHING_SIGNED.has(describeTxFailure(errorMessage(err)).code);
+  return (outside ? NOTHING_ASKED : NOTHING_SIGNED).has(describeTxFailure(errorMessage(err)).code);
 }
 
 export class InscribeInputError extends Error {

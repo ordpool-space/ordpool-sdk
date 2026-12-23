@@ -7,11 +7,12 @@
  * the network and the funding coin unspent. Bare `submitpackage` would have
  * kept the commit on its own, which is the reason the dry run exists.
  */
+import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import { coinsOf } from '../../src/history/check-history-entry';
 import { esploraHistoryNode } from '../../src/history/esplora-history-node';
 import type { InscribeHistoryEntry } from '../../src/history/wallet-history';
 import { recordWalletHistory, refreshWalletHistory } from '../../src/history/wallet-history-store';
-import { esploraTxStatus, inscribeHistoryRecord, recordInscribe, refreshInscribeHistory, type InscribeHistoryStorage } from '../../src/inscribe/inscribe-history';
+import { esploraTxStatus, inscribeHistoryRecord, recordInscribe, refreshInscribeHistory, type InscribeHistoryStorage, pageQueue } from '../../src/inscribe/inscribe-history';
 import { memoryWalletHistory } from '../../src/testing/inscribe-transport';
 import { describe, expect, it, beforeAll } from '@jest/globals';
 import { schnorr } from '@noble/curves/secp256k1';
@@ -72,6 +73,7 @@ async function signedInscribe(label: string, coin?: Awaited<ReturnType<typeof fu
     inscriptionCount: 1,
     recipients: [],
     payer: built.commitAddress,
+    walletType: KnownOrdinalWalletType.xverse,
   };
   return { f, built, pair, signCommit };
 }
@@ -232,7 +234,7 @@ describe('inscribe package broadcast on regtest (bitcoind behind electrs)', () =
     const txStatus = esploraTxStatus([ELECTRS_URL]);
     const { pair } = await signedInscribe('held back');
     let stored: unknown = null;
-    const history: InscribeHistoryStorage = { load: () => stored, save: (list) => { stored = list; } };
+    const history: InscribeHistoryStorage = { load: () => stored, save: (list) => { stored = list; }, exclusive: pageQueue() };
     await recordInscribe(history, inscribeHistoryRecord(
       { commit: { txid: pair.commitTxId, hex: pair.commitHex }, reveal: { txid: pair.revealTxId, hex: pair.revealHex } },
       [`${pair.revealTxId}i0`], Date.now(),
