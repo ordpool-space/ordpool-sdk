@@ -14,13 +14,16 @@ import type { CatMintHistoryEntry } from './wallet-history.js';
  *
  * A history that cannot be written does not stop the mint: unlike an inscribe,
  * whose second transaction would be lost, a mint is complete once it is sent.
- * `historyError` then says why it is on no list.
+ * `onKept` hears before sending whether it is on the list: null, or why not.
+ * So the answer also stands when sending fails or its outcome stays unknown,
+ * which is when a page must know whether there is anything to send again.
  */
 export async function sendCatMint(
   mint: { hex: string; recipient: string; payer: string; sentBefore: boolean },
   storage: WalletHistoryStorage,
   send: (hex: string) => Promise<string>,
-): Promise<{ txId: string; historyError: string | null }> {
+  onKept: (historyError: string | null) => void,
+): Promise<string> {
   let entry: CatMintHistoryEntry | null = null;
   let historyError: string | null = null;
   try {
@@ -33,8 +36,9 @@ export async function sendCatMint(
   } catch (err) {
     historyError = errorMessage(err);
   }
+  onKept(historyError);
   try {
-    return { txId: await send(mint.hex), historyError };
+    return await send(mint.hex);
   } catch (err) {
     if (entry && isSurelyUnsent(describeTxFailure(errorMessage(err)).code, mint)) {
       // A mark that cannot be written leaves the entry open, and the next check asks the node.

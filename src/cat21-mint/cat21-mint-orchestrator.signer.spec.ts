@@ -109,15 +109,21 @@ describe('Cat21MintOrchestrator — sign + broadcast (signer mocked)', () => {
     });
   });
 
-  it('a history without room does not stop the mint; the snapshot says why it is not listed', async () => {
+  it.each<[string, () => Promise<string>, string]>([
+    ['sent', async () => historyTx(1).txid, 'success'],
+    ['sent with an unknown outcome', async () => { throw new Error('Failed to fetch'); }, 'error'],
+    ['refused by the node', async () => { throw new Error('min relay fee not met'); }, 'error'],
+  ])('a history without room does not stop the mint; the snapshot says why it is not listed: %s', async (_, broadcast, state) => {
     const signed = historyTx(1);
     mockSignSingleFundingInput.mockImplementation((input: { broadcast: (h: string) => any }) =>
       input.broadcast(signed.hex).pipe(map((txid: string) => ({ txId: txid }))));
     const full = { load: () => null, save: () => { throw new Error('quota'); }, exclusive: pageQueue() };
-    const o = new Cat21MintOrchestrator(deps({ history: { storage: full, earlier: full } }));
+    const o = new Cat21MintOrchestrator(deps({ history: { storage: full, earlier: full }, broadcast }));
     await ready(o);
-    await o.mint();
-    expect([o.getSnapshot().state, o.getSnapshot().historyError]).toEqual(['success', 'quota']);
+    await o.mint().catch(() => undefined);
+    expect([o.getSnapshot().state, o.getSnapshot().historyError]).toEqual([state, 'quota']);
+    o.reset();
+    expect(o.getSnapshot().historyError).toBeNull();
   });
 
   it('mint() failure: the signer/broadcast rejects -> state error with the message', async () => {

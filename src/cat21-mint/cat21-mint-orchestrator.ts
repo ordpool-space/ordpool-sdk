@@ -228,7 +228,11 @@ export interface MintSnapshot extends TxFailureSnapshotFields, PreviewSnapshotFi
    */
   droppedSelection: DroppedSelection | null;
   successTxId: string | null;
-  /** Why the last mint could not be put into the history, null when it was. The mint itself went out regardless. For a log, not for the page. */
+  /**
+   * Why the last signed mint could not be put into the history, null when it
+   * was. Set before the mint is sent, so it also stands when sending fails.
+   * The mint is sent regardless. The text is for a log, not for the page.
+   */
   historyError: string | null;
   /**
    * The price while no wallet is connected, at the snapshot's fee rate:
@@ -531,10 +535,7 @@ export class Cat21MintOrchestrator {
             broadcast: (txHex: string) => {
               beforeSending();
               const mint = { hex: txHex, recipient: wallet.ordinalsAddress, payer: wallet.paymentAddress, sentBefore: signsOutsideTheBrowser(wallet.type) };
-              return from(sendCatMint(mint, this.deps.history.storage, (h) => sendUnlessOut(h, 'mint', { send: (x) => this.deps.broadcast(x), txStatus: (id) => this.deps.txStatus(id) })).then((sent) => {
-                this.patch({ historyError: sent.historyError });
-                return sent.txId;
-              }));
+              return from(sendCatMint(mint, this.deps.history.storage, (h) => sendUnlessOut(h, 'mint', { send: (x) => this.deps.broadcast(x), txStatus: (id) => this.deps.txStatus(id) }), (historyError) => this.patch({ historyError })));
             },
             promptForSignedPsbt: ask && ((unsigned) => from(ask(unsigned))),
           }),
@@ -578,6 +579,7 @@ export class Cat21MintOrchestrator {
       droppedSelection: null,
       ...NO_TX_FAILURE,
       successTxId: null,
+      historyError: null,
       preConnectEstimate: null,
       state: this.wallet ? 'ready' : 'idle',
       // A recompute still running belongs to the form that is gone: it checks no further coin and shows nothing.

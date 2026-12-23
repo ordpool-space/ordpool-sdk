@@ -75,7 +75,7 @@ it.each<[string, (w: ReturnType<typeof watched>) => Promise<unknown>, string[]]>
   ['record in the earlier list', (w) => recordInscribe(w.stores.earlier, record), ['earlier']],
   ['refresh the earlier list', (w) => refreshInscribeHistory(w.stores.earlier, w.node), ['earlier']],
   ['send a pair', (w) => broadcastCommitAndReveal(w.transport, PAIR), ['own']],
-  ['send a cat mint', (w) => sendCatMint({ hex: MINT.hex, recipient: 'a', payer: 'b', sentBefore: false }, w.stores.storage, w.outside('send', async () => MINT.txid)), ['own']],
+  ['send a cat mint', (w) => sendCatMint({ hex: MINT.hex, recipient: 'a', payer: 'b', sentBefore: false }, w.stores.storage, w.outside('send', async () => MINT.txid), () => undefined), ['own']],
   ['export a commit', (w) => firstValueFrom(keptBeforeExport(
     { promptForSignedPsbt: w.outside('wallet', () => of('signed')) }, w.stores.storage,
     { commitPsbt: btc.Transaction.fromRaw(Buffer.from(COMMIT.hex, 'hex'), { allowUnknownInputs: true, allowUnknownOutputs: true }).toPSBT(), commitTxid: COMMIT.txid, revealHex: REVEAL.hex, revealTxid: REVEAL.txid }, PAIR,
