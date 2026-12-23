@@ -11,7 +11,11 @@ import type { CreateInscribeTransactionsResult } from './inscription.service.hel
 export const EXPORT_COMMIT_WARNING =
   'Only sign it in your wallet, do not broadcast it there. This page sends it together with the second transaction, and without that one your inscription is lost.';
 
-type Prompt = (unsigned: { base64: string; hex: string }) => Observable<string>;
+/** The export prompt of an inscribe, and who is told that the commit goes out to it. */
+interface ExportArgs {
+  promptForSignedPsbt?(unsigned: { base64: string; hex: string }): Observable<string>;
+  onCommitHandedOut?(): void;
+}
 
 /**
  * The prompt of a wallet outside the browser, asked only once the finished
@@ -21,21 +25,25 @@ type Prompt = (unsigned: { base64: string; hex: string }) => Observable<string>;
  * inscription out of it. So the reveal is kept before the commit is handed
  * out, and a storage that cannot keep it means nothing is handed out. The
  * entry stays when the person closes the dialog: whether the commit was sent
- * is seen by the node (`refreshWalletHistory`).
+ * is seen by the node (`refreshWalletHistory`). `onCommitHandedOut` is called
+ * between the two: before it nothing can have been sent.
  */
 export function keptBeforeExport(
-  prompt: Prompt | undefined,
+  { promptForSignedPsbt: prompt, onCommitHandedOut }: ExportArgs,
   storage: WalletHistoryStorage,
   built: Pick<CreateInscribeTransactionsResult, 'commitPsbt' | 'commitTxid' | 'revealHex' | 'revealTxid'>,
   whose: Pick<SignedCommitAndReveal, 'inscriptionCount' | 'recipients' | 'payer'>,
-): Prompt | undefined {
+): ExportArgs['promptForSignedPsbt'] {
   if (!prompt) return undefined;
   const ids = Array.from({ length: whose.inscriptionCount }, (_, i) => `${built.revealTxid}i${i}`);
   return (unsigned) => defer(() => from(keep(storage, {
     v: 2, kind: 'inscribe', createdAt: Date.now(), recipients: [...new Set(whose.recipients)], payer: whose.payer,
     commit: { txid: built.commitTxid, hex: null }, reveal: { txid: built.revealTxid, hex: built.revealHex },
     inscriptionIds: ids, commitInputs: coinsOfPsbt(built.commitPsbt), status: 'exported',
-  }))).pipe(switchMap(() => prompt(unsigned)));
+  }))).pipe(switchMap(() => {
+    onCommitHandedOut?.();
+    return prompt(unsigned);
+  }));
 }
 
 async function keep(storage: WalletHistoryStorage, entry: InscribeHistoryEntry): Promise<void> {

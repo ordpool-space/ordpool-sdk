@@ -206,6 +206,12 @@ export interface InscribeAndBroadcastArgs {
    */
   onCommitSigned?(signedCommitHex: string): void;
   /**
+   * Called when a wallet outside the browser is given the commit to sign. From
+   * then on it can send it by itself, so nothing may be called unsent any more
+   * (`inscribeSentNothing`). Never called for a wallet in the browser.
+   */
+  onCommitHandedOut?(): void;
+  /**
    * Watch-only signers (psbt-export) bridge to user-mediated signing.
    * Browser-wallet signers ignore it.
    */
@@ -327,7 +333,7 @@ function signedCommitOf(built: CreateInscribeTransactionsResult, args: SignAndBr
   const whose = { inscriptionCount: recipients.length, recipients, payer: args.paymentAddress, walletType: args.walletType };
   return {
     commit,
-    promptForSignedPsbt: keptBeforeExport(args.promptForSignedPsbt, args.transport.history.storage, built, whose),
+    promptForSignedPsbt: keptBeforeExport(args, args.transport.history.storage, built, whose),
     send: () => sendPair(args.transport, built, commit.take(), built.revealHex, whose, args.beforeSending),
   };
 }
@@ -335,7 +341,7 @@ function signedCommitOf(built: CreateInscribeTransactionsResult, args: SignAndBr
 /** The funding, signing and broadcast inputs every inscribe orchestrator shares. */
 type SignAndBroadcastArgs = Pick<InscribeAndBroadcastArgs,
   'walletType' | 'paymentPublicKey' | 'paymentAddress' | 'network' | 'transport'
-  | 'beforeSending' | 'beforeNextRequest' | 'onCommitSigned' | 'promptForSignedPsbt'>;
+  | 'beforeSending' | 'beforeNextRequest' | 'onCommitSigned' | 'onCommitHandedOut' | 'promptForSignedPsbt'>;
 
 /**
  * Sign the commit's single funding input, then send it together with the

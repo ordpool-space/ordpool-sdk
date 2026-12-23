@@ -11,7 +11,6 @@
 import type { SignedTxHex } from '../cat21-broadcast/broadcast-response.js';
 import { describeTxFailure, type TxFailureCode } from '../cat21-broadcast/tx-failure-message.js';
 import { errorMessage } from '../wallet/wallet-error.js';
-import { signsOutsideTheBrowser, type KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { formatTold, toldOf, type SentenceCount, type ToldSentence } from '../cat21-core/asset-names.js';
 import { keepNumbersOnOneLine } from '../format/mempool-format.js';
 
@@ -126,16 +125,16 @@ const REFUSED_BEFORE_SIGNING: ReadonlySet<string> = new Set([
  * happen before anything is sent, or to be a refusal of everything, count; any
  * other answer is false.
  *
- * A wallet outside the browser can send the commit by itself once it was asked,
- * so with one only a failure before that counts. Closing its dialog does not:
- * the page cannot see what happened to what it handed out.
+ * `commitHandedOut` is the snapshot's field of the same name: a wallet outside
+ * the browser can send the commit by itself once it was given it, so after that
+ * only a failure that comes before every wallet request counts. Closing its
+ * dialog does not: the page cannot see what happened to what it handed out.
  */
-export function inscribeSentNothing(err: unknown, walletType: KnownOrdinalWalletType): boolean {
-  const outside = signsOutsideTheBrowser(walletType);
+export function inscribeSentNothing(err: unknown, commitHandedOut: boolean): boolean {
   if (err instanceof InscribeRevealPendingError) return false;
-  if (err instanceof InscribeInputError) return NOTHING_SENT[err.code] && !(outside && AFTER_SIGNING.has(err.code));
+  if (err instanceof InscribeInputError) return NOTHING_SENT[err.code] && !(commitHandedOut && AFTER_SIGNING.has(err.code));
   if (err instanceof Error && REFUSED_BEFORE_SIGNING.has(err.name)) return true;
-  return (outside ? NOTHING_ASKED : NOTHING_SIGNED).has(describeTxFailure(errorMessage(err)).code);
+  return (commitHandedOut ? NOTHING_ASKED : NOTHING_SIGNED).has(describeTxFailure(errorMessage(err)).code);
 }
 
 export class InscribeInputError extends Error {

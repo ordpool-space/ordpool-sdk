@@ -38,6 +38,7 @@ export function signCommitAndRevealAndSend<F>(
     beforeSending?(commitIsOut: boolean): void;
     beforeNextRequest?(): void;
     onCommitSigned?(signedCommitHex: string): void;
+    onCommitHandedOut?(): void;
     promptForSignedPsbt?(unsigned: { base64: string; hex: string }): Observable<string>;
   },
   /** The reveal's wallet inputs, 0..count-1, all Taproot key-path at the ordinals address, whose internal key is the ordinals x-only pubkey. */
@@ -59,7 +60,7 @@ export function signCommitAndRevealAndSend<F>(
       network: args.network,
       broadcast: commit.broadcast,
       promptForSignedPsbt: first === 'reveal'
-        ? keptBeforeExport(args.promptForSignedPsbt, args.transport.history.storage, { ...built, revealHex: reveal.take() }, whose)
+        ? keptBeforeExport(args, args.transport.history.storage, { ...built, revealHex: reveal.take() }, whose)
         : args.promptForSignedPsbt,
     });
     const askForReveal = () => signer.signChildRevealParentInputs({

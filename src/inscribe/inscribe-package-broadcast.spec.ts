@@ -288,7 +288,7 @@ describe('broadcastCommitAndReveal, when the commit went out by another way', ()
   ])('the coin is gone and %s: the pair is kept and nothing is claimed', async (_, status) => {
     const t = scripted({ test: refusedAs('missing-inputs'), status });
     const err = await broadcastCommitAndReveal(t, PAIR).catch((e) => e);
-    expect([err.code, err.userMessage, inscribeSentNothing(err, PAIR.walletType)]).toEqual([
+    expect([err.code, err.userMessage, inscribeSentNothing(err, false)]).toEqual([
       'commit-outcome-unknown', `${GONE}keep this page open or come back in this browser, so the second one can follow.${AGAIN}`, false,
     ]);
     expect(t.steps).toEqual(['test c0,e7', 'ask c0', 'keep pending']);
@@ -305,7 +305,7 @@ describe('broadcastCommitAndReveal, when the commit went out by another way', ()
   it('another pending transaction spends the coin: refused, and nothing was sent', async () => {
     const t = scripted({ test: refusedAs('bip125-replacement-disallowed') });
     const err = await broadcastCommitAndReveal(t, PAIR).catch((e) => e);
-    expect([err.code, inscribeSentNothing(err, PAIR.walletType), t.steps]).toEqual(['package-rejected', true, ['test c0,e7']]);
+    expect([err.code, inscribeSentNothing(err, false), t.steps]).toEqual(['package-rejected', true, ['test c0,e7']]);
   });
 
   it('a reveal that is in a block already is done, also when its coin reads as gone', async () => {
@@ -339,8 +339,8 @@ describe('a wallet outside the browser may have sent the commit by itself', () =
     ['package-not-accepted', { submit: async () => [NEITHER] }, `The transactions passed the check but were not accepted when sent. ${IF_SENT}try again.`],
   ])('%s: only for it nothing is called unsent', async (code, script, sentence) => {
     const [outside, inside] = await Promise.all([OUTSIDE, PAIR].map((pair) => broadcastCommitAndReveal(scripted(script), pair).catch((e) => e)));
-    expect([outside.code, outside.userMessage, inscribeSentNothing(outside, OUTSIDE.walletType)]).toEqual([code, sentence, false]);
-    expect([inside.code, inscribeSentNothing(inside, PAIR.walletType)]).toEqual([code, true]);
+    expect([outside.code, outside.userMessage, inscribeSentNothing(outside, true)]).toEqual([code, sentence, false]);
+    expect([inside.code, inscribeSentNothing(inside, false)]).toEqual([code, true]);
     expect(inside.userMessage).toMatch(/nothing (was sent|went out)/i);
   });
 
@@ -351,7 +351,7 @@ describe('a wallet outside the browser may have sent the commit by itself', () =
     ['the dialog was closed', new Error('User rejected request'), false],
     ['another PSBT came back', new Error(SIGNED_PSBT_PROBLEMS['signed-psbt-different']), false],
   ])('%s', (_, err, sure) => {
-    expect(inscribeSentNothing(err, KnownOrdinalWalletType.xpub)).toBe(sure);
+    expect(inscribeSentNothing(err, true)).toBe(sure);
   });
 });
 
@@ -365,7 +365,7 @@ describe('inscribeSentNothing', () => {
     ['a failure nobody has seen', new Error('something'), false],
     ['no error at all', undefined, false],
   ])('%s: %s', (_, err, sure) => {
-    expect(inscribeSentNothing(err, PAIR.walletType)).toBe(sure);
+    expect(inscribeSentNothing(err, false)).toBe(sure);
   });
 });
 

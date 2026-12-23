@@ -116,6 +116,21 @@ describe.each(['single', 'batch'] as const)('%s inscribe with a wallet outside t
     expect(transport.history.entries).toMatchObject([{ status: 'exported', commit: { hex: null } }]);
   });
 
+  it('no room for the signed pair: the export with its reveal is still on the list, whole', async () => {
+    const recorded = recordingInscribeTransport();
+    const { storage } = recorded.history;
+    let handedOut: WalletHistoryEntry[] = [];
+    const full = { ...storage, save: (list: readonly unknown[]) => { if (handedOut.length > 0) throw new Error('quota'); return storage.save(list); } };
+    const err = await FLOWS[flow]({
+      transport: { ...recorded, history: { storage: full, earlier: null } } as ReturnType<typeof recordingInscribeTransport>,
+      prompt: (unsigned) => { handedOut = [...recorded.history.entries]; return signs(unsigned); },
+    }).catch((e) => e);
+    expect([err.code, recorded.submitted]).toEqual(['pair-not-saved', []]);
+    expect(handedOut).toHaveLength(1);
+    expect(recorded.history.entries).toEqual(handedOut);
+    expect(handedOut[0]).toMatchObject({ status: 'exported', reveal: { txid: err.signedPair.reveal.txid, hex: err.signedPair.reveal.hex } });
+  });
+
   it('a legacy payment address never reaches the export', async () => {
     const transport = recordingInscribeTransport();
     const prompt = jest.fn(() => NEVER);

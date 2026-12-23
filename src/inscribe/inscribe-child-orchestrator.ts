@@ -78,6 +78,8 @@ export interface InscribeChildAndBroadcastArgs {
   beforeNextRequest?(): void;
   /** Fired with the wallet-signed commit hex, before anything is sent; see `InscribeAndBroadcastArgs.onCommitSigned`. */
   onCommitSigned?(signedCommitHex: string): void;
+  /** See `InscribeAndBroadcastArgs.onCommitHandedOut`. */
+  onCommitHandedOut?(): void;
   promptForSignedPsbt?(unsigned: { base64: string; hex: string }): Observable<string>;
 }
 

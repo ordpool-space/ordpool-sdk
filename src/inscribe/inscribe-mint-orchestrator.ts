@@ -47,7 +47,7 @@ import { OrdEnvelopeField } from './inscription-envelope.js';
 import { SimulateInscribeFeesArgs, SimulateInscribeFeesResult, simulateInscribeFees } from './inscription-fee.helper.js';
 import { assertRevealWithinStandardWeight, RevealWeightVerdict, revealWeightVerdict } from './inscription-reveal.helper.js';
 import { RevealBreakdown } from './reveal-breakdown.js';
-import { handOut } from '../cat21-broadcast/hand-out.js';
+import { failureAfter } from '../cat21-broadcast/hand-out.js';
 import { NO_TX_FAILURE, coinsUnavailableFailure, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import type { InscriptionPropertiesInput } from './inscription-properties.js';
 import { synthesizeEnvelopeFields, type CreateInscribeTransactionsArgs } from './inscription.service.helper.js';
@@ -479,6 +479,12 @@ export interface InscribeSnapshot extends PreviewSnapshotFields, OpenSignatureFi
   /** Non-null while the wallet is being asked to sign; see `InscribeSigningStep`. */
   signing: InscribeSigningStep | null;
   /**
+   * Whether the last try gave the commit to a wallet outside the browser, which
+   * can send it by itself. Always false with a wallet in the browser. For
+   * `inscribeSentNothing(error, commitHandedOut)`.
+   */
+  commitHandedOut: boolean;
+  /**
    * What `compressBody` saved, `null` when nothing is being compressed. For a
    * batch it is the total over every entry that compresses.
    */
@@ -736,6 +742,7 @@ export class InscribeMintOrchestrator {
     ...NO_TX_FAILURE,
     successResult: null,
     signing: null,
+    commitHandedOut: false,
     compression: null,
     padding: null,
     parents: null,
@@ -979,12 +986,12 @@ export class InscribeMintOrchestrator {
       throw err;
     }
 
-    const { prompt: ask, failure } = handOut(promptForSignedPsbt);
     this.patch({
       state: 'minting',
       ...NO_TX_FAILURE,
       successResult: null,
       signing: { step: 1, of: walletPromptsFor(ready), what: 'commit' },
+      commitHandedOut: false,
     });
     try {
       const result = await this.signature.run(wallet, async (beforeSending) => {
@@ -994,7 +1001,8 @@ export class InscribeMintOrchestrator {
             actionInputs: { leavings: await this.withFundingSingle(leavings, ready, selected), assetConsents: this.assetConsents, ownAddresses: [wallet.ordinalsAddress] },
             transport: this.deps.transport,
             beforeSending,
-            promptForSignedPsbt: ask && ((unsigned) => from(ask(unsigned))),
+            onCommitHandedOut: () => this.patch({ commitHandedOut: true }),
+            promptForSignedPsbt: promptForSignedPsbt && ((unsigned) => from(promptForSignedPsbt(unsigned))),
           }),
         );
       });
@@ -1002,7 +1010,7 @@ export class InscribeMintOrchestrator {
       return result;
     } catch (err) {
       if (!this.reportMintRefusal(err)) {
-        this.patch({ state: 'error', ...inscribeFailure(err, failure), signing: null });
+        this.patch({ state: 'error', ...inscribeFailure(err, failureAfter(this.snap.commitHandedOut)), signing: null });
       }
       throw err;
     }
@@ -1159,12 +1167,12 @@ export class InscribeMintOrchestrator {
     const prompts = (batch.parents?.length ?? batch.parentIds?.length ?? 0) > 0 || batch.mode === 'satpoints' ? 2 : 1;
     const revealFirst = prompts === 2 && firstSignedBy(wallet.type) === 'reveal';
     const asked: ReadonlyArray<InscribeSigningStep['what']> = revealFirst ? [revealSignatureKind(batch), 'commit'] : ['commit', revealSignatureKind(batch)];
-    const { prompt: ask, failure } = handOut(promptForSignedPsbt);
     this.patch({
       state: 'minting',
       ...NO_TX_FAILURE,
       successResult: null,
       signing: { step: 1, of: prompts, what: asked[0] },
+      commitHandedOut: false,
     });
     try {
       const result = await this.signature.run(wallet, async (beforeSending, beforeNextRequest) => {
@@ -1190,7 +1198,8 @@ export class InscribeMintOrchestrator {
               beforeNextRequest();
               this.patch({ signing: { step: 2, of: 2, what: asked[1] } });
             },
-            promptForSignedPsbt: ask && ((unsigned) => from(ask(unsigned))),
+            onCommitHandedOut: () => this.patch({ commitHandedOut: true }),
+            promptForSignedPsbt: promptForSignedPsbt && ((unsigned) => from(promptForSignedPsbt(unsigned))),
           }),
         );
       });
@@ -1199,7 +1208,7 @@ export class InscribeMintOrchestrator {
       return result;
     } catch (err) {
       if (!this.reportMintRefusal(err)) {
-        this.patch({ state: 'error', ...inscribeFailure(err, failure), signing: null });
+        this.patch({ state: 'error', ...inscribeFailure(err, failureAfter(this.snap.commitHandedOut)), signing: null });
       }
       throw err;
     }
@@ -1229,6 +1238,7 @@ export class InscribeMintOrchestrator {
       ...NO_TX_FAILURE,
       successResult: null,
       signing: null,
+      commitHandedOut: false,
       compression: null,
       padding: null,
       parents: null,

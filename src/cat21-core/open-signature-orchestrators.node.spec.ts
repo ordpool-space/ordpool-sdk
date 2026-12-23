@@ -5,6 +5,7 @@
  * Proves: a wallet that is disconnected or switched while it signs leaves the page busy and told; its signature sends
  *         and stores nothing; switched back it counts; once sending began the result is reported; no answer locks no page
  */
+import { inscribeSentNothing } from '../inscribe/inscribe-errors.js';
 import { memoryWalletHistory } from '../testing/inscribe-transport.js';
 import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
 import { base64, hex } from '@scure/base';
@@ -337,6 +338,7 @@ describe('inscribe on a chosen sat: the wallet is asked twice', () => {
       transport: { ...transport, submitPackage: async (hexes) => { sent.push(...hexes); return transport.submitPackage(hexes); } },
     });
     const prompts: Array<() => void> = [];
+    const closed: Array<() => void> = [];
     const click = async () => {
       await o.setWallet(wallet);
       o.setBatch({ mode: 'satpoints', inscriptions: [{
@@ -348,7 +350,8 @@ describe('inscribe on a chosen sat: the wallet is asked twice', () => {
       await until(o as unknown as Orchestrator, (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.fundingRecommendation.status === 'auto');
       const before = prompts.length;
       // A wallet outside the browser signs the reveal first, which spends the chosen coin, then the commit, which spends the payment coin.
-      const result = o.mint((unsigned) => new Promise((resolve) => {
+      const result = o.mint((unsigned) => new Promise((resolve, reject) => {
+        closed.push(() => reject(new Error('User rejected request')));
         const key = prompts.length === before ? ORDINALS_KEY : PAYMENT_KEY;
         prompts.push(() => resolve(signWith([key], 'half-signed')(unsigned.base64)));
       }))
@@ -356,7 +359,7 @@ describe('inscribe on a chosen sat: the wallet is asked twice', () => {
       while (prompts.length === before) await tick();
       return { result };
     };
-    return { o, sent, prompts, click, history: transport.history, ...await click() };
+    return { o, sent, prompts, closed, click, history: transport.history, ...await click() };
   }
   const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
   /** Long enough for a second request to open if one were coming. */
@@ -383,6 +386,19 @@ describe('inscribe on a chosen sat: the wallet is asked twice', () => {
     await result;
     expect([o.getSnapshot().failureCode, sent, history.entries.map((e) => e.status)]).toEqual(['package-rejected', [], ['exported']]);
     expect(o.getSnapshot().userMessage).toContain('If you sent the first transaction from your wallet, ');
+  });
+
+  it.each([['the first request, which only signs the reveal', 0, false], ['the second one, which hands out the commit', 1, true]])('closed at %s', async (_, at, handedOut) => {
+    const { o, sent, prompts, closed, result } = await askedForTheFirst();
+    for (let i = 0; i < at; i++) prompts[i]();
+    while (prompts.length <= at) await tick();
+    closed[at]();
+    const err = await result;
+    const s = o.getSnapshot();
+    expect([s.failureCode, s.commitHandedOut, inscribeSentNothing(err, s.commitHandedOut), sent]).toEqual(['wallet-declined', handedOut, !handedOut, []]);
+    expect(s.userMessage).toBe(handedOut
+      ? 'The signature was declined in the wallet. Check your wallet activity before you try again: if you sent this before, it may already be on its way.'
+      : 'The signature was declined in the wallet. Nothing was sent.');
   });
 
   it('disconnected during the first request: no second one opens', async () => {
