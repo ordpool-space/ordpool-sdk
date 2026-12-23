@@ -1,6 +1,7 @@
 import { from, map, Observable } from 'rxjs';
 
-import { Network, toLeatherNetworkString } from '../../network.js';
+import { Network } from '../../network.js';
+import { cat21WalletNetwork } from '../cat21wallet-network.js';
 import {
   findCat21WalletProvider,
   isCat21WalletInstalled,
@@ -61,7 +62,7 @@ export const cat21walletConnector: WalletConnector = {
     // PSBT against bcrt1q addresses. Passing the network here closes
     // that gap so the consumer mint flow works on regtest without a
     // separate `deriveRegtestAddresses` step in the harness.
-    const walletNetwork = toLeatherNetworkString(network);
+    const walletNetwork = cat21WalletNetwork(network);
     return from(
       provider.request('getAddresses', { network: walletNetwork }) as Promise<LeatherAddressResponse>,
     ).pipe(

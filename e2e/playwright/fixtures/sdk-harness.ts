@@ -76,11 +76,14 @@ declare global {
        * SignMessage capability end-to-end (real extension → valid signature).
        * No chain interaction — message signing never broadcasts.
        */
-      signMessage(input: { walletType: KnownOrdinalWalletType; address: string; message: string; network: 'mainnet' | 'regtest' }): Promise<{
+      signMessage(input: { walletType: KnownOrdinalWalletType; address: string; message: string; network: HarnessNetwork }): Promise<{
         signature: string;
         verified: boolean;
         reason: string | null;
       }>;
+
+      /** The wallet signs the one funding input of `psbtHex` on `network`; the final transaction comes back, nothing is broadcast. */
+      signFundingInput(input: { walletType: KnownOrdinalWalletType; psbtHex: string; paymentAddress: string; network: HarnessNetwork }): Promise<{ txHex: string }>;
 
       detectXverse(): boolean;
       connectXverse(network: 'mainnet' | 'testnet3' | 'testnet4' | 'regtest'): Promise<{
@@ -135,7 +138,7 @@ declare global {
       }>;
       detectCat21Wallet(): boolean;
       /** Connect on `network`; the addresses and keys come back as the wallet derives them there. */
-      connectCat21Wallet(network: 'mainnet' | 'regtest'): Promise<{
+      connectCat21Wallet(network: HarnessNetwork): Promise<{
         type: KnownOrdinalWalletType;
         ordinalsAddress: string;
         ordinalsPublicKey: string;
@@ -531,6 +534,7 @@ window.ordpoolSdkHarness = {
   runOperation,
   signMessage,
   deriveRegtestAddresses,
+  signFundingInput,
 
   detectXverse(): boolean {
     return xverseConnector.detect(window);
@@ -1034,8 +1038,36 @@ function asWalletType(t: `${KnownOrdinalWalletType}`): KnownOrdinalWalletType {
   return t as KnownOrdinalWalletType;
 }
 
-function networkFrom(network: 'mainnet' | 'regtest'): Network {
-  return network === 'mainnet' ? Network.Mainnet : Network.Regtest;
+/** The networks a spec names across the page boundary, where the enum is a string. */
+type HarnessNetwork = 'mainnet' | 'testnet4' | 'regtest';
+
+const HARNESS_NETWORKS: Readonly<Record<HarnessNetwork, Network>> = {
+  mainnet: Network.Mainnet,
+  testnet4: Network.Testnet4,
+  regtest: Network.Regtest,
+};
+
+function networkFrom(network: HarnessNetwork): Network {
+  return HARNESS_NETWORKS[network];
+}
+
+/**
+ * The wallet signs the one funding input of a PSBT the spec built, on
+ * `network`. Returns the final transaction; nothing is broadcast.
+ */
+async function signFundingInput(input: { walletType: KnownOrdinalWalletType; psbtHex: string; paymentAddress: string; network: HarnessNetwork }): Promise<{ txHex: string }> {
+  let txHex: string | undefined;
+  await firstValueFrom(findSignerOrThrow(input.walletType).signSingleFundingInput({
+    psbtBytes: hexToBytes(input.psbtHex),
+    paymentAddress: input.paymentAddress,
+    network: networkFrom(input.network),
+    broadcast: (signed: string) => {
+      txHex = signed;
+      return of(computeTxidFromHex(signed));
+    },
+  }));
+  if (!txHex) throw new Error('signFundingInput: the signer handed over no transaction');
+  return { txHex };
 }
 
 function signerNetworkFor(walletType: KnownOrdinalWalletType): Network {
@@ -1097,7 +1129,7 @@ function walletSidePaymentAddressFor(
  * returned from connect on `network` (what it signs under); message signing
  * never touches the chain.
  */
-async function signMessage(input: { walletType: KnownOrdinalWalletType; address: string; message: string; network: 'mainnet' | 'regtest' }) {
+async function signMessage(input: { walletType: KnownOrdinalWalletType; address: string; message: string; network: HarnessNetwork }) {
   const signer = findSignerOrThrow(input.walletType);
   const result = await firstValueFrom(signer.signMessage({
     address: input.address,

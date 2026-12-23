@@ -129,7 +129,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'CON-12',
     source: 'Leather RPC `getAddresses` params `{ network?: string }` optional (`@leather.io/rpc` 2.22.1 `methods/get-addresses.ts:62-66`); the fork handler forwards `network` to the popup (`rpc-methods/get-addresses.ts:22-24`)',
-    code: 'CAT-21 wallet `wallet/connectors/cat21wallet.connector.ts:64-66` sends `{network}`; Leather `wallet/connectors/leather.connector.ts:36-38` sends no params',
+    code: 'CAT-21 wallet `wallet/connectors/cat21wallet.connector.ts:65-67` sends `{network}`; Leather `wallet/connectors/leather.connector.ts:36-38` sends no params',
     variants: 'CAT-21 wallet, Leather; Mainnet, Regtest',
     status: 'match',
     tests: [
@@ -335,11 +335,13 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'NET-04',
     source: 'The fork keys `testnet4` as its own network (`packages/models/src/network/network.model.ts:38,274-278`), selected by the URL `network` parameter (NET-03)',
-    code: '`network.ts:101-108` (`toLeatherNetworkString`); Leather regtest goes through `wallet/network-address-shim.ts:166-172`',
+    code: 'CAT-21 wallet `wallet/cat21wallet-network.ts:22-25` (`cat21WalletNetwork`), used by every request; Leather `network.ts:97-104` (`toLeatherNetworkString`), regtest through `wallet/network-address-shim.ts:166-172`',
     variants: 'CAT-21 wallet, Leather; Mainnet, Testnet3, Testnet4, Signet, Regtest',
     status: 'deliberate',
-    note: 'D-18: Testnet3 and Testnet4 both map to `testnet`, so an app on Testnet4 puts the CAT-21 wallet popup on testnet3. Test networks only; v2 is mainnet-only.',
+    note: 'D-18, Leather only: Testnet3 and Testnet4 both map to `testnet`. Test networks only; v2 is mainnet-only.',
     tests: [
+      { file: 'src/wallet/cat21wallet-network.browser.spec.ts', title: 'refuses a network without a name and asks the wallet nothing' },
+      { file: 'src/wallet/cat21wallet-network.browser.spec.ts', title: 'covers every request the connector and the signer send' },
       { file: 'src/network.spec.ts', title: 'maps Testnet3 and Testnet4 to' },
       { file: 'src/mapping/wallet-providers.contract.browser.spec.ts', title: 'NET-04 %s on %s sends network %s with signPsbt' },
     ],
@@ -884,7 +886,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'M-03',
     source: 'Leather and CAT-21 wallet reject `getAddresses` with the JSON-RPC response object (`packages/provider/src/index.ts:73`); UniSat rejects with a plain object (ERR-04)',
-    code: '`wallet/connectors/leather.connector.ts:35-43`, `cat21wallet.connector.ts:65-76`, `unisat.connector.ts:49-54`, `wizz.connector.ts:44-49`, `okx.connector.ts:54-59` pass a rejection through without `toWalletRequestError`',
+    code: '`wallet/connectors/leather.connector.ts:35-43`, `cat21wallet.connector.ts:66-77`, `unisat.connector.ts:49-54`, `wizz.connector.ts:44-49`, `okx.connector.ts:54-59` pass a rejection through without `toWalletRequestError`',
     variants: 'Leather, CAT-21 wallet, UniSat, Wizz, OKX',
     status: 'open',
     note: 'Not in ABWEICHUNGEN (verify1 M3): a connect rejection reaches the caller as a plain object. `errorMessage()` renders it; `String(err)` would not.',
@@ -893,7 +895,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'M-04',
     source: 'Every other connector returns an Observable that errors',
-    code: '`wallet/connectors/cat21wallet.connector.ts:50-53` throws at call time when no provider resolves',
+    code: '`wallet/connectors/cat21wallet.connector.ts:51-54` throws at call time when no provider resolves',
     variants: 'CAT-21 wallet',
     status: 'open',
     note: 'Not in ABWEICHUNGEN (verify1 M4): connect throws synchronously instead of returning an erroring Observable. Detection gates the call.',

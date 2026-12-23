@@ -89,7 +89,7 @@ describe('cat21walletSigner.signSingleFundingInput', () => {
     expect(result).toEqual({ txId: 'txid-from-broadcaster' });
   });
 
-  it('forwards Testnet4 as network="testnet" in the request envelope (mainnet-only ADR doesn\'t apply to the wire shape — the wallet may add more nets later)', async () => {
+  it('forwards Testnet4 as network="testnet4" in the request envelope', async () => {
     const { hex: signedHex } = makeCat21WalletResponse();
     requestMock.mockResolvedValue({ result: { hex: signedHex } } as never);
 
@@ -101,7 +101,7 @@ describe('cat21walletSigner.signSingleFundingInput', () => {
     }));
 
     const [, params] = requestMock.mock.calls[0] as [string, { network: string }];
-    expect(params.network).toBe('testnet');
+    expect(params.network).toBe('testnet4');
   });
 });
 
@@ -143,7 +143,7 @@ describe('cat21walletSigner.signMessage', () => {
   it.each([
     [Network.Mainnet, 'mainnet'],
     [Network.Testnet3, 'testnet'],
-    [Network.Testnet4, 'testnet'],
+    [Network.Testnet4, 'testnet4'],
     [Network.Signet, 'signet'],
     [Network.Regtest, 'regtest'],
   ])('sends the network of the call to the wallet with signMessage: %s as %s', async (network, sent) => {

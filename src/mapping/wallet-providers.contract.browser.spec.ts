@@ -314,7 +314,7 @@ describe('NET-04: the Leather network string per wallet and app network', () => 
   it.each([
     ['CAT-21 wallet', Network.Mainnet, 'mainnet'],
     ['CAT-21 wallet', Network.Testnet3, 'testnet'],
-    ['CAT-21 wallet', Network.Testnet4, 'testnet'],
+    ['CAT-21 wallet', Network.Testnet4, 'testnet4'],
     ['CAT-21 wallet', Network.Signet, 'signet'],
     ['CAT-21 wallet', Network.Regtest, 'regtest'],
     ['Leather', Network.Mainnet, 'mainnet'],

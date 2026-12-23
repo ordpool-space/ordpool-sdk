@@ -86,17 +86,13 @@ export function toBitcoinNetworkType(network: Network): BitcoinNetworkType {
 }
 
 /**
- * Leather wallet's `network` field accepts these strings.
- * Testnet variants flatten to 'testnet'.
+ * Leather's `network` field accepts these strings. Testnet3 and
+ * Testnet4 both become 'testnet'. CAT-21 wallet has its own table
+ * (`cat21WalletNetwork`), where testnet4 is a network of its own.
  *
- * Regtest mapping nuance: upstream Leather labels its bcrt-HRP
- * network slot `devnet` (a Stacks-isms artifact inherited from
- * Hiro's stacks-devnet convention). CAT-21 wallet adds the
- * Bitcoin-standard `regtest` slot alongside it (see the wallet's
- * `WalletDefaultNetworkConfigurationIds.regtest` HACK marker), so
- * we return the standard term going forward. The wallet still
- * accepts `'devnet'` for back-compat with dapps written against
- * the upstream-Leather contract.
+ * Leather labels its bcrt-HRP network slot `devnet`; the standard term
+ * `regtest` never reaches it, because the signer sends mainnet for
+ * regtest (`toWireNetworkFor`).
  */
 export function toLeatherNetworkString(network: Network): 'mainnet' | 'testnet' | 'signet' | 'sbtcDevenv' | 'devnet' | 'regtest' {
   switch (network) {
