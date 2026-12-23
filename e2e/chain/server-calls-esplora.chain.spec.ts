@@ -20,7 +20,7 @@ import { makeWatchOnlyProbe } from '../../src/wallet/xpub/make-watch-only-probe'
 import { e2eTimeoutMs } from '../e2e-timeout';
 import {
   ELECTRS_URL, MEMPOOL_API_URL, ORD_STOCK_URL, ORD_URL,
-  fundCommonSats, mineBlocks, rpc, seedListedCat, waitForElectrsSync, waitForOrdReady, waitForOrdStockReady, waitForUtxoMatching,
+  fundCommonSats, mineBlocks, rpc, seedListedCat, waitForElectrsSync, waitForLeftMempool, waitForOrdReady, waitForOrdStockReady, waitForUtxoMatching,
 } from '../regtest/regtest-helpers';
 
 /** A server that answers the esplora paths. Status and shape are the contract, an error text never is. */
@@ -239,6 +239,7 @@ describe.each(SERVERS)('esplora answers of $name', ({ url, mempoolApiUrl }) => {
     await waitForUtxoMatching(recipient, (u) => u.txid === mint, 'the mint in the mempool');
     const waiting = await firstValueFrom(service().pendingMints$([recipient]));
     await waitForElectrsSync(mineBlocks(1));
+    await waitForLeftMempool(recipient, mint);
     expect([{ ...waiting, mints: waiting.mints.map((m) => [m.txid, m.recipientAddress]) }, await firstValueFrom(service().pendingMints$([recipient]))])
       .toEqual([{ mints: [[mint, recipient]], complete: true }, { mints: [], complete: true }]);
   });

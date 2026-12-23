@@ -54,6 +54,7 @@ exports.waitForUtxoMatching = waitForUtxoMatching;
 exports.waitForUtxoAt = waitForUtxoAt;
 exports.waitForUtxoOf = waitForUtxoOf;
 exports.waitForAddressTxIndexed = waitForAddressTxIndexed;
+exports.waitForLeftMempool = waitForLeftMempool;
 exports.getUtxos = getUtxos;
 exports.getTxHex = getTxHex;
 exports.sendFromWalletChangeFirst = sendFromWalletChangeFirst;
@@ -327,6 +328,25 @@ async function waitForUtxoOf(address, txid, expectedSats) {
  */
 async function waitForAddressTxIndexed(address, expectedTxid) {
     await waitForUtxoMatching(address, u => u.txid === expectedTxid, `txid=${expectedTxid}`);
+}
+/**
+ * Wait until electrs no longer lists `txid` in the mempool of `address`.
+ * After a block electrs answers with the new tip first and refreshes its
+ * mempool next; in between it still lists the block's transactions there, so
+ * `waitForElectrsSync` alone says nothing about this list.
+ */
+async function waitForLeftMempool(address, txid) {
+    const timeoutMs = (0, e2e_timeout_1.e2eTimeoutMs)();
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+        const res = await fetch(`${exports.ELECTRS_URL}/address/${address}/txs/mempool`);
+        if (!res.ok)
+            throw new Error(`mempool of ${address}: ${res.status} ${await res.text()}`);
+        if (!(await res.json()).some((tx) => tx.txid === txid))
+            return;
+        await new Promise(r => setTimeout(r, 200));
+    }
+    throw new Error(`${txid} is still in the mempool of ${address} after ${timeoutMs}ms`);
 }
 async function getUtxos(address) {
     const res = await fetch(`${exports.ELECTRS_URL}/address/${address}/utxo`);

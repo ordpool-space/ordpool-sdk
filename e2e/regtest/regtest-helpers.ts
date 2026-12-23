@@ -294,6 +294,24 @@ export async function waitForAddressTxIndexed(
   );
 }
 
+/**
+ * Wait until electrs no longer lists `txid` in the mempool of `address`.
+ * After a block electrs answers with the new tip first and refreshes its
+ * mempool next; in between it still lists the block's transactions there, so
+ * `waitForElectrsSync` alone says nothing about this list.
+ */
+export async function waitForLeftMempool(address: string, txid: string): Promise<void> {
+  const timeoutMs = e2eTimeoutMs();
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const res = await fetch(`${ELECTRS_URL}/address/${address}/txs/mempool`);
+    if (!res.ok) throw new Error(`mempool of ${address}: ${res.status} ${await res.text()}`);
+    if (!((await res.json()) as Array<{ txid: string }>).some((tx) => tx.txid === txid)) return;
+    await new Promise(r => setTimeout(r, 200));
+  }
+  throw new Error(`${txid} is still in the mempool of ${address} after ${timeoutMs}ms`);
+}
+
 export interface ElectrsUtxo {
   txid: string;
   vout: number;

@@ -142,6 +142,13 @@ export declare function waitForUtxoOf(address: string, txid: string, expectedSat
  * electrs.
  */
 export declare function waitForAddressTxIndexed(address: string, expectedTxid: string): Promise<void>;
+/**
+ * Wait until electrs no longer lists `txid` in the mempool of `address`.
+ * After a block electrs answers with the new tip first and refreshes its
+ * mempool next; in between it still lists the block's transactions there, so
+ * `waitForElectrsSync` alone says nothing about this list.
+ */
+export declare function waitForLeftMempool(address: string, txid: string): Promise<void>;
 export interface ElectrsUtxo {
     txid: string;
     vout: number;
