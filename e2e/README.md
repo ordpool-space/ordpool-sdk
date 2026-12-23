@@ -206,8 +206,9 @@ The stub on `E2E_FEES_STUB_PORT` (slot 0: 8998) serves fees (`/api/v1/fees/preci
 answer of `api.ordpool.space`, `ordpoolPricesFixture()` from `ordpool-sdk/e2e`;
 `/admin/prices` merges a partial body over it, `/admin/prices/reset` restores
 it), empty cat21-indexer bodies (`/api/status`,
-`/api/cats/numbers/:ipp/:p`, `/api/cats/:ipp/:p`), and proxies every other
-path to electrs. It also answers `GET /output/<txid>:<vout>`:
+`/api/cats/numbers/:ipp/:p`, `/api/cats/:ipp/:p`), and proxies the esplora
+routes the ordpool backend opens under `/api` to electrs
+(`isOrdpoolPublicRoute`); every other one is an empty 404, as in production. It also answers `GET /output/<txid>:<vout>`:
 
 - with `ORDPOOL_BACKEND_URL` set to the real ordpool backend (only a local
   address: localhost or the compose service; anything else stops the stub at

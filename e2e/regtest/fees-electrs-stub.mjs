@@ -25,8 +25,10 @@
  *                                  responses are correct AND let the
  *                                  scanner finish (vs. hanging on ECONNREFUSED).
  *
- *   3. /api/*                    → reverse-proxy to electrs path-for-path.
- *      Covers /api/address/<addr>/utxo, /api/tx/<txid>, /api/tx (broadcast).
+ *   3. /api/*                    → reverse-proxy to electrs path-for-path,
+ *      for the routes the ordpool backend opens (ordpool-public-routes.ts):
+ *      /api/address/<addr>/utxo, /api/tx/<txid>, /api/tx (broadcast), ...
+ *      Every other esplora route answers an empty 404, as it does there.
  *      Any other path it does not serve itself answers 404, as
  *      api.ordpool.space does: esplora is reachable under /api only.
  *
@@ -71,6 +73,7 @@ const DEFAULT_FEES = {
 // ordpool-sdk/e2e barrel exports). A lane that needs a different rate sets it
 // with POST /admin/prices; the default stays the captured answer.
 const { ordpoolPricesFixture } = createRequire(import.meta.url)('../../dist-e2e/regtest/ordpool-prices-fixture.js');
+const { isOrdpoolPublicRoute } = createRequire(import.meta.url)('../../dist-e2e/regtest/ordpool-public-routes.js');
 const DEFAULT_PRICES = ordpoolPricesFixture().body;
 let currentPrices = { ...DEFAULT_PRICES };
 
@@ -414,6 +417,12 @@ const server = http.createServer((req, res) => {
   // Esplora answers under /api only, as on api.ordpool.space: a reader that
   // builds its URL without /api gets the same 404 here as in production.
   if (pathname.startsWith('/api/')) {
+    if (!isOrdpoolPublicRoute(req.method, pathname.slice('/api'.length))) {
+      console.log(`[api] ${req.method} ${pathname} → 404, no public route of the ordpool backend`);
+      res.writeHead(404, CORS_BASE);
+      res.end();
+      return;
+    }
     proxyToElectrs(req, res);
     return;
   }

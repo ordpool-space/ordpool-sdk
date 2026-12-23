@@ -5,13 +5,14 @@
  * Faked:   nothing; reads the source and the specs from disk
  * Proves:  every request the code sends has an entry, every entry a request;
  *          a file that starts using a network primitive is found; every named
- *          regtest test exists
+ *          regtest test exists; the ordpool backend opens every esplora route the SDK asks
  */
 import { describe, expect, it } from '@jest/globals';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as ts from 'typescript';
 
+import { isOrdpoolPublicRoute } from '../../e2e/regtest/ordpool-public-routes';
 import { ASSET_FETCHES, SERVER_CALLS } from './server-calls.mapping.js';
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -103,6 +104,14 @@ describe('server-calls.mapping.ts', () => {
     ['a URL builder', 'fetchJson(buildThingUrl(base))', ['/thing']],
   ])('finds %s', (_, text, paths) => {
     expect(networkUse('new.ts', text, new Map([['buildThingUrl', '/thing']]))).toEqual({ sends: true, paths });
+  });
+
+  it('asks esplora only for routes the ordpool backend opens', () => {
+    const asked = SERVER_CALLS.filter((c) => c.server === 'electrs')
+      // An output's number behind `outspend/`, a hash everywhere else; an address may be any text.
+      .map((c) => [c.method, c.path.replace(/^\/api\//, '/').replace(/outspend\/\*/, 'outspend/0').replace(/\*/g, 'ab'.repeat(32))] as const);
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.filter(([method, p]) => !isOrdpoolPublicRoute(method, p))).toEqual([]);
   });
 
   it('every named test exists', () => {

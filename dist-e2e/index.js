@@ -62,6 +62,7 @@ __exportStar(require("./regtest/dirty-coin-placement"), exports);
 __exportStar(require("./regtest/regtest-helpers"), exports);
 __exportStar(require("./regtest/electrs-synced"), exports);
 __exportStar(require("./regtest/ordpool-prices-fixture"), exports);
+__exportStar(require("./regtest/ordpool-public-routes"), exports);
 __exportStar(require("./regtest/ordpool-backend-captures"), exports);
 __exportStar(require("./stack"), exports);
 __exportStar(require("./stack-slots"), exports);

@@ -46,6 +46,7 @@ export * from './regtest/dirty-coin-placement';
 export * from './regtest/regtest-helpers';
 export * from './regtest/electrs-synced';
 export * from './regtest/ordpool-prices-fixture';
+export * from './regtest/ordpool-public-routes';
 export * from './regtest/ordpool-backend-captures';
 export * from './stack';
 export * from './stack-slots';

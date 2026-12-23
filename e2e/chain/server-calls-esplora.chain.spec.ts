@@ -1,7 +1,7 @@
 /**
  * @test-kind chain
  * Real:   bitcoind 30, ordpool-electrs, both ords, transactions made on regtest
- * Faked:  nothing
+ * Faked:  the ordpool backend in front of electrs in the second run: the stub opens the routes that backend opens
  * Proves: what each esplora answer (known, unknown, malformed; mempool and block) becomes in the SDK function that asks
  */
 import { beforeAll, describe, expect, it } from '@jest/globals';
@@ -34,6 +34,7 @@ interface EsploraServer {
 
 const SERVERS: EsploraServer[] = [
   { name: 'electrs', url: ELECTRS_URL, mempoolApiUrl: MEMPOOL_API_URL },
+  { name: 'electrs behind the routes ordpool.space opens', url: `${MEMPOOL_API_URL}/api`, mempoolApiUrl: MEMPOOL_API_URL },
 ];
 
 const UNKNOWN_TXID = '11'.repeat(32);

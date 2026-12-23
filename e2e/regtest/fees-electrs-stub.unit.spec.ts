@@ -6,7 +6,8 @@
  * Proves: /api/v1/prices answers the captured ordpool.space rates; /admin/prices merges a partial body over
  *         that default and /admin/prices/reset restores it; a body that is not a JSON object is refused; the
  *         barrel exports the fixture with its source and date, a fresh copy per call; esplora is reachable under
- *         /api only, as on api.ordpool.space: /api/<path> reaches electrs as /<path>, /<path> answers 404
+ *         /api only, as on api.ordpool.space: /api/<path> reaches electrs as /<path>, /<path> answers 404; an
+ *         esplora route the ordpool backend does not open answers an empty 404 and never reaches electrs
  */
 import { ChildProcess } from 'node:child_process';
 import { createServer as createHttpServer, Server } from 'node:http';
@@ -105,5 +106,18 @@ describe('fees-electrs-stub serves esplora under /api only, as api.ordpool.space
       withoutApi: { status: 404, body: `Cannot GET /tx/${txid}/outspend/0` },
       electrsPaths: [`/tx/${txid}/outspend/0`],
     });
+  });
+
+  it('answers an esplora route the ordpool backend does not open with an empty 404, and electrs is not asked', async () => {
+    electrsPaths.length = 0;
+    const closed = [['GET', '/mempool'], ['GET', `/tx/${'aa'.repeat(32)}/raw`], ['POST', `/tx/${'aa'.repeat(32)}`], ['GET', '/tx/not-a-txid']];
+    const answers = await Promise.all(closed.map(([method, p]) => fetch(`${strictBase}/api${p}`, { method }).then(async (r) => [r.status, await r.text()])));
+    expect({ answers, electrsPaths }).toEqual({ answers: closed.map(() => [404, '']), electrsPaths: [] });
+  });
+
+  it('a query does not close an open route, and reaches electrs', async () => {
+    electrsPaths.length = 0;
+    const { status } = await fetch(`${strictBase}/api/txs/outspends?txids=${'aa'.repeat(32)}`);
+    expect({ status, electrsPaths }).toEqual({ status: 200, electrsPaths: [`/txs/outspends?txids=${'aa'.repeat(32)}`] });
   });
 });
