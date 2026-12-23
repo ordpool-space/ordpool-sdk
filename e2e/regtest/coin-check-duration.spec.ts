@@ -43,7 +43,7 @@ describe('duration of coin checks', () => {
     expect(coins).toHaveLength(100);
 
     const probe = makeWatchOnlyProbe({ ...urls, esploraApiUrl: ELECTRS_URL });
-    const search = await median(async () => expect((await scanWatchOnly({ ...scan, gapLimit: 20, probe })).payment.address).toBe(addresses[0]));
+    const search = await median(async () => expect((await scanWatchOnly({ ...scan, gapLimit: 20, probe })).scanned.map((a) => a.probe.funded)).toEqual(new Array(20).fill(true)));
     const port = { classify: async (o: string) => ((await classifyOutpoint(o, urls)).clean ? 'clean' as const : 'has-assets' as const) };
     const select = await median(async () => expect((await selectFunding(coins, 5_000, port)).status).toBe('auto'));
     process.stdout.write(`DURATION watch-only search, 20 addresses with 5 coins each: ${search}\nDURATION coin selection, 100 coins: ${select}\n`);
