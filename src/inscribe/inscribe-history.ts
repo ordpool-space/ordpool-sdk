@@ -410,7 +410,9 @@ export interface EsploraTxStatusOptions {
  * transaction it does not know. The first endpoint that answers `200` decides
  * (`status.confirmed: true` is `confirmed`, `false` is `mempool`). `missing` only when every endpoint answers
  * `404`; any other failure on an endpoint that did not answer rejects, so an
- * unreachable node is never read as a missing transaction.
+ * unreachable node is never read as a missing transaction. A text that is no
+ * txid rejects before any request: electrs answers it `400`, a backend that
+ * opens only the route of a txid `404`.
  */
 export function esploraTxStatus(
   endpoints: ReadonlyArray<string>,
@@ -422,6 +424,7 @@ export function esploraTxStatus(
   const timeoutMs = options.timeoutMs ?? 15_000;
 
   return async (txid) => {
+    if (!TXID.test(txid)) throw new Error(`esploraTxStatus: ${JSON.stringify(txid)} is not a txid`);
     const failures: string[] = [];
     let notFound = 0;
     for (const base of bases) {

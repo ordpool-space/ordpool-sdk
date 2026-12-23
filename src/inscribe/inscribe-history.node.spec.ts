@@ -462,6 +462,18 @@ describe('esploraTxStatus', () => {
     await expect(esploraTxStatus(['https://a', 'https://b'], { fetchImpl: f.fetchImpl })(TXID)).rejects.toThrow(named);
   });
 
+  it.each([
+    ['no hex', 'not-a-txid'],
+    ['nothing', ''],
+    ['one character short', TXID.slice(1)],
+    ['an outpoint', `${TXID}:0`],
+    ['a line break after', `${TXID}\n`],
+  ])('rejects a text that is no txid before asking any server: %s', async (_case, text) => {
+    const f = fetchFrom({ 'https://a': answer(404, '') });
+    await expect(esploraTxStatus(['https://a'], { fetchImpl: f.fetchImpl })(text)).rejects.toThrow('is not a txid');
+    expect(f.urls).toEqual([]);
+  });
+
   it('refuses to exist without an endpoint', () => {
     expect(() => esploraTxStatus([])).toThrow('esploraTxStatus needs at least one endpoint');
   });
