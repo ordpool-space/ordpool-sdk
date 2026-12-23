@@ -50,6 +50,24 @@ function assertBuiltFromCurrentSources(dir: string): void {
   if (sourceHash !== current) throw new Error(`${name} was built from other sources than src/ now holds: run npm run build`);
 }
 
+/** What `ordpool-sdk/core` exports beyond `core-without-signers`: each one leads to a connected wallet's signer. */
+const SIGNING_FLOWS = [
+  'Cat21AcceptBidOrchestrator',
+  'Cat21CreateBidOrchestrator',
+  'Cat21MintOrchestrator',
+  'Cat21TransferOrchestrator',
+  'InscribeMintOrchestrator',
+  'acceptBid',
+  'assertBuiltInscribeConsented',
+  'createInscribeTransactionsOf',
+  'executeInscribe',
+  'inscribeAndBroadcast',
+  'inscribeBatchAndBroadcast',
+  'inscribeChildAndBroadcast',
+  'previewInscribe',
+  'simulateInscribe',
+];
+
 describe('the build this spec reads is the current one', () => {
   it.each(['dist', 'dist-cjs'])('%s was built from the current sources', (dir) => {
     expect(() => assertBuiltFromCurrentSources(path.join(ROOT, dir))).not.toThrow();
@@ -71,6 +89,24 @@ describe('the server-facing subpaths carry no wallet graph', () => {
       expect(bare.filter((d) => d === 'sats-connect')).toEqual([]);
     },
   );
+
+  it('core-without-signers reaches no connector, no signer and no sats-connect package', () => {
+    const { bare, paths } = graphOf(path.join(DIST, 'core-without-signers.js'));
+    expect({
+      packages: bare.filter((d) => d === 'sats-connect' || d === '@sats-connect' || d.startsWith('@sats-connect/')),
+      files: paths.map((p) => path.relative(DIST, p)).filter((p) => /^wallet[\\/](signers|connectors)[\\/]/.test(p)),
+      // asked-transaction compares two transactions and talks to no wallet.
+    }).toEqual({ packages: [], files: [path.join('wallet', 'signers', 'asked-transaction.js')] });
+  });
+
+  it('core offers everything of core-without-signers, and beyond it only what asks a connected wallet to sign', async () => {
+    const lean = await import(path.join(DIST, 'core-without-signers.js')) as Record<string, unknown>;
+    const core = await import(path.join(DIST, 'core.js')) as Record<string, unknown>;
+    expect(Object.keys(lean).filter((k) => core[k] !== lean[k])).toEqual([]);
+    expect(Object.keys(core).filter((k) => !(k in lean)).sort()).toEqual(SIGNING_FLOWS);
+    expect([lean['readBidCatUtxo'], lean['acceptConsentContext'], lean['assertSettleMatchesBid'], lean['validateBid']].map((f) => typeof f))
+      .toEqual(Array(4).fill('function'));
+  });
 
   it('funding-view renders the coin cards without the wallet connectors, sats-connect or axios', async () => {
     const { bare, paths } = graphOf(path.join(DIST, 'funding-view/index.js'));
