@@ -13,7 +13,7 @@ import { describeTxFailure, type TxFailureCode } from '../cat21-broadcast/tx-fai
 import { errorMessage } from '../wallet/wallet-error.js';
 import { formatTold, toldOf, type SentenceCount, type ToldSentence } from '../cat21-core/asset-names.js';
 import { keepNumbersOnOneLine } from '../format/mempool-format.js';
-import { partsOnOneLine, sentenceWithFiat, type SentencePart } from '../format/amount-sentence.js';
+import { amountSentence, partsOnOneLine, sentenceWithFiat, type SentencePart } from '../format/amount-sentence.js';
 
 /**
  * An inscribe's signed commit and reveal. They belong together: the commit
@@ -230,6 +230,11 @@ export function failInscribe(
   details: Record<string, unknown> = {},
 ): never {
   throw new InscribeInputError(code, message, userMessage, details);
+}
+
+/** The refusal of a coin worth `valueSats` that is too small to pay for the inscription. */
+export function coinTooSmall(valueSats: number): SentencePart[] {
+  return amountSentence`This coin holds ${{ sats: valueSats }}, which does not cover the inscription and its fees.`;
 }
 
 /** The user-facing message of an error, or its plain message when it is not one of ours. */

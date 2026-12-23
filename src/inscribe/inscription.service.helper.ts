@@ -47,7 +47,7 @@ import {
   type ChildRevealParent,
 } from './inscription-child-reveal.helper.js';
 import type { InscriptionContentEncoding } from './inscribe-compression.helper.js';
-import { failInscribe } from './inscribe-errors.js';
+import { coinTooSmall, failInscribe } from './inscribe-errors.js';
 import { vsizeWithMaxSignatures } from '../cat21-fee/compute-psbt-vsize.helper.js';
 
 /**
@@ -707,7 +707,7 @@ export function planInscribeCommit(
     // (same translation pattern cat21's createTransaction uses).
     if (err instanceof Error && /Funding insufficient/.test(err.message)) {
       failInscribe('insufficient-funds', 'Insufficient funds for inscribe',
-        amountSentence`This coin (${{ sats: args.paymentOutput.value }}) does not cover the inscription and its fees.`,
+        coinTooSmall(args.paymentOutput.value),
         { availableSats: args.paymentOutput.value });
     }
     throw err;

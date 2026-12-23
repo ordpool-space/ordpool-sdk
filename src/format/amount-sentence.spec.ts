@@ -3,7 +3,8 @@
  * Real:   amountSentence, partsOnOneLine, sentenceWithFiat, satsWithFiat, formatFiatAmount
  * Faked:  nothing
  * Proves: an amount in a sentence shows its value in the visitor's currency on the same line, a rate that is no
- *         price counts as none, and only the listed SDK files write an amount into a sentence without it
+ *         price counts as none, no sentence of the SDK has an amount in brackets, and only the listed SDK files write
+ *         an amount into a sentence without it
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -38,9 +39,19 @@ describe('sentenceWithFiat', () => {
   });
 });
 
+/** Every source file of the SDK under `dir`, tests left out. */
+const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+  e.isDirectory() ? files(join(dir, e.name)) : e.name.endsWith('.ts') && !e.name.endsWith('.spec.ts') ? [join(dir, e.name)] : []);
+
+it('no sentence puts an amount in brackets, because its value comes in brackets', () => {
+  const sentences = files('src')
+    .filter((f) => !f.startsWith(join('src', 'format')))
+    .flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/amountSentence`([^`]*)`/g)].map((m) => m[1].replace(/\$\{\{ sats: [^}]*\}\}/g, '<amount>').replace(/\$\{[^}]*\}/g, '<text>')));
+  expect(sentences.length).toBeGreaterThan(0);
+  expect(sentences.filter((sentence) => !sentence.includes('<amount>') || /\([^)]*<amount>/.test(sentence))).toEqual([]);
+});
+
 it('only amounts that are no money to picture are written without their value', () => {
-  const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-    e.isDirectory() ? files(join(dir, e.name)) : e.name.endsWith('.ts') && !e.name.endsWith('.spec.ts') ? [join(dir, e.name)] : []);
   const written = files('src')
     .filter((f) => !f.startsWith(join('src', 'format')))
     .flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/formatSat(?:Amount|s)\(([^()]*)\)/g)].map((m) => `${f}: ${m[1]}`));

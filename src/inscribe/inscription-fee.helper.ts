@@ -1,7 +1,6 @@
 import * as btc from '@scure/btc-signer';
 import { schnorr } from '@noble/curves/secp256k1';
 
-import { amountSentence } from '../format/amount-sentence.js';
 import { getDummyKeypair } from '../cat21-fee/dummy-keypair.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 import { resolveCatTxFee } from '../cat21-fee/resolve-cat-tx-fee.helper.js';
@@ -13,7 +12,7 @@ import { buildInscriptionEnvelope, type OrdEnvelopeField } from './inscription-e
 import { buildInscribeRevealTx, deriveRevealPubkeyXonly } from './inscription-reveal.helper.js';
 import { vsizeWithMaxSignatures } from '../cat21-fee/compute-psbt-vsize.helper.js';
 import { RevealBreakdown, revealBreakdown } from './reveal-breakdown.js';
-import { failInscribe } from './inscribe-errors.js';
+import { coinTooSmall, failInscribe } from './inscribe-errors.js';
 
 /**
  * Layer-3 fee simulation for the inscribe commit + reveal pair.
@@ -308,7 +307,7 @@ export function simulateInscribeFees(args: SimulateInscribeFeesArgs): SimulateIn
       'insufficient-funds',
       `Funding insufficient for inscribe commit: input=${args.fundingInput.value} < ` +
       `${commitOutputValueSats} (commit output) + fee`,
-      amountSentence`This coin (${{ sats: args.fundingInput.value }}) does not cover the inscription and its fees.`,
+      coinTooSmall(args.fundingInput.value),
       { availableSats: args.fundingInput.value },
     );
   }

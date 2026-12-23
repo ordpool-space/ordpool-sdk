@@ -64,7 +64,7 @@ export const ORD_WALLET_PARITY_MAPPING: readonly MappingRow[] = [
   {
     id: 'FEE-01',
     source: 'FeeRate::fee rounds to the nearest sat, halves away from zero (fee_rate.rs:28-32)',
-    code: 'feeSatsAtRate rounds up (cat21-fee/fee-sats.ts:17-28), used by transfer.core.ts:244, create-bid.core.ts:244, inscription-fee.helper.ts:264; ordFeeSats keeps ord\'s rounding for the parity helper (ord-coin-select.ts:159-163)',
+    code: 'feeSatsAtRate rounds up (cat21-fee/fee-sats.ts:17-28), used by transfer.core.ts:244, create-bid.core.ts:244, inscription-fee.helper.ts:263; ordFeeSats keeps ord\'s rounding for the parity helper (ord-coin-select.ts:159-163)',
     variants: 'every builder; fractional fee rates',
     status: 'deliberate',
     note: 'Bitcoin Core v30.2 evaluates the required fee with EvaluateFeeUp (feerate.cpp:24); a fee rounded to nearest can land one sat under the minimum relay fee. At an integer rate both agree; at a fractional rate the SDK pays up to one sat more',
@@ -77,7 +77,7 @@ export const ORD_WALLET_PARITY_MAPPING: readonly MappingRow[] = [
   {
     id: 'FEE-02',
     source: 'FeeRate::try_from rejects negative, NaN and infinite rates and accepts 0 (fee_rate.rs:16-25)',
-    code: 'transfer.core.ts:209, create-bid.core.ts:207 answer insufficient for a rate <= 0 (backed by select-funding.ts:81 and resolve-cat-tx-fee.helper.ts:69); inscription-fee.helper.ts:184-186 throws',
+    code: 'transfer.core.ts:209, create-bid.core.ts:207 answer insufficient for a rate <= 0 (backed by select-funding.ts:81 and resolve-cat-tx-fee.helper.ts:69); inscription-fee.helper.ts:183-185 throws',
     variants: 'transfer, bid-create, inscribe',
     status: 'deliberate',
     note: 'A 0 sat/vB transaction pays less than the minimum relay fee and does not relay, so the SDK refuses the rate instead of building it',
@@ -750,7 +750,7 @@ export const ORD_WALLET_PARITY_MAPPING: readonly MappingRow[] = [
   {
     id: 'INS-07',
     source: 'reveal fee = fee_rate.fee(vsize) with a dummy signature, script and control block (plan.rs:739-758)',
-    code: 'reveal vsize measured from a built reveal, fee feeSatsAtRate rounded up (inscribe/inscription-fee.helper.ts:264)',
+    code: 'reveal vsize measured from a built reveal, fee feeSatsAtRate rounded up (inscribe/inscription-fee.helper.ts:263)',
     variants: 'inscribe; fractional fee rates',
     status: 'deliberate',
     note: 'Same rounding choice as FEE-01; the reveal vsize matches ord',
@@ -773,7 +773,7 @@ export const ORD_WALLET_PARITY_MAPPING: readonly MappingRow[] = [
   {
     id: 'INS-09',
     source: 'commit output = reveal_fee + total_postage (reveal fee only in satpoints mode); commit_fee_rate defaults to fee_rate (plan.rs:517-538, inscribe.rs:82)',
-    code: 'commit output = postage + revealFee + tip (inscribe/inscription-fee.helper.ts:271); commitFeeRate = commitFeeRatePerVbyte ?? feeRatePerVbyte (:279)',
+    code: 'commit output = postage + revealFee + tip (inscribe/inscription-fee.helper.ts:270); commitFeeRate = commitFeeRatePerVbyte ?? feeRatePerVbyte (:279)',
     variants: 'inscribe; single, batch modes incl. satpoints, --commit-fee-rate, optional tip',
     status: 'deliberate',
     note: 'The opt-in tip rides in the commit output; without a tip the commit output matches ord in every mode',

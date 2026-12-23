@@ -150,7 +150,7 @@ describe('inscribe candidateFees: the card fee is the signed fee', () => {
 
 describe('builderRefusal', () => {
   it('a coin only too small at the rate carries no reason, so the card names the rate', () => {
-    expect(builderRefusal(new InscribeInputError('insufficient-funds', 'dev', 'This coin (700 sats) does not cover the inscription and its fees.'))).toEqual({});
+    expect(builderRefusal(new InscribeInputError('insufficient-funds', 'dev', 'This coin holds 700 sats, which does not cover the inscription and its fees.'))).toEqual({});
   });
 
   it('any other refusal keeps the wording for the person, or the plain message', () => {

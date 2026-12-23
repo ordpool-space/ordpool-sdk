@@ -71,9 +71,9 @@ describe('InscribeInputError', () => {
     const e = caught(() => build({ paymentOutput: { txid: 'd'.repeat(64), vout: 0, value: 700, status: { confirmed: true } } }));
     expect(e.code).toBe('insufficient-funds');
     expect(e.details).toEqual({ availableSats: 700 });
-    expect(e.userMessage).toBe('This coin (700\u00a0sats) does not cover the inscription and its fees.');
+    expect(e.userMessage).toBe('This coin holds\u00a0700\u00a0sats, which does not cover the inscription and its fees.');
     expect([sentenceWithFiat(e.userMessageParts, USD), sentenceWithFiat(e.userMessageParts, null)])
-      .toEqual(['This coin (700\u00a0sats\u00a0($0.46)) does not cover the inscription and its fees.', e.userMessage]);
+      .toEqual(['This coin holds\u00a0700\u00a0sats\u00a0($0.46), which does not cover the inscription and its fees.', e.userMessage]);
   });
 
   it('neither a file nor a delegate', () => {
