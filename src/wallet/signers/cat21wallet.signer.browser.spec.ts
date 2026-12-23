@@ -140,6 +140,20 @@ describe('cat21walletSigner.signMessage', () => {
     expect(result).toEqual({ signature: 'AUHd69PrJ...==' });
   });
 
+  it.each([
+    [Network.Mainnet, 'mainnet'],
+    [Network.Testnet3, 'testnet'],
+    [Network.Testnet4, 'testnet'],
+    [Network.Signet, 'signet'],
+    [Network.Regtest, 'regtest'],
+  ])('sends the network of the call to the wallet with signMessage: %s as %s', async (network, sent) => {
+    requestMock.mockResolvedValue({ result: { signature: 'sig' } } as never);
+
+    await firstValueFrom(cat21walletSigner.signMessage({ address: 'ordinals-address', message: 'hi', network }));
+
+    expect(requestMock.mock.calls).toEqual([['signMessage', { message: 'hi', paymentType: 'p2tr', network: sent }]]);
+  });
+
   it('unwraps the { result: { signature } } envelope into the flat { signature } SDK contract', async () => {
     requestMock.mockResolvedValue({ result: { signature: 'sig-bytes-base64' } } as never);
     const result = await firstValueFrom(cat21walletSigner.signMessage({
