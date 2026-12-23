@@ -725,6 +725,14 @@ export declare function seedRareSatCoin(options?: {
  * are not covered: a seed only needs one form to be present.
  */
 export declare function isFewDigitPalindrome(sat: number): boolean;
+/**
+ * The first few-digit palindrome sat from `from` on and before `end`, or null
+ * when there is none. A palindrome is given by its first half, so only halves
+ * are tried: the next one can be hundreds of millions of sats away, too many to
+ * look at one by one. It never has more digits than `from`, because 99...9 is
+ * one itself.
+ */
+export declare function firstFewDigitPalindrome(from: number, end: number): number | null;
 /** A coin seeded by `seedPalindromeCoin`, with the first few-digit palindrome sat in it. */
 export interface SeededPalindromeCoin {
     txid: string;
@@ -743,11 +751,11 @@ export interface SeededPalindromeCoin {
  * palindrome at least 1,000 sats in (the block start, an uncommon sat, goes
  * there, back to the regtest wallet) and vout 1, the seeded coin, the next
  * `valueSats` from that palindrome on; change follows at vout 2. The earliest
- * unspent coinbase is taken because its block's sat numbers are the shortest,
- * where palindromes sit closest together; which block that is depends on what
- * ran before, and the palindrome is found in whichever it is. The seed throws,
- * naming the block and its sats, when that coinbase holds none, rather than
- * taking another coin or handing a spec a coin without one.
+ * unspent coinbase that holds such a palindrome is taken, because low sat
+ * numbers are short and palindromes sit closest together there. Some blocks
+ * hold none (block 259 of a fresh chain), and which coinbases are unspent
+ * depends on what ran before, so those are passed over. The seed throws when
+ * no coinbase holds one, rather than handing a spec a coin without one.
  * Electrs and stock ord are waited on, so the coin is scannable when this
  * returns.
  */
