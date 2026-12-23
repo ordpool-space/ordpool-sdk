@@ -12,27 +12,25 @@
 
 import { catReads, coinChecks } from '../../cat21-core/slots.js';
 import { OrdHttpStatusError } from '../../cat21-ord/ord-http-status-error.js';
-import { type ReadLimit, withinReadLimit } from '../../cat21-core/request-limit.js';
+import { withinReadLimit } from '../../cat21-core/request-limit.js';
 import { CatOnOutpoint, UtxoAssetDetail, UtxoClassification } from '../../cat21-core/ports.js';
 import { readRuneBalances } from '../../cat21-mint/rune-amount.js';
 import type { ContentScanSetting } from '../../cat21-mint/content-scan-setting.js';
 import { catSatIn, lookupCatRecord, sharedCatSat } from '../../cat21-ord/cat-number.js';
+import type { ReadOptions } from '../../cat21-ord/cats-at-output.js';
 import { classifyUtxoContent, partialScan, scanOutcome, UtxoContentClassification } from '../../cat21-mint/utxo-content.classify.js';
 import {
   Cat21OrdOutputResponse,
   OrdOutputResponse,
 } from '../../cat21-mint/utxo-content.types.js';
 
-export interface ClassifyOutpointOptions {
+export interface ClassifyOutpointOptions extends ReadOptions {
   /** Full ord (inscriptions + runes + rare sats), e.g. `https://ord.ordpool.space`. */
   ordApiUrl: string;
   /** cat21-ord (`--index-cat21`, cats), e.g. `https://ord.cat21.space`. */
   cat21OrdApiUrl: string;
   /** The network those ords index; on a test network, whether rare palindromes count. Required. */
   contentScan: ContentScanSetting;
-  signal?: AbortSignal;
-  /** The time limit of each single request (`READ_TIMEOUT_MS` when not given); a coin with many assets takes as many requests as it needs. */
-  timeoutMs?: number;
   /**
    * Look up each cat's number on cat21-ord (`lookupCatNumber`, one request
    * per cat). On by default, because a notice names a cat by its number. A caller
@@ -105,10 +103,10 @@ export function assetDetailOfClassification(c: OutpointClassification): UtxoAsse
   };
 }
 
-function fetchOutput<T>(baseUrl: string, outpoint: string, limit: ReadLimit): Promise<T> {
+function fetchOutput<T>(baseUrl: string, outpoint: string, options: ReadOptions): Promise<T> {
   const url = `${baseUrl.replace(/\/+$/, '')}/output/${outpoint}`;
-  return withinReadLimit(limit, async (signal) => {
-    const response = await fetch(url, { headers: { Accept: 'application/json' }, signal });
+  return withinReadLimit(options, async (signal) => {
+    const response = await (options.fetch ?? fetch)(url, { headers: { Accept: 'application/json' }, signal });
     if (!response.ok) {
       throw new OrdHttpStatusError(`classifyOutpoint: ${url} returned ${response.status}`, response.status, url);
     }

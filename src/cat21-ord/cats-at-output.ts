@@ -26,6 +26,12 @@ import { type ReadLimit, withinReadLimit } from '../cat21-core/request-limit.js'
 import { cat21OrdKeyOfCat, catIdOfCat21OrdKey } from './cat21-ord-cat-key.js';
 import { OrdHttpStatusError } from './ord-http-status-error.js';
 
+/** How a read asks its servers. */
+export interface ReadOptions extends ReadLimit {
+  /** Sends every request of the read, the global one when not given. For a caller that decides itself which servers may be asked. */
+  fetch?: typeof fetch;
+}
+
 /** GET one cat21-ord JSON path. */
 export interface Cat21OrdReader {
   /**
@@ -43,7 +49,7 @@ export interface Cat21OrdReader {
  */
 export function cat21OrdFetchReader(
   baseUrl: string,
-  opts: { fetch?: typeof fetch } & ReadLimit = {},
+  opts: ReadOptions = {},
 ): Cat21OrdReader {
   const base = baseUrl.replace(/\/+$/, '');
   const fetchImpl = opts.fetch ?? fetch;
