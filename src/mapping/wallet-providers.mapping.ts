@@ -323,7 +323,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'NET-03',
     source: 'Leather RPC `signPsbt` `network: z.string().optional()` (`methods/bitcoin/sign-psbt.ts:35`); the fork handler forwards it as a URL parameter (`rpc-methods/sign-psbt.ts:111-112`) and the popup network selector reads it (`app/store/networks/networks.selectors.ts:44-45`)',
-    code: 'CAT-21 wallet `wallet/signers/cat21wallet.signer.ts:48-71,94-95`; Leather `wallet/signers/leather.signer.ts:97-102`',
+    code: 'CAT-21 wallet `wallet/signers/cat21wallet.signer.ts:48-71,98-99`; Leather `wallet/signers/leather.signer.ts:97-102`',
     variants: 'CAT-21 wallet, Leather',
     status: 'match',
     tests: [
@@ -347,11 +347,12 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'NET-05',
     source: 'Fork `signMessage` handler appends `network` with default `mainnet` (`rpc-methods/sign-message.ts:81`); the popup reads it through `networks.selectors.ts:44-45`',
-    code: '`wallet/signers/cat21wallet.signer.ts:81-84`, `wallet/signers/leather.signer.ts:82-86` send `{message, paymentType}`; `wallet/wallet.service.ts:581-614` verifies the signature',
+    code: '`wallet/signers/cat21wallet.signer.ts:82-88,101-103` sends `{message, paymentType, network}`, `wallet/signers/leather.signer.ts:82-86` sends `{message, paymentType}`; `wallet/wallet.service.ts:581-614` verifies the signature',
     variants: 'CAT-21 wallet, Leather',
     status: 'open',
-    note: 'Not in ABWEICHUNGEN: no `network` is sent, so the CAT-21 wallet popup signs on mainnet. On regtest the signature does not verify against the bcrt address and `WalletService.signMessage` fails closed; mainnet is unaffected.',
+    note: 'CAT-21 wallet gets the network of the call. Not in ABWEICHUNGEN: Leather gets no `network`; its connector rewrites mainnet addresses for regtest, where the signature does not verify against the bcrt address and `WalletService.signMessage` fails closed; mainnet is unaffected.',
     tests: [
+      { file: 'src/wallet/signers/cat21wallet.signer.browser.spec.ts', title: 'sends the network of the call to the wallet with signMessage' },
       { file: 'src/wallet/signers/cat21wallet.signer.browser.spec.ts', title: 'hits Cat21Provider.request with method=signMessage, message=<verbatim>, paymentType=p2tr' },
       { file: 'src/wallet/signers/leather.signer.browser.spec.ts', title: 'signs via LeatherProvider.request(\'signMessage\', {message, paymentType: \'p2tr\'})' },
     ],
@@ -416,7 +417,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'PSBT-02',
     source: 'Fork: `signAtIndex` array accepted, `ensureArray(...)` (`rpc-methods/sign-psbt.ts:119-122`); the shared schema allows `number | number[]`',
-    code: '`wallet/signers/leather-family-signer.helper.ts:43-58`; CAT-21 wallet `multiInput: \'array\'` (`cat21wallet.signer.ts:96`), Leather `\'chain\'` (`leather.signer.ts:98-100,104`)',
+    code: '`wallet/signers/leather-family-signer.helper.ts:43-58`; CAT-21 wallet `multiInput: \'array\'` (`cat21wallet.signer.ts:100`), Leather `\'chain\'` (`leather.signer.ts:98-100,104`)',
     variants: 'CAT-21 wallet, Leather',
     status: 'match',
     tests: [
@@ -607,7 +608,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'MSG-01',
     source: 'Leather RPC `signMessage` params `{type?, account?, message, paymentType: p2tr | p2wpkh, network?}`, result `{signature, address, message}` (`methods/bitcoin/sign-message.ts:7-28`); the fork defaults `paymentType` to `p2wpkh` (`rpc-methods/sign-message.ts:57-58`)',
-    code: '`wallet/signers/cat21wallet.signer.ts:81-84`, `wallet/signers/leather.signer.ts:82-86`; verification `wallet/wallet.service.ts:597-613`',
+    code: '`wallet/signers/cat21wallet.signer.ts:82-88`, `wallet/signers/leather.signer.ts:82-86`; verification `wallet/wallet.service.ts:597-613`',
     variants: 'CAT-21 wallet, Leather',
     status: 'match',
     tests: [

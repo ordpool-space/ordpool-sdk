@@ -75,11 +75,15 @@ function callCat21WalletSignPsbt(
  * Inherits Leather's shape verbatim. The caller passes the final human-visible
  * bytes (the wallet renders them in the approval popup); `paymentType: 'p2tr'`
  * forces the ordinals key, under which the BIP-322 ownership proof must sign.
+ * `network` selects the network whose key signs, as in `signPsbt`.
  * `result.signature` is base64 BIP-322 witness bytes (raw or wrapped-witness;
  * verifyAskSignature accepts both).
  */
-function callCat21WalletSignMessage(message: string): Promise<string> {
-  return (provider().request('signMessage', { message, paymentType: 'p2tr' }) as Promise<Cat21WalletSignMessageResponse>)
+function callCat21WalletSignMessage(
+  message: string,
+  network: Cat21WalletSignPsbtParams['network'],
+): Promise<string> {
+  return (provider().request('signMessage', { message, paymentType: 'p2tr', network }) as Promise<Cat21WalletSignMessageResponse>)
     .then((resp) => resp.result.signature);
 }
 
@@ -95,5 +99,6 @@ export const cat21walletSigner: WalletSigner = makeLeatherFamilySigner({
     callCat21WalletSignPsbt(psbtHex, signAtIndex, toLeatherNetworkString(network)),
   multiInput: 'array',
   signMessage: (input: SignMessageArgs): Observable<SignMessageResult> =>
-    wrapSignMessage(KnownOrdinalWalletType.cat21wallet, () => callCat21WalletSignMessage(input.message)),
+    wrapSignMessage(KnownOrdinalWalletType.cat21wallet, () =>
+      callCat21WalletSignMessage(input.message, toLeatherNetworkString(input.network))),
 });
