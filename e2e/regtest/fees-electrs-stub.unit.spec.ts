@@ -3,8 +3,9 @@
  * Real:   e2e/regtest/fees-electrs-stub.mjs, started as a consumer starts it (node, PORT set), reading
  *         ordpoolPricesFixture from dist-e2e; ordpoolPricesFixture through the compiled ordpool-sdk/e2e barrel
  * Faked:  electrs, by a local HTTP server that records the paths it is asked (the /api describe only)
- * Proves: /api/v1/prices answers the captured ordpool.space rates; /admin/prices merges a partial body over
- *         that default and /admin/prices/reset restores it; a body that is not a JSON object is refused; the
+ * Proves: /api/v1/prices answers the captured ordpool.space rates with the time of the request, or with a
+ *         posted one; /admin/prices merges a partial body over that default and /admin/prices/reset restores it;
+ *         a body that is not a JSON object is refused; the
  *         barrel exports the fixture with its source and date, a fresh copy per call; esplora is reachable under
  *         /api only, as on api.ordpool.space: /api/<path> reaches electrs as /<path>, /<path> answers 404; an
  *         esplora route the ordpool backend does not open answers an empty 404 and never reaches electrs
@@ -32,26 +33,42 @@ const post = (p: string, body?: unknown) =>
     .then((r) => r.status);
 
 describe('fees-electrs-stub /api/v1/prices', () => {
-  it('answers the captured rates, takes a partial override, and resets to the capture', async () => {
+  it('answers the captured rates with the time of the request, takes a partial override, and resets to the capture', async () => {
+    const from = Math.floor(Date.now() / 1000);
     const initial = await prices();
     const overrideStatus = await post('/admin/prices', { USD: 600_000 });
     const overridden = await prices();
     const resetStatus = await post('/admin/prices/reset');
     const reset = await prices();
+    const to = Math.floor(Date.now() / 1000);
     expect({ initial, overrideStatus, overridden, resetStatus, reset }).toEqual({
-      initial: { time: 1795975204, USD: 60002, EUR: 54891, GBP: 45877, CAD: 85551, CHF: 50140, AUD: 90000, JPY: 9569030 },
+      initial: { time: expect.any(Number), USD: 60002, EUR: 54891, GBP: 45877, CAD: 85551, CHF: 50140, AUD: 90000, JPY: 9569030 },
       overrideStatus: 204,
-      overridden: { time: 1795975204, USD: 600_000, EUR: 54891, GBP: 45877, CAD: 85551, CHF: 50140, AUD: 90000, JPY: 9569030 },
+      overridden: { time: expect.any(Number), USD: 600_000, EUR: 54891, GBP: 45877, CAD: 85551, CHF: 50140, AUD: 90000, JPY: 9569030 },
       resetStatus: 204,
-      reset: { time: 1795975204, USD: 60002, EUR: 54891, GBP: 45877, CAD: 85551, CHF: 50140, AUD: 90000, JPY: 9569030 },
+      reset: { time: expect.any(Number), USD: 60002, EUR: 54891, GBP: 45877, CAD: 85551, CHF: 50140, AUD: 90000, JPY: 9569030 },
     });
+    for (const { time } of [initial, overridden, reset]) {
+      expect(time).toBeGreaterThanOrEqual(from);
+      expect(time).toBeLessThanOrEqual(to);
+    }
     expect({ source: capture.source, capturedAt: capture.capturedAt })
       .toEqual({ source: 'GET https://api.ordpool.space/api/v1/prices', capturedAt: '2026-11-29T18:14:03Z' });
   });
 
+  it('keeps a posted time as it is, so a test can serve an old rate, until the reset', async () => {
+    const old = capture.body.time;
+    await post('/admin/prices', { time: old });
+    const posted = await prices();
+    const from = Math.floor(Date.now() / 1000);
+    await post('/admin/prices/reset');
+    expect(posted).toEqual(capture.body);
+    expect((await prices()).time).toBeGreaterThanOrEqual(from);
+  });
+
   it('rejects a body that is not a JSON object and keeps the rates', async () => {
     const statuses = [await post('/admin/prices', 'not json'), await post('/admin/prices', '"60000"'), await post('/admin/prices', '[1]')];
-    expect({ statuses, rates: await prices() }).toEqual({ statuses: [400, 400, 400], rates: capture.body });
+    expect({ statuses, rates: await prices() }).toEqual({ statuses: [400, 400, 400], rates: { ...capture.body, time: expect.any(Number) } });
   });
 });
 

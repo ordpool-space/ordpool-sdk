@@ -203,7 +203,8 @@ to `${E2E_PREFIX:-ordpool-e2e}-ordpool-backend`.
 The stub on `E2E_FEES_STUB_PORT` (slot 0: 8998) serves fees (`/api/v1/fees/precise` and `/api/v1/fees/recommended`, `/admin/fees`,
 `/admin/fees/reset`, and the mempool WebSocket on `/api/v1/ws` with
 `WS_ENABLED=1`), BTC exchange rates (`/api/v1/prices`, by default the captured
-answer of `api.ordpool.space`, `ordpoolPricesFixture()` from `ordpool-sdk/e2e`;
+answer of `api.ordpool.space`, `ordpoolPricesFixture()` from `ordpool-sdk/e2e`,
+with `time` set to the moment of the request;
 `/admin/prices` merges a partial body over it, `/admin/prices/reset` restores
 it), empty cat21-indexer bodies (`/api/status`,
 `/api/cats/numbers/:ipp/:p`, `/api/cats/:ipp/:p`), and proxies the esplora

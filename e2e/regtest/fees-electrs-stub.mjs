@@ -13,7 +13,8 @@
  *
  *   1. /api/v1/fees/precise and /api/v1/fees/recommended → static low-fee body.
  *      /api/v1/prices            → BTC exchange rates, the captured answer
- *                                  of our own endpoint (ordpoolPricesFixture),
+ *                                  of our own endpoint (ordpoolPricesFixture)
+ *                                  with the time of the request,
  *                                  so a fiat column renders on regtest.
  *
  *   2. /api/status               → cat21-indexer-shape status (totalCats=0,
@@ -71,10 +72,12 @@ const DEFAULT_FEES = {
 // The rates /api/v1/prices answers with by default: ordpool.space's own
 // endpoint, captured once (`ordpoolPricesFixture`, the same function the
 // ordpool-sdk/e2e barrel exports). A lane that needs a different rate sets it
-// with POST /admin/prices; the default stays the captured answer.
+// with POST /admin/prices; the default stays the captured answer. Its `time` is
+// that of each request, as from a backend that just read the rates: a page that
+// ignores an old rate shows its fiat column. A posted `time` stays as posted.
 const { ordpoolPricesFixture } = createRequire(import.meta.url)('../../dist-e2e/regtest/ordpool-prices-fixture.js');
 const { isOrdpoolPublicRoute } = createRequire(import.meta.url)('../../dist-e2e/regtest/ordpool-public-routes.js');
-const DEFAULT_PRICES = ordpoolPricesFixture().body;
+const { time: _capturedTime, ...DEFAULT_PRICES } = ordpoolPricesFixture().body;
 let currentPrices = { ...DEFAULT_PRICES };
 
 // Live state — mutable so a test can POST /admin/fees with a "hot
@@ -306,11 +309,12 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (req.method === 'GET' && pathname === '/api/v1/prices') {
-    jsonResponse(res, JSON.stringify(currentPrices));
+    jsonResponse(res, JSON.stringify({ time: Math.floor(Date.now() / 1000), ...currentPrices }));
     return;
   }
   // Admin: set the rates, so a lane can render a wide fiat amount.
-  //   POST /admin/prices        body: a (partial) prices JSON, merged over the captured default
+  //   POST /admin/prices        body: a (partial) prices JSON, merged over the captured default;
+  //                             `time` (seconds) makes the rates as old as a test needs
   //   POST /admin/prices/reset  no body: restores the captured default
   if (req.method === 'POST' && pathname === '/admin/prices') {
     const chunks = [];
