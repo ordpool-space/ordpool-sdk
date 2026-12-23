@@ -270,18 +270,23 @@ export function sendFailure(raw: string): TxFailureFieldsSet {
 
 const RESEND_FEE_TOO_LOW = 'The fee of this transaction is below what the network accepts right now. The fee cannot be changed, but you can send it again later, when fees are lower.';
 const RESEND_CANNOT_REPLACE = 'Another transaction already spends the same coin, and this one does not pay enough to replace it, so it was not accepted. Its fee cannot be changed.';
+const RESEND_REPLACES_TOO_MANY = 'Another transaction already spends the same coin, and this one cannot replace it, so it was not accepted.';
+const RESEND_FEE_TOO_HIGH = 'The fee of this transaction is above the safety limit of the node that would send it, so it was not accepted. Its fee cannot be changed.';
 
 /**
  * Sending a transaction again failed: the reason as in `sendFailure`, without
  * the claim that nothing was sent, which only a first attempt can make
- * (`isSurelyUnsent`). It is signed, so a fee that is too low cannot be raised.
+ * (`isSurelyUnsent`). It is signed, so no sentence here advises another fee.
  * `replacement-fee-too-low` also stands for too many replaced transactions,
  * which has nothing to do with what this one pays.
  */
 export function resendFailure(raw: string): TxFailureFieldsSet {
   const failure = sendFailure(raw);
   if (failure.failureCode === 'fee-below-relay-minimum') return { ...failure, userMessage: RESEND_FEE_TOO_LOW };
-  if (raw.toLowerCase().includes('insufficient fee')) return { ...failure, userMessage: RESEND_CANNOT_REPLACE };
+  if (failure.failureCode === 'fee-above-node-maximum') return { ...failure, userMessage: RESEND_FEE_TOO_HIGH };
+  if (failure.failureCode === 'replacement-fee-too-low') {
+    return { ...failure, userMessage: raw.toLowerCase().includes('insufficient fee') ? RESEND_CANNOT_REPLACE : RESEND_REPLACES_TOO_MANY };
+  }
   if (!isSurelyUnsent(failure.failureCode, { sentBefore: false })) return failure;
   return { ...failure, userMessage: failure.userMessage.replace(/ Nothing was sent\.|, so nothing was sent/, '') };
 }

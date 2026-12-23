@@ -152,9 +152,9 @@ describe('resendFailure: the sentence of a second attempt', () => {
     [electrs('min relay fee not met'), 'The fee of this transaction is below what the network accepts right now. The fee cannot be changed, but you can send it again later, when fees are lower.'],
     [electrs('mempool min fee not met'), 'The fee of this transaction is below what the network accepts right now. The fee cannot be changed, but you can send it again later, when fees are lower.'],
     [electrs('insufficient fee'), 'Another transaction already spends the same coin, and this one does not pay enough to replace it, so it was not accepted. Its fee cannot be changed.'],
-    [electrs('too many potential replacements'), 'This replaces a pending transaction and has to pay more than it did. Raise the fee rate and try again.'],
+    [electrs('too many potential replacements'), 'Another transaction already spends the same coin, and this one cannot replace it, so it was not accepted.'],
     [electrs('too-long-mempool-chain'), 'Too many of your transactions are still waiting for confirmation. Wait for one to confirm, then try again.'],
-    [electrs('max feerate exceeded'), 'The fee is above the safety limit of the node that would send it. Lower the fee rate and try again.'],
+    [electrs('max feerate exceeded'), 'The fee of this transaction is above the safety limit of the node that would send it, so it was not accepted. Its fee cannot be changed.'],
     [electrs('dust'), 'Bitcoin nodes do not pass on this transaction as it was built. Please report this.'],
     [electrs('mempool-script-verify-flag-failed (Invalid Schnorr signature)'), 'The network did not accept a signature or script in this transaction. Sign it again, or try another wallet.'],
     ['The network is busy and did not take the transaction. Nothing was sent. Try again in 7 seconds.', 'The network is busy and did not take the transaction. Try again shortly.'],
@@ -162,6 +162,12 @@ describe('resendFailure: the sentence of a second attempt', () => {
     expect(resendFailure(raw)).toEqual({ ...sendFailure(raw), userMessage: sentence });
     expect(sendFailure(raw).userMessage).toMatch(/nothing was sent/i);
   });
+
+  it.each(['min relay fee not met', 'mempool min fee not met', 'mempool full', 'insufficient fee', 'too many potential replacements', 'max feerate exceeded', 'max-fee-exceeded', 'Fee exceeds maximum configured by user (e.g. -maxtxfee, maxfeerate)'])(
+    '%s: no advice to change the fee of a signed transaction', (reason) => {
+      expect(sendFailure(electrs(reason)).userMessage).toMatch(/(raise|lower) the fee/i);
+      expect(resendFailure(electrs(reason)).userMessage).not.toMatch(/(raise|lower) the fee/i);
+    });
 
   it('any other failure reads as on the first attempt', () => {
     expect(resendFailure('Failed to fetch')).toEqual(sendFailure('Failed to fetch'));
