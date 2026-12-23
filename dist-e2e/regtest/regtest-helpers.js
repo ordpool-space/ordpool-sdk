@@ -1308,16 +1308,19 @@ function isFewDigitPalindrome(sat) {
 async function seedPalindromeCoin(options) {
     const { address, valueSats } = options;
     const unspent = JSON.parse(rpc(RPC_WALLET_ARG, 'listunspent', '100'));
+    // Oldest first, so the first coinbase met is the earliest one: asking the node about every coin takes
+    // longer with every block the suite mines.
+    const oldestFirst = [...unspent].sort((a, b) => b.confirmations - a.confirmations);
     let coinbase;
-    for (const candidate of unspent) {
+    for (const candidate of oldestFirst) {
         if (candidate.vout !== 0)
             continue; // a coinbase pays its subsidy to vout 0
         const tx = JSON.parse(rpc('getrawtransaction', candidate.txid, '1'));
         if (tx.vin[0]?.coinbase === undefined || !tx.blockhash)
             continue;
-        const height = JSON.parse(rpc('getblockheader', tx.blockhash)).height;
-        if (!coinbase || height < coinbase.height)
-            coinbase = { txid: candidate.txid, vout: candidate.vout, height };
+        const { height } = JSON.parse(rpc('getblockheader', tx.blockhash));
+        coinbase = { txid: candidate.txid, vout: candidate.vout, height };
+        break;
     }
     if (!coinbase)
         throw new Error('seedPalindromeCoin: no unspent mature coinbase output to seed from');
