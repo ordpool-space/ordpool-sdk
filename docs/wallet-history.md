@@ -22,11 +22,13 @@ const transport = esploraInscribeTransport([api], { history });
 
 const mint = new Cat21MintOrchestrator({
   history,
-  broadcast: broadcastVia((body) => fetch(`${api}/tx`, { method: 'POST', body })),
+  broadcast: broadcastVia((body) => fetch(`${api}/tx`, { method: 'POST', body, signal: AbortSignal.timeout(30_000) })),
   txStatus: esploraTxStatus([api]),
   // getUtxos, scan, catUtxoContent, network, fundingTopology as in every flow
 });
 ```
+
+Give your own `broadcast` a time limit, as above: without one a server that never answers holds the page for good. A request that runs into it counts as an unknown outcome, because the server may have taken the transaction. A `broadcast` that asks several servers reports one answer, never the texts of several joined into one: a refusal of the first server says nothing about the second, and the reason is read from the text.
 
 `txStatus` is required on the mint, transfer and accept-bid orchestrators: a wallet outside the browser can send what it signed by itself, and only the node can tell that from a coin somebody else spent.
 

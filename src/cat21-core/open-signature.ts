@@ -154,6 +154,11 @@ export class OpenSignature {
     return true;
   }
 
+  /** Whether a wallet request, or the sending after it, is still running. */
+  get isOpen(): boolean {
+    return this.open !== null;
+  }
+
   /**
    * A snapshot write as it may go through right now: while a request is open
    * its state and failure stand, and `requestLeftOpen` follows the wallet.

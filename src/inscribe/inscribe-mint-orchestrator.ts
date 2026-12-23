@@ -481,7 +481,8 @@ export interface InscribeSnapshot extends PreviewSnapshotFields, OpenSignatureFi
   /**
    * Whether the last try gave the commit to a wallet outside the browser, which
    * can send it by itself. Always false with a wallet in the browser. For
-   * `inscribeSentNothing(error, commitHandedOut)`.
+   * `inscribeSentNothing(error, commitHandedOut)`. It stands until the next try;
+   * `reset()` leaves it, because the commit stays out.
    */
   commitHandedOut: boolean;
   /**
@@ -1237,8 +1238,8 @@ export class InscribeMintOrchestrator {
       droppedSelection: null,
       ...NO_TX_FAILURE,
       successResult: null,
-      signing: null,
-      commitHandedOut: false,
+      // An open request goes on, so what it asks for stands, as its state does.
+      signing: this.signature.isOpen ? this.snap.signing : null,
       compression: null,
       padding: null,
       parents: null,

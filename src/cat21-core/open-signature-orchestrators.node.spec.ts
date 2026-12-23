@@ -388,10 +388,19 @@ describe('inscribe on a chosen sat: the wallet is asked twice', () => {
     expect(o.getSnapshot().userMessage).toContain('If you sent the first transaction from your wallet, ');
   });
 
-  it.each([['the first request, which only signs the reveal', 0, false], ['the second one, which hands out the commit', 1, true]])('closed at %s', async (_, at, handedOut) => {
+  it.each([
+    ['the first request, which only signs the reveal', 0, false, false],
+    ['the first request, after a reset', 0, false, true],
+    ['the second one, which hands out the commit', 1, true, false],
+    ['the second one, after a reset', 1, true, true],
+  ])('closed at %s', async (_, at, handedOut, reset) => {
     const { o, sent, prompts, closed, result } = await askedForTheFirst();
     for (let i = 0; i < at; i++) prompts[i]();
     while (prompts.length <= at) await tick();
+    if (reset) {
+      o.reset();
+      expect(o.getSnapshot()).toMatchObject({ state: 'minting', signing: { step: at + 1, of: 2 }, commitHandedOut: handedOut });
+    }
     closed[at]();
     const err = await result;
     const s = o.getSnapshot();
@@ -399,6 +408,18 @@ describe('inscribe on a chosen sat: the wallet is asked twice', () => {
     expect(s.userMessage).toBe(handedOut
       ? 'The signature was declined in the wallet. Check your wallet activity before you try again: if you sent this before, it may already be on its way.'
       : 'The signature was declined in the wallet. Nothing was sent.');
+  });
+
+  it('a reset after the try leaves what was handed out, and the next try starts without it', async () => {
+    const { o, prompts, closed, click, result } = await askedForTheFirst();
+    prompts[0]();
+    while (prompts.length < 2) await tick();
+    closed[1]();
+    await result;
+    o.reset();
+    expect(o.getSnapshot()).toMatchObject({ state: 'ready', signing: null, commitHandedOut: true });
+    await click();
+    expect(o.getSnapshot()).toMatchObject({ state: 'minting', commitHandedOut: false });
   });
 
   it('disconnected during the first request: no second one opens', async () => {
