@@ -262,41 +262,12 @@ export function formatSatsWithUsd(sats: number | bigint, usdPerBtc: number | nul
 }
 
 /**
- * @deprecated Use `shortenIdentifier` ("6fb976ab…bba1d897"), the one form every
- * family page shows.
- *
- * Shorten a txid, address or inscription id for display, matching mempool's
- * `shortenString` pipe: half the budget from each end, an ellipsis between.
- *
- *   shortenId('bc1putuz...jqmkc0pg', 12)  ->  "bc1put...mkc0pg"
- *
- * **Not for ordpool.space's templates.** The fork HAS this as an Angular pipe
- * (`| shortenString`), which is the upstream-native affordance and is
- * byte-identical to this. Importing this function there would replace an
- * upstream idiom with a reproduction of it. Use it where there is no such
- * pipe, or in TypeScript rather than a template.
- *
- * **Not for a value someone is committing to.** An address on an approval
- * screen is shown in full when the reader has something to compare it
- * against, because truncation displays exactly the characters a poisoned
- * lookalike is built to match and hides the ones that would expose it. Use
- * this for references a reader scans or clicks, not for the destination of
- * their money.
- */
-export function shortenId(value: string, length = 12): string {
-  if (!value) return '';
-  if (value.length <= length) return value;
-  const half = Math.floor(length / 2);
-  return `${value.substring(0, half)}...${value.substring(value.length - half)}`;
-}
-
-/**
  * Group an address into four-character blocks so a reader can compare it
  * chunk by chunk instead of character by character.
  *
  *   "bc1putuz..." -> "bc1p utuz ..."
  *
- * The counterpart to {@link shortenId}: this is what a full address gets when
+ * The counterpart to `shortenIdentifier`: this is what a full address gets when
  * it IS the thing being verified. Grouping is display only; strip the spaces
  * before the value reaches a signer.
  *

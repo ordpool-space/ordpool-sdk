@@ -9,15 +9,7 @@ import {
   formatSatsWithFiat,
   groupAddressForVerification,
   addressVerificationChunks,
-  shortenId, keepNumbersOnOneLine, NBSP, formatFiatAmount } from './mempool-format.js';
-
-/** Transcribed from mempool's `shorten-string.pipe.ts`. */
-function upstreamShortenString(str: string, length = 12): string | undefined {
-  if (!str) return undefined;
-  if (str.length <= length) return str;
-  const half = length / 2;
-  return str.substring(0, half) + '...' + str.substring(str.length - half);
-}
+  keepNumbersOnOneLine, NBSP, formatFiatAmount } from './mempool-format.js';
 
 describe('formatBitcoinAmount', () => {
   it.each([
@@ -116,24 +108,6 @@ describe('formatSatsWithUsd', () => {
 
   it('accepts bigint sats identically to number', () => {
     expect(formatSatsWithUsd(3000n, 65000)).toBe(formatSatsWithUsd(3000, 65000));
-  });
-});
-
-describe('shortenId matches mempool byte for byte', () => {
-  const txid = '96ffeb8c2e86a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f607182930';
-
-  it.each([12, 16, 8])('agrees with the upstream pipe at length %s', length => {
-    expect(shortenId(txid, length)).toBe(upstreamShortenString(txid, length));
-  });
-
-  it('returns short values untouched', () => {
-    expect(shortenId('abc')).toBe('abc');
-  });
-
-  it('returns an empty string rather than undefined for empty input', () => {
-    // Upstream returns undefined here; a formatter that can emit undefined
-    // into a template is a footgun, so this is a deliberate divergence.
-    expect(shortenId('')).toBe('');
   });
 });
 
