@@ -62,7 +62,7 @@ function allStrings(): { strings: string[]; walletNames: string[] } {
       for (const status of statuses) {
         for (const feeRate of [null, 5, 0.5, 1_000]) {
           const v = coinCardView(candidate, {
-            feeRate, fee, pickedOutpoint: null,
+            feeRate, fee, pickedOutpoint: null, fiat: { rate: 65_000, currency: 'USD' },
             recommendation: { status, recommended: { txid: TXID, vout: 1 } },
           });
           out.push(v.amountLabel, v.outpointLine, ...v.statusNotes);

@@ -110,7 +110,7 @@ describe('inscribe candidateFees: the card fee is the signed fee', () => {
       await o.mint(signWithTestKey);
       const [commitHex, revealHex] = transport.submitted;
       const card = coinCardView({ ...picked, bucket: 'clean' }, {
-        feeRate: FEE_RATE, recommendation: null, pickedOutpoint: outpointKey(picked), fee: row,
+        feeRate: FEE_RATE, recommendation: null, pickedOutpoint: outpointKey(picked), fee: row, fiat: null,
       }).feeLine;
       const signedVsize = btc.Transaction.fromRaw(hex.decode(commitHex)).vsize + btc.Transaction.fromRaw(hex.decode(revealHex)).vsize;
       results[picked.txid[0]] = {
@@ -155,7 +155,7 @@ describe('builderRefusal', () => {
 
   it('any other refusal keeps the wording for the person, or the plain message', () => {
     expect(builderRefusal(new InscribeInputError('sat-offset-needs-padding', 'dev', 'This sat needs a second coin.')))
-      .toEqual({ unavailableReason: 'This sat needs a second coin.' });
+      .toEqual({ unavailableReason: 'This sat needs a second coin.', unavailableReasonParts: ['This sat needs a second coin.'] });
     expect(builderRefusal(new Error('unsupported script'))).toEqual({ unavailableReason: 'unsupported script' });
   });
 });

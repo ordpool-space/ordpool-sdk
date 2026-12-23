@@ -13,6 +13,7 @@ import { describeTxFailure, type TxFailureCode } from '../cat21-broadcast/tx-fai
 import { errorMessage } from '../wallet/wallet-error.js';
 import { formatTold, toldOf, type SentenceCount, type ToldSentence } from '../cat21-core/asset-names.js';
 import { keepNumbersOnOneLine } from '../format/mempool-format.js';
+import { partsOnOneLine, sentenceWithFiat, type SentencePart } from '../format/amount-sentence.js';
 
 /**
  * An inscribe's signed commit and reveal. They belong together: the commit
@@ -141,6 +142,8 @@ export class InscribeInputError extends Error {
   readonly code: InscribeErrorCode;
   /** Written for the person inscribing; safe to show as it is. */
   readonly userMessage: string;
+  /** The same sentence for `sentenceWithFiat`, which adds the value of each amount of money in it in the visitor's currency. */
+  readonly userMessageParts: SentencePart[];
   /** The assets behind every count in `userMessage` (`ToldSentence.counts`); empty when it counts nothing. */
   readonly userMessageCounts: SentenceCount[];
   /** The values behind the message, for a UI that words it itself. */
@@ -154,16 +157,23 @@ export class InscribeInputError extends Error {
   constructor(
     code: InscribeErrorCode,
     message: string,
-    userMessage: string | ToldSentence,
+    userMessage: string | ToldSentence | SentencePart[],
     details: Record<string, unknown> = {},
     signedPair: SignedInscribePair | null = null,
   ) {
     super(message);
     this.name = 'InscribeInputError';
     this.code = code;
-    const told = formatTold(toldOf(userMessage), keepNumbersOnOneLine);
-    this.userMessage = told.text;
-    this.userMessageCounts = told.counts;
+    if (Array.isArray(userMessage)) {
+      this.userMessageParts = partsOnOneLine(userMessage);
+      this.userMessage = sentenceWithFiat(this.userMessageParts, null);
+      this.userMessageCounts = [];
+    } else {
+      const told = formatTold(toldOf(userMessage), keepNumbersOnOneLine);
+      this.userMessage = told.text;
+      this.userMessageParts = [told.text];
+      this.userMessageCounts = told.counts;
+    }
     this.details = details;
     this.signedPair = signedPair;
   }
@@ -216,7 +226,7 @@ export class InscribeRevealPendingError extends InscribeInputError {
 export function failInscribe(
   code: InscribeErrorCode,
   message: string,
-  userMessage: string | ToldSentence,
+  userMessage: string | ToldSentence | SentencePart[],
   details: Record<string, unknown> = {},
 ): never {
   throw new InscribeInputError(code, message, userMessage, details);

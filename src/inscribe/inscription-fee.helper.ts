@@ -1,7 +1,7 @@
 import * as btc from '@scure/btc-signer';
 import { schnorr } from '@noble/curves/secp256k1';
 
-import { formatSatAmount } from '../format/mempool-format.js';
+import { amountSentence } from '../format/amount-sentence.js';
 import { getDummyKeypair } from '../cat21-fee/dummy-keypair.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 import { resolveCatTxFee } from '../cat21-fee/resolve-cat-tx-fee.helper.js';
@@ -308,7 +308,7 @@ export function simulateInscribeFees(args: SimulateInscribeFeesArgs): SimulateIn
       'insufficient-funds',
       `Funding insufficient for inscribe commit: input=${args.fundingInput.value} < ` +
       `${commitOutputValueSats} (commit output) + fee`,
-      `This coin (${formatSatAmount(args.fundingInput.value)}) does not cover the inscription and its fees.`,
+      amountSentence`This coin (${{ sats: args.fundingInput.value }}) does not cover the inscription and its fees.`,
       { availableSats: args.fundingInput.value },
     );
   }

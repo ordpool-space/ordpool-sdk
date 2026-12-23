@@ -31,6 +31,7 @@ export * from './cat21-core/open-signature.js';
 // Branded Bitcoin address types — see core.ts for the rationale.
 export * from './wallet/address-types.js';
 export * from './format/mempool-format.js';
+export * from './format/amount-sentence.js';
 export * from './wallet/connect-ui.js';
 export * from './inscribe/inscription-properties.js';
 export * from './inscribe/inscription-batch.helper.js';
@@ -100,6 +101,7 @@ export * from './cat21-fee/fee-tier-labels.js';
 export * from './cat21-fee/fee-tier-marker.js';
 export * from './cat21-fee/fee-rate-display.js';
 export * from './cat21-fee/fee-rate-input.js';
+export * from './cat21-fee/sat-amount-input.js';
 export * from './cat21-fee/cost-line-labels.js';
 export * from './cat21-fee/proceeds-ledger.js';
 export * from './cat21-fee/fee-sats.js';

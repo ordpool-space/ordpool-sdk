@@ -4,7 +4,7 @@
  * send where, and the sentence. The SDK pays an action from one coin, never
  * from several, so the amount is the value of one new coin.
  */
-import { formatSatAmount } from '../format/mempool-format.js';
+import { amountSentence, sentenceWithFiat, type SentencePart } from '../format/amount-sentence.js';
 import type { AnnotatedFundingUtxo } from './funding-safety.js';
 
 type PayingCoin = Pick<AnnotatedFundingUtxo, 'value' | 'bucket'>;
@@ -25,6 +25,8 @@ export interface InsufficientFunds {
   kind: InsufficientFundsKind;
   /** The sentence to show, word for word. */
   userMessage: string;
+  /** The same sentence for `sentenceWithFiat`, which adds the value of the amount in the visitor's currency. */
+  userMessageParts: SentencePart[];
   /**
    * The smallest coin that pays for the action on its own at this fee rate:
    * exactly this much covers, one sat less does not. Null while an input the
@@ -53,18 +55,19 @@ export function insufficientFunds(args: {
   const kind: InsufficientFundsKind = usable.length === 0 ? 'no-coins'
     : requiredSats !== null && usable.reduce((sum, c) => sum + c.value, 0) >= requiredSats ? 'no-single-coin'
       : 'too-little';
-  return { code: 'insufficient-funds', kind, userMessage: sentence(kind, SUBJECT[args.action], requiredSats, paymentAddress), requiredSats, paymentAddress };
+  const userMessageParts = sentence(kind, SUBJECT[args.action], requiredSats, paymentAddress);
+  return { code: 'insufficient-funds', kind, userMessage: sentenceWithFiat(userMessageParts, null), userMessageParts, requiredSats, paymentAddress };
 }
 
-function sentence(kind: InsufficientFundsKind, subject: string, requiredSats: number | null, address: string): string {
-  const send = requiredSats === null ? `Send bitcoin to ${address}` : `Send at least ${formatSatAmount(requiredSats)} to ${address}`;
+function sentence(kind: InsufficientFundsKind, subject: string, requiredSats: number | null, address: string): SentencePart[] {
+  const send = requiredSats === null ? [`Send bitcoin to ${address}`] : amountSentence`Send at least ${{ sats: requiredSats }} to ${address}`;
   switch (kind) {
     case 'no-coins':
-      return `There is no bitcoin in your wallet to pay with. ${send} to continue.`;
+      return ['There is no bitcoin in your wallet to pay with. ', ...send, ' to continue.'];
     case 'too-little':
-      return `There is not enough bitcoin in your wallet to pay for ${subject} at this fee rate. ${send}, or lower the fee rate.`;
+      return [`There is not enough bitcoin in your wallet to pay for ${subject} at this fee rate. `, ...send, ', or lower the fee rate.'];
     case 'no-single-coin':
-      return `No single coin in your wallet is large enough to pay for ${subject} at this fee rate. ${send} in one payment, or lower the fee rate.`;
+      return [`No single coin in your wallet is large enough to pay for ${subject} at this fee rate. `, ...send, ' in one payment, or lower the fee rate.'];
   }
 }
 

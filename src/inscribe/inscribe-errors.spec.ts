@@ -10,6 +10,7 @@ import * as btc from '@scure/btc-signer';
 
 import { Network, toScureNetwork } from '../network.js';
 
+import { sentenceWithFiat } from '../format/amount-sentence.js';
 import { InscribeInputError, inscribeUserMessage } from './inscribe-errors.js';
 import { createInscribeTransactions } from './inscription.service.helper.js';
 import type { CreateInscribeTransactionsArgs } from './inscription.service.helper.js';
@@ -45,6 +46,8 @@ function caught(fn: () => unknown): InscribeInputError {
   throw new Error('expected an InscribeInputError');
 }
 
+const USD = { rate: 65_000, currency: 'USD' };
+
 describe('InscribeInputError', () => {
   it('a malformed gallery id: code, a message naming the id, and the id in details', () => {
     const e = caught(() => build({ gallery: ['not-an-id'] }));
@@ -60,6 +63,8 @@ describe('InscribeInputError', () => {
     expect(e.code).toBe('sat-offset-needs-padding');
     expect(e.details).toEqual({ satOffset: 100, dustLimit: 330, neededPaddingSats: 230 });
     expect(e.userMessage).toContain('Add a second coin of at least\u00a0230\u00a0sats');
+    expect([sentenceWithFiat(e.userMessageParts, USD), sentenceWithFiat(e.userMessageParts, null)]).toEqual([
+      'This sat sits at offset\u00a0100\u00a0in its coin, below the minimum of\u00a0330\u00a0sats for an output. Add a second coin of at least\u00a0230\u00a0sats\u00a0($0.15) to pad it.', e.userMessage]);
   });
 
   it('a coin that cannot pay names what it holds', () => {
@@ -67,6 +72,8 @@ describe('InscribeInputError', () => {
     expect(e.code).toBe('insufficient-funds');
     expect(e.details).toEqual({ availableSats: 700 });
     expect(e.userMessage).toBe('This coin (700\u00a0sats) does not cover the inscription and its fees.');
+    expect([sentenceWithFiat(e.userMessageParts, USD), sentenceWithFiat(e.userMessageParts, null)])
+      .toEqual(['This coin (700\u00a0sats\u00a0($0.46)) does not cover the inscription and its fees.', e.userMessage]);
   });
 
   it('neither a file nor a delegate', () => {

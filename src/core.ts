@@ -74,6 +74,7 @@ export * from './cat21-core/open-signature.js';
    merge the two entry-point contracts, which is exactly what the split prevents. */
 export * from './wallet/address-types.js';
 export * from './format/mempool-format.js';
+export * from './format/amount-sentence.js';
 export * from './wallet/connect-ui.js';
 export * from './inscribe/inscription-properties.js';
 export * from './inscribe/inscription-batch.helper.js';
@@ -157,6 +158,7 @@ export * from './cat21-fee/fee-tier-labels.js';
 export * from './cat21-fee/fee-tier-marker.js';
 export * from './cat21-fee/fee-rate-display.js';
 export * from './cat21-fee/fee-rate-input.js';
+export * from './cat21-fee/sat-amount-input.js';
 export * from './wallet/wallet-identity.js';
 
 // --- Orchestration core (ports + async flows; no RxJS — the single source

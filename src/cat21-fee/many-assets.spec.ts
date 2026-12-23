@@ -73,7 +73,7 @@ describe('a coin with more rare sats than the list holds', () => {
   it('the card and the notice say that there are more than the list, and the list is behind the line', async () => {
     const assets = assetDetailOfClassification({ ...await scanBeyondTheList(), outpoint: OUTPOINT, cats: [], catSat: null });
     const c = coin('a', 100_000, 'assets', assets);
-    const [line, ...rest] = coinCardView(c, { feeRate: null, recommendation: null, pickedOutpoint: null }).contentLines;
+    const [line, ...rest] = coinCardView(c, { feeRate: null, recommendation: null, pickedOutpoint: null, fiat: null }).contentLines;
     expect(rest).toEqual([]);
     expect(plain(line.text)).toBe('More than 1 000 rare sats');
     expect(line.collapsed).toBe(true);
@@ -84,7 +84,7 @@ describe('a coin with more rare sats than the list holds', () => {
 
 describe('many inscriptions on one coin', () => {
   it('the limit is a count per kind: ten are named, eleven are told as a count', () => {
-    const lines = (n: number) => coinCardView(coin('a', 10_000, 'assets', detail({ inscriptionIds: inscriptions(n) })), { feeRate: null, recommendation: null, pickedOutpoint: null }).contentLines;
+    const lines = (n: number) => coinCardView(coin('a', 10_000, 'assets', detail({ inscriptionIds: inscriptions(n) })), { feeRate: null, recommendation: null, pickedOutpoint: null, fiat: null }).contentLines;
     expect(lines(NAMED_ONE_BY_ONE_MAX)).toHaveLength(NAMED_ONE_BY_ONE_MAX);
     expect(lines(NAMED_ONE_BY_ONE_MAX).every((l) => l.collapsed === undefined)).toBe(true);
     const [counted, ...rest] = lines(NAMED_ONE_BY_ONE_MAX + 1);

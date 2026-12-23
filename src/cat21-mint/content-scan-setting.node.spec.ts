@@ -76,7 +76,7 @@ describe('the captured regtest coin under each setting', () => {
 
     const line = { text: `Rare sat: 3D palindrome ${PALINDROME_SAT}`, href: `https://cat21.space/sat/${PALINDROME_SAT}` };
     expect(fundingNoticeView(picked, { status: 'asset-notice' })?.assetLines.map(({ text, href }) => ({ text, href }))).toEqual([line]);
-    const card = coinCardView(picked, { feeRate: null, recommendation: null, pickedOutpoint: null });
+    const card = coinCardView(picked, { feeRate: null, recommendation: null, pickedOutpoint: null, fiat: null });
     expect(card.contentLines.map(({ text, href }) => ({ text, href }))).toEqual([line]);
   });
 

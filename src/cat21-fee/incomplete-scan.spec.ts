@@ -107,7 +107,7 @@ describe('what a person sees', () => {
   });
 
   it('the coin card does the same', () => {
-    const view = coinCardView(coin(partly), { feeRate: null, recommendation: null, pickedOutpoint: null });
+    const view = coinCardView(coin(partly), { feeRate: null, recommendation: null, pickedOutpoint: null, fiat: null });
     expect(view.contentLines.at(-1)).toEqual(INCOMPLETE_LINE);
     expect(view.contentLines).toHaveLength(2);
   });

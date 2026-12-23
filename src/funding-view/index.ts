@@ -18,3 +18,4 @@ export * from '../cat21-fee/fee-tier-marker.js';
 export * from '../cat21-fee/cost-line-labels.js';
 export * from '../cat21-fee/proceeds-ledger.js';
 export { formatSatAmount } from '../format/mempool-format.js';
+export { satsWithFiat, sentenceWithFiat, type FiatRate, type SentencePart } from '../format/amount-sentence.js';

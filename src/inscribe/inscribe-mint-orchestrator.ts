@@ -1,4 +1,5 @@
-import { formatCount, formatSatAmount } from '../format/mempool-format.js';
+import { amountSentence, type SentencePart } from '../format/amount-sentence.js';
+import { formatCount } from '../format/mempool-format.js';
 import { insufficientFunds, withInsufficientFunds, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
 import { firstSignedBy } from './sign-commit-and-reveal.js';
 import { OpenSignature, type OpenSignatureFields } from '../cat21-core/open-signature.js';
@@ -201,6 +202,8 @@ export interface InscribeUtxoSimulation {
   preview: InscribePreview | null;
   /** Why the builder refused this coin, worded for the person; absent when it was simply priced. */
   unavailableReason?: string;
+  /** The same sentence for `sentenceWithFiat`; absent when the builder did not word it. */
+  unavailableReasonParts?: SentencePart[];
 }
 
 /**
@@ -470,6 +473,8 @@ export interface InscribeSnapshot extends PreviewSnapshotFields, OpenSignatureFi
   userMessage: string | null;
   /** The assets behind every count in `userMessage` (`ToldSentence.counts`), shown next to it; empty when it counts nothing. */
   userMessageCounts: SentenceCount[];
+  /** `userMessage` for `sentenceWithFiat`, which adds the value of each amount of money in it in the visitor's currency; empty when there is none. */
+  userMessageParts: SentencePart[];
   /**
    * The kind of failure, set exactly when `errorMessage` is: the code of an
    * `InscribeInputError`, else the code the cat21 orchestrators give for the
@@ -742,6 +747,7 @@ export class InscribeMintOrchestrator {
     resolvedFundingStatus: 'scanning', insufficientFunds: null, resolvedFundingCause: null, actionInputRefusal: null, assetConsentRequests: [], assetConsentGiven: true, ...landingInfoFields([]),
     droppedSelection: null,
     ...NO_TX_FAILURE,
+    userMessageParts: [],
     successResult: null,
     signing: null,
     commitHandedOut: false,
@@ -1917,7 +1923,7 @@ export class InscribeMintOrchestrator {
         this.patch({ padding: null });
         failInscribe('sat-offset-needs-padding',
           `the given padding coin holds ${content.paddingUtxo.value} sats, short of the ${chosen.shortfallSats} needed`,
-          `The coin you chose to pad with is too small: it needs to hold at least ${formatSatAmount(chosen.shortfallSats)}.`,
+          amountSentence`The coin you chose to pad with is too small: it needs to hold at least ${{ sats: chosen.shortfallSats }}.`,
           { shortfallSats: chosen.shortfallSats, satOffset: target.offset });
       }
       this.patchIfCurrent(seq, { padding: { utxo: content.paddingUtxo, shortfallSats: chosen.shortfallSats, automatic: false } });
@@ -1941,7 +1947,7 @@ export class InscribeMintOrchestrator {
       this.patch({ padding: null });
       failInscribe('no-padding-coin-available',
         `the chosen sat needs a padding input of at least ${needed.shortfallSats} sats and no spendable coin covers it`,
-        `This sat sits at offset ${formatCount(target.offset)} in its coin, so it needs a second coin of at least ${formatSatAmount(needed.shortfallSats)} to go with it, and none of your coins can be used for that.`,
+        amountSentence`This sat sits at offset ${formatCount(target.offset)} in its coin, so it needs a second coin of at least ${{ sats: needed.shortfallSats }} to go with it, and none of your coins can be used for that.`,
         { shortfallSats: needed.shortfallSats, satOffset: target.offset });
     }
     this.patchIfCurrent(seq, { padding: { utxo: picked.utxo, shortfallSats: picked.shortfallSats, automatic: true } });
@@ -2054,6 +2060,8 @@ export class InscribeMintOrchestrator {
    */
   private patch(next: InscribePatch): void {
     next = withInsufficientFunds(next);
+    // A sentence written without parts names no amount; it never keeps the parts of the last one.
+    if (next.userMessage !== undefined && next.userMessageParts === undefined) next = { ...next, userMessageParts: next.userMessage === null ? [] : [next.userMessage] };
     // Whether the recommendation may be shown as the best fit follows from it,
     // so it is derived with every write of it.
     if (next.fundingRecommendation) next = { ...next, recommendedUsable: recommendedUsable(next.fundingRecommendation) };

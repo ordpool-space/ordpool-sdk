@@ -5,6 +5,7 @@
  * e2e/regtest/inscribe-padding-source.spec.ts.
  */
 
+import { sentenceWithFiat } from '../format/amount-sentence.js';
 import { describe, expect, it } from '@jest/globals';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
@@ -333,6 +334,17 @@ describe('InscribeMintOrchestrator: the person-facing failure text', () => {
       'This sat sits at offset\u00a0100\u00a0in its coin, so it needs a second coin of at least\u00a0230\u00a0sats to go with it, and none of your coins can be used for that.',
     );
     expect(s.userMessage).not.toContain('padding input');
+    expect([sentenceWithFiat(s.userMessageParts, { rate: 65_000, currency: 'USD' }), sentenceWithFiat(s.userMessageParts, null)])
+      .toEqual([s.userMessage!.replace('230\u00a0sats', '230\u00a0sats\u00a0($0.15)'), s.userMessage]);
+
+    // Another refusal brings its own parts, and none is left after a reset.
+    o.setContent({ ...content(), paddingUtxo: coin('c', 100) });
+    const small = await waitFor(o, (x) => x.userMessage?.startsWith('The coin you chose') === true);
+    expect([small.userMessage, sentenceWithFiat(small.userMessageParts, { rate: 65_000, currency: 'USD' })]).toEqual([
+      'The coin you chose to pad with is too small: it needs to hold at least\u00a0230\u00a0sats.',
+      'The coin you chose to pad with is too small: it needs to hold at least\u00a0230\u00a0sats\u00a0($0.15).']);
+    o.reset();
+    expect([o.getSnapshot().userMessage, o.getSnapshot().userMessageParts]).toEqual([null, []]);
   });
 
   it('a coin load that fails gets the shared coins-unavailable sentence, the developer text kept', async () => {
@@ -341,6 +353,7 @@ describe('InscribeMintOrchestrator: the person-facing failure text', () => {
     const s = o.getSnapshot();
     expect(s.errorMessage).toBe('Failed to load UTXOs: electrs down');
     expect(s.userMessage).toBe('The coins in your wallet could not be loaded. Check your connection and reload the page.');
+    expect(s.userMessageParts).toEqual([s.userMessage]);
   });
 
   it('clears with the error it belongs to', async () => {

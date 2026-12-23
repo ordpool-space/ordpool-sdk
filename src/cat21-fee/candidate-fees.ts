@@ -16,6 +16,7 @@
  * recommendation uses.
  */
 
+import type { SentencePart } from '../format/amount-sentence.js';
 import { FundingUtxo } from './coin-selection.helper.js';
 import { CatTxFeeSimulation, resolveCatTxFee } from './resolve-cat-tx-fee.helper.js';
 
@@ -57,6 +58,8 @@ export interface CandidateFeeRow {
    * instruction the user cannot act on.
    */
   unavailableReason?: string | null;
+  /** `unavailableReason` for `sentenceWithFiat`, when the builder worded it for the person. The coin card reads it. */
+  unavailableReasonParts?: SentencePart[];
 }
 
 /**

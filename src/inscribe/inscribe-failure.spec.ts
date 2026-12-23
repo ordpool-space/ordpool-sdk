@@ -14,7 +14,7 @@ import { inscribeFailure } from './inscribe-failure.js';
 describe('inscribeFailure', () => {
   it('an input refusal keeps its own code and sentence, whatever was being done', () => {
     const err = new InscribeInputError('reveal-too-heavy', 'reveal weight over the limit', 'This file is too large to inscribe.');
-    const expected = { errorMessage: 'reveal weight over the limit', userMessage: 'This file is too large to inscribe.', userMessageCounts: [], failureCode: 'reveal-too-heavy' };
+    const expected = { errorMessage: 'reveal weight over the limit', userMessage: 'This file is too large to inscribe.', userMessageCounts: [], userMessageParts: ['This file is too large to inscribe.'], failureCode: 'reveal-too-heavy' };
     expect([inscribeFailure(err, sendFailure), inscribeFailure(err, previewFailure)]).toEqual([expected, expected]);
   });
 

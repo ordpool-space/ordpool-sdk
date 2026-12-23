@@ -222,7 +222,7 @@ export function formatSatsWithFiat(
  *   formatFiatAmount(5800, null, { currency: 'USD' })   ->  null
  *
  * Null without a rate, so the caller drops the fiat rather than show a stale
- * or zero figure. Zero is a real zero; only a positive value below the
+ * or zero figure. A rate that is 0, negative, `NaN` or infinite is no rate. Zero is a real zero; only a positive value below the
  * currency's smallest unit becomes "less than" it, because it would otherwise
  * round to a zero that reads as free. Where a currency puts a space between
  * code and amount ("CHF 3.77"), `Intl` writes it as U+00A0, so the two stay
@@ -237,7 +237,7 @@ export function formatFiatAmount(
   options: FiatDisplayOptions,
 ): string | null {
   assertWholeSats('formatFiatAmount', sats);
-  if (ratePerBtc == null) return null;
+  if (ratePerBtc == null || !Number.isFinite(ratePerBtc) || ratePerBtc <= 0) return null;
 
   const locale = options.locale ?? 'en-US';
   let format: Intl.NumberFormat;

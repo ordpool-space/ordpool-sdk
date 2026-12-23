@@ -15,10 +15,10 @@ import type { DroppedSelection } from '../cat21-core/select-funding.js';
 import { formatRunePile } from '../cat21-mint/rune-amount.js';
 import type { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
 import { ordpoolFamilyMember } from '../family/ordpool-family.js';
-import { formatCount, formatFiatAmount, formatSatAmount, NBSP } from '../format/mempool-format.js';
+import { formatCount, NBSP } from '../format/mempool-format.js';
 import { shortenIdentifier, shortenOutpoint } from '../format/short-id.js';
 import { roundFeeRate } from './fee-rate-display.js';
-import type { FiatDisplayOptions } from '../format/mempool-format.js';
+import { satsWithFiat, sentenceWithFiat, type FiatRate } from '../format/amount-sentence.js';
 import { CandidateFeeRow, classifyCandidateFee, outpointKey } from './candidate-fees.js';
 import { COST_LINE_LABELS } from './cost-line-labels.js';
 import { expertRequiredCause, LANDING_CHECK_FAILED, recommendationLabel } from './funding-safety.js';
@@ -76,7 +76,7 @@ export type CoinAssetLineParts = Pick<CoinAssetPart, 'kind' | 'label' | 'id' | '
 export interface CoinCardView {
   /** `outpointKey` of the coin, for tracking and test ids. */
   outpoint: string;
-  /** `"21 000 sats"`. */
+  /** `"21 000 sats ($13.65)"`, or `"21 000 sats"` without a rate. */
   amountLabel: string;
   badge: 'Recommended' | 'Best fit' | 'Best fit, not picked' | null;
   /**
@@ -118,10 +118,8 @@ export interface CoinCardCandidate {
   status?: { confirmed: boolean };
 }
 
-/** A bitcoin price for the coin card: `rate` is one BTC in `currency`. */
-export interface CoinCardFiat extends FiatDisplayOptions {
-  rate: number;
-}
+/** A bitcoin price for the coin card. */
+export type CoinCardFiat = FiatRate;
 
 export interface CoinCardOptions {
   /** The rate the coins are priced at, named in "too small at 5 sat/vB". Null names it generically. */
@@ -135,11 +133,12 @@ export interface CoinCardOptions {
   /**
    * The live price of one bitcoin in the currency the page shows, with that
    * currency (and optionally the locale) as `formatFiatAmount` takes them. With
-   * it the fee line adds the fee in that currency ("Fee 2 345 sats ($1.10)",
-   * "Fee 2 345 sats (€0.97)"), the same amount the page's cost line shows for
-   * the same rate; absent or null, the line shows sats only.
+   * it every amount on the card adds its value in that currency ("21 000 sats
+   * ($9.80)", "Fee 2 345 sats (€0.97)"), the fee the same amount the page's
+   * cost line shows for the same rate. Null while the page has no rate: sats
+   * only. Required, so a page that has a rate cannot leave it out unnoticed.
    */
-  fiat?: CoinCardFiat | null;
+  fiat: CoinCardFiat | null;
   /** The etching txid of a rune when the page has resolved it, for the rune line's link. */
   runeEtchingTxid?: (runeName: string) => string | null;
   /**
@@ -492,16 +491,15 @@ export function coinCardView(candidate: CoinCardCandidate, options: CoinCardOpti
 
   let feeLine: string | null = null;
   if (fee && fee.finalFeeSats != null) {
-    const fiat = options.fiat ? formatFiatAmount(fee.finalFeeSats, options.fiat.rate, options.fiat) : null;
-    const amount = `Fee${NBSP}${formatSatAmount(fee.finalFeeSats)}${fiat === null ? '' : `${NBSP}(${fiat})`}`;
+    const amount = `Fee${NBSP}${satsWithFiat(fee.finalFeeSats, options.fiat)}`;
     feeLine = feeState === 'overpay'
-      ? `${amount}, including${NBSP}${formatSatAmount(fee.absorbedSubDustSats ?? 0)} of change too small to send back`
+      ? `${amount}, including${NBSP}${satsWithFiat(fee.absorbedSubDustSats ?? 0, options.fiat)} of change too small to send back`
       : amount;
   }
 
   let disabledReason: string | null = null;
   if (feeState === 'unavailable') {
-    const builderReason = fee?.unavailableReason ?? null;
+    const builderReason = fee?.unavailableReasonParts ? sentenceWithFiat(fee.unavailableReasonParts, options.fiat) : fee?.unavailableReason ?? null;
     const rate = options.feeRate === null ? 'this fee rate' : formatFeeRateLabel(options.feeRate);
     disabledReason = COIN_CANNOT_BE_PICKED_PREFIX + (builderReason ?? `too small at${NBSP}${rate}.`);
   }
@@ -513,7 +511,7 @@ export function coinCardView(candidate: CoinCardCandidate, options: CoinCardOpti
 
   return {
     outpoint: key,
-    amountLabel: formatSatAmount(candidate.value),
+    amountLabel: satsWithFiat(candidate.value, options.fiat),
     badge: badgeOf(key, candidate.assets, options),
     feeLine,
     outpointLine,

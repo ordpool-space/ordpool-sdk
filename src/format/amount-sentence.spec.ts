@@ -1,0 +1,54 @@
+/**
+ * @test-kind unit
+ * Real:   amountSentence, partsOnOneLine, sentenceWithFiat, satsWithFiat, formatFiatAmount
+ * Faked:  nothing
+ * Proves: an amount in a sentence shows its value in the visitor's currency on the same line, a rate that is no
+ *         price counts as none, and only the listed SDK files write an amount into a sentence without it
+ */
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from '@jest/globals';
+
+import { amountSentence, partsOnOneLine, satsWithFiat, sentenceWithFiat } from './amount-sentence.js';
+import { formatFiatAmount, keepNumbersOnOneLine } from './mempool-format.js';
+
+const usd = { rate: 65_000, currency: 'USD' };
+const parts = amountSentence`Send at least ${{ sats: 21_000 }} to ${'bc1qpay'}, or ${{ sats: 5 }}.`;
+
+describe('sentenceWithFiat', () => {
+  it('values every amount, without a space a line could break at inside one', () => {
+    expect(sentenceWithFiat(parts, usd)).toBe('Send at least 21\u00a0000\u00a0sats\u00a0($13.65) to bc1qpay, or 5\u00a0sats\u00a0(<$0.01).');
+  });
+
+  it('is the plain sentence without a rate', () => {
+    expect(sentenceWithFiat(parts, null)).toBe('Send at least 21\u00a0000\u00a0sats to bc1qpay, or 5\u00a0sats.');
+  });
+
+  it.each([0, -1, NaN, Infinity, -Infinity])('a rate of %d is no price', (rate) => {
+    expect([sentenceWithFiat(parts, { rate, currency: 'USD' }), formatFiatAmount(21_000, rate, usd)]).toEqual([sentenceWithFiat(parts, null), null]);
+  });
+
+  it('an amount of 0 is worth a real zero', () => {
+    expect(satsWithFiat(0, usd)).toBe('0\u00a0sats\u00a0($0.00)');
+  });
+
+  it('partsOnOneLine keeps the numbers together exactly as keepNumbersOnOneLine does for the finished sentence', () => {
+    const raw = amountSentence`Offset ${'100'} in it holds ${{ sats: 230 }}; and ${{ sats: 1_000 }} 3 times`;
+    expect(sentenceWithFiat(partsOnOneLine(raw), null)).toBe(keepNumbersOnOneLine(sentenceWithFiat(raw, null)));
+  });
+});
+
+it('only amounts that are no money to picture are written without their value', () => {
+  const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? files(join(dir, e.name)) : e.name.endsWith('.ts') && !e.name.endsWith('.spec.ts') ? [join(dir, e.name)] : []);
+  const written = files('src')
+    .filter((f) => !f.startsWith(join('src', 'format')))
+    .flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/formatSat(?:Amount|s)\(([^()]*)\)/g)].map((m) => `${f}: ${m[1]}`));
+  // The least an output needs, the postage below it, and how many places a coin has for a sat.
+  expect(written.sort()).toEqual([
+    'src/inscribe/inscription-commit.helper.ts: paddingDust',
+    'src/inscribe/inscription-commit.helper.ts: satInputValue',
+    'src/inscribe/inscription-reveal.helper.ts: dust',
+    'src/inscribe/inscription-reveal.helper.ts: output.value',
+  ]);
+});

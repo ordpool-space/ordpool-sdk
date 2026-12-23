@@ -53,6 +53,7 @@ const opts = (over: Partial<CoinCardOptions> = {}): CoinCardOptions => ({
   recommendation: { status: 'auto', recommended: { txid: TXID, vout: 0 } },
   pickedOutpoint: KEY,
   fee: feeRow(),
+  fiat: null,
   ...over,
 });
 const detail = (over: Partial<UtxoAssetDetail> = {}): UtxoAssetDetail => ({
@@ -113,9 +114,9 @@ describe('coinCardView', () => {
     expect(view.feeLine).toBe('Fee\u00a0954\u00a0sats\u00a0($0.95)');
   });
 
-  it('puts the dollars on the fee, before the folded change', () => {
+  it('puts the dollars on the fee and on the folded change', () => {
     const view = coinCardView(coin(), opts({ fee: feeRow({ finalFeeSats: 1_200, absorbedSubDustSats: 246 }), fiat: { rate: 100_000, currency: 'USD' } }));
-    expect(view.feeLine).toBe('Fee\u00a01\u00a0200\u00a0sats\u00a0($1.20), including\u00a0246\u00a0sats of change too small to send back');
+    expect(view.feeLine).toBe('Fee\u00a01\u00a0200\u00a0sats\u00a0($1.20), including\u00a0246\u00a0sats\u00a0($0.25) of change too small to send back');
   });
 
   it('shows the fee in the currency the page shows, as formatFiatAmount writes it for the cost line', () => {
@@ -127,6 +128,23 @@ describe('coinCardView', () => {
       .toBe('Fee\u00a0954\u00a0sats\u00a0(0,88\u00a0€)');
     expect(coinCardView(coin(), opts({ fee: feeRow({ absorbedSubDustSats: null }), fiat: { rate: 15_000_000, currency: 'JPY' } })).feeLine)
       .toBe('Fee\u00a0954\u00a0sats\u00a0(¥143)');
+  });
+
+  it('values the coin itself, and an amount in the reason why it cannot be picked', () => {
+    const fee = feeRow({
+      finalFeeSats: null, vsize: null, absorbedSubDustSats: null, unavailableReason: 'It needs 230 sats.', unavailableReasonParts: ['It needs ', { sats: 230 }, '.'],
+    });
+    const seen = (fiat: CoinCardOptions['fiat']) => { const v = coinCardView(coin(), opts({ fee, fiat })); return [v.amountLabel, v.disabledReason]; };
+    expect([seen({ rate: 100_000, currency: 'USD' }), seen(null)]).toEqual([
+      ['21\u00a0000\u00a0sats\u00a0($21.00)', 'Can’t be picked: It needs 230\u00a0sats\u00a0($0.23).'],
+      ['21\u00a0000\u00a0sats', 'Can’t be picked: It needs 230\u00a0sats.'],
+    ]);
+  });
+
+  it('a rate changes only amounts: every other field of the card stays', () => {
+    const c = coin({ bucket: 'assets', assets: detail({ inscriptionIds: [INSCRIPTION] }) });
+    const rest = (fiat: CoinCardOptions['fiat']) => { const { amountLabel: _a, feeLine: _f, ...others } = coinCardView(c, opts({ fiat })); return others; };
+    expect([1, 65_000, 1e9].map((rate) => rest({ rate, currency: 'USD' }))).toEqual([rest(null), rest(null), rest(null)]);
   });
 
   it('shows sats only without a rate', () => {
