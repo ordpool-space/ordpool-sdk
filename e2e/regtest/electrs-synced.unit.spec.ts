@@ -2,9 +2,10 @@
  * @test-kind unit
  * Real:   waitForElectrsBlock
  * Faked:  electrs, as a FetchLike answering by URL in the order ordpool-electrs
- *         Indexer::update serves them (header first, then the block's transactions)
- * Proves: the wait returns only once the block's txids answer 200, not when the
- *         height alone stands; a timeout names what was missing last; the compiled
+ *         Indexer::update serves them (header first, then the block's transactions,
+ *         then the history), in the shapes of the Esplora API
+ * Proves: the wait returns only once the block's coinbase is in the history of its
+ *         address, not when the height or the transactions alone stand; a timeout names what was missing last; the compiled
  *         ordpool-sdk/e2e barrel exports it with explicit parameters
  */
 import * as path from 'node:path';
@@ -14,10 +15,17 @@ import { FetchLike, waitForElectrsBlock } from './electrs-synced';
 const URL_BASE = 'http://electrs.test';
 const HASH = 'ab'.repeat(32);
 
-/** electrs reporting `height`, and 404 on the block's txids for the first `txids404` asks. */
-function electrs(height: number, txids404: number): { fetchFn: FetchLike; asked: string[] } {
+const COINBASE = 'cb'.repeat(32);
+const MINER = 'bcrt1qminer';
+const HISTORY = `/address/${MINER}/txs/chain`;
+/** What a pass asks for once the height and the block's transactions are there. */
+const THEN_HISTORY = [`/tx/${COINBASE}`, HISTORY];
+
+/** electrs reporting `height`, 404 on the block's txids for the first `txids404` asks, and a history without the block for the first `behind`. */
+function electrs(height: number, txids404: number, behind = 0): { fetchFn: FetchLike; asked: string[] } {
   const asked: string[] = [];
   let txidAsks = 0;
+  let historyAsks = 0;
   const fetchFn: FetchLike = async (url) => {
     asked.push(url.slice(URL_BASE.length));
     if (url === `${URL_BASE}/blocks/tip/height`) {
@@ -27,7 +35,14 @@ function electrs(height: number, txids404: number): { fetchFn: FetchLike; asked:
       txidAsks += 1;
       return txidAsks <= txids404
         ? { ok: false, status: 404, text: async () => 'Block not found' }
-        : { ok: true, status: 200, text: async () => '[]' };
+        : { ok: true, status: 200, text: async () => JSON.stringify([COINBASE, 'dd'.repeat(32)]) };
+    }
+    if (url === `${URL_BASE}/tx/${COINBASE}`) {
+      return { ok: true, status: 200, text: async () => JSON.stringify({ txid: COINBASE, vout: [{ scriptpubkey_address: MINER }, {}] }) };
+    }
+    if (url === `${URL_BASE}${HISTORY}`) {
+      historyAsks += 1;
+      return { ok: true, status: 200, text: async () => JSON.stringify([...(historyAsks <= behind ? [] : [{ txid: COINBASE }]), { txid: 'ee'.repeat(32) }]) };
     }
     throw new Error(`unexpected ${url}`);
   };
@@ -41,8 +56,22 @@ describe('waitForElectrsBlock', () => {
     expect(asked).toEqual([
       '/blocks/tip/height', `/block/${HASH}/txids`,
       '/blocks/tip/height', `/block/${HASH}/txids`,
-      '/blocks/tip/height', `/block/${HASH}/txids`,
+      '/blocks/tip/height', `/block/${HASH}/txids`, ...THEN_HISTORY,
     ]);
+  });
+
+  it('transactions written but the history not yet: keeps polling, so no spender in the block is read as unconfirmed', async () => {
+    const { fetchFn, asked } = electrs(105, 0, 2);
+    await waitForElectrsBlock({ electrsUrl: URL_BASE, height: 105, blockHash: HASH, timeoutMs: 5_000, pollMs: 1, fetchFn });
+    expect(asked.filter((a) => a === HISTORY).length).toBe(3);
+  });
+
+  it('a timeout while the history is behind names it', async () => {
+    const { fetchFn } = electrs(105, 0, Number.POSITIVE_INFINITY);
+    const err = await waitForElectrsBlock({
+      electrsUrl: URL_BASE, height: 105, blockHash: HASH, timeoutMs: 20, pollMs: 1, fetchFn,
+    }).then(() => null, (e: Error) => e.message);
+    expect(err).toBe(`electrs didn't serve block 105 (${HASH}) within 20ms; last: coinbase ${COINBASE} not in the history of ${MINER} yet`);
   });
 
   it('a lower height does not ask for the block at all', async () => {
@@ -114,7 +143,7 @@ describe('waitForElectrsBlock through the ordpool-sdk/e2e barrel', () => {
     await barrel.waitForElectrsBlock({ ...target, timeoutMs: 5_000 });
     expect([err, asked]).toEqual([
       `electrs didn't serve block 105 (${HASH}) within 0ms; last: GET /block/${HASH}/txids -> HTTP 404`,
-      ['/blocks/tip/height', `/block/${HASH}/txids`, '/blocks/tip/height', `/block/${HASH}/txids`],
+      ['/blocks/tip/height', `/block/${HASH}/txids`, '/blocks/tip/height', `/block/${HASH}/txids`, ...THEN_HISTORY],
     ]);
   });
 });

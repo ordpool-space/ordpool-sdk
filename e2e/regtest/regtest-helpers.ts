@@ -206,10 +206,9 @@ export function mineBlockWithRawTxs(rawTxHexes: string[]): number {
 }
 
 /**
- * Wait until electrs serves the block at `targetHeight`: the height and that
- * block's transactions (`waitForElectrsBlock` says why the height alone is
- * not enough). Address history comes later still; `waitForUtxoMatching`
- * waits for that.
+ * Wait until electrs serves the block at `targetHeight`: the height, that
+ * block's transactions, and what they spend and pay (`waitForElectrsBlock` says
+ * why the height alone is not enough).
  */
 export async function waitForElectrsSync(targetHeight: number): Promise<void> {
   await waitForElectrsBlock({

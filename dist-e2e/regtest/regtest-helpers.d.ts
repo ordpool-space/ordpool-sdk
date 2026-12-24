@@ -103,10 +103,9 @@ export declare function fundWithFreshCoinbase(address: string): number;
  */
 export declare function mineBlockWithRawTxs(rawTxHexes: string[]): number;
 /**
- * Wait until electrs serves the block at `targetHeight`: the height and that
- * block's transactions (`waitForElectrsBlock` says why the height alone is
- * not enough). Address history comes later still; `waitForUtxoMatching`
- * waits for that.
+ * Wait until electrs serves the block at `targetHeight`: the height, that
+ * block's transactions, and what they spend and pay (`waitForElectrsBlock` says
+ * why the height alone is not enough).
  */
 export declare function waitForElectrsSync(targetHeight: number): Promise<void>;
 /**

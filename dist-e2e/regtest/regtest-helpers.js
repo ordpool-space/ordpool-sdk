@@ -268,10 +268,9 @@ function mineBlockWithRawTxs(rawTxHexes) {
     return Number(rpc('getblockcount'));
 }
 /**
- * Wait until electrs serves the block at `targetHeight`: the height and that
- * block's transactions (`waitForElectrsBlock` says why the height alone is
- * not enough). Address history comes later still; `waitForUtxoMatching`
- * waits for that.
+ * Wait until electrs serves the block at `targetHeight`: the height, that
+ * block's transactions, and what they spend and pay (`waitForElectrsBlock` says
+ * why the height alone is not enough).
  */
 async function waitForElectrsSync(targetHeight) {
     await (0, electrs_synced_1.waitForElectrsBlock)({

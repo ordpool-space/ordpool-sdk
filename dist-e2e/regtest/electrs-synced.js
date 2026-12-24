@@ -1,21 +1,28 @@
 "use strict";
 /**
- * Waiting until electrs serves a block: its height AND its transactions.
+ * Waiting until electrs serves a block: its height, its transactions AND what
+ * they spend and pay.
  *
  * ordpool-electrs `Indexer::update` (src/new_index/schema.rs) applies the new
  * block headers first, and `/blocks/tip/height` reads those headers. It
  * writes the blocks' transactions (`add`, which `/block/<hash>/txids` and
- * `/tx/<txid>` read) only afterwards, and address history (`index`) after
- * that again. So the height alone can already stand while `/tx/<txid>` for a
- * transaction in that block still answers 404. Address reads keep their own
- * waits (`waitForUtxoMatching`).
+ * `/tx/<txid>` read) only afterwards, and the history (`index`: address
+ * history and which transaction spends which coin) after that again. So the
+ * height can already stand while `/tx/<txid>` for a transaction in that block
+ * answers 404, and the transactions while `/tx/<txid>/outspend/<n>` still names
+ * a spender in that block as unconfirmed, read from electrs' mempool.
+ *
+ * `index` writes the history of a block in one database batch
+ * (src/new_index/db.rs `write`), so the block's first transaction in the
+ * history of the address it pays says that all of it is there.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.waitForElectrsBlock = waitForElectrsBlock;
 /**
- * Polls until electrs reports `height` or more and answers 200 on
- * `/block/<blockHash>/txids`. On timeout the error names the last thing that
- * was missing.
+ * Polls until electrs reports `height` or more, answers 200 on
+ * `/block/<blockHash>/txids` and lists the block's coinbase in the newest
+ * history of the address it pays. On timeout the error names the last thing
+ * that was missing. For a block just mined: that list holds the newest 25.
  */
 async function waitForElectrsBlock(target) {
     const fetchFn = target.fetchFn ?? ((url) => fetch(url));
@@ -37,9 +44,15 @@ async function waitForElectrsBlock(target) {
             }
             else {
                 const txids = await fetchFn(`${target.electrsUrl}/block/${target.blockHash}/txids`);
-                if (txids.ok)
-                    return;
-                lastFailure = `GET /block/${target.blockHash}/txids -> HTTP ${txids.status}`;
+                if (txids.ok) {
+                    const missing = await missingHistory(target.electrsUrl, JSON.parse(await txids.text())[0], fetchFn);
+                    if (missing === null)
+                        return;
+                    lastFailure = missing;
+                }
+                else {
+                    lastFailure = `GET /block/${target.blockHash}/txids -> HTTP ${txids.status}`;
+                }
             }
         }
         catch (error) {
@@ -51,5 +64,20 @@ async function waitForElectrsBlock(target) {
         }
         await new Promise((r) => setTimeout(r, pollMs));
     }
+}
+/** What still keeps `coinbase` out of the history of the address it pays, null when it is there. */
+async function missingHistory(electrsUrl, coinbase, fetchFn) {
+    const tx = await fetchFn(`${electrsUrl}/tx/${coinbase}`);
+    if (!tx.ok)
+        return `GET /tx/${coinbase} -> HTTP ${tx.status}`;
+    const { vout } = JSON.parse(await tx.text());
+    const address = vout[0].scriptpubkey_address;
+    if (!address)
+        return `coinbase ${coinbase} pays no address, so its history cannot be asked for`;
+    const history = await fetchFn(`${electrsUrl}/address/${address}/txs/chain`);
+    if (!history.ok)
+        return `GET /address/${address}/txs/chain -> HTTP ${history.status}`;
+    const listed = JSON.parse(await history.text()).some((t) => t.txid === coinbase);
+    return listed ? null : `coinbase ${coinbase} not in the history of ${address} yet`;
 }
 //# sourceMappingURL=electrs-synced.js.map

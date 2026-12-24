@@ -1,13 +1,19 @@
 /**
- * Waiting until electrs serves a block: its height AND its transactions.
+ * Waiting until electrs serves a block: its height, its transactions AND what
+ * they spend and pay.
  *
  * ordpool-electrs `Indexer::update` (src/new_index/schema.rs) applies the new
  * block headers first, and `/blocks/tip/height` reads those headers. It
  * writes the blocks' transactions (`add`, which `/block/<hash>/txids` and
- * `/tx/<txid>` read) only afterwards, and address history (`index`) after
- * that again. So the height alone can already stand while `/tx/<txid>` for a
- * transaction in that block still answers 404. Address reads keep their own
- * waits (`waitForUtxoMatching`).
+ * `/tx/<txid>` read) only afterwards, and the history (`index`: address
+ * history and which transaction spends which coin) after that again. So the
+ * height can already stand while `/tx/<txid>` for a transaction in that block
+ * answers 404, and the transactions while `/tx/<txid>/outspend/<n>` still names
+ * a spender in that block as unconfirmed, read from electrs' mempool.
+ *
+ * `index` writes the history of a block in one database batch
+ * (src/new_index/db.rs `write`), so the block's first transaction in the
+ * history of the address it pays says that all of it is there.
  */
 /** The part of `fetch` this wait uses, so a spec can answer for electrs. */
 export type FetchLike = (url: string) => Promise<{
@@ -27,9 +33,10 @@ export interface ElectrsBlockTarget {
     fetchFn?: FetchLike;
 }
 /**
- * Polls until electrs reports `height` or more and answers 200 on
- * `/block/<blockHash>/txids`. On timeout the error names the last thing that
- * was missing.
+ * Polls until electrs reports `height` or more, answers 200 on
+ * `/block/<blockHash>/txids` and lists the block's coinbase in the newest
+ * history of the address it pays. On timeout the error names the last thing
+ * that was missing. For a block just mined: that list holds the newest 25.
  */
 export declare function waitForElectrsBlock(target: ElectrsBlockTarget): Promise<void>;
 //# sourceMappingURL=electrs-synced.d.ts.map
