@@ -24,7 +24,7 @@ import { signsOutsideTheBrowser } from '../wallet/wallet.service.types.js';
  * sentence for the person; `cause` is the wallet's own refusal when it gave one.
  */
 export class WalletLeftError extends Error {
-  constructor(result: 'sent' | 'published', options?: ErrorOptions) {
+  constructor(result: 'sent' | 'published', options?: { cause?: unknown }) {
     super(result === 'sent' ? WALLET_LEFT : WALLET_LEFT_UNPUBLISHED, options);
     this.name = 'WalletLeftError';
   }

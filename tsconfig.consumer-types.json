@@ -1,0 +1,17 @@
+// The shipped declarations as the consumer with the oldest settings compiles
+// them: ordpool's frontend, on `lib` ES2020 and without `skipLibCheck`. The
+// build itself runs on `esnext`, so a type that only a newer library has goes
+// unnoticed there and breaks the consumer's production build. Needs `dist/`.
+{
+  "compilerOptions": {
+    "noEmit": true,
+    "strict": true,
+    "skipLibCheck": false,
+    "types": [],
+    "target": "es2020",
+    "module": "es2020",
+    "moduleResolution": "node",
+    "lib": ["es2020", "dom", "dom.iterable"]
+  },
+  "include": ["dist/**/*.d.ts"]
+}
