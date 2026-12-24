@@ -37,6 +37,7 @@ import {
   tryAcquireSlot,
   type SlotIo,
   type SlotRecord,
+  CAP_LOCK_WAIT_MS,
 } from './stack-slots';
 
 const PARENT = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-slots-'));
@@ -585,6 +586,9 @@ function slotDirs(root: string): string[] {
   return fs.readdirSync(root).filter((n) => n.startsWith('slot-')).sort();
 }
 
+/** Longer than a racer waits for the cap lock, so a stuck lock fails with the allocator's error, which names the holder. */
+const RACE_TIMEOUT_MS = CAP_LOCK_WAIT_MS + 30_000;
+
 describe('racing processes', () => {
   it.each([1, 2, 3, 4, 5])('round %i: 12 processes, max 3, never share a slot and never exceed the cap', async () => {
     const root = tempRoot();
@@ -593,7 +597,7 @@ describe('racing processes', () => {
     expect(slots).toEqual([0, 1, 2]);
     expect(got.filter((s) => s === null).length).toBe(9);
     expect(slotDirs(root)).toEqual(['slot-0', 'slot-1', 'slot-2']);
-  });
+  }, RACE_TIMEOUT_MS);
 
   it.each([1, 2, 3, 4, 5])('round %i: 10 processes, max 2, one slot already held at 7: exactly one more is taken', async () => {
     const root = tempRoot();
@@ -601,14 +605,14 @@ describe('racing processes', () => {
     const got = await race(root, 2, 10);
     expect(got.filter((s) => s !== null)).toEqual([0]);
     expect(slotDirs(root)).toEqual(['slot-0', 'slot-7']);
-  });
+  }, RACE_TIMEOUT_MS);
 
   it.each([1, 2, 3, 4, 5])('round %i: 10 consumer processes, max 1, slot 0 MariaDB port served outside: exactly one gets slot 1', async () => {
     const root = tempRoot();
     const got = await race(root, 1, 10, 3306, 'consumer');
     expect(got.filter((s) => s !== null)).toEqual([1]);
     expect(slotDirs(root)).toEqual(['slot-1']);
-  });
+  }, RACE_TIMEOUT_MS);
 
   it.each([1, 2, 3])('round %i: 8 processes reclaiming one stale slot, exactly one gets it', async () => {
     const root = tempRoot();
@@ -617,5 +621,5 @@ describe('racing processes', () => {
     expect(got.filter((s) => s === 0).length).toBe(1);
     expect(got.filter((s) => s === null).length).toBe(7);
     expect((JSON.parse(fs.readFileSync(path.join(root, 'slot-0', 'owner.json'), 'utf8')) as SlotRecord).ownerPid).toBe(me);
-  });
+  }, RACE_TIMEOUT_MS);
 });
