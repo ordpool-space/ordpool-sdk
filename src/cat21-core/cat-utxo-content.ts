@@ -493,8 +493,10 @@ function catUtxoRefusalMessage(refusal: CatUtxoRefusal, outpoint: string): strin
     case 'multiple-cats':
     case 'additional-inscriptions':
       return tell`This coin carries ${joinAssetNames(onCatSat.map(mentionOf), ', ')} and, on another sat, ${joinAssetNames(elsewhere.map(mentionOf), ', ')}. Moving it would move all of them.`;
-    case 'runes':
-      return tell`This coin also carries runes (${joinAssetNames(mentionsOf((c?.runeNames ?? []).map((name) => namedRuneOf(name, c?.runeBalances ?? null))), ', ')}). Moving it would move them too.`;
+    case 'runes': {
+      const runes = (c?.runeNames ?? []).map((name) => namedRuneOf(name, c?.runeBalances ?? null));
+      return tell`This coin also carries ${joinAssetNames(mentionsOf(runes), ', ', ' and ')}. Moving it would move ${runes.length === 1 ? 'the rune' : 'them'} too.`;
+    }
     // The accept refusals keep ord's wording (accept.rs, ord 5a0d2d77) and
     // name a cat as a cat.
     case 'duplicate-name':

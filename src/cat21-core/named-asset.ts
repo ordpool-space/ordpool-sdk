@@ -7,10 +7,10 @@ import { formatRunePile, type RuneBalance } from '../cat21-mint/rune-amount.js';
 import { shortenIdentifier } from '../format/short-id.js';
 import type { AssetMention, NamedAsset } from './asset-names.js';
 
-/** "UNCOMMON•GOODS 1 000", or the name with "amount unknown" when ord gave no readable amount. */
+/** "Rune UNCOMMON•GOODS 1 ⧉", with "(amount unknown)" when ord gave no readable amount: on the coin card and in every sentence. */
 export function runeLine(name: string, balances: Record<string, RuneBalance> | null): string {
   const balance = balances?.[name];
-  return balance ? `${name} ${formatRunePile(balance)}` : `${name}, amount unknown`;
+  return `Rune ${name} ${balance ? formatRunePile(balance) : '(amount unknown)'}`;
 }
 
 /** What naming an asset needs of it: a scan knows this much, the coin read adds where it sits. */

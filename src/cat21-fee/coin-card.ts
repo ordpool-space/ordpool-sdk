@@ -7,12 +7,11 @@
 
 import { joinTold, moreRareSatsThan, tell, toldOf, type AssetLink, type NamedAsset, type ToldSentence } from '../cat21-core/asset-names.js';
 import { keepNumbersOnOneLine } from '../format/mempool-format.js';
-import { namedAssetOf, namedRuneOf } from '../cat21-core/named-asset.js';
+import { namedAssetOf, namedRuneOf, runeLine } from '../cat21-core/named-asset.js';
 import { carriesManyAssets, countRareSats, NAMED_ONE_BY_ONE_MAX, namesAssets } from '../cat21-core/ports.js';
 import { PALINDROME_KINDS } from '../cat21-mint/sat-palindrome.js';
 import type { CatOnOutpoint, UtxoAssetDetail } from '../cat21-core/ports.js';
 import type { DroppedSelection } from '../cat21-core/select-funding.js';
-import { formatRunePile } from '../cat21-mint/rune-amount.js';
 import type { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
 import { ordpoolFamilyMember } from '../family/ordpool-family.js';
 import { formatCount, NBSP } from '../format/mempool-format.js';
@@ -261,10 +260,7 @@ export function coinAssetParts(
   const inscriptions = assets.inscriptionIds.map((id) => idPart('Inscription', id, link('inscription', id)));
   const runes: CoinAssetPart[] = [];
   for (const name of assets.runeNames) {
-    const balance = assets.runeBalances?.[name] ?? null;
-    const text = balance === null
-      ? `Rune ${name}, amount unknown`
-      : `Rune ${name} ${formatRunePile(balance)}`;
+    const text = runeLine(name, assets.runeBalances);
     runes.push({ kind: 'rune', label: text, id: null, short: null, href: link('rune', name), title: text });
   }
   const cats: CatOnOutpoint[] = assets.cats.length > 0 ? assets.cats : assets.catIds.map((catId) => ({ catId, number: null, sat: null }));

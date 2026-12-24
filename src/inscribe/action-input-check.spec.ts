@@ -103,7 +103,7 @@ describe('checkActionInputs', () => {
     expect(err).toBeInstanceOf(InscribeInputError);
     if (!(err instanceof InscribeInputError)) throw new Error('expected the error');
     expect(err.code).toBe('action-input-carries-assets');
-    expect(err.userMessage).toBe('The coin holding the chosen sat also carries Inscription cdcdcdcd…cdcdcdi0; Rune UNCOMMON•GOODS, amount unknown. Spending it would move or lose them, so it is not used.');
+    expect(err.userMessage).toBe('The coin holding the chosen sat also carries Inscription cdcdcdcd…cdcdcdi0; Rune UNCOMMON•GOODS (amount unknown). Spending it would move or lose them, so it is not used.');
   });
 
   it('a scan that throws refuses as unchecked, never as clean', async () => {

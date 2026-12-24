@@ -210,7 +210,7 @@ describe('Cat21AcceptBidOrchestrator — seller sign + broadcast (signer mocked)
     for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
     const before = o.getSnapshot();
     expect({ state: before.state, reason: before.acceptRefusal?.reason, statements: before.assetConsentRequest?.statements, given: before.assetConsentGiven }).toEqual({
-      state: 'parsed', reason: 'runes', statements: [nb(`I know that UNCOMMON•GOODS, amount unknown goes to the buyer (${BUYER_RECEIVE}).`)], given: false,
+      state: 'parsed', reason: 'runes', statements: [nb(`I know that Rune UNCOMMON•GOODS (amount unknown) goes to the buyer (${BUYER_RECEIVE}).`)], given: false,
     });
     await expect(o.acceptBid()).rejects.toMatchObject({ reason: 'runes' });
     expect(mockSignBidAccept).not.toHaveBeenCalled();

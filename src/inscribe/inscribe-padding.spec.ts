@@ -565,7 +565,7 @@ describe('InscribeMintOrchestrator: a coin the inscription spends for its own sa
     expect(s.simulations).toEqual([]);
     expect(s.userMessage).toContain('The coin holding a chosen satpoint also carries Rune UNCOMMON•GOODS');
     expect({ given: s.assetConsentGiven, statements: s.assetConsentRequests.flatMap((r) => r.statements) })
-      .toEqual({ given: false, statements: [nb(`I know that UNCOMMON•GOODS, amount unknown goes to the recipient (${FOREIGN}).`)] });
+      .toEqual({ given: false, statements: [nb(`I know that Rune UNCOMMON•GOODS (amount unknown) goes to the recipient (${FOREIGN}).`)] });
   });
 
   it('batch: a satpoint coin with a rune on it, inscribed back to its own address, needs no confirmation: the rune stays with the wallet', async () => {

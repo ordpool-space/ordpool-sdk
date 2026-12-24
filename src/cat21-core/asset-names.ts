@@ -40,7 +40,7 @@ export interface NamedAsset {
   kind: AssetKind;
   /** The inscription id, the cat id, the rune name, or the sat number: two assets never share one within a kind. */
   id: string;
-  /** The full name: "Inscription <id>", "Cat #12", "UNCOMMON•GOODS 1 000". */
+  /** The full name: "Inscription <id>", "Cat #12", "Rune UNCOMMON•GOODS 1 ⧉". */
   name: string;
   /** Null when no page shows it (a cat with neither number nor sat known). */
   link: AssetLink | null;
@@ -109,9 +109,12 @@ export function toldOf(sentence: string | ToldSentence): ToldSentence {
   return typeof sentence === 'string' ? { text: sentence, counts: [] } : sentence;
 }
 
-/** The told parts joined by `separator`. */
-export function joinTold(parts: ReadonlyArray<ToldSentence>, separator: string): ToldSentence {
-  return { text: parts.map((p) => p.text).join(separator), counts: parts.flatMap((p) => p.counts) };
+/** The told parts joined by `separator`, the last two by `last`. */
+export function joinTold(parts: ReadonlyArray<ToldSentence>, separator: string, last = separator): ToldSentence {
+  return {
+    text: parts.map((p, i) => (i === 0 ? '' : i === parts.length - 1 ? last : separator) + p.text).join(''),
+    counts: parts.flatMap((p) => p.counts),
+  };
 }
 
 /** The sentence with `format` applied to its text and to every label, so a label stays the words of the text. */
@@ -130,7 +133,7 @@ export function countAssets(kind: AssetKind, items: NamedAsset[], complete = tru
  * `NAMED_ONE_BY_ONE_MAX` entries is one count, where its first name would be;
  * an inscription named by a shortened id brings the full one along.
  */
-export function joinAssetNames(entries: ReadonlyArray<AssetMention>, separator = ' and '): ToldSentence {
+export function joinAssetNames(entries: ReadonlyArray<AssetMention>, separator = ' and ', last = separator): ToldSentence {
   const byKind = new Map<AssetKind, NamedAsset[]>();
   for (const { asset } of entries) byKind.set(asset.kind, [...(byKind.get(asset.kind) ?? []), asset]);
   const told = new Set<AssetKind>();
@@ -143,7 +146,7 @@ export function joinAssetNames(entries: ReadonlyArray<AssetMention>, separator =
     if (told.has(asset.kind)) return [];
     told.add(asset.kind);
     return [countAssets(asset.kind, items)];
-  }), separator);
+  }), separator, last);
 }
 
 /** Every asset by its full name. */

@@ -38,7 +38,7 @@ describe('assetConsentFactsOf: what an agent receives for a refusal', () => {
   it('a cat coin refused for its runes: the one request the dialog shows, with code and sentence', () => {
     const refusal = catUtxoRefusal(catContent);
     if (!refusal) throw new Error('the runes must refuse');
-    const r = request(`${'f'.repeat(64)}:0`, 'UNCOMMON•GOODS, amount unknown');
+    const r = request(`${'f'.repeat(64)}:0`, 'Rune UNCOMMON•GOODS (amount unknown)');
     const err = new CatUtxoRefusedError(`${'f'.repeat(64)}:0`, refusal, r);
     expect(assetConsentFactsOf(err)).toEqual({ code: 'runes', userMessage: err.userMessage, userMessageCounts: [], requests: [r], landingInfo: [], landingInfoDetails: [] });
   });

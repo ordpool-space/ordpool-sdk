@@ -376,7 +376,7 @@ describe('OFA-04 / OFA-11: the seller names every cat and inscription on the out
       'duplicate-name', [CAT_A], [], `cat ${CAT_A} passed more than once`],
     ['nothing on the UTXO', { ...ONE_CAT, assets: [] }, n([CAT_A]), 'nothing-on-input', [], [], 'outgoing input contains no cats and no inscriptions'],
     ['runes on the UTXO', { ...ONE_CAT, runeNames: ['UNCOMMON•GOODS'], runeBalances: { 'UNCOMMON•GOODS': { amount: '1000', divisibility: 0, symbol: '⧉' } } }, n([CAT_A]), 'runes', [], [],
-      'This coin also carries runes (UNCOMMON•GOODS 1000\u00a0⧉). Moving it would move them too.'],
+      'This coin also carries Rune UNCOMMON•GOODS 1000\u00a0⧉. Moving it would move the rune too.'],
     ['a cat and an ord inscription on different sats of one UTXO, both named (OFA-14)', withAssets(INSC_OTHER_SAT), n([CAT_A], [INSC]), 'offset-not-zero', [], [INSC],
       `outgoing input ${OUTPOINT} carries inscription ${INSC} away from offset 0`],
     ['cats on two sats of one UTXO, both named (OFA-14)', withAssets(CAT_OTHER_SAT), n([CAT_A, CAT_B]), 'offset-not-zero', [CAT_B], [],

@@ -114,7 +114,7 @@ describe('SDK display strings', () => {
       /^A cat, number unknown$/,
       /^A cat, number unknown, on sat\u00a0\d+$/,
       /^Cat\u00a0#\d+$/,
-      /^Rune RUNE, amount unknown$/,
+      /^Rune RUNE \(amount unknown\)$/,
       /^Rune RUNE [\d.\u00a0]+\u00a0\S+$/,
     ];
     expect(shapes.map((shape) => assetLines.some((x) => shape.test(x)))).toEqual(shapes.map(() => true));

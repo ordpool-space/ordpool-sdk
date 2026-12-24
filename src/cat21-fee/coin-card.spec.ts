@@ -336,8 +336,8 @@ describe('coinCardView', () => {
   ])('a rune whose amount is not known (%s) says so, unlinked without an etching', (_name, runeBalances) => {
     expect(coinAssetLines(detail({ runeNames: ['DOG•GO•TO•THE•MOON'], runeBalances }))).toEqual([
       {
-        text: 'Rune DOG•GO•TO•THE•MOON, amount unknown', title: 'Rune DOG•GO•TO•THE•MOON, amount unknown', href: null,
-        parts: { kind: 'rune', label: 'Rune DOG•GO•TO•THE•MOON, amount unknown', id: null, short: null },
+        text: 'Rune DOG•GO•TO•THE•MOON (amount unknown)', title: 'Rune DOG•GO•TO•THE•MOON (amount unknown)', href: null,
+        parts: { kind: 'rune', label: 'Rune DOG•GO•TO•THE•MOON (amount unknown)', id: null, short: null },
       },
     ]);
   });
@@ -419,7 +419,7 @@ describe('coinAssetParts: each line with its identifier apart', () => {
   it('splits an inscription into label, full id and short id; the other lines, cats included, carry none', () => {
     expect(coinAssetParts(allKinds).map(({ label, id, short }) => ({ label, id, short }))).toEqual([
       { label: 'Inscription', id: INSCRIPTION, short: '6fb976ab…442799i0' },
-      { label: 'Rune UNCOMMON•GOODS, amount unknown', id: null, short: null },
+      { label: 'Rune UNCOMMON•GOODS (amount unknown)', id: null, short: null },
       { label: 'Cat\u00A0#1385', id: null, short: null },
       { label: 'A cat, number unknown', id: null, short: null },
       { label: 'Uncommon sat from block\u00A073', id: null, short: null },
@@ -435,7 +435,7 @@ describe('coinAssetParts: each line with its identifier apart', () => {
     }))).toEqual(lines);
     expect(lines.map((l) => l.text)).toEqual([
       'Inscription 6fb976ab…442799i0',
-      'Rune UNCOMMON•GOODS, amount unknown',
+      'Rune UNCOMMON•GOODS (amount unknown)',
       'Cat\u00A0#1385',
       'A cat, number unknown',
       'Uncommon sat from block\u00A073',

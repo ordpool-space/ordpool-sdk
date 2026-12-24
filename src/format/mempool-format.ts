@@ -318,8 +318,10 @@ export function addressVerificationChunks(address: string): string[] {
 /**
  * The same sentence with every space next to a digit made {@link NBSP}, so a
  * number stays on one line with its neighbouring word ("400 000 weight units",
- * "Inscription 2 has"). Applied to every user message the SDK writes.
+ * "Inscription 2 has"). A line may break between a rune's name and its amount:
+ * a name can fill a line by itself, and glued to it the amount would be cut in
+ * the middle. Applied to every user message the SDK writes.
  */
 export function keepNumbersOnOneLine(text: string): string {
-  return text.replace(/(?<=\d) | (?=\d)/g, NBSP);
+  return text.replace(/(?<=\d) |(?<!Rune [A-Z•]+) (?=\d)/g, NBSP);
 }

@@ -42,7 +42,7 @@ describe('fundingNoticeView', () => {
     }) }, { status: 'asset-notice' });
     expect(view?.assetLines.map(l => l.text)).toEqual([
       'Rune UNCOMMON•GOODS 1\u00a0⧉',
-      'Rune DOG•GO•TO•THE•MOON, amount unknown',
+      'Rune DOG•GO•TO•THE•MOON (amount unknown)',
     ]);
   });
 

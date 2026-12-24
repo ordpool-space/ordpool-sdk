@@ -197,7 +197,7 @@ describe('what the new inscription lands on: information when it stays yours, a 
 });
 
 describe('runes on the sat-source coin', () => {
-  const runes = [{ name: 'UNCOMMON•GOODS', text: 'UNCOMMON•GOODS 1' }];
+  const runes = [{ name: 'UNCOMMON•GOODS', text: 'Rune UNCOMMON•GOODS 1' }];
 
   it('with a padding output first, they go there: home, nothing to confirm', () => {
     expect(inscribeConsentRequest(leaving({ runes }), inscribeFlowOf(build(), NETWORK), ctx())).toBeNull();
@@ -205,12 +205,12 @@ describe('runes on the sat-source coin', () => {
 
   it('with the chosen sat at offset 0, through the commit output into the reveal: the recipient', () => {
     const r = inscribeConsentRequest(leaving({ runes }), inscribeFlowOf(build({ satSource: source(0) }), NETWORK), ctx());
-    expect(r !== 'underivable' && r?.statements).toEqual([nb(`I know that UNCOMMON•GOODS 1 goes to the recipient (${FOREIGN}).`)]);
+    expect(r !== 'underivable' && r?.statements).toEqual([nb(`I know that Rune UNCOMMON•GOODS 1 goes to the recipient (${FOREIGN}).`)]);
   });
 
   it('a rune commitment in the envelope is no runestone: the reveal still sends them to its first output', () => {
     const r = inscribeConsentRequest(leaving({ runes }), inscribeFlowOf(build({ satSource: source(0), rune: 1_000_000n }), NETWORK), ctx());
-    expect(r !== 'underivable' && r?.statements).toEqual([nb(`I know that UNCOMMON•GOODS 1 goes to the recipient (${FOREIGN}).`)]);
+    expect(r !== 'underivable' && r?.statements).toEqual([nb(`I know that Rune UNCOMMON•GOODS 1 goes to the recipient (${FOREIGN}).`)]);
   });
 
   it('a reveal carrying a runestone gives them no derived destination, and the refusal stands', () => {

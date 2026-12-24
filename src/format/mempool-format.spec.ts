@@ -253,6 +253,7 @@ describe('keepNumbersOnOneLine', () => {
     ['over 400\u00a0000 weight units', 'over\u00a0400\u00a0000\u00a0weight units'],
     ['Inscription 2 has no sat chosen.', 'Inscription\u00a02\u00a0has no sat chosen.'],
     ['A postage of 300 sats is below the 330-sat minimum', 'A postage of\u00a0300\u00a0sats is below the\u00a0330-sat minimum'],
+    ['I know that Rune UNCOMMON•GOODS 1000.5\u00a0⧉ goes to 2 outputs', 'I know that Rune UNCOMMON•GOODS 1000.5\u00a0⧉ goes to\u00a02\u00a0outputs'],
     ['No number here.', 'No number here.'],
   ])('%p', (input, expected) => {
     expect(keepNumbersOnOneLine(input)).toBe(expected);

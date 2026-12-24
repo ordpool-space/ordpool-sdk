@@ -66,7 +66,7 @@ export interface AssetDestination {
 /** One named asset that leaves, and where to. */
 export interface AssetConsentItem {
   kind: AssetKind;
-  /** The asset as a person reads it: "Cat #12", "Inscription <id>", "UNCOMMON•GOODS 1 000". */
+  /** The asset as a person reads it: "Cat #12", "Inscription <id>", "Rune UNCOMMON•GOODS 1 ⧉". */
   text: string;
   /** As `NamedAsset.id`: what tells this asset from any other, also when `text` cannot (a cat without a number). */
   id: string;

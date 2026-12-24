@@ -127,7 +127,7 @@ describe('transfer: what leaves beyond the cat\'s sat needs a confirmation of ex
 
   it('runes: the request names them with the recipient', async () => {
     const r = await requestOf(content({ runeNames: ['UNCOMMON•GOODS'], runeBalances: null }));
-    expect({ reason: r.reason, statements: r.statements }).toEqual({ reason: 'runes', statements: [nb(`I know that UNCOMMON•GOODS, amount unknown goes to the recipient (${FOREIGN.address!}).`)] });
+    expect({ reason: r.reason, statements: r.statements }).toEqual({ reason: 'runes', statements: [nb(`I know that Rune UNCOMMON•GOODS (amount unknown) goes to the recipient (${FOREIGN.address!}).`)] });
   });
 
   it('a cat on another sat: the request names it', async () => {

@@ -155,7 +155,7 @@ describe('every asset on a funding coin goes where the build takes it', () => {
     const request = refused.simulation.assetConsentRequests[0];
     const given = await previewMint({ ...foreign, assetConsents: [{ token: request.token }] }, ports);
     expect({ statements: request.statements, covered: given.simulation.fundingUtxo?.landingCovered?.runeNames }).toEqual({
-      statements: [nb(`I know that UNCOMMON•GOODS, amount unknown goes to the recipient (${FOREIGN}).`)],
+      statements: [nb(`I know that Rune UNCOMMON•GOODS (amount unknown) goes to the recipient (${FOREIGN}).`)],
       covered: ['UNCOMMON•GOODS'],
     });
   });

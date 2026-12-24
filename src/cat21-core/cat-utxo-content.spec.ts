@@ -117,7 +117,10 @@ describe('assertCatUtxoMovable', () => {
     ['the read got no answer', new Error('Failed to fetch'), 'This coin could not be read, so it cannot be moved safely. Try again.', { kind: 'read-failed', detail: 'Failed to fetch' }],
     ['an index answered 503', new OrdHttpStatusError('cat21-ord x answered 503', 503, 'x'), 'This coin could not be read (the index answered 503), so it cannot be moved safely. Try again.', { kind: 'http-status', status: 503, detail: 'cat21-ord x answered 503' }],
     ['cats on two sats', withAssets(cat(CAT_B, SAT + 61, 2)), 'This coin carries Cat #1 and, on another sat, Cat #2. Moving it would move all of them.', null],
-    ['runes', oneCat({ runeNames: ['UNCOMMON•GOODS'], runeBalances: null }), 'This coin also carries runes (UNCOMMON•GOODS, amount unknown). Moving it would move them too.', null],
+    ['runes', oneCat({ runeNames: ['UNCOMMON•GOODS'], runeBalances: null }), 'This coin also carries Rune UNCOMMON•GOODS (amount unknown). Moving it would move the rune too.', null],
+    ['two runes', oneCat({ runeNames: ['RUNE•A', 'RUNE•B'], runeBalances: null }), 'This coin also carries Rune RUNE•A (amount unknown) and Rune RUNE•B (amount unknown). Moving it would move them too.', null],
+    ['three runes', oneCat({ runeNames: ['RUNE•A', 'RUNE•B', 'RUNE•C'], runeBalances: null }), 'This coin also carries Rune RUNE•A (amount unknown), Rune RUNE•B (amount unknown) and Rune RUNE•C (amount unknown). Moving it would move them too.', null],
+    ['more runes than are named one by one', oneCat({ runeNames: Array.from({ length: 12 }, (_, i) => `RUNE•${String.fromCharCode(65 + i)}`), runeBalances: null }), 'This coin also carries 12 runes. Moving it would move them too.', null],
   ])('the refusal sentence for %s names no outpoint and carries its cause', async (_name, answer, sentence, unknownCause) => {
     const port: CatUtxoContentPort = answer instanceof Error
       ? { inspectCatUtxo: async () => { throw answer; } }

@@ -94,14 +94,14 @@ describe('assetConsentRequest: statements', () => {
       items: [
         BASE.items[0],
         { kind: 'cat', text: 'Cat #7', id: 'Cat #7', link: null, destination: { kind: 'fee', vout: null, script: null, address: null } },
-        { kind: 'rune', text: 'UNCOMMON•GOODS 1', id: 'UNCOMMON•GOODS 1', link: null, destination: { kind: 'buyer', vout: 0, script: RECIPIENT, address: null } },
+        { kind: 'rune', text: 'Rune UNCOMMON•GOODS 1', id: 'UNCOMMON•GOODS 1', link: null, destination: { kind: 'buyer', vout: 0, script: RECIPIENT, address: null } },
       ],
       unchecked: { destinations: [{ kind: 'recipient', vout: 0, script: RECIPIENT, address: null }, { kind: 'fee', vout: null, script: null, address: null }], known: [] },
     });
     expect(r.statements).toEqual([
       nb('I know that Inscription cc…i0 goes to the recipient (output 0).'),
       nb('I know that Cat #7 goes to the miner as fee and is lost.'),
-      nb('I know that UNCOMMON•GOODS 1 goes to the buyer (output 0).'),
+      nb('I know that Rune UNCOMMON•GOODS 1 goes to the buyer (output 0).'),
       nb('I know that the contents of this coin could not be checked, and whatever is on it goes to the recipient (output 0) and the miner as fee, where it is lost.'),
     ]);
   });
