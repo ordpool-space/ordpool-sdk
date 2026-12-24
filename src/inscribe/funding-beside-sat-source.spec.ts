@@ -140,7 +140,7 @@ describe.each(SURFACES)('the coin that pays while the inscription goes onto anot
       {
         code: 'funding-sat-unconfirmed',
         sentence: 'The contents of the coin paying for this inscription could not be checked. Confirm it below to use this coin.',
-        statements: ['I know that the contents of this coin could not be checked, and whatever is on it goes to the miner as fee, where it is lost.'],
+        statements: ['I know that the contents of this coin could not be checked, and that whatever is on it can go to the miner as fee, where it would be lost.'],
       },
     ]);
   });

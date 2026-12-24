@@ -380,14 +380,18 @@ function reinscriptionStatement(r: NonNullable<AssetConsentRequestInput['reinscr
 
 function uncheckedStatement(unchecked: NonNullable<AssetConsentRequestInput['unchecked']>, action: AssetConsentAction): ToldSentence {
   const list = destinationList(unchecked.destinations);
+  // Some sats of the coin may stay with the person, so this names what can happen, not what will.
+  const possible = (it: string) => joinPhrases(unchecked.destinations.map((d) => (d.kind === 'fee' ? `the miner as fee, where ${it} would be lost` : destinationPhrase(d))));
+  if (unchecked.known.length === 0 && unchecked.nothingLandsHere) {
+    return tell`I know that the contents of this coin could not be checked, and that whatever is on it can go to ${possible('it')}.`;
+  }
   if (unchecked.known.length === 0) return tell`I know that the contents of this coin could not be checked, and whatever is on it goes to ${list}.`;
   // The scan named what is on the coin; only the sat it sits on is unknown.
   const many = unchecked.known.length > 1;
   const made = action === 'mint' ? 'cat' : 'inscription';
   if (unchecked.nothingLandsHere) {
     const it = many ? 'they' : 'it';
-    const possible = joinPhrases(unchecked.destinations.map((d) => (d.kind === 'fee' ? `the miner as fee, where ${it} would be lost` : destinationPhrase(d))));
-    return tell`I know that this coin carries ${joinAssetNames(mentionsOf(unchecked.known))}, but not on which of its sats, and that ${it} can go to ${possible}.`;
+    return tell`I know that this coin carries ${joinAssetNames(mentionsOf(unchecked.known))}, but not on which of its sats, and that ${it} can go to ${possible(it)}.`;
   }
   return tell`I know that this coin carries ${joinAssetNames(mentionsOf(unchecked.known))}, but not on which of its sats, so the new ${made} may go onto ${many ? 'one of them' : 'it'}, and ${many ? 'they go' : 'it goes'} to ${list}.`;
 }
