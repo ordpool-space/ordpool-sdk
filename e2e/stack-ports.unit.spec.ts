@@ -5,7 +5,8 @@
  * Faked:  nothing; every environment is a plain object passed in
  * Proves: slot 0 publishes the ports a CI runner uses, slot N moves every host port by 10 N, no two services of
  *         any supported slots share a port, the compose files and scripts publish only env-driven host ports
- *         whose defaults are slot 0's, and the service URLs the helpers and the browser launch read follow the slot
+ *         without a default, every registry image is pinned by digest, and the service URLs the helpers and the
+ *         browser launch read follow the slot
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -208,6 +209,17 @@ describe('the compose files and scripts', () => {
       'docker-compose.gha-cache.yml',
       'docker-compose.regtest.yml',
     ]);
+  });
+
+  it('every image taken from a registry is pinned by its digest', () => {
+    const taken = composeFiles.flatMap((file) =>
+      [...fs.readFileSync(path.join(e2eDir, file), 'utf8').matchAll(/^\s*(?:image:|FROM)\s+(\S+)/gm)]
+        .map(([, image]) => image)
+        // An image built here carries the slot's prefix.
+        .filter((image) => !image.startsWith('${E2E_PREFIX'))
+        .map((image) => `${file} ${image}`));
+    expect(taken.length).toBeGreaterThan(0);
+    expect(taken.filter((image) => !/:[\w.-]+@sha256:[0-9a-f]{64}$/.test(image))).toEqual([]);
   });
 
   it.each(composeFiles)('%s mounts named volumes only, no host path', (file) => {
