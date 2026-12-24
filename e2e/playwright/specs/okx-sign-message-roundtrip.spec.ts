@@ -17,7 +17,7 @@ import { onboardOkx } from '../onboard-okx';
 import { installOkxOfflineRoutes } from '../okx-offline-routes';
 import { launchWalletContext } from '../launch-wallet-context';
 import { approveOkxConnectPopup } from '../okx-connect-popup';
-import { HARNESS_URL } from '../../regtest/regtest-helpers';
+import { harnessUrl } from '../../regtest/regtest-helpers';
 
 /**
  * BIP-322 sign-message roundtrip with the real OKX extension. Promotes OKX's
@@ -106,7 +106,7 @@ test.afterAll(async () => {
 test('sign a BIP-322 message via OKX: real extension signs, SDK verifies', async () => {
 
   const harness = await context.newPage();
-  await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+  await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
   await harness.waitForFunction(
     () => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true,
     undefined,

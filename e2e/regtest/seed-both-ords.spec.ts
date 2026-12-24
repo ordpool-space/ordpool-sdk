@@ -8,7 +8,7 @@
 import { afterEach, beforeAll, beforeEach, expect, it } from '@jest/globals';
 
 import {
-  ORD_STOCK_URL, ORD_URL,
+  ordStockUrl, ordUrl,
   fundCommonSats, fundUninscribed, rpc, seedCatCoin, seedInscribedCoin, seedListedCat, seedPalindromeCoin, seedRareSatCoin, seedRuneCoin,
   sendFromCleanFunderCoin, waitForOrdReady, waitForOrdStockReady,
 } from './regtest-helpers';
@@ -28,7 +28,7 @@ beforeEach(() => {
   reported = { stock: -1, cat21: -1 };
   globalThis.fetch = async (input, init) => {
     const res = await realFetch(input, init);
-    const ord = String(input) === `${ORD_STOCK_URL}/status` ? 'stock' : String(input) === `${ORD_URL}/status` ? 'cat21' : null;
+    const ord = String(input) === `${ordStockUrl()}/status` ? 'stock' : String(input) === `${ordUrl()}/status` ? 'cat21' : null;
     if (ord !== null && res.ok) {
       const { height } = (await res.clone().json()) as { height?: number };
       if (typeof height === 'number') reported[ord] = Math.max(reported[ord], height);

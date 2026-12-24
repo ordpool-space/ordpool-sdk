@@ -6,7 +6,7 @@ import { onboardPhantom } from '../onboard-phantom';
 import { extensionOnboardingPage } from '../wallet-onboarders';
 import { installPhantomOfflineRoutes } from '../phantom-offline-routes';
 import { launchWalletContext } from '../launch-wallet-context';
-import { HARNESS_URL } from '../../regtest/regtest-helpers';
+import { harnessUrl } from '../../regtest/regtest-helpers';
 
 /**
  * Inscribe-roundtrip spec for Phantom — mirrors the structure of
@@ -57,7 +57,7 @@ test.beforeAll(async () => {
   context = await launchWalletContext({
     wallet: 'phantom',
     extensionPath: EXT_PATH,
-    args: [`--unsafely-treat-insecure-origin-as-secure=${new URL(HARNESS_URL).origin}`],
+    args: [`--unsafely-treat-insecure-origin-as-secure=${new URL(harnessUrl()).origin}`],
   });
   // Phantom's vendor backends are aborted.
   await installPhantomOfflineRoutes(context);
@@ -105,7 +105,7 @@ test.beforeAll(async () => {
           world: 'MAIN',
         }]);
       } catch { /* swallow */ }
-    }, `${new URL(HARNESS_URL).origin}/*`);
+    }, `${new URL(harnessUrl()).origin}/*`);
   }
   await unlockPage.close().catch(() => undefined);
 });
@@ -117,7 +117,7 @@ test.afterAll(async () => {
 test('phantom v26.x: phantomConnector.connect rejects (SW has no btc_* handlers); inscribe flow has no entry point', async () => {
 
   const harness = await context.newPage();
-  await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+  await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
   await harness.waitForFunction(
     () => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true,
     undefined,

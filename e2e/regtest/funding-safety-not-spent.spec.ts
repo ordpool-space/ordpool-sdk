@@ -50,9 +50,9 @@ import {
   waitForOrdReady,
   waitForOrdStockReady,
   waitForOrdSync,
-  ORD_URL,
-  ORD_STOCK_URL,
-  MEMPOOL_API_URL,
+  ordUrl,
+  ordStockUrl,
+  mempoolApiUrl,
 } from './regtest-helpers';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 
@@ -109,10 +109,10 @@ describe('funding safety end to end: an asset-bearing coin is never auto-spent',
 
       const scanned: string[] = [];
       const scanner = new UtxoContentScanner({
-        mempoolApiUrl: MEMPOOL_API_URL,
+        mempoolApiUrl: mempoolApiUrl(),
         cat21ApiUrl: '',
-        ordApiUrl: ORD_STOCK_URL,
-        cat21OrdApiUrl: ORD_URL,
+        ordApiUrl: ordStockUrl(),
+        cat21OrdApiUrl: ordUrl(),
         contentScan: SCAN_WITHOUT_PALINDROMES,
       });
       const utxos: UtxosPort = {

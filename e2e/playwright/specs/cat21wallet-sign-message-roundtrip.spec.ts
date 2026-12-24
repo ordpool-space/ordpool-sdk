@@ -12,7 +12,7 @@ import { onboardCat21Wallet } from '../onboard-cat21wallet';
 import { installLeatherOfflineRoutes } from '../leather-offline-routes';
 import { installCat21WalletApiRoutes, installCat21WalletOrdRoutes } from '../cat21wallet-ord-routes';
 import { launchWalletContext } from '../launch-wallet-context';
-import { HARNESS_URL } from '../../regtest/regtest-helpers';
+import { harnessUrl } from '../../regtest/regtest-helpers';
 
 /**
  * Full BIP-322 sign-message roundtrip with the real Cat21 Wallet extension.
@@ -87,7 +87,7 @@ for (const network of ['mainnet', 'regtest'] as const) {
   test(`sign a BIP-322 message on ${network} via Cat21 Wallet: real extension signs, SDK verifies`, async () => {
 
     const harness = await context.newPage();
-    await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+    await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
     await harness.waitForFunction(
       () => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true,
       undefined,

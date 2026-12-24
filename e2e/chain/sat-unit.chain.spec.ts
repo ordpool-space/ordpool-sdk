@@ -49,8 +49,8 @@ import { Network, toScureNetwork } from '../../src/network';
 import { toPaymentAddress } from '../../src/wallet/address-types';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
-  ORD_STOCK_URL,
-  ORD_URL,
+  ordStockUrl,
+  ordUrl,
   fundCommonSats,
   getUtxos,
   mineBlocks,
@@ -60,7 +60,7 @@ import {
   waitForOrdStockSync,
   waitForOrdSync,
   waitForTxConfirmed,
-  MEMPOOL_API_URL,
+  mempoolApiUrl,
 } from '../regtest/regtest-helpers';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import { keepNumbersOnOneLine as nb } from '../../src/format/mempool-format';
@@ -106,13 +106,13 @@ async function ordJson<T>(base: string, path: string): Promise<T> {
  * from cat21-ord's keys) and every ord inscription, each with its sat.
  */
 async function onOutput(outpoint: string): Promise<{ cats: Array<{ catId: CatId; sat: number }>; inscriptions: Array<{ id: InscriptionId; sat: number }> }> {
-  const catOut = await ordJson<{ cats: string[] }>(ORD_URL, `/output/${outpoint}`);
-  const ordOut = await ordJson<{ inscriptions: string[] }>(ORD_STOCK_URL, `/output/${outpoint}`);
+  const catOut = await ordJson<{ cats: string[] }>(ordUrl(), `/output/${outpoint}`);
+  const ordOut = await ordJson<{ inscriptions: string[] }>(ordStockUrl(), `/output/${outpoint}`);
   const cats = await Promise.all(catOut.cats.map(catIdOfCat21OrdKey).map(async (catId) => (
-    { catId, sat: (await ordJson<{ sat: number }>(ORD_URL, `/inscription/${cat21OrdKeyOfCat(catId)}`)).sat }
+    { catId, sat: (await ordJson<{ sat: number }>(ordUrl(), `/inscription/${cat21OrdKeyOfCat(catId)}`)).sat }
   )));
   const inscriptions = await Promise.all(ordOut.inscriptions.map(normalizeInscriptionId).map(async (id) => (
-    { id, sat: (await ordJson<{ sat: number }>(ORD_STOCK_URL, `/inscription/${id}`)).sat }
+    { id, sat: (await ordJson<{ sat: number }>(ordStockUrl(), `/inscription/${id}`)).sat }
   )));
   return { cats, inscriptions };
 }
@@ -153,7 +153,7 @@ describe('sat unit on regtest: an inscription and its cats move together through
   let revealCat: CatId;
 
   beforeAll(async () => {
-    scanner = new UtxoContentScanner({ mempoolApiUrl: MEMPOOL_API_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES });
+    scanner = new UtxoContentScanner({ mempoolApiUrl: mempoolApiUrl(), cat21ApiUrl: '', ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(), contentScan: SCAN_WITHOUT_PALINDROMES });
     scan = { classify: (outpoint) => scanner.classify(outpoint) };
     await fundCommonSats(seller.payment, 1);
     await fundCommonSats(buyer.payment, 1);

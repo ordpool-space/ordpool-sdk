@@ -7,14 +7,14 @@ import { installLeatherOfflineRoutes } from '../leather-offline-routes';
 import { installCat21WalletApiRoutes, installCat21WalletOrdRoutes } from '../cat21wallet-ord-routes';
 import { approveCat21WalletConnectPopup } from '../cat21wallet-sign-popup';
 import { launchWalletContext } from '../launch-wallet-context';
-import { HARNESS_URL } from '../../regtest/regtest-helpers';
+import { harnessUrl } from '../../regtest/regtest-helpers';
 
 /**
  * Iteration 3 of the Cat21 Wallet E2E pipeline: SDK ↔ Cat21 Wallet handshake.
  *
  * - Onboard Cat21 Wallet with the BIP-39 test seed via its UI
  *   (testid-driven, same flow as cat21wallet-onboard.spec.ts)
- * - Open the SDK harness page (HARNESS_URL) which
+ * - Open the SDK harness page (harnessUrl()) which
  *   imports the real `cat21walletConnector`
  * - Drive `window.ordpoolSdkHarness.connectCat21Wallet(network)` — this
  *   calls `Cat21Provider.request('getAddresses')` inside the
@@ -92,7 +92,7 @@ test.afterAll(async () => {
 for (const network of ['mainnet', 'regtest'] as const) {
   test(`cat21walletConnector.connect via the harness page returns the BIP-84 / BIP-86 ${network} addresses for the test seed`, async () => {
     const harness = await context.newPage();
-    await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+    await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
 
     await harness.waitForFunction(
       () => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true,

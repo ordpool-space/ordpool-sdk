@@ -32,7 +32,7 @@ import { INSCRIBE_COMMIT_INPUT_SEQUENCE } from '../../src/cat21-protocol/cat21-s
 import { Network, toScureNetwork } from '../../src/network';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
-  ELECTRS_URL,
+  electrsUrl,
   fundUninscribed,
   mineBlocks,
   rpc,
@@ -40,7 +40,7 @@ import {
 } from './regtest-helpers';
 
 const scureRegtest = toScureNetwork(Network.Regtest);
-const transport = esploraInscribeTransport([ELECTRS_URL], { history: memoryWalletHistory() });
+const transport = esploraInscribeTransport([electrsUrl()], { history: memoryWalletHistory() });
 const PARSE = { allowUnknownOutputs: true, allowUnknownInputs: true, disableScriptCheck: true } as const;
 
 function inMempool(txid: string): boolean {

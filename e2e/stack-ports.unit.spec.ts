@@ -17,6 +17,7 @@ import {
   slotEnv,
   slotPorts,
   slotPrefix,
+  chainStack,
   stackContainers,
   stackPort,
   type StackService,
@@ -124,13 +125,15 @@ describe('slotPrefix and slotEnv', () => {
 });
 
 describe('stackPort', () => {
-  it('reads the slot variable, else slot 0', () => {
+  it('reads the slot variable', () => {
     expect(stackPort('ord', { E2E_ORD_HOST_PORT: '8100' })).toBe(8100);
-    expect(stackPort('ord', {})).toBe(8080);
-    expect(stackPort('ord', { E2E_ORD_HOST_PORT: '' })).toBe(8080);
   });
 
-  it('refuses a value that is not a TCP port rather than falling back to slot 0', () => {
+  it.each([[{}], [{ E2E_ORD_HOST_PORT: '' }]])('has no default: %j names the variable and the command that starts a stack', (env) => {
+    expect(() => stackPort('ord', env)).toThrow('No regtest stack named: E2E_ORD_HOST_PORT is not set. Start your own and take its names from it: `node scripts/e2e-slots.mjs run -- <command>`');
+  });
+
+  it('refuses a value that is not a TCP port', () => {
     expect(() => stackPort('electrs', { E2E_ELECTRS_HOST_PORT: '30x0' })).toThrow('E2E_ELECTRS_HOST_PORT=30x0 is not a TCP port');
     expect(() => stackPort('electrs', { E2E_ELECTRS_HOST_PORT: '70000' })).toThrow('E2E_ELECTRS_HOST_PORT=70000 is not a TCP port');
   });
@@ -154,6 +157,35 @@ describe('regtestServiceUrls', () => {
     const urls = regtestServiceUrls({ ...slotEnv(2), REGTEST_ORD_URL: 'http://ord.regtest.test:18080' });
     expect(urls.ord).toBe('http://ord.regtest.test:18080');
     expect(urls.electrs).toBe('http://localhost:3030');
+  });
+});
+
+describe('chainStack', () => {
+  const whole = slotEnv(2);
+  const PARTS = {
+    REGTEST_BITCOIND_CONTAINER: 'REGTEST_BITCOIND_CONTAINER', REGTEST_ORD_CONTAINER: 'REGTEST_ORD_CONTAINER', REGTEST_ORD_STOCK_CONTAINER: 'REGTEST_ORD_STOCK_CONTAINER',
+    E2E_ELECTRS_HOST_PORT: 'E2E_ELECTRS_HOST_PORT (or REGTEST_ELECTRS_URL)', E2E_ORD_HOST_PORT: 'E2E_ORD_HOST_PORT (or REGTEST_ORD_URL)',
+    E2E_ORD_STOCK_HOST_PORT: 'E2E_ORD_STOCK_HOST_PORT (or REGTEST_ORD_STOCK_URL)',
+  };
+
+  it('the names and addresses of one slot', () => {
+    expect(chainStack(whole)).toEqual({
+      containers: { bitcoind: 'ordpool-e2e-s2-bitcoind', ord: 'ordpool-e2e-s2-cat21-ord', ordStock: 'ordpool-e2e-s2-ord-stock' },
+      urls: { electrs: 'http://localhost:3030', ord: 'http://localhost:8100', ordStock: 'http://localhost:8101' },
+    });
+  });
+
+  it('nothing set: every missing part is named', () => {
+    expect(() => chainStack({})).toThrow(`No regtest stack named: ${Object.values(PARTS).join(', ')} are not set.`);
+  });
+
+  it.each(Object.entries(PARTS))('all but %s: half a stack is none', (name, told) => {
+    expect(() => chainStack({ ...whole, [name]: undefined })).toThrow(`No regtest stack named: ${told} is not set.`);
+    expect(() => regtestServiceUrls({ ...whole, [name]: undefined }).electrs).toThrow('No regtest stack named');
+  });
+
+  it('a whole URL stands in for the port', () => {
+    expect(chainStack({ ...whole, E2E_ORD_HOST_PORT: undefined, REGTEST_ORD_URL: 'http://ord.regtest.test:18080' }).urls.ord).toBe('http://ord.regtest.test:18080');
   });
 });
 

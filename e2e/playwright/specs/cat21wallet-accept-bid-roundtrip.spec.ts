@@ -18,7 +18,7 @@ import {
   waitForCatAtAddress,
   cat21OrdKeyOfMint,
   getUtxos,
-  HARNESS_URL,
+  harnessUrl,
 } from '../../regtest/regtest-helpers';
 import { waitForApprovalPopup, closeLeftoverExtensionPages } from '../approval-popup';
 import { approveCat21WalletConnectPopup, approveCat21WalletSignPopup } from '../cat21wallet-sign-popup';
@@ -121,7 +121,7 @@ test('accept a CAT-21 bid on regtest via Cat21 Wallet: mint, buyer builds PSBT, 
   const regtestNetwork = toScureNetwork(Network.Regtest);
 
   const harness = await context.newPage();
-  await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+  await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
   await harness.waitForFunction(
     () => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true,
     undefined,

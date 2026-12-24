@@ -24,29 +24,27 @@ export interface RegtestServiceUrls {
     appBackend: string;
 }
 /**
- * Where the regtest stack's services answer, read from `env`: the
- * `REGTEST_ELECTRS_URL` / `REGTEST_ORD_URL` / `REGTEST_ORD_STOCK_URL`
- * overrides, else localhost on the slot's host ports (`E2E_*_HOST_PORT`,
- * `stack-ports.ts`; slot 0's when unset). One function, so the helpers that
- * reach the services and the browser launch that must let them through
- * (`launchWalletContext`) read the same answer.
+ * Where the regtest stack's services answer, read from `env`: the slot's host
+ * ports (`E2E_*_HOST_PORT`, `stack-ports.ts`) on localhost, and for the chain
+ * the `REGTEST_*_URL` overrides. Each address is worked out when it is read, so
+ * loading this file needs no stack, and reading one that is not set throws.
  */
 export declare function regtestServiceUrls(env?: NodeJS.ProcessEnv): RegtestServiceUrls;
 /** Base URL of the regtest electrs (Esplora REST), as the specs and helpers reach it. */
-export declare const ELECTRS_URL: string;
+export declare const electrsUrl: () => string;
 /**
  * The `mempoolApiUrl` an SDK reader takes on regtest: the fees stub, which
  * answers esplora under /api like api.ordpool.space (it hands /api/* to
  * electrs), so a reader that builds its URL against the production form is
  * tested in it. The regtest jest config starts the stub (`mempool-api.global-setup`).
  */
-export declare const MEMPOOL_API_URL: string;
+export declare const mempoolApiUrl: () => string;
 /** Base URL of the regtest cat21-ord (`--index-cat21`), as the specs and helpers reach it. */
-export declare const ORD_URL: string;
+export declare const ordUrl: () => string;
 /** Base URL of the regtest stock ord. */
-export declare const ORD_STOCK_URL: string;
+export declare const ordStockUrl: () => string;
 /** The SDK harness page, as the wallet specs open it. */
-export declare const HARNESS_URL: string;
+export declare const harnessUrl: () => string;
 export interface FundedAccount {
     address: string;
     wif: string;

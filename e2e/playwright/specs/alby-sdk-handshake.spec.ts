@@ -6,7 +6,7 @@ import { clickApprovalAndRequireClose } from '../approval-popup';
 import { seedAlbyAccount } from '../onboard-alby';
 import { installAlbyOfflineRoutes } from '../alby-offline-routes';
 import { launchWalletContext } from '../launch-wallet-context';
-import { HARNESS_URL } from '../../regtest/regtest-helpers';
+import { harnessUrl } from '../../regtest/regtest-helpers';
 
 
 /**
@@ -123,7 +123,7 @@ test('albyConnector.connect via the harness page returns the BIP-86 mainnet Tapr
   });
 
   const harness = await context.newPage();
-  await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+  await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
   await harness.waitForFunction(
     () => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true,
     undefined,

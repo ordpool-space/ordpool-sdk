@@ -18,7 +18,7 @@ import {
   postTx,
   assertAllInputsSighashAll,
   getUtxos,
-  HARNESS_URL,
+  harnessUrl,
 } from '../../regtest/regtest-helpers';
 import { approvalGate, approveWizzSignPopup, clickApprovalAndRequireClose, closeLeftoverExtensionPages, waitForApprovalPopup } from '../approval-popup';
 import { onboardWizz } from '../onboard-wizz';
@@ -160,7 +160,7 @@ test('build + sign a CAT-21 bid on regtest via Wizz (Taproot mode, BUYER): selle
   const harness = await context.newPage();
   // eslint-disable-next-line no-console
   harness.on('console', (m) => console.log(`[H] ${m.text()}`));
-  await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+  await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
   await harness.waitForFunction(
     () => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true,
     undefined,

@@ -15,7 +15,7 @@ import {
   mineBlocks,
   postTx,
   getUtxos,
-  HARNESS_URL,
+  harnessUrl,
 } from '../../regtest/regtest-helpers';
 import { clickApprovalAndRequireClose, waitForApprovalPopup, closeLeftoverExtensionPages } from '../approval-popup';
 import { onboardLeather } from '../onboard-leather';
@@ -159,7 +159,7 @@ test.afterAll(async () => {
 test('inscribe a parent then a child via Leather: wallet signs the Taproot reveal parent input, parent returns to the wallet, child links to it', async () => {
 
   const harness = await context.newPage();
-  await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+  await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
   await harness.waitForFunction(
     () => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true,
     undefined,

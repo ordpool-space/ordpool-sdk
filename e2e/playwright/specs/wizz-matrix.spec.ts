@@ -7,7 +7,7 @@ import { approvalGate, clickApprovalAndRequireClose, waitForApprovalPopup } from
 import { onboardWizz } from '../onboard-wizz';
 import { installWizzOfflineRoutes } from '../wizz-offline-routes';
 import { launchWalletContext } from '../launch-wallet-context';
-import { HARNESS_URL } from '../../regtest/regtest-helpers';
+import { harnessUrl } from '../../regtest/regtest-helpers';
 
 /**
  * Iteration 4 of the Wizz E2E pipeline: matrix spec across the
@@ -122,7 +122,7 @@ for (const variant of VARIANTS) {
       await dashboardPage.close().catch(() => undefined);
 
       const harness = await context.newPage();
-      await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+      await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
       await harness.waitForFunction(
         () => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true,
         undefined,

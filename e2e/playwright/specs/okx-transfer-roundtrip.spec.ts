@@ -17,7 +17,7 @@ import {
   postTx,
   assertAllInputsSighashAll,
   getUtxos,
-  HARNESS_URL,
+  harnessUrl,
 } from '../../regtest/regtest-helpers';
 import { closeLeftoverExtensionPages, waitForApprovalByConfirmButton, clickApprovalAndRequireClose } from '../approval-popup';
 import { dismissOkxAssetTransferPromo } from '../okx-sign-popup';
@@ -136,7 +136,7 @@ test('transfer a cat21 on regtest via OKX: mint via popup, transfer via popup (t
   const regtestNetwork = toScureNetwork(Network.Regtest);
 
   const harness = await context.newPage();
-  await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+  await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
   await harness.waitForFunction(
     () => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true,
     undefined,

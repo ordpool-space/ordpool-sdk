@@ -20,8 +20,8 @@ import { InscribeInputError } from '../../src/inscribe/inscribe-errors';
 import { Network, toScureNetwork } from '../../src/network';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import {
-  ORD_STOCK_URL,
-  ORD_URL,
+  ordStockUrl,
+  ordUrl,
   fundUninscribed,
   getStockOrdOutputInscriptions,
   mineBlocks,
@@ -32,14 +32,14 @@ import {
   waitForOrdStockReady,
   waitForOrdStockSync,
   waitForOrdSync,
-  MEMPOOL_API_URL,
+  mempoolApiUrl,
 } from './regtest-helpers';
 import { keepNumbersOnOneLine as nb } from '../../src/format/mempool-format';
 
 const FEE_RATE = 5;
 const scureRegtest = toScureNetwork(Network.Regtest);
 const scanner = new UtxoContentScanner({
-  mempoolApiUrl: MEMPOOL_API_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES,
+  mempoolApiUrl: mempoolApiUrl(), cat21ApiUrl: '', ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(), contentScan: SCAN_WITHOUT_PALINDROMES,
 });
 
 describe('a reinscription on regtest is refused until confirmed, and confirmed it lands with both inscriptions', () => {

@@ -5,14 +5,14 @@ import { SEED_USER_DATA_DIR } from '../global-setup';
 import { installXverseOfflineRoutes } from '../xverse-offline-routes';
 import { approveXverseConnect, unlockXverse } from '../xverse-popup';
 import { launchWalletContext } from '../launch-wallet-context';
-import { HARNESS_URL } from '../../regtest/regtest-helpers';
+import { harnessUrl } from '../../regtest/regtest-helpers';
 
 /**
  * Iteration 3a — SDK ↔ Xverse handshake via sats-connect.
  *
  * After Iteration 2's onboarding spec commits a wallet to extension
  * storage, this spec loads the SDK harness page (HTML + bundled
- * connector/signer code served from HARNESS_URL), drives
+ * connector/signer code served from harnessUrl()), drives
  * our `xverseConnector.connect(Network.Testnet4)`, and asserts the
  * returned `paymentAddress` / `ordinalsAddress` match the well-known
  * BIP-84 / BIP-86 testnet derivations of the BIP-39 test seed
@@ -131,7 +131,7 @@ test('xverseConnector.connect via the harness page returns the expected BIP-84/B
   // EXCEPT the primer (Xverse's state machine seems to rely on
   // popup.html being open) and the harness itself.
   const page = await context.newPage();
-  await page.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+  await page.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
   for (const p of context.pages()) {
     if (p !== page && p !== primer) await p.close().catch(() => undefined);
   }

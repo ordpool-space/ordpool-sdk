@@ -29,7 +29,7 @@ import {
 } from '../../src/inscribe/inscribe-package-broadcast';
 import { Network, toScureNetwork } from '../../src/network';
 import {
-  ELECTRS_URL,
+  electrsUrl,
   fundUninscribed,
   mineBlocks,
   rpc,
@@ -37,7 +37,7 @@ import {
 } from './regtest-helpers';
 
 const scureRegtest = toScureNetwork(Network.Regtest);
-const transport = esploraInscribeTransport([ELECTRS_URL], { history: memoryWalletHistory() });
+const transport = esploraInscribeTransport([electrsUrl()], { history: memoryWalletHistory() });
 
 /** A funded inscribe whose commit is signed by the regtest wallet; nothing sent. */
 async function signedInscribe(label: string, coin?: Awaited<ReturnType<typeof fundUninscribed>>) {
@@ -120,7 +120,7 @@ describe('inscribe package broadcast on regtest (bitcoind behind electrs)', () =
     expect([inMempool(pair.commitTxId), inMempool(pair.revealTxId)]).toEqual([true, true]);
     // electrs serves both at once, not only after its next mempool sync: a page
     // links to the reveal the moment the package is in.
-    const lookups = await Promise.all([pair.commitTxId, pair.revealTxId].map(async (txid) => (await fetch(`${ELECTRS_URL}/tx/${txid}`)).status));
+    const lookups = await Promise.all([pair.commitTxId, pair.revealTxId].map(async (txid) => (await fetch(`${electrsUrl()}/tx/${txid}`)).status));
     expect(lookups).toEqual([200, 200]);
     const tip = mineBlocks(1);
     await waitForElectrsSync(tip);
@@ -198,8 +198,8 @@ describe('inscribe package broadcast on regtest (bitcoind behind electrs)', () =
     await waitForElectrsSync(mineBlocks(1));
     expect(await refusalOf(pair)).toBe('missing-inputs');
     const history = memoryWalletHistory();
-    expect(await broadcastCommitAndReveal(esploraInscribeTransport([ELECTRS_URL], { history }), pair).catch((e) => e.code)).toBe('commit-outcome-unknown');
-    const { checked } = await refreshWalletHistory(history, esploraHistoryNode([ELECTRS_URL]));
+    expect(await broadcastCommitAndReveal(esploraInscribeTransport([electrsUrl()], { history }), pair).catch((e) => e.code)).toBe('commit-outcome-unknown');
+    const { checked } = await refreshWalletHistory(history, esploraHistoryNode([electrsUrl()]));
     expect(checked).toEqual({ [pair.commitTxId]: { finding: 'replaced-confirmed' } });
   });
 
@@ -207,12 +207,12 @@ describe('inscribe package broadcast on regtest (bitcoind behind electrs)', () =
     const { pair } = await signedInscribe('first one mined');
     await transport.sendTransaction(pair.commitHex);
     await waitForElectrsSync(mineBlocks(1));
-    const { entry: kept, finding } = await checkHistoryEntry(pendingEntry(pair), esploraHistoryNode([ELECTRS_URL]));
+    const { entry: kept, finding } = await checkHistoryEntry(pendingEntry(pair), esploraHistoryNode([electrsUrl()]));
     expect([finding, kept?.status, inMempool(pair.revealTxId)]).toEqual(['waiting', 'pending', true]);
   });
 
   it('an inscribe in a block the index does not show yet stays as it is, and nothing is sent', async () => {
-    const node = esploraHistoryNode([ELECTRS_URL]);
+    const node = esploraHistoryNode([electrsUrl()]);
     const { pair } = await signedInscribe('index behind');
     const entry = pendingEntry(pair);
     const sent: string[] = [];
@@ -230,8 +230,8 @@ describe('inscribe package broadcast on regtest (bitcoind behind electrs)', () =
   });
 
   it('a reveal that was held back is seen as missing and sent by the next refresh', async () => {
-    const txStatus = esploraTxStatus([ELECTRS_URL]);
-    const node = esploraHistoryNode([ELECTRS_URL]);
+    const txStatus = esploraTxStatus([electrsUrl()]);
+    const node = esploraHistoryNode([electrsUrl()]);
     const { pair } = await signedInscribe('held back');
     const history = memoryWalletHistory();
     const entry = pendingEntry(pair);
@@ -262,7 +262,7 @@ describe('inscribe package broadcast on regtest (bitcoind behind electrs)', () =
   });
 
   it('the same from a record in the earlier list', async () => {
-    const txStatus = esploraTxStatus([ELECTRS_URL]);
+    const txStatus = esploraTxStatus([electrsUrl()]);
     const { pair } = await signedInscribe('held back');
     let stored: unknown = null;
     const history: InscribeHistoryStorage = { load: () => stored, save: (list) => { stored = list; }, exclusive: pageQueue() };

@@ -109,8 +109,16 @@ the ports and container names above.
 **A consumer** gets its ports from the slot environment, never from a literal:
 `regtestServiceUrls()` (`electrs`, `ord`, `ordStock`, `ordpoolBackend`,
 `feesStub`, `harness`, `app`, `appBackend`), `stackPort(service)`,
-`stackUrl(service)`, `HARNESS_URL`, all from `ordpool-sdk/e2e`, all read from
-the same variables `launchWalletContext` lets through. A workflow step reads
+`stackUrl(service)`, `electrsUrl()`, `ordUrl()`, `ordStockUrl()`, `mempoolApiUrl()`,
+`harnessUrl()`, all from `ordpool-sdk/e2e`.
+
+**There is no default stack.** A port, URL or container name that is not set
+throws at the first use, before a process starts or a connection opens, and the
+message names the variable and the command that starts a stack. The chain is
+whole or it is refused: the three `REGTEST_*_CONTAINER` names, and for electrs,
+cat21-ord and the stock ord each a port (`E2E_*_HOST_PORT`) or a URL
+(`REGTEST_ELECTRS_URL`, `REGTEST_ORD_URL`, `REGTEST_ORD_STOCK_URL`). Importing
+the helpers needs no stack. `e2e-slots.mjs acquire` and `run` set everything. A workflow step reads
 `$E2E_ELECTRS_HOST_PORT` and its siblings. Its app is served on `E2E_APP_PORT`
 and its own backend on `E2E_APP_BACKEND_PORT`, so two consumers' lanes in two
 slots never meet.
@@ -195,8 +203,9 @@ A lane that starts the `ordpool-backend` profile runs
 after the tests, before the step that removes the stack: once the container is
 gone the logs cannot be read and the script exits 1. It prints how many lines the backend logged at priority
 `err` (`<timestamp> [<pid>] ERR: …`) and the lines themselves. It reports only;
-it fails only when it cannot read the container's logs. The container defaults
-to `${E2E_PREFIX:-ordpool-e2e}-ordpool-backend`.
+it fails only when it cannot read the container's logs. It reads the container
+passed as its argument, else `$E2E_PREFIX-ordpool-backend`, and stops when
+neither names one.
 
 ### `regtest/fees-electrs-stub.mjs` is not an ord
 

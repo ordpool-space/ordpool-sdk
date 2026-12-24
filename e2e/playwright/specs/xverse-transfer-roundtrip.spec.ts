@@ -17,7 +17,7 @@ import {
   postTx,
   assertAllInputsSighashAll,
   getUtxos,
-  HARNESS_URL,
+  harnessUrl,
 } from '../../regtest/regtest-helpers';
 import { Network, toScureNetwork } from '../../../src/network';
 import { SEED_USER_DATA_DIR } from '../global-setup';
@@ -162,7 +162,7 @@ test('transfer a cat21 on regtest via Xverse: mint via popup, transfer via popup
   // ── Connect (native bcrt1q / bcrt1p on regtest) ──
   const harness = await context.newPage();
   const pageHosts = watchPageHosts(harness);
-  await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+  await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
   await harness.waitForFunction(() => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true, undefined);
 
   const wallet = await approveXverseConnect(context, () => harness.evaluate(() => window.ordpoolSdkHarness.connectXverse('regtest')));
@@ -306,5 +306,5 @@ test('transfer a cat21 on regtest via Xverse: mint via popup, transfer via popup
   expect(parsed!.getImage()).toMatch(/^<svg/);
 
   // Connecting and signing sent the visitor's browser nowhere but to the page's own host.
-  expect(pageHosts).toEqual([new URL(HARNESS_URL).host]);
+  expect(pageHosts).toEqual([new URL(harnessUrl()).host]);
 });

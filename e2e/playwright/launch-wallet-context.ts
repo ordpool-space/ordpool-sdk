@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as path from 'node:path';
 
-import { regtestServiceUrls } from '../regtest/regtest-helpers';
+import { CHAIN_URL_ENV } from '../stack-ports';
 import { boundByE2eTimeout } from './e2e-expect';
 
 /**
@@ -48,17 +48,15 @@ function hostOf(url: string): string {
 }
 
 /**
- * The hosts a test browser may reach: loopback, plus the host of every regtest
- * service URL in `env` (`regtestServiceUrls`: electrs, cat21-ord, stock ord,
- * the ordpool backend, the fees stub, the harness, the consumer app and its backend)
+ * The hosts a test browser may reach: loopback, where every service of a slot
+ * answers, plus the host of every chain URL set in `env` (`CHAIN_URL_ENV`)
  * and of `XVERSE_REGTEST_ELECTRS_URL`, plus `extraHosts` (a consumer's own
  * server). Derived from the same environment the stack and its helpers read,
  * so pointing a service elsewhere moves the exception with it. No production
  * host is ever on this list.
  */
 export function reachableHosts(env: NodeJS.ProcessEnv = process.env, extraHosts: readonly string[] = []): string[] {
-  const urls = Object.values(regtestServiceUrls(env));
-  if (env.XVERSE_REGTEST_ELECTRS_URL) urls.push(env.XVERSE_REGTEST_ELECTRS_URL);
+  const urls = [...Object.values(CHAIN_URL_ENV), 'XVERSE_REGTEST_ELECTRS_URL'].flatMap((name) => env[name] ? [env[name]] : []);
   return [...new Set([...LOOPBACK_HOSTS, ...urls.map(hostOf), ...extraHosts])];
 }
 

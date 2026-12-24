@@ -72,7 +72,7 @@ function hasCat21WalletOrdRoutes(context) {
  * runs, instead of our production `ord.cat21.space`.
  *
  * Each request is forwarded to `ordUrl` (default: the regtest helpers'
- * `ORD_URL`: `REGTEST_ORD_URL`, else the slot's `E2E_ORD_HOST_PORT`) with its mainnet addresses
+ * `ordUrl()`: `REGTEST_ORD_URL`, else the slot's `E2E_ORD_HOST_PORT`) with its mainnet addresses
  * translated (`cat21OrdRegtestUrl`), and the regtest ord's response is
  * returned to the wallet as it came. A cat21-ord that is not running fails the
  * request rather than falling back to production.
@@ -81,7 +81,7 @@ function hasCat21WalletOrdRoutes(context) {
  * reads `/address` for every account as soon as the wallet is unlocked.
  */
 async function installCat21WalletOrdRoutes(context, opts = {}) {
-    const ordUrl = opts.ordUrl ?? regtest_helpers_1.ORD_URL;
+    const ordUrl = opts.ordUrl ?? (0, regtest_helpers_1.ordUrl)();
     contextsWithCat21WalletOrdRoutes.add(context);
     await context.route(exports.CAT21_WALLET_ORD_HOST, async (route) => {
         const request = route.request();
@@ -168,7 +168,7 @@ function electrsAnswerOnMainnet(body) {
  * Install right after the context launches, with `installCat21WalletOrdRoutes`.
  */
 async function installCat21WalletApiRoutes(context, opts = {}) {
-    const targets = { electrsUrl: opts.electrsUrl ?? regtest_helpers_1.ELECTRS_URL, backendUrl: opts.backendUrl };
+    const targets = { electrsUrl: opts.electrsUrl ?? (0, regtest_helpers_1.electrsUrl)(), backendUrl: opts.backendUrl };
     await context.route(exports.CAT21_WALLET_API_HOST, async (route) => {
         const request = route.request();
         const url = new URL(request.url());

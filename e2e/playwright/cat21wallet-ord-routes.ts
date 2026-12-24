@@ -2,7 +2,7 @@ import type { BrowserContext, Page, Route } from '@playwright/test';
 import { Address, NETWORK } from '@scure/btc-signer';
 import { Network, toScureNetwork } from 'ordpool-sdk/network';
 
-import { ELECTRS_URL, ORD_URL } from '../regtest/regtest-helpers';
+import { electrsUrl, ordUrl as stackOrdUrl } from '../regtest/regtest-helpers';
 
 /**
  * The cat21-ord instance Cat21 Wallet reads: `https://ord.cat21.space`, a
@@ -67,7 +67,7 @@ export function hasCat21WalletOrdRoutes(context: BrowserContext): boolean {
  * runs, instead of our production `ord.cat21.space`.
  *
  * Each request is forwarded to `ordUrl` (default: the regtest helpers'
- * `ORD_URL`: `REGTEST_ORD_URL`, else the slot's `E2E_ORD_HOST_PORT`) with its mainnet addresses
+ * `ordUrl()`: `REGTEST_ORD_URL`, else the slot's `E2E_ORD_HOST_PORT`) with its mainnet addresses
  * translated (`cat21OrdRegtestUrl`), and the regtest ord's response is
  * returned to the wallet as it came. A cat21-ord that is not running fails the
  * request rather than falling back to production.
@@ -79,7 +79,7 @@ export async function installCat21WalletOrdRoutes(
   context: BrowserContext,
   opts: { ordUrl?: string } = {},
 ): Promise<void> {
-  const ordUrl = opts.ordUrl ?? ORD_URL;
+  const ordUrl = opts.ordUrl ?? stackOrdUrl();
   contextsWithCat21WalletOrdRoutes.add(context);
   await context.route(CAT21_WALLET_ORD_HOST, async (route: Route) => {
     const request = route.request();
@@ -170,7 +170,7 @@ export async function installCat21WalletApiRoutes(
   context: BrowserContext,
   opts: { electrsUrl?: string; backendUrl?: string } = {},
 ): Promise<void> {
-  const targets = { electrsUrl: opts.electrsUrl ?? ELECTRS_URL, backendUrl: opts.backendUrl };
+  const targets = { electrsUrl: opts.electrsUrl ?? electrsUrl(), backendUrl: opts.backendUrl };
   await context.route(CAT21_WALLET_API_HOST, async (route: Route) => {
     const request = route.request();
     const url = new URL(request.url());

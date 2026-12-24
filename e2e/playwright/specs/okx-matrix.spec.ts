@@ -8,7 +8,7 @@ import { approveOkxConnectPopup } from '../okx-connect-popup';
 import { onboardOkx } from '../onboard-okx';
 import { installOkxOfflineRoutes } from '../okx-offline-routes';
 import { launchWalletContext } from '../launch-wallet-context';
-import { HARNESS_URL } from '../../regtest/regtest-helpers';
+import { harnessUrl } from '../../regtest/regtest-helpers';
 
 /**
  * Iteration 4 of the OKX E2E pipeline: matrix spec.
@@ -91,7 +91,7 @@ for (const variant of VARIANTS) {
   test(`SDK returns the right address for OKX ${variant.label}`, async () => {
 
     const harness = await context.newPage();
-    await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+    await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
     await harness.waitForFunction(
       () => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true,
       undefined,

@@ -44,12 +44,16 @@ const PER_WAIT_BOUND_MS = 30_000;
 
 describe('e2e runner configs', () => {
   const saved = process.env.ORDPOOL_E2E_TIMEOUT_MS;
+  const savedPort = process.env.E2E_HARNESS_PORT;
   beforeEach(() => {
     delete process.env.ORDPOOL_E2E_TIMEOUT_MS;
+    process.env.E2E_HARNESS_PORT = '4500'; // the Playwright configs start the harness page there and do not load without it
   });
   afterEach(() => {
     if (saved === undefined) delete process.env.ORDPOOL_E2E_TIMEOUT_MS;
     else process.env.ORDPOOL_E2E_TIMEOUT_MS = saved;
+    if (savedPort === undefined) delete process.env.E2E_HARNESS_PORT;
+    else process.env.E2E_HARNESS_PORT = savedPort;
   });
 
   /**

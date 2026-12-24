@@ -15,7 +15,7 @@ import {
   mineBlocks,
   postTx,
   getUtxos,
-  HARNESS_URL,
+  harnessUrl,
 } from '../../regtest/regtest-helpers';
 import { approvalGate, approveWizzSignPopup, clickApprovalAndRequireClose, closeLeftoverExtensionPages, waitForApprovalPopup } from '../approval-popup';
 import { onboardWizz } from '../onboard-wizz';
@@ -189,7 +189,7 @@ test('inscribe a parent then a child via Wizz: wallet signs the Taproot reveal p
   // reveal-signed) so CI shows exactly how far the child op got.
   // eslint-disable-next-line no-console
   harness.on('console', (m) => console.log(`[H] ${m.text()}`));
-  await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+  await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
   await harness.waitForFunction(
     () => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true,
     undefined,

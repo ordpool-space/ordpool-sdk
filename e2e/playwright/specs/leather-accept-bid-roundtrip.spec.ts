@@ -17,7 +17,7 @@ import {
   postTx,
   assertAllInputsSighashAll,
   getUtxos,
-  HARNESS_URL,
+  harnessUrl,
 } from '../../regtest/regtest-helpers';
 import { clickApprovalAndRequireClose, waitForApprovalPopup, closeLeftoverExtensionPages } from '../approval-popup';
 import { buildCat21BidPsbt, validateCat21BidPsbt } from '../../../src/cat21-bid/cat21-bid.helper';
@@ -170,7 +170,7 @@ test('accept a CAT-21 bid on regtest via Leather (seller): mint, buyer builds PS
   const regtestNetwork = toScureNetwork(Network.Regtest);
 
   const harness = await context.newPage();
-  await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+  await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
   await harness.waitForFunction(
     () => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true,
     undefined,

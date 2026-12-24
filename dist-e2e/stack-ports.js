@@ -21,7 +21,7 @@
  * all read the same answer.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.MAX_SLOTS_SUPPORTED = exports.PREFIX_ENV = exports.SLOT_ENV = exports.SLOT_PORT_ENV = exports.SLOT_PORT_STRIDE = exports.SLOT_PORT_BASES = void 0;
+exports.CHAIN_URL_ENV = exports.MAX_SLOTS_SUPPORTED = exports.PREFIX_ENV = exports.SLOT_ENV = exports.SLOT_PORT_ENV = exports.SLOT_PORT_STRIDE = exports.SLOT_PORT_BASES = void 0;
 exports.assertSlotNumber = assertSlotNumber;
 exports.slotPorts = slotPorts;
 exports.slotPrefix = slotPrefix;
@@ -29,7 +29,9 @@ exports.stackServices = stackServices;
 exports.stackContainers = stackContainers;
 exports.stackProjects = stackProjects;
 exports.slotEnv = slotEnv;
+exports.unnamedStack = unnamedStack;
 exports.stackPort = stackPort;
+exports.chainStack = chainStack;
 exports.stackUrl = stackUrl;
 /**
  * Slot 0's host port per service: the ports a single CI runner publishes.
@@ -186,20 +188,48 @@ function slotEnv(slot, kind = 'regtest') {
     return env;
 }
 /**
- * The host port of `service` as `env` sets it, else slot 0's. A set value must
- * be a TCP port; anything else throws, because a typo would otherwise send a
- * lane to slot 0's stack, which may be another session's.
+ * The error of a process that was not told which stack to use. There is no
+ * default: another session's stack answers on every port and under every
+ * name one could be guessed from, and would be written to.
  */
+function unnamedStack(missing) {
+    return new Error(`No regtest stack named: ${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} not set. `
+        + 'Start your own and take its names from it: `node scripts/e2e-slots.mjs run -- <command>` '
+        + '(in an app: `node node_modules/ordpool-sdk/scripts/e2e-slots.mjs run -- <command>`).');
+}
+/** The host port of `service` as `env` sets it. Unset throws (`unnamedStack`), and so does a value that is no TCP port. */
 function stackPort(service, env = process.env) {
     const name = exports.SLOT_PORT_ENV[service];
     const raw = env[name];
     if (raw === undefined || raw === '')
-        return exports.SLOT_PORT_BASES[service];
+        throw unnamedStack([name]);
     const port = Number(raw);
     if (!Number.isInteger(port) || port < 1 || port > 65_535) {
         throw new Error(`${name}=${raw} is not a TCP port`);
     }
     return port;
+}
+/** The container names the helpers `docker exec` into. */
+const CONTAINER_ENV = { bitcoind: 'REGTEST_BITCOIND_CONTAINER', ord: 'REGTEST_ORD_CONTAINER', ordStock: 'REGTEST_ORD_STOCK_CONTAINER' };
+/** The chain services with the variable that names their whole URL, for one that is not on localhost. */
+exports.CHAIN_URL_ENV = { electrs: 'REGTEST_ELECTRS_URL', ord: 'REGTEST_ORD_URL', ordStock: 'REGTEST_ORD_STOCK_URL' };
+/**
+ * The chain of the stack `env` names, all six parts of it or none: with one
+ * missing, a coin created in one stack would be looked up in another. Every
+ * helper reads its container or URL here, before it starts a process or opens
+ * a connection.
+ */
+function chainStack(env = process.env) {
+    const chain = Object.entries(exports.CHAIN_URL_ENV);
+    const missing = [
+        ...Object.values(CONTAINER_ENV).filter((name) => !env[name]),
+        ...chain.filter(([service, url]) => !env[url] && !env[exports.SLOT_PORT_ENV[service]]).map(([service, url]) => `${exports.SLOT_PORT_ENV[service]} (or ${url})`),
+    ];
+    if (missing.length > 0)
+        throw unnamedStack(missing);
+    const urls = Object.fromEntries(chain.map(([service, url]) => [service, env[url] || stackUrl(service, env)]));
+    const containers = Object.fromEntries(Object.entries(CONTAINER_ENV).map(([service, name]) => [service, env[name]]));
+    return { containers, urls };
 }
 /** `http://localhost:<port>` of `service`, from `env`. */
 function stackUrl(service, env = process.env) {

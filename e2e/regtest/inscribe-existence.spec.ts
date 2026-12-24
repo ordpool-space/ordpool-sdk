@@ -14,7 +14,7 @@ import {
   waitForOrdStockReady,
   waitForOrdStockSync,
   writeOrdStockFile,
-  ORD_STOCK_URL,
+  ordStockUrl,
 } from './regtest-helpers';
 
 const ORD_WALLET = `existence-stock-${Date.now().toString(36)}`;
@@ -32,7 +32,7 @@ describe('checkInscriptionsExist → live stock ord', () => {
 
   it('an inscription ord indexed exists; a well-formed id it never saw is missing; a malformed one is invalid', async () => {
     const neverInscribed = `${'00'.repeat(32)}i0`;
-    const r = await checkInscriptionsExist([existing, neverInscribed, 'not-an-id'], { ordBaseUrl: ORD_STOCK_URL });
+    const r = await checkInscriptionsExist([existing, neverInscribed, 'not-an-id'], { ordBaseUrl: ordStockUrl() });
     expect(r.get(existing)).toBe('exists');
     expect(r.get(neverInscribed)).toBe('missing');
     expect(r.get('not-an-id')).toBe('invalid');

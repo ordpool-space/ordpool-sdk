@@ -32,9 +32,9 @@ import { createInscribeTransactions } from '../../src/inscribe/inscription.servi
 import { Network, toScureNetwork } from '../../src/network';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
-  ELECTRS_URL,
-  ORD_STOCK_URL,
-  ORD_URL,
+  electrsUrl,
+  ordStockUrl,
+  ordUrl,
   fundCommonSats,
   fundUninscribed,
   getFundedAccount,
@@ -43,7 +43,7 @@ import {
   postTx,
   rpc,
   waitForElectrsSync,
-  MEMPOOL_API_URL,
+  mempoolApiUrl,
 } from './regtest-helpers';
 
 const net = Network.Regtest;
@@ -106,7 +106,7 @@ describe('fractional fee rates on regtest (bitcoind v30.2)', () => {
           recipientAddress: ordinalsAddress,
           feeRatePerVbyte: rate,
         },
-        { utxos, scan, catUtxoContent: new UtxoContentScanner({ mempoolApiUrl: MEMPOOL_API_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES }), sign, broadcast },
+        { utxos, scan, catUtxoContent: new UtxoContentScanner({ mempoolApiUrl: mempoolApiUrl(), cat21ApiUrl: '', ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(), contentScan: SCAN_WITHOUT_PALINDROMES }), sign, broadcast },
         { assetSpend: 'after-notice' },
       );
 
@@ -181,7 +181,7 @@ describe('fractional fee rates on regtest (bitcoind v30.2)', () => {
       )) as { complete: boolean; hex: string };
       expect(processed.complete).toBe(true);
 
-      await broadcastCommitAndReveal(esploraInscribeTransport([ELECTRS_URL], { history: memoryWalletHistory() }), {
+      await broadcastCommitAndReveal(esploraInscribeTransport([electrsUrl()], { history: memoryWalletHistory() }), {
         commitHex: processed.hex,
         revealHex: built.revealHex,
         commitTxId: built.commitTxid,

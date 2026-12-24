@@ -17,8 +17,8 @@ import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.se
 import { Network, toScureNetwork } from '../../src/network';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import {
-  ORD_STOCK_URL,
-  ORD_URL,
+  ordStockUrl,
+  ordUrl,
   getCat21OrdOutputCats,
   getOrdInscription,
   getStockOrdInscription,
@@ -33,7 +33,7 @@ import {
   seedUnindexedCoin,
   waitForOrdReady,
   waitForOrdStockReady,
-  MEMPOOL_API_URL,
+  mempoolApiUrl,
 } from './regtest-helpers';
 
 const scure = toScureNetwork(Network.Regtest);
@@ -79,7 +79,7 @@ describe('seed helpers report where each asset sits, as the indexes do', () => {
 
   it('seedCatCoin with a rune: the cat on the first sat, the rune on the output, nothing else', async () => {
     const c = await seedCatCoin({ ordinalsAddress: freshAddress(), extras: { rune: true } });
-    const out = await fetch(`${ORD_STOCK_URL}/output/${c.txid}:0`, { headers: { Accept: 'application/json' } }).then((r) => r.json()) as { runes?: Record<string, unknown>; inscriptions?: string[] };
+    const out = await fetch(`${ordStockUrl()}/output/${c.txid}:0`, { headers: { Accept: 'application/json' } }).then((r) => r.json()) as { runes?: Record<string, unknown>; inscriptions?: string[] };
     expect({
       cat: c.cat.satpoint, catIndexed: (await catPlace(c.cat.id)).satpoint, cats: await getCat21OrdOutputCats(`${c.txid}:0`),
       runes: Object.keys(out.runes ?? {}), inscriptions: out.inscriptions ?? [], value: c.value,
@@ -162,7 +162,7 @@ describe('seed helpers report where each asset sits, as the indexes do', () => {
     const address = freshAddress();
     const c = await seedUnindexedCoin({ address, valueSats: 20_000 });
     const scanner = new UtxoContentScanner({
-      mempoolApiUrl: MEMPOOL_API_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES,
+      mempoolApiUrl: mempoolApiUrl(), cat21ApiUrl: '', ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(), contentScan: SCAN_WITHOUT_PALINDROMES,
     });
     const verdict = await scanner.classify(`${c.txid}:${c.vout}`).then((v) => v, () => 'refused');
     expect(verdict).not.toBe('clean');

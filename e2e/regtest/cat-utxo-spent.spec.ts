@@ -26,9 +26,9 @@ import { Network, toScureNetwork } from '../../src/network';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
-  ELECTRS_URL,
-  ORD_STOCK_URL,
-  ORD_URL,
+  electrsUrl,
+  ordStockUrl,
+  ordUrl,
   fundCommonSats,
   getUtxos,
   mineBlocks,
@@ -43,13 +43,13 @@ import {
 
 const scure = toScureNetwork(Network.Regtest);
 const port: CatUtxoContentPort = {
-  inspectCatUtxo: (o) => inspectCatUtxoViaOrd(o, { ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, esploraApiUrl: ELECTRS_URL, contentScan: SCAN_WITHOUT_PALINDROMES }),
+  inspectCatUtxo: (o) => inspectCatUtxoViaOrd(o, { ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(), esploraApiUrl: electrsUrl(), contentScan: SCAN_WITHOUT_PALINDROMES }),
 };
 
 /** Whether electrs reports `outpoint` spent, in the mempool or a block. */
 async function electrsSaysSpent(outpoint: string): Promise<boolean> {
   const [txid, vout] = outpoint.split(':');
-  const res = await fetch(`${ELECTRS_URL}/tx/${txid}/outspend/${vout}`);
+  const res = await fetch(`${electrsUrl()}/tx/${txid}/outspend/${vout}`);
   return res.ok && ((await res.json()) as { spent?: boolean }).spent === true;
 }
 
@@ -143,9 +143,9 @@ describe('a cat coin no server can be asked about', () => {
     await waitForElectrsSync(mineBlocks(1));
 
     const sent: string[] = [];
-    const post = broadcastVia((body) => fetch(`${ELECTRS_URL}/tx`, { method: 'POST', body }));
+    const post = broadcastVia((body) => fetch(`${electrsUrl()}/tx`, { method: 'POST', body }));
     const o = new Cat21TransferOrchestrator({
-      getUtxos, scan: { classify: async () => 'clean' }, catUtxoContent: unreachable, network: Network.Regtest, fundingTopology: 'derive', txStatus: esploraTxStatus([ELECTRS_URL]),
+      getUtxos, scan: { classify: async () => 'clean' }, catUtxoContent: unreachable, network: Network.Regtest, fundingTopology: 'derive', txStatus: esploraTxStatus([electrsUrl()]),
       broadcast: (txHex) => { sent.push(btc.Transaction.fromRaw(hex.decode(txHex)).id); return post(txHex); },
     });
     const settled = (pred: (s: ReturnType<typeof o.getSnapshot>) => boolean) => new Promise<void>((resolve, reject) => {
@@ -184,7 +184,7 @@ describe('a cat coin no server can be asked about', () => {
     });
     // The one transaction handed over is unknown to the node, and the recipient has nothing.
     expect(sent).toHaveLength(1);
-    expect((await fetch(`${ELECTRS_URL}/tx/${sent[0]}`)).status).toBe(404);
+    expect((await fetch(`${electrsUrl()}/tx/${sent[0]}`)).status).toBe(404);
     expect(await getUtxos(recipient)).toEqual([]);
   }, 600_000);
 });

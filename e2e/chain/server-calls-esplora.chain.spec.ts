@@ -19,7 +19,7 @@ import { memoryWalletHistory } from '../../src/testing/inscribe-transport';
 import { makeWatchOnlyProbe } from '../../src/wallet/xpub/make-watch-only-probe';
 import { e2eTimeoutMs } from '../e2e-timeout';
 import {
-  ELECTRS_URL, MEMPOOL_API_URL, ORD_STOCK_URL, ORD_URL,
+  electrsUrl, mempoolApiUrl, ordStockUrl, ordUrl,
   fundCommonSats, mineBlocks, rpc, seedListedCat, waitForElectrsSync, waitForLeftMempool, waitForOrdReady, waitForOrdStockReady, waitForUtxoMatching,
 } from '../regtest/regtest-helpers';
 
@@ -33,8 +33,8 @@ interface EsploraServer {
 }
 
 const SERVERS: EsploraServer[] = [
-  { name: 'electrs', url: ELECTRS_URL, mempoolApiUrl: MEMPOOL_API_URL },
-  { name: 'electrs behind the routes ordpool.space opens', url: `${MEMPOOL_API_URL}/api`, mempoolApiUrl: MEMPOOL_API_URL },
+  { name: 'electrs', url: electrsUrl(), mempoolApiUrl: mempoolApiUrl() },
+  { name: 'electrs behind the routes ordpool.space opens', url: `${mempoolApiUrl()}/api`, mempoolApiUrl: mempoolApiUrl() },
 ];
 
 const UNKNOWN_TXID = '11'.repeat(32);
@@ -54,7 +54,7 @@ function signedUnsent(address: string): { hex: string; txid: string; unsigned: s
 
 describe.each(SERVERS)('esplora answers of $name', ({ url, mempoolApiUrl }) => {
   const service = () => new Cat21Service(
-    { mempoolApiUrl, cat21ApiUrl: mempoolApiUrl, ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES },
+    { mempoolApiUrl, cat21ApiUrl: mempoolApiUrl, ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(), contentScan: SCAN_WITHOUT_PALINDROMES },
     Network.Regtest,
   );
   const transport = esploraInscribeTransport([url], { history: memoryWalletHistory() });
@@ -119,17 +119,17 @@ describe.each(SERVERS)('esplora answers of $name', ({ url, mempoolApiUrl }) => {
   });
 
   it('makeWatchOnlyProbe counts a clean coin, and leaves out one no ord has indexed', async () => {
-    const probe = makeWatchOnlyProbe({ esploraApiUrl: url, ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES });
+    const probe = makeWatchOnlyProbe({ esploraApiUrl: url, ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(), contentScan: SCAN_WITHOUT_PALINDROMES });
     expect(await probe(holder)).toEqual({ funded: true, fundedSats: 100_000, hasCat: false });
   });
 
   it('makeWatchOnlyProbe of an address that never received anything is unfunded', async () => {
-    const probe = makeWatchOnlyProbe({ esploraApiUrl: url, ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES });
+    const probe = makeWatchOnlyProbe({ esploraApiUrl: url, ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(), contentScan: SCAN_WITHOUT_PALINDROMES });
     expect(await probe(newAddress())).toEqual({ funded: false, fundedSats: 0, hasCat: false });
   });
 
   it('makeWatchOnlyProbe of a malformed address throws', async () => {
-    const probe = makeWatchOnlyProbe({ esploraApiUrl: url, ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES });
+    const probe = makeWatchOnlyProbe({ esploraApiUrl: url, ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(), contentScan: SCAN_WITHOUT_PALINDROMES });
     expect(await outcome(probe(brokenAddress(holder)))).toEqual({ rejected: true });
   });
 
@@ -280,7 +280,7 @@ describe.each(SERVERS)('esplora answers of $name', ({ url, mempoolApiUrl }) => {
   it('makeWatchOnlyProbe sees the cat, and leaves its coin out of the funds', async () => {
     const owner = newAddress();
     await seedListedCat({ ordinalsAddress: owner, valueSats: 9_000 });
-    const probe = makeWatchOnlyProbe({ esploraApiUrl: url, ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES });
+    const probe = makeWatchOnlyProbe({ esploraApiUrl: url, ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(), contentScan: SCAN_WITHOUT_PALINDROMES });
     expect(await probe(owner)).toEqual({ funded: false, fundedSats: 0, hasCat: true });
   });
 });

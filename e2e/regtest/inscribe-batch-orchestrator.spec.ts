@@ -25,13 +25,13 @@ import {
   type InscribeSigningStep,
   type InscribeSnapshot,
 } from '../../src/inscribe/inscribe-mint-orchestrator';
-import { ELECTRS_URL, ORD_STOCK_URL, ORD_URL, waitForOrdSync, MEMPOOL_API_URL } from './regtest-helpers';
+import { electrsUrl, ordStockUrl, ordUrl, waitForOrdSync, mempoolApiUrl } from './regtest-helpers';
 import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.service';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 
 /** The full content scan over both regtest ords, as a consumer wires it. */
 const realScan = new UtxoContentScanner({
-  mempoolApiUrl: MEMPOOL_API_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES,
+  mempoolApiUrl: mempoolApiUrl(), cat21ApiUrl: '', ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(), contentScan: SCAN_WITHOUT_PALINDROMES,
 });
 import { esploraInscribeTransport } from '../../src/inscribe/inscribe-package-broadcast';
 import { Network, toScureNetwork } from '../../src/network';
@@ -115,7 +115,7 @@ async function orchestratorFor(batch: Parameters<InscribeMintOrchestrator['setBa
     getUtxos: async () => [{ ...f.utxo, status: { confirmed: true } }],
     scan: { classify: (outpoint) => (outpoint === fundingOutpoint ? Promise.resolve('clean' as const) : realScan.classify(outpoint)) },
     catUtxoContent: realScan,
-    transport: esploraInscribeTransport([ELECTRS_URL], { history: memoryWalletHistory() }),
+    transport: esploraInscribeTransport([electrsUrl()], { history: memoryWalletHistory() }),
     network: Network.Regtest,
     ordBaseUrl: extra.ordBaseUrl,
   };
@@ -318,7 +318,7 @@ describe('InscribeMintOrchestrator.setBatch → live commit + reveal', () => {
       parentIds: [parentId],
       inscriptions: [{ source: { kind: 'file', body: enc('resolved child'), contentType: 'text/plain' } }],
     }, f, {
-      ordBaseUrl: ORD_STOCK_URL,
+      ordBaseUrl: ordStockUrl(),
       ordinalsPublicKey: hex.encode(home.internalKey),
       ordinalsAddress: home.address,
     });
@@ -378,7 +378,7 @@ describe('InscribeMintOrchestrator.setBatch → live commit + reveal', () => {
       parentIds: [parentId],
       inscriptions: [{ source: { kind: 'file', body: enc('child of a parent beside a cat'), contentType: 'text/plain' } }],
     }, await fundUninscribed(), {
-      ordBaseUrl: ORD_STOCK_URL, ordinalsPublicKey: hex.encode(home.internalKey), ordinalsAddress: home.address,
+      ordBaseUrl: ordStockUrl(), ordinalsPublicKey: hex.encode(home.internalKey), ordinalsAddress: home.address,
     });
     expect(o.getSnapshot().state).toBe('success');
     await waitForOrdSync(Number(rpc('getblockcount')));
@@ -398,7 +398,7 @@ describe('InscribeMintOrchestrator.setBatch → live commit + reveal', () => {
       parentIds: [parentId],
       inscriptions: [{ source: { kind: 'file', body: enc('child of a moving parent'), contentType: 'text/plain' } }],
     }, await fundUninscribed(), {
-      ordBaseUrl: ORD_STOCK_URL, ordinalsPublicKey: hex.encode(home.internalKey), ordinalsAddress: home.address,
+      ordBaseUrl: ordStockUrl(), ordinalsPublicKey: hex.encode(home.internalKey), ordinalsAddress: home.address,
     });
     const reread = async () => {
       await o.refreshUtxos();
@@ -494,7 +494,7 @@ describe('parent and child through the orchestrator, judged by ord', () => {
         note: 'a child of one parent',
       }],
     }, await fundUninscribed(), {
-      ordBaseUrl: ORD_STOCK_URL,
+      ordBaseUrl: ordStockUrl(),
       ordinalsPublicKey: hex.encode(home.internalKey),
       ordinalsAddress: home.address,
     });
@@ -533,7 +533,7 @@ describe('parent and child through the orchestrator, judged by ord', () => {
         source: { kind: 'file' as const, body: enc(text), contentType: 'text/plain' },
       })),
     }, await fundUninscribed(), {
-      ordBaseUrl: ORD_STOCK_URL,
+      ordBaseUrl: ordStockUrl(),
       ordinalsPublicKey: hex.encode(home.internalKey),
       ordinalsAddress: home.address,
     });
@@ -577,7 +577,7 @@ describe('parent and child through the orchestrator, judged by ord', () => {
       mode: 'same-sat',
       parentIds: [parentId],
       inscriptions: [{ source: { kind: 'file', body: enc('orphan'), contentType: 'text/plain' } }],
-    }, { ordBaseUrl: ORD_STOCK_URL, ordinalsPublicKey: hex.encode(stranger), ordinalsAddress: randomP2tr() });
+    }, { ordBaseUrl: ordStockUrl(), ordinalsPublicKey: hex.encode(stranger), ordinalsAddress: randomP2tr() });
 
     expect(userMessage).toBe('That parent inscription is not in your wallet, so your wallet cannot sign for it.');
     // With the refusal on the snapshot there is no coin to spend, so mint() rejects too.
@@ -598,7 +598,7 @@ describe('parent and child through the orchestrator, judged by ord', () => {
         envelopeFields: [{ tag: ORD_TAGS.pointer, value: new Uint8Array([1]) }],
       }],
     }, {
-      ordBaseUrl: ORD_STOCK_URL,
+      ordBaseUrl: ordStockUrl(),
       ordinalsPublicKey: hex.encode(home.internalKey),
       ordinalsAddress: home.address,
     });

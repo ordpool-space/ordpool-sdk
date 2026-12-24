@@ -48,7 +48,7 @@ const test_1 = require("@playwright/test");
 const fs = __importStar(require("node:fs"));
 const net = __importStar(require("node:net"));
 const path = __importStar(require("node:path"));
-const regtest_helpers_1 = require("../regtest/regtest-helpers");
+const stack_ports_1 = require("../stack-ports");
 const e2e_expect_1 = require("./e2e-expect");
 /**
  * The loopback names every launch lets through: the SDK harness page
@@ -84,18 +84,15 @@ function hostOf(url) {
     return new URL(url).hostname;
 }
 /**
- * The hosts a test browser may reach: loopback, plus the host of every regtest
- * service URL in `env` (`regtestServiceUrls`: electrs, cat21-ord, stock ord,
- * the ordpool backend, the fees stub, the harness, the consumer app and its backend)
+ * The hosts a test browser may reach: loopback, where every service of a slot
+ * answers, plus the host of every chain URL set in `env` (`CHAIN_URL_ENV`)
  * and of `XVERSE_REGTEST_ELECTRS_URL`, plus `extraHosts` (a consumer's own
  * server). Derived from the same environment the stack and its helpers read,
  * so pointing a service elsewhere moves the exception with it. No production
  * host is ever on this list.
  */
 function reachableHosts(env = process.env, extraHosts = []) {
-    const urls = Object.values((0, regtest_helpers_1.regtestServiceUrls)(env));
-    if (env.XVERSE_REGTEST_ELECTRS_URL)
-        urls.push(env.XVERSE_REGTEST_ELECTRS_URL);
+    const urls = [...Object.values(stack_ports_1.CHAIN_URL_ENV), 'XVERSE_REGTEST_ELECTRS_URL'].flatMap((name) => env[name] ? [env[name]] : []);
     return [...new Set([...exports.LOOPBACK_HOSTS, ...urls.map(hostOf), ...extraHosts])];
 }
 /**

@@ -17,8 +17,8 @@
 import { describe, expect, it } from '@jest/globals';
 
 import {
-  ORD_STOCK_URL,
-  ORD_URL,
+  ordStockUrl,
+  ordUrl,
   cat21OrdKeyOfMint,
   lockFundingWalletAssetCoins,
   mineBlocks,
@@ -70,7 +70,7 @@ describe('the funding wallet never spends a parked asset as money', () => {
     expect(locked).not.toContain(`${plainTxid}:${plain.n}`);
   });
 
-  it.each([['cat21-ord', ORD_URL], ['stock ord', ORD_STOCK_URL]])('%s: 1,001 coins, more than cat21-ord takes in one request, are answered in the order asked', async (_, url) => {
+  it.each([['cat21-ord', ordUrl()], ['stock ord', ordStockUrl()]])('%s: 1,001 coins, more than cat21-ord takes in one request, are answered in the order asked', async (_, url) => {
     const [a, b] = rpcJson<Array<{ txid: string; vout: number }>>(WALLET, 'listunspent', '1').map((u) => `${u.txid}:${u.vout}`);
     const asked = Array.from({ length: 1_001 }, (_, i) => (i === 1_000 ? b : a));
     expect((await ordBatchOutputs(url, asked)).map((o) => o.outpoint)).toEqual(asked);

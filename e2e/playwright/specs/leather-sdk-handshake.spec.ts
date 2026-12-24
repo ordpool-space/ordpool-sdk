@@ -6,14 +6,14 @@ import { clickApprovalAndRequireClose, waitForApprovalPopup } from '../approval-
 import { onboardLeather } from '../onboard-leather';
 import { installLeatherOfflineRoutes } from '../leather-offline-routes';
 import { launchWalletContext } from '../launch-wallet-context';
-import { HARNESS_URL } from '../../regtest/regtest-helpers';
+import { harnessUrl } from '../../regtest/regtest-helpers';
 
 /**
  * Iteration 3 of the Leather E2E pipeline: SDK ↔ Leather handshake.
  *
  * - Onboard Leather with the BIP-39 test seed via its UI
  *   (testid-driven, same flow as leather-onboard.spec.ts)
- * - Open the SDK harness page (HARNESS_URL) which
+ * - Open the SDK harness page (harnessUrl()) which
  *   imports the real `leatherConnector`
  * - Drive `window.ordpoolSdkHarness.connectLeather()` — this
  *   calls `LeatherProvider.request('getAddresses')` inside the
@@ -77,7 +77,7 @@ test.afterAll(async () => {
 
 test('leatherConnector.connect via the harness page returns the BIP-84 / BIP-86 mainnet addresses for the test seed', async () => {
   const harness = await context.newPage();
-  await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+  await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
 
   await harness.waitForFunction(
     () => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true,

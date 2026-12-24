@@ -7,7 +7,7 @@ import { extensionOnboardingPage } from '../wallet-onboarders';
 import { PASSWORD_BY_WALLET } from '../wallet-test-vectors';
 import { installPhantomOfflineRoutes } from '../phantom-offline-routes';
 import { launchWalletContext } from '../launch-wallet-context';
-import { HARNESS_URL } from '../../regtest/regtest-helpers';
+import { harnessUrl } from '../../regtest/regtest-helpers';
 
 /**
  * Iteration 3 of the Phantom E2E pipeline: SDK ↔ Phantom handshake.
@@ -66,7 +66,7 @@ test.beforeAll(async () => {
       // flag tells Chrome to treat the harness origin as secure
       // so a BTC-on-HTTPS-only check inside Phantom's content
       // script returns true.
-      `--unsafely-treat-insecure-origin-as-secure=${new URL(HARNESS_URL).origin}`,
+      `--unsafely-treat-insecure-origin-as-secure=${new URL(harnessUrl()).origin}`,
     ],
   });
   // Phantom's vendor backends are aborted.
@@ -169,7 +169,7 @@ test.beforeAll(async () => {
       } catch (e) {
         return { ok: false, err: String(e).slice(0, 300) };
       }
-    }, `${new URL(HARNESS_URL).origin}/*`);
+    }, `${new URL(harnessUrl()).origin}/*`);
     console.log(`[phantom:btc-inject-register] ${JSON.stringify(registerOutcome)}`);
   } else {
     console.log('[phantom:unlock-page] chrome.runtime.sendMessage not available; unlock skipped.');
@@ -308,7 +308,7 @@ test.afterAll(async () => {
 test('phantom v26.16: detect succeeds (post self-registration) but phantomConnector.connect rejects because the SW has no btc_* handlers', async () => {
 
   const harness = await context.newPage();
-  await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+  await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
   await harness.waitForFunction(
     () => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true,
     undefined,

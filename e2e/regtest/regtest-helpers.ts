@@ -9,7 +9,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { e2eTimeoutMs } from '../e2e-timeout';
 import { waitForElectrsBlock } from './electrs-synced';
 import { regtestWallet } from '../regtest-wallet';
-import { stackContainers, stackUrl } from '../stack-ports';
+import { chainStack, stackUrl } from '../stack-ports';
 import type { RpcAddressInfo, RpcRawTransaction, RpcUnspent } from './rpc-types';
 import { randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -46,41 +46,39 @@ export interface RegtestServiceUrls {
 }
 
 /**
- * Where the regtest stack's services answer, read from `env`: the
- * `REGTEST_ELECTRS_URL` / `REGTEST_ORD_URL` / `REGTEST_ORD_STOCK_URL`
- * overrides, else localhost on the slot's host ports (`E2E_*_HOST_PORT`,
- * `stack-ports.ts`; slot 0's when unset). One function, so the helpers that
- * reach the services and the browser launch that must let them through
- * (`launchWalletContext`) read the same answer.
+ * Where the regtest stack's services answer, read from `env`: the slot's host
+ * ports (`E2E_*_HOST_PORT`, `stack-ports.ts`) on localhost, and for the chain
+ * the `REGTEST_*_URL` overrides. Each address is worked out when it is read, so
+ * loading this file needs no stack, and reading one that is not set throws.
  */
 export function regtestServiceUrls(env: NodeJS.ProcessEnv = process.env): RegtestServiceUrls {
   return {
-    electrs: env.REGTEST_ELECTRS_URL ?? stackUrl('electrs', env),
-    ord: env.REGTEST_ORD_URL ?? stackUrl('ord', env),
-    ordStock: env.REGTEST_ORD_STOCK_URL ?? stackUrl('ordStock', env),
-    ordpoolBackend: stackUrl('ordpoolBackend', env),
-    feesStub: stackUrl('feesStub', env),
-    harness: stackUrl('harness', env),
-    app: stackUrl('app', env),
-    appBackend: stackUrl('appBackend', env),
+    get electrs() { return chainStack(env).urls.electrs; },
+    get ord() { return chainStack(env).urls.ord; },
+    get ordStock() { return chainStack(env).urls.ordStock; },
+    get ordpoolBackend() { return stackUrl('ordpoolBackend', env); },
+    get feesStub() { return stackUrl('feesStub', env); },
+    get harness() { return stackUrl('harness', env); },
+    get app() { return stackUrl('app', env); },
+    get appBackend() { return stackUrl('appBackend', env); },
   };
 }
 
 /** Base URL of the regtest electrs (Esplora REST), as the specs and helpers reach it. */
-export const ELECTRS_URL = regtestServiceUrls().electrs;
+export const electrsUrl = (): string => regtestServiceUrls().electrs;
 /**
  * The `mempoolApiUrl` an SDK reader takes on regtest: the fees stub, which
  * answers esplora under /api like api.ordpool.space (it hands /api/* to
  * electrs), so a reader that builds its URL against the production form is
  * tested in it. The regtest jest config starts the stub (`mempool-api.global-setup`).
  */
-export const MEMPOOL_API_URL = regtestServiceUrls().feesStub;
+export const mempoolApiUrl = (): string => regtestServiceUrls().feesStub;
 /** Base URL of the regtest cat21-ord (`--index-cat21`), as the specs and helpers reach it. */
-export const ORD_URL = regtestServiceUrls().ord;
+export const ordUrl = (): string => regtestServiceUrls().ord;
 /** Base URL of the regtest stock ord. */
-export const ORD_STOCK_URL = regtestServiceUrls().ordStock;
+export const ordStockUrl = (): string => regtestServiceUrls().ordStock;
 /** The SDK harness page, as the wallet specs open it. */
-export const HARNESS_URL = `${regtestServiceUrls().harness}/`;
+export const harnessUrl = (): string => `${regtestServiceUrls().harness}/`;
 
 /**
  * Where the services answer INSIDE the compose network, for a command that
@@ -90,14 +88,6 @@ export const HARNESS_URL = `${regtestServiceUrls().harness}/`;
 const IN_CONTAINER_BITCOIND_RPC = 'bitcoind:18443';
 /** The ord server, as an `ord` CLI in the same container reaches it. */
 const IN_CONTAINER_ORD_URL = 'http://localhost:8080';
-
-// The container names. Defaults follow E2E_PREFIX as docker-compose.regtest.yml
-// names them; a consumer stack (docker-compose.consumer-environment.yml) names
-// them `<prefix>-consumer-<service>`, and its slot environment sets these
-// variables to match.
-const DEFAULT_CONTAINERS = stackContainers(process.env.E2E_PREFIX || 'ordpool-e2e', 'regtest');
-const BITCOIND_CONTAINER = process.env.REGTEST_BITCOIND_CONTAINER ?? DEFAULT_CONTAINERS.bitcoind;
-const ORD_CONTAINER = process.env.REGTEST_ORD_CONTAINER ?? DEFAULT_CONTAINERS.ord;
 
 // The bitcoind WALLET these helpers spend from (`regtestWallet`, REGTEST_WALLET
 // or `ordpool-e2e`), the name the bootstraps create it under.
@@ -128,7 +118,7 @@ export function getFundedAccount(): FundedAccount {
 export function rpc(...args: string[]): string {
   return execFileSync(
     'docker',
-    ['exec', BITCOIND_CONTAINER, 'bitcoin-cli',
+    ['exec', chainStack().containers.bitcoind, 'bitcoin-cli',
      '-regtest', '-rpcuser=ordpool', '-rpcpassword=ordpool', ...args],
     { encoding: 'utf8' },
   ).trim();
@@ -212,7 +202,7 @@ export function mineBlockWithRawTxs(rawTxHexes: string[]): number {
  */
 export async function waitForElectrsSync(targetHeight: number): Promise<void> {
   await waitForElectrsBlock({
-    electrsUrl: ELECTRS_URL,
+    electrsUrl: electrsUrl(),
     height: targetHeight,
     blockHash: rpc('getblockhash', String(targetHeight)),
     timeoutMs: e2eTimeoutMs(),
@@ -322,7 +312,7 @@ export async function waitForLeftMempool(address: string, txid: string): Promise
   const timeoutMs = e2eTimeoutMs();
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const res = await fetch(`${ELECTRS_URL}/address/${address}/txs/mempool`);
+    const res = await fetch(`${electrsUrl()}/address/${address}/txs/mempool`);
     if (!res.ok) throw new Error(`mempool of ${address}: ${res.status} ${await res.text()}`);
     if (!((await res.json()) as Array<{ txid: string }>).some((tx) => tx.txid === txid)) return;
     await new Promise(r => setTimeout(r, 200));
@@ -338,7 +328,7 @@ export interface ElectrsUtxo {
 }
 
 export async function getUtxos(address: string): Promise<ElectrsUtxo[]> {
-  const res = await fetch(`${ELECTRS_URL}/address/${address}/utxo`);
+  const res = await fetch(`${electrsUrl()}/address/${address}/utxo`);
   if (!res.ok) throw new Error(`utxo fetch failed: ${res.status} ${await res.text()}`);
   const utxos = (await res.json()) as ElectrsUtxo[];
 
@@ -357,7 +347,7 @@ export async function getUtxos(address: string): Promise<ElectrsUtxo[]> {
 }
 
 export async function getTxHex(txid: string): Promise<string> {
-  const res = await fetch(`${ELECTRS_URL}/tx/${txid}/hex`);
+  const res = await fetch(`${electrsUrl()}/tx/${txid}/hex`);
   if (!res.ok) throw new Error(`tx hex fetch failed: ${res.status} ${await res.text()}`);
   return (await res.text()).trim();
 }
@@ -395,7 +385,7 @@ export function sendFromWalletChangeFirst(paymentAddress: string, amountBtc: num
 
 /** cat21-ord's keys of the cats on `outpoint` (`/output`'s `cats`). */
 export async function getCat21OrdOutputCats(outpoint: string): Promise<string[]> {
-  const res = await fetch(`${ORD_URL}/output/${outpoint}`, { headers: { Accept: 'application/json' } });
+  const res = await fetch(`${ordUrl()}/output/${outpoint}`, { headers: { Accept: 'application/json' } });
   if (!res.ok) throw new Error(`cat21-ord /output/${outpoint} returned ${res.status}: ${await res.text()}`);
   const body = (await res.json()) as { cats?: string[] };
   return body.cats ?? [];
@@ -425,7 +415,7 @@ export async function fundCommonSats(paymentAddress: string, amountBtc: number):
 }
 
 export async function postTx(hexPayload: string): Promise<string> {
-  const res = await fetch(`${ELECTRS_URL}/tx`, {
+  const res = await fetch(`${electrsUrl()}/tx`, {
     method: 'POST',
     body: hexPayload,
   });
@@ -506,6 +496,7 @@ export interface EsploraTx {
 export async function waitForTxConfirmed(
   txid: string,
 ): Promise<EsploraTx> {
+  chainStack(); // the retries below would hide that no stack is named
   const timeoutMs = e2eTimeoutMs();
   const deadline = Date.now() + timeoutMs;
   let lastSeen: EsploraTx | undefined;
@@ -524,7 +515,7 @@ export async function waitForTxConfirmed(
 }
 
 export async function getTx(txid: string): Promise<EsploraTx> {
-  const res = await fetch(`${ELECTRS_URL}/tx/${txid}`);
+  const res = await fetch(`${electrsUrl()}/tx/${txid}`);
   if (!res.ok) throw new Error(`tx fetch failed: ${res.status} ${await res.text()}`);
   return res.json() as Promise<EsploraTx>;
 }
@@ -576,7 +567,7 @@ export async function waitForOrdReady(): Promise<void> {
   const timeoutMs = e2eTimeoutMs();
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const ok = await fetch(`${ORD_URL}/status`, { headers: { Accept: 'application/json' } }).then(r => r.ok).catch(() => false);
+    const ok = await fetch(`${ordUrl()}/status`, { headers: { Accept: 'application/json' } }).then(r => r.ok).catch(() => false);
     if (ok) return;
     await new Promise(r => setTimeout(r, 500));
   }
@@ -593,7 +584,7 @@ export async function waitForOrdSync(targetHeight: number): Promise<void> {
   const timeoutMs = e2eTimeoutMs();
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const status = await fetch(`${ORD_URL}/status`, {
+    const status = await fetch(`${ordUrl()}/status`, {
       headers: { Accept: 'application/json' },
     }).then(r => r.ok ? r.json() : null).catch(() => null) as { height?: number } | null;
     if (status && typeof status.height === 'number' && status.height >= targetHeight) return;
@@ -633,7 +624,7 @@ export interface OrdInscription {
  * caller passes through after asserting on shape.
  */
 export async function getOrdInscription(inscriptionId: string): Promise<OrdInscription> {
-  const res = await fetch(`${ORD_URL}/inscription/${inscriptionId}`, {
+  const res = await fetch(`${ordUrl()}/inscription/${inscriptionId}`, {
     headers: { Accept: 'application/json' },
   });
   if (!res.ok) {
@@ -654,6 +645,7 @@ export async function waitForCatAtAddress(
   inscriptionId: string,
   expectedAddress: string,
 ): Promise<OrdInscription> {
+  chainStack(); // the retries below would hide that no stack is named
   const timeoutMs = e2eTimeoutMs();
   const deadline = Date.now() + timeoutMs;
   let lastSeen: OrdInscription | undefined;
@@ -684,7 +676,7 @@ export function ordCli(...args: string[]): string {
   return execFileSync(
     'docker',
     [
-      'exec', ORD_CONTAINER,
+      'exec', chainStack().containers.ord,
       'ord',
       '--regtest',
       '--index-cat21',
@@ -830,6 +822,7 @@ export async function waitForOrdWalletCardinal(
   walletName: string,
   minSats: number,
 ): Promise<void> {
+  chainStack(); // the retries below would hide that no stack is named
   const timeoutMs = e2eTimeoutMs();
   const deadline = Date.now() + timeoutMs;
   let lastSeen = '<never read>';
@@ -918,7 +911,7 @@ export function writeCat21OrdFile(containerPath: string, content: Uint8Array): v
   const b64 = Buffer.from(content).toString('base64');
   execFileSync(
     'docker',
-    ['exec', ORD_CONTAINER, 'sh', '-c', `printf %s '${b64}' | base64 -d > '${containerPath}'`],
+    ['exec', chainStack().containers.ord, 'sh', '-c', `printf %s '${b64}' | base64 -d > '${containerPath}'`],
     { encoding: 'utf8' },
   );
 }
@@ -1026,7 +1019,7 @@ export async function waitForOrdStockReady(): Promise<void> {
   const timeoutMs = e2eTimeoutMs();
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const ok = await fetch(`${ORD_STOCK_URL}/status`).then(r => r.ok).catch(() => false);
+    const ok = await fetch(`${ordStockUrl()}/status`).then(r => r.ok).catch(() => false);
     if (ok) return;
     await new Promise(r => setTimeout(r, 500));
   }
@@ -1042,7 +1035,7 @@ export async function waitForOrdStockSync(targetHeight: number): Promise<void> {
   const timeoutMs = e2eTimeoutMs();
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const status = await fetch(`${ORD_STOCK_URL}/status`, {
+    const status = await fetch(`${ordStockUrl()}/status`, {
       headers: { Accept: 'application/json' },
     }).then(r => r.ok ? r.json() : null).catch(() => null) as { height?: number } | null;
     if (status && typeof status.height === 'number' && status.height >= targetHeight) return;
@@ -1083,7 +1076,7 @@ export interface StockOrdInscription {
  * callers wrap in `waitForOrdStockInscription` if they need to poll.
  */
 export async function getStockOrdInscription(id: string): Promise<StockOrdInscription> {
-  const res = await fetch(`${ORD_STOCK_URL}/inscription/${id}`, {
+  const res = await fetch(`${ordStockUrl()}/inscription/${id}`, {
     headers: { Accept: 'application/json' },
   });
   if (!res.ok) {
@@ -1103,7 +1096,7 @@ export async function getStockOrdInscription(id: string): Promise<StockOrdInscri
  * as money, and {@link fundUninscribed} checks its new coin with this.
  */
 export async function getStockOrdOutputInscriptions(outpoint: string): Promise<string[]> {
-  const res = await fetch(`${ORD_STOCK_URL}/output/${outpoint}`, {
+  const res = await fetch(`${ordStockUrl()}/output/${outpoint}`, {
     headers: { Accept: 'application/json' },
   });
   if (!res.ok) {
@@ -1258,7 +1251,7 @@ export async function seedRuneCoin(
     );
   }
 
-  const etching = await fetch(`${ORD_STOCK_URL}/rune/${encodeURIComponent(runeName)}`, {
+  const etching = await fetch(`${ordStockUrl()}/rune/${encodeURIComponent(runeName)}`, {
     headers: { Accept: 'application/json' },
   }).then((r) => r.json()) as { entry?: { etching?: string } };
 
@@ -1756,7 +1749,7 @@ export async function seedPalindromeCoin(options: { address: string; valueSats: 
 
 /** ord's own verdict on a sat: `GET /sat/<sat>`, which carries its rarity. */
 export async function getStockOrdSat(sat: number): Promise<{ rarity: string; number: number }> {
-  const res = await fetch(`${ORD_STOCK_URL}/sat/${sat}`, {
+  const res = await fetch(`${ordStockUrl()}/sat/${sat}`, {
     headers: { Accept: 'application/json' },
   });
   if (!res.ok) {
@@ -1776,7 +1769,7 @@ export async function getStockOrdSat(sat: number): Promise<{ rarity: string; num
  * (`getOrdInscription`, `waitForCat21OrdSatpoint`).
  */
 export async function getStockOrdSatPlace(sat: number): Promise<{ satpoint: string | null; address: string | null; rarity: string; number: number }> {
-  const res = await fetch(`${ORD_STOCK_URL}/sat/${sat}`, { headers: { Accept: 'application/json' } });
+  const res = await fetch(`${ordStockUrl()}/sat/${sat}`, { headers: { Accept: 'application/json' } });
   if (!res.ok) throw new Error(`stock ord /sat/${sat} returned ${res.status}: ${await res.text()}`);
   const body = (await res.json()) as { satpoint?: unknown; address?: unknown; rarity: string; number: number };
   return {
@@ -1804,7 +1797,7 @@ export async function waitForCat21OrdSatpoint(catKey: string, expectedSatpoint: 
 }
 
 export async function getStockOrdOutput(outpoint: string): Promise<StockOrdOutput> {
-  const res = await fetch(`${ORD_STOCK_URL}/output/${outpoint}`, {
+  const res = await fetch(`${ordStockUrl()}/output/${outpoint}`, {
     headers: { Accept: 'application/json' },
   });
   if (!res.ok) {
@@ -1889,7 +1882,7 @@ export async function lockFundingWalletAssetCoins(): Promise<void> {
   const locked = new Set(rpcJson<Array<{ txid: string; vout: number }>>(RPC_WALLET_ARG, 'listlockunspent').map((u) => `${u.txid}:${u.vout}`));
   const outpoints = rpcListUnspent(1).map((u) => `${u.txid}:${u.vout}`).filter((o) => !locked.has(o));
   if (outpoints.length === 0) return;
-  const [stock, cat21] = await Promise.all([ordBatchOutputs(ORD_STOCK_URL, outpoints), ordBatchOutputs(ORD_URL, outpoints)]);
+  const [stock, cat21] = await Promise.all([ordBatchOutputs(ordStockUrl(), outpoints), ordBatchOutputs(ordUrl(), outpoints)]);
   const toLock = outpoints.filter((_, i) => carriesAnything(stock[i]) || carriesAnything(cat21[i]));
   if (toLock.length === 0) return;
   const transactions = toLock.map((o) => {
@@ -1934,7 +1927,7 @@ export async function fundUninscribed(): Promise<{
 export async function getStockOrdContent(
   id: string,
 ): Promise<{ bytes: Uint8Array; contentType: string | null }> {
-  const res = await fetch(`${ORD_STOCK_URL}/content/${id}`);
+  const res = await fetch(`${ordStockUrl()}/content/${id}`);
   if (!res.ok) {
     throw new Error(`stock ord /content/${id} returned ${res.status}: ${await res.text()}`);
   }
@@ -1970,6 +1963,7 @@ export async function waitForOrdStockSatpoint(
 export async function waitForOrdStockInscription(
   id: string,
 ): Promise<StockOrdInscription> {
+  chainStack(); // the retries below would hide that no stack is named
   const timeoutMs = e2eTimeoutMs();
   const deadline = Date.now() + timeoutMs;
   let lastError: unknown;
@@ -2003,12 +1997,11 @@ export async function waitForOrdStockInscription(
 // helpers exactly, minus `--index-cat21`.
 // ---------------------------------------------------------------------------
 
-const ORD_STOCK_CONTAINER = process.env.REGTEST_ORD_STOCK_CONTAINER ?? DEFAULT_CONTAINERS.ordStock;
 
 /** The `docker exec` argv for one stock-ord CLI invocation. */
 function ordStockCliArgs(args: string[]): string[] {
   return [
-    'exec', ORD_STOCK_CONTAINER,
+    'exec', chainStack().containers.ordStock,
     'ord',
     '--regtest',
     '--index-sats',
@@ -2087,7 +2080,7 @@ export function ordStockCreateWallet(name: string): string {
 export function writeOrdStockFile(containerPath: string, content: Uint8Array): void {
   execFileSync(
     'docker',
-    ['exec', '-i', ORD_STOCK_CONTAINER, 'sh', '-c', `cat > '${containerPath}'`],
+    ['exec', '-i', chainStack().containers.ordStock, 'sh', '-c', `cat > '${containerPath}'`],
     { input: content },
   );
 }
@@ -2694,7 +2687,7 @@ export async function seedUnindexedCoin(options: { address: string; valueSats: n
   const txid = rpc(RPC_WALLET_ARG, 'sendtoaddress', options.address, (options.valueSats / 1e8).toFixed(8)).trim();
   const utxo = await waitForUtxoMatching(options.address, (u) => u.txid === txid, `txid=${txid}`);
   if (utxo.value !== options.valueSats) throw new Error(`seedUnindexedCoin: ${txid}:${utxo.vout} holds ${utxo.value} sats, not ${options.valueSats}`);
-  const res = await fetch(`${ORD_STOCK_URL}/output/${txid}:${utxo.vout}`, { headers: { Accept: 'application/json' } });
+  const res = await fetch(`${ordStockUrl()}/output/${txid}:${utxo.vout}`, { headers: { Accept: 'application/json' } });
   const body = res.ok ? (await res.json()) as { indexed?: unknown } : null;
   if (body !== null && body.indexed !== false) {
     throw new Error(`seedUnindexedCoin: stock ord already reports ${txid}:${utxo.vout} as indexed (${JSON.stringify(body)})`);

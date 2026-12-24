@@ -42,8 +42,8 @@
  *   node fees-electrs-stub.mjs
  *
  * inside the stack's slot environment: it listens on E2E_FEES_STUB_PORT and
- * proxies to electrs on E2E_ELECTRS_HOST_PORT (e2e/stack-ports.ts, slot 0's
- * ports when unset). PORT and ELECTRS_URL override either.
+ * proxies to electrs on E2E_ELECTRS_HOST_PORT (e2e/stack-ports.ts). PORT and
+ * ELECTRS_URL override either; with neither it does not start.
  */
 import http from 'node:http';
 import { createRequire } from 'node:module';

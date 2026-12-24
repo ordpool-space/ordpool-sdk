@@ -24,9 +24,9 @@ import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import { Network } from '../../src/network';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
-  ELECTRS_URL,
-  ORD_STOCK_URL,
-  ORD_URL,
+  electrsUrl,
+  ordStockUrl,
+  ordUrl,
   fundUninscribed,
   getStockOrdOutput,
   getStockOrdOutputInscriptions,
@@ -37,7 +37,7 @@ import {
   waitForOrdStockSync,
   waitForOrdStockInscription,
   waitForUtxoAt,
-  MEMPOOL_API_URL,
+  mempoolApiUrl,
 } from './regtest-helpers';
 
 const FEE_RATE = 5;
@@ -159,9 +159,9 @@ describe('a sat below the dust floor of its coin, padded by a coin the SDK sourc
       // Where assets sit on a coin the inscription spends for its own sake;
       // read only for a coin the scan does not call clean.
       catUtxoContent: new UtxoContentScanner({
-        mempoolApiUrl: MEMPOOL_API_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES,
+        mempoolApiUrl: mempoolApiUrl(), cat21ApiUrl: '', ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(), contentScan: SCAN_WITHOUT_PALINDROMES,
       }),
-      transport: esploraInscribeTransport([ELECTRS_URL], { history: memoryWalletHistory() }),
+      transport: esploraInscribeTransport([electrsUrl()], { history: memoryWalletHistory() }),
       network: Network.Regtest,
     };
     const o = new InscribeMintOrchestrator(deps);

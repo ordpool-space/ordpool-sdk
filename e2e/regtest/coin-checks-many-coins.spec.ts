@@ -18,9 +18,9 @@ import { deriveWatchOnlyAddresses } from '../../src/wallet/xpub/derive-watch-onl
 import { makeWatchOnlyProbe } from '../../src/wallet/xpub/make-watch-only-probe';
 import { scanWatchOnly } from '../../src/wallet/xpub/scan-watch-only';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
-import { ElectrsUtxo, ELECTRS_URL, getUtxos, mineIndexed, ORD_STOCK_URL, ORD_URL, rpc } from './regtest-helpers';
+import { ElectrsUtxo, electrsUrl, getUtxos, mineIndexed, ordStockUrl, ordUrl, rpc } from './regtest-helpers';
 
-const urls = { ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES };
+const urls = { ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(), contentScan: SCAN_WITHOUT_PALINDROMES };
 const COIN_SATS = 10_000;
 
 describe('a wallet with 100 coins', () => {
@@ -46,7 +46,7 @@ describe('a wallet with 100 coins', () => {
   });
 
   it('the watch-only search counts every clean coin', async () => {
-    const { scanned } = await scanWatchOnly({ ...scan, gapLimit: 20, probe: makeWatchOnlyProbe({ ...urls, esploraApiUrl: ELECTRS_URL }) });
+    const { scanned } = await scanWatchOnly({ ...scan, gapLimit: 20, probe: makeWatchOnlyProbe({ ...urls, esploraApiUrl: electrsUrl() }) });
     expect(scanned.reduce((sum, a) => sum + (a.probe.fundedSats ?? 0), 0)).toBe(COIN_SATS * alone.filter((a) => a === 'clean').length);
   });
 

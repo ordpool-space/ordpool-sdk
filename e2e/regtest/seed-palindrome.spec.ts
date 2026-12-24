@@ -12,8 +12,8 @@ import { beforeAll, describe, expect, it } from '@jest/globals';
 import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.service';
 import { Network } from '../../src/network';
 import {
-  ORD_STOCK_URL,
-  ORD_URL,
+  ordStockUrl,
+  ordUrl,
   SeededPalindromeCoin,
   getStockOrdOutput,
   isFewDigitPalindrome,
@@ -21,11 +21,11 @@ import {
   seedPalindromeCoin,
   waitForOrdStockReady,
   waitForOrdSync,
-  MEMPOOL_API_URL,
+  mempoolApiUrl,
 } from './regtest-helpers';
 
 const scanner = (rarePalindromes: 'on' | 'off') => new UtxoContentScanner({
-  mempoolApiUrl: MEMPOOL_API_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL,
+  mempoolApiUrl: mempoolApiUrl(), cat21ApiUrl: '', ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(),
   contentScan: { network: Network.Regtest, rarePalindromes },
 });
 

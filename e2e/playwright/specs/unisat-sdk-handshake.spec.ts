@@ -6,14 +6,14 @@ import { clickApprovalAndRequireClose, approvalGate, waitForApprovalPopup } from
 import { onboardUnisat } from '../onboard-unisat';
 import { installUnisatOfflineRoutes } from '../unisat-offline-routes';
 import { launchWalletContext } from '../launch-wallet-context';
-import { HARNESS_URL } from '../../regtest/regtest-helpers';
+import { harnessUrl } from '../../regtest/regtest-helpers';
 
 /**
  * Iteration 3 of the Unisat E2E pipeline: SDK ↔ Unisat handshake.
  *
  * - Onboard Unisat with the BIP-39 test seed via its UI
  *   (data-testid-driven, same flow as unisat-onboard.spec.ts)
- * - Open the SDK harness page (HARNESS_URL) which
+ * - Open the SDK harness page (harnessUrl()) which
  *   imports the real `unisatConnector`
  * - Drive `window.ordpoolSdkHarness.connectUnisat()` via
  *   page.evaluate; this triggers `window.unisat.requestAccounts()`
@@ -84,7 +84,7 @@ test.afterAll(async () => {
 
 test('unisatConnector.connect via the harness page returns the BIP-84 mainnet address for the test seed', async () => {
   const harness = await context.newPage();
-  await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+  await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
 
   await harness.waitForFunction(
     () => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true,

@@ -28,7 +28,7 @@ import { fundingNoticeView } from '../../src/cat21-fee/funding-notice-view';
 import { expertRequiredCause, recommendFunding } from '../../src/cat21-fee/funding-safety';
 import { assetDetailOfClassification, classifyOutpoint } from '../../src/wallet/xpub/classify-outpoint';
 import {
-  ORD_STOCK_URL,
+  ordStockUrl,
   cat21OrdKeyOfMint,
   fundOrdStockWallet,
   mineBlocks,
@@ -47,7 +47,7 @@ import {
   waitForTxConfirmed,
   waitForUtxoAt,
   writeOrdStockFile,
-  ORD_URL,
+  ordUrl,
 } from './regtest-helpers';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 
@@ -58,8 +58,8 @@ const regtestNetwork = toScureNetwork(Network.Regtest);
 /** Classify one outpoint through the real HTTP path, against both ords. */
 function classify(txid: string, vout: number) {
   return classifyOutpoint(`${txid}:${vout}`, {
-    ordApiUrl: ORD_STOCK_URL,
-    cat21OrdApiUrl: ORD_URL,
+    ordApiUrl: ordStockUrl(),
+    cat21OrdApiUrl: ordUrl(),
     contentScan: SCAN_WITHOUT_PALINDROMES,
   });
 }

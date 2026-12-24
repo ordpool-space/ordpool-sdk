@@ -12,7 +12,7 @@ import { installXverseOfflineRoutes } from '../xverse-offline-routes';
 import { approveXverseConnect, unlockXverse } from '../xverse-popup';
 import { launchWalletContext } from '../launch-wallet-context';
 import { watchPageHosts } from '../page-hosts';
-import { HARNESS_URL } from '../../regtest/regtest-helpers';
+import { harnessUrl } from '../../regtest/regtest-helpers';
 
 /**
  * BIP-322 sign-message roundtrip with the real Xverse extension. Promotes
@@ -96,7 +96,7 @@ test('sign a BIP-322 message via Xverse: real extension signs, SDK verifies', as
 
   const harness = await context.newPage();
   const pageHosts = watchPageHosts(harness);
-  await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+  await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
   await harness.waitForFunction(
     () => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true,
     undefined,
@@ -170,5 +170,5 @@ test('sign a BIP-322 message via Xverse: real extension signs, SDK verifies', as
   expect(sessionResult.verified).toBe(true);
 
   // Connecting and signing sent the visitor's browser nowhere but to the page's own host.
-  expect(pageHosts).toEqual([new URL(HARNESS_URL).host]);
+  expect(pageHosts).toEqual([new URL(harnessUrl()).host]);
 });

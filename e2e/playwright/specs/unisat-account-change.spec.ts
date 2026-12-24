@@ -6,7 +6,7 @@ import { approvalGate, clickApprovalAndRequireClose, raceApprovalPopup, waitForA
 import { onboardUnisat } from '../onboard-unisat';
 import { installUnisatOfflineRoutes } from '../unisat-offline-routes';
 import { launchWalletContext } from '../launch-wallet-context';
-import { HARNESS_URL } from '../../regtest/regtest-helpers';
+import { harnessUrl } from '../../regtest/regtest-helpers';
 
 /**
  * Pipeline B: SDK → Unisat onAccountChange end-to-end.
@@ -75,7 +75,7 @@ test.afterAll(async () => {
 test('onAccountChange fires when window.unisat.switchNetwork("testnet") is called; reconnect returns the testnet address', async () => {
 
   const harness = await context.newPage();
-  await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+  await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
 
   await harness.waitForFunction(
     () => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true,

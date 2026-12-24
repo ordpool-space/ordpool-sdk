@@ -9,7 +9,7 @@ import { SEED_USER_DATA_DIR } from '../global-setup';
 import { installXverseOfflineRoutes } from '../xverse-offline-routes';
 import { approveXverseConnect, unlockXversePage } from '../xverse-popup';
 import { launchWalletContext } from '../launch-wallet-context';
-import { HARNESS_URL } from '../../regtest/regtest-helpers';
+import { harnessUrl } from '../../regtest/regtest-helpers';
 
 /**
  * Matrix coverage for every Xverse Network × Payment-Address-Type
@@ -199,7 +199,7 @@ for (const variant of VARIANTS) {
 
       // Drive the SDK harness for the address.
       const harness = await context.newPage();
-      await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+      await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
       await harness.waitForFunction(() => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true, undefined);
 
       const networkArg = variant.network === 'bitcoin-mainnet' ? 'mainnet'

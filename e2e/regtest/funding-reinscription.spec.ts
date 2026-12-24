@@ -30,9 +30,9 @@ import { Network, toScureNetwork } from '../../src/network';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
-  ELECTRS_URL,
-  ORD_STOCK_URL,
-  ORD_URL,
+  electrsUrl,
+  ordStockUrl,
+  ordUrl,
   getCat21OrdOutputCats,
   getOrdInscription,
   rpc,
@@ -51,14 +51,14 @@ import {
   waitForOrdStockReady,
   waitForOrdStockSync,
   waitForOrdSync,
-  MEMPOOL_API_URL,
+  mempoolApiUrl,
 } from './regtest-helpers';
 import { keepNumbersOnOneLine as nb } from '../../src/format/mempool-format';
 
 const net = Network.Regtest;
 const scure = toScureNetwork(net);
 const scanner = new UtxoContentScanner({
-  mempoolApiUrl: MEMPOOL_API_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES,
+  mempoolApiUrl: mempoolApiUrl(), cat21ApiUrl: '', ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(), contentScan: SCAN_WITHOUT_PALINDROMES,
 });
 
 /** A fresh payer per case, so no other spec's coins sit at its address. */
@@ -138,7 +138,7 @@ describe('the funding coin\'s first sat already carries something', () => {
 
     const result = await executeInscribe(params({ assetConsents: [{ token: request.token }] }), {
       ...ports,
-      transport: esploraInscribeTransport([ELECTRS_URL], { history: memoryWalletHistory() }),
+      transport: esploraInscribeTransport([electrsUrl()], { history: memoryWalletHistory() }),
       promptForSignedPsbt: async (unsigned) => {
         const psbt = btc.Transaction.fromPSBT(base64.decode(unsigned.base64));
         psbt.signIdx(p.priv, 0);
@@ -328,7 +328,7 @@ describe('the funding coin\'s first sat already carries something', () => {
 
     const result = await executeInscribe(params, {
       ...ports,
-      transport: esploraInscribeTransport([ELECTRS_URL], { history: memoryWalletHistory() }),
+      transport: esploraInscribeTransport([electrsUrl()], { history: memoryWalletHistory() }),
       promptForSignedPsbt: async (unsigned) => {
         const psbt = btc.Transaction.fromPSBT(base64.decode(unsigned.base64));
         psbt.signIdx(p.priv, 0);

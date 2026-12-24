@@ -19,8 +19,8 @@ import { findRareSatsInOutputs, inscribeSatSourceFromRow } from '../../src/inscr
 import { satPaddingRequirement } from '../../src/inscribe/sat-offset';
 import { Network, toScureNetwork } from '../../src/network';
 import {
-  ORD_STOCK_URL,
-  ORD_URL,
+  ordStockUrl,
+  ordUrl,
   getStockOrdOutput,
   getStockOrdSat,
   mineBlocks,
@@ -30,7 +30,7 @@ import {
   waitForOrdStockReady,
   waitForOrdStockSync,
   waitForOrdSync,
-  MEMPOOL_API_URL,
+  mempoolApiUrl,
 } from './regtest-helpers';
 import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.service';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
@@ -40,7 +40,7 @@ import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
  * names what else is on its coin and whether it may be inscribed onto.
  */
 const scan = new UtxoContentScanner({
-  mempoolApiUrl: MEMPOOL_API_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES,
+  mempoolApiUrl: mempoolApiUrl(), cat21ApiUrl: '', ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(), contentScan: SCAN_WITHOUT_PALINDROMES,
 });
 
 /** A coinbase-funded tx: vout 0 takes the block-first sat, vout 1 the rest. */
@@ -115,7 +115,7 @@ beforeAll(async () => {
 
 describe('findRareSatsInOutputs → live ord with a sat index', () => {
   it('finds the block-first sat and agrees with ord on its rarity and its place', async () => {
-    const rows = await findRareSatsInOutputs([boundaryCoin], { ordBaseUrl: ORD_STOCK_URL, scan });
+    const rows = await findRareSatsInOutputs([boundaryCoin], { ordBaseUrl: ordStockUrl(), scan });
     expect(rows).toHaveLength(1);
     expect(rows[0].status).toBe('scanned');
 
@@ -134,7 +134,7 @@ describe('findRareSatsInOutputs → live ord with a sat index', () => {
   });
 
   it('a coin of mid-block sats is scanned and reports none, and ord agrees', async () => {
-    const rows = await findRareSatsInOutputs([commonCoin], { ordBaseUrl: ORD_STOCK_URL, scan });
+    const rows = await findRareSatsInOutputs([commonCoin], { ordBaseUrl: ordStockUrl(), scan });
     expect(rows[0].status).toBe('scanned');
     expect(rows[0].rareSat).toBeNull();
 
@@ -145,7 +145,7 @@ describe('findRareSatsInOutputs → live ord with a sat index', () => {
   });
 
   it('reports the coin\'s address, which is the dust floor the padding rule uses', async () => {
-    const rows = await findRareSatsInOutputs([boundaryCoin], { ordBaseUrl: ORD_STOCK_URL, scan });
+    const rows = await findRareSatsInOutputs([boundaryCoin], { ordBaseUrl: ordStockUrl(), scan });
     const address = rows[0].address;
     expect(typeof address).toBe('string');
 
@@ -158,7 +158,7 @@ describe('findRareSatsInOutputs → live ord with a sat index', () => {
   });
 
   it('the sat source it builds carries the script the chain itself holds for that coin', async () => {
-    const rows = await findRareSatsInOutputs([ourTaprootCoin], { ordBaseUrl: ORD_STOCK_URL, scan });
+    const rows = await findRareSatsInOutputs([ourTaprootCoin], { ordBaseUrl: ordStockUrl(), scan });
     expect(rows[0].status).toBe('scanned');
     expect(rows[0].rareSat).not.toBeNull();
 
@@ -193,12 +193,12 @@ describe('findRareSatsInOutputs → live ord with a sat index', () => {
   it('a coin in the mempool is unknown, and scanned once it is in a block', async () => {
     const address = rpc('-rpcwallet=ordpool-e2e', 'getnewaddress', '', 'bech32m').trim();
     const coin = await seedUnindexedCoin({ address, valueSats: 20_000 });
-    const [waiting] = await findRareSatsInOutputs([coin], { ordBaseUrl: ORD_STOCK_URL, scan });
+    const [waiting] = await findRareSatsInOutputs([coin], { ordBaseUrl: ordStockUrl(), scan });
     const tip = mineBlocks(1);
     await waitForElectrsSync(tip);
     await waitForOrdStockSync(tip);
     await waitForOrdSync(tip);
-    const [mined] = await findRareSatsInOutputs([coin], { ordBaseUrl: ORD_STOCK_URL, scan });
+    const [mined] = await findRareSatsInOutputs([coin], { ordBaseUrl: ordStockUrl(), scan });
     expect([[waiting.status, waiting.rareSat], [mined.status, mined.address]]).toEqual([['unknown', null], ['scanned', address]]);
   });
 });

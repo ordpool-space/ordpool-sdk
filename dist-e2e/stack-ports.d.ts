@@ -95,11 +95,38 @@ export declare function stackProjects(prefix: string): string[];
  */
 export declare function slotEnv(slot: number, kind?: StackKind): Record<string, string>;
 /**
- * The host port of `service` as `env` sets it, else slot 0's. A set value must
- * be a TCP port; anything else throws, because a typo would otherwise send a
- * lane to slot 0's stack, which may be another session's.
+ * The error of a process that was not told which stack to use. There is no
+ * default: another session's stack answers on every port and under every
+ * name one could be guessed from, and would be written to.
  */
+export declare function unnamedStack(missing: readonly string[]): Error;
+/** The host port of `service` as `env` sets it. Unset throws (`unnamedStack`), and so does a value that is no TCP port. */
 export declare function stackPort(service: StackService, env?: NodeJS.ProcessEnv): number;
+/** The container names the helpers `docker exec` into. */
+declare const CONTAINER_ENV: {
+    readonly bitcoind: "REGTEST_BITCOIND_CONTAINER";
+    readonly ord: "REGTEST_ORD_CONTAINER";
+    readonly ordStock: "REGTEST_ORD_STOCK_CONTAINER";
+};
+/** The chain services with the variable that names their whole URL, for one that is not on localhost. */
+export declare const CHAIN_URL_ENV: {
+    readonly electrs: "REGTEST_ELECTRS_URL";
+    readonly ord: "REGTEST_ORD_URL";
+    readonly ordStock: "REGTEST_ORD_STOCK_URL";
+};
+/** The three containers and the three URLs that make up one chain. */
+export interface ChainStack {
+    containers: Record<keyof typeof CONTAINER_ENV, string>;
+    urls: Record<keyof typeof CHAIN_URL_ENV, string>;
+}
+/**
+ * The chain of the stack `env` names, all six parts of it or none: with one
+ * missing, a coin created in one stack would be looked up in another. Every
+ * helper reads its container or URL here, before it starts a process or opens
+ * a connection.
+ */
+export declare function chainStack(env?: NodeJS.ProcessEnv): ChainStack;
 /** `http://localhost:<port>` of `service`, from `env`. */
 export declare function stackUrl(service: StackService, env?: NodeJS.ProcessEnv): string;
+export {};
 //# sourceMappingURL=stack-ports.d.ts.map

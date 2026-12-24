@@ -29,10 +29,10 @@ import {
   waitForCatAtAddress,
   waitForElectrsSync,
   waitForOrdSync,
-  ORD_URL,
-  ORD_STOCK_URL,
+  ordUrl,
+  ordStockUrl,
   waitForOrdStockSync,
-  MEMPOOL_API_URL,
+  mempoolApiUrl,
 } from './regtest-helpers';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 
@@ -90,10 +90,10 @@ describe('cat21-core flows over REAL ports (high-level orchestrated flow, on-cha
     // repo documents) breaks HERE instead of only in production. The thin
     // wrapper records which outpoints the selection actually scanned.
     const scanner = new UtxoContentScanner({
-      mempoolApiUrl: MEMPOOL_API_URL,
+      mempoolApiUrl: mempoolApiUrl(),
       cat21ApiUrl: '',
-      ordApiUrl: ORD_STOCK_URL,
-      cat21OrdApiUrl: ORD_URL,
+      ordApiUrl: ordStockUrl(),
+      cat21OrdApiUrl: ordUrl(),
       contentScan: SCAN_WITHOUT_PALINDROMES,
     });
     catUtxoContent = scanner;

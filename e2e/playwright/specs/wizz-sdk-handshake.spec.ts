@@ -6,7 +6,7 @@ import { approvalGate, clickApprovalAndRequireClose, waitForApprovalPopup } from
 import { onboardWizz } from '../onboard-wizz';
 import { installWizzOfflineRoutes } from '../wizz-offline-routes';
 import { launchWalletContext } from '../launch-wallet-context';
-import { HARNESS_URL } from '../../regtest/regtest-helpers';
+import { harnessUrl } from '../../regtest/regtest-helpers';
 
 /**
  * Iteration 3 of the Wizz E2E pipeline: SDK ↔ Wizz handshake.
@@ -81,7 +81,7 @@ test.afterAll(async () => {
 test('wizzConnector.connect via the harness page returns the BIP-84 mainnet address for the test seed', async () => {
 
   const harness = await context.newPage();
-  await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+  await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
 
   await harness.waitForFunction(
     () => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true,

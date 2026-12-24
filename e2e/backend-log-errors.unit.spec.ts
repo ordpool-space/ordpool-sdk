@@ -3,8 +3,8 @@
  * Real:   e2e/backend-log-errors.sh, run with bash as a lane runs it
  * Faked:  the docker binary (DOCKER), a script that prints backend log lines in the format the backend's
  *         logger writes (`<timestamp> [<pid>] <PRIORITY>: <message>`, backend/src/logger.ts) or fails
- * Proves: it counts and lists exactly the ERR lines and no others, reports 0 for a clean log, uses the
- *         regtest stack's container name by default, and fails when the logs cannot be read
+ * Proves: it counts and lists exactly the ERR lines and no others, reports 0 for a clean log, reads the
+ *         container of the stack E2E_PREFIX names, asks docker nothing when no stack is named, and fails when the logs cannot be read
  */
 import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -28,7 +28,7 @@ function run(output: string, opts: { exitCode?: number; arg?: string; prefix?: s
   const { bin, argsFile } = fakeDocker(output, opts.exitCode);
   const env: NodeJS.ProcessEnv = { ...process.env, DOCKER: bin };
   delete env.E2E_PREFIX;
-  if (opts.prefix) env.E2E_PREFIX = opts.prefix;
+  if (opts.prefix !== '') env.E2E_PREFIX = opts.prefix ?? 'ordpool-e2e';
   const r = spawnSync('bash', [SCRIPT, ...(opts.arg ? [opts.arg] : [])], { env, encoding: 'utf8' });
   return { status: r.status, stdout: r.stdout, stderr: r.stderr, args: fs.existsSync(argsFile) ? fs.readFileSync(argsFile, 'utf8').trim() : null };
 }
@@ -62,6 +62,10 @@ describe('backend-log-errors.sh', () => {
   it('takes the container from the argument, or from E2E_PREFIX', () => {
     expect([run(LOG, { arg: 'my-backend' }).args, run(LOG, { prefix: 'slot3' }).args])
       .toEqual(['logs my-backend', 'logs slot3-ordpool-backend']);
+  });
+
+  it('no stack named: stops and asks docker nothing', () => {
+    expect(run(LOG, { prefix: '' })).toEqual({ status: 1, stdout: '', stderr: expect.stringContaining('no regtest stack named'), args: null });
   });
 
   it('fails when the logs cannot be read, with docker\'s answer', () => {

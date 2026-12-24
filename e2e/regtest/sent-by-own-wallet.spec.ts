@@ -31,7 +31,7 @@ import { memoryWalletHistory } from '../../src/testing/inscribe-transport';
 import { toPaymentAddress } from '../../src/wallet/address-types';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
-  ELECTRS_URL, MEMPOOL_API_URL, ORD_STOCK_URL, ORD_URL,
+  electrsUrl, mempoolApiUrl, ordStockUrl, ordUrl,
   cat21OrdKeyOfMint, fundCommonSats, getOrdInscription, getStockOrdContent, getUtxos, mineBlocks, postTx, seedInscribedCoin, seedListedCat, waitForCatAtAddress,
   waitForElectrsSync, waitForOrdReady, waitForOrdStockInscription, waitForOrdStockReady, waitForOrdStockSync, waitForOrdSync, waitForTxConfirmed, waitForUtxoAt,
 } from './regtest-helpers';
@@ -103,12 +103,12 @@ const SELF_SENT: Array<[string, (signedHex: string) => Promise<void>]> = [
 ];
 
 const scanner = new UtxoContentScanner({
-  mempoolApiUrl: MEMPOOL_API_URL, cat21ApiUrl: '', ordApiUrl: ORD_STOCK_URL, cat21OrdApiUrl: ORD_URL, contentScan: SCAN_WITHOUT_PALINDROMES,
+  mempoolApiUrl: mempoolApiUrl(), cat21ApiUrl: '', ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(), contentScan: SCAN_WITHOUT_PALINDROMES,
 });
-const send = broadcastVia((body) => fetch(`${ELECTRS_URL}/tx`, { method: 'POST', body }));
+const send = broadcastVia((body) => fetch(`${electrsUrl()}/tx`, { method: 'POST', body }));
 const deps = () => ({
   getUtxos: (address: string) => getUtxos(address), scan: scanner, catUtxoContent: scanner, network: Network.Regtest,
-  fundingTopology: 'derive' as const, broadcast: send, txStatus: esploraTxStatus([ELECTRS_URL]), history: memoryWalletHistory(),
+  fundingTopology: 'derive' as const, broadcast: send, txStatus: esploraTxStatus([electrsUrl()]), history: memoryWalletHistory(),
 });
 
 function until<S>(o: { subscribe(l: (s: S) => void): () => void }, what: string, pred: (s: S) => boolean): Promise<void> {
@@ -261,7 +261,7 @@ describe('an exported inscription whose commit the wallet sent itself', () => {
     const exclusive = pageQueue();
     return { open: (): WalletHistoryStores => ({ earlier: null, storage: { load: () => JSON.parse(stored) as unknown, save: (h) => { stored = JSON.stringify(h); }, exclusive } }) };
   }
-  const node = esploraHistoryNode([ELECTRS_URL]);
+  const node = esploraHistoryNode([electrsUrl()]);
 
   type Fill = (o: InscribeMintOrchestrator) => void;
   const file = (text: string) => ({ kind: 'file' as const, body: new TextEncoder().encode(text), contentType: 'text/plain;charset=utf-8' });
@@ -269,7 +269,7 @@ describe('an exported inscription whose commit the wallet sent itself', () => {
 
   /** Exports the commit and closes the dialog; a reveal that spends the wallet's own coins is signed before. Returns the commit the wallet then holds, signed, and what it was asked for. */
   async function exportAndClose(w: Wallet, history: WalletHistoryStores, fill: Fill): Promise<{ signed: string; asked: string[] }> {
-    const o = new InscribeMintOrchestrator({ ...deps(), transport: esploraInscribeTransport([ELECTRS_URL], { history }) });
+    const o = new InscribeMintOrchestrator({ ...deps(), transport: esploraInscribeTransport([electrsUrl()], { history }) });
     await o.setWallet(w.context);
     fill(o);
     o.setFeeRate(2);

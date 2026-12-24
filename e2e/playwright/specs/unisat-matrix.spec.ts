@@ -7,7 +7,7 @@ import { clickApprovalAndRequireClose, approvalGate, waitForApprovalPopup } from
 import { onboardUnisat } from '../onboard-unisat';
 import { installUnisatOfflineRoutes } from '../unisat-offline-routes';
 import { launchWalletContext } from '../launch-wallet-context';
-import { HARNESS_URL } from '../../regtest/regtest-helpers';
+import { harnessUrl } from '../../regtest/regtest-helpers';
 
 /**
  * Iteration 5 of the Unisat E2E pipeline: matrix spec across every
@@ -127,7 +127,7 @@ for (const variant of VARIANTS) {
       await shot((await context.newPage()), `${variant.addressTypeIndex}-onboarded`);
 
       const harness = await context.newPage();
-      await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+      await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
       await harness.waitForFunction(
         () => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true,
         undefined,

@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import { installLeatherOfflineRoutes } from '../leather-offline-routes';
 import { installCat21WalletApiRoutes, installCat21WalletOrdRoutes } from '../cat21wallet-ord-routes';
 import { launchWalletContext } from '../launch-wallet-context';
-import { HARNESS_URL } from '../../regtest/regtest-helpers';
+import { harnessUrl } from '../../regtest/regtest-helpers';
 import type { ProviderSlots } from '../fixtures/sdk-harness';
 
 /**
@@ -61,7 +61,7 @@ test('with Leather installed, LeatherProvider, btc_providers and getProviderById
   const seen: ProviderSlots[] = [];
   for (let i = 0; i < LOADS; i++) {
     const page = await context.newPage();
-    await page.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+    await page.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => (window as unknown as { ordpoolSdkHarnessReady?: boolean }).ordpoolSdkHarnessReady === true);
     // Both inpage scripts have run once each product answers its own slot.
     await page.waitForFunction(() => {

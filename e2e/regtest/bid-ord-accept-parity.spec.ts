@@ -34,7 +34,7 @@ import {
   ordCliErrorSays,
   ordCreateWallet,
   ordWalletReceive,
-  ORD_URL,
+  ordUrl,
   postTx,
   rpc,
   waitForCatAtAddress,
@@ -66,7 +66,7 @@ describe('ord wallet offer accept takes an SDK-built bid', () => {
   const minter = btc.p2wpkh(secp256k1.getPublicKey(minterPriv, true), network);
   const buyerPriv = secp256k1.utils.randomPrivateKey();
   const buyer = btc.p2wpkh(secp256k1.getPublicKey(buyerPriv, true), network);
-  const cat21Ord = cat21OrdFetchReader(ORD_URL);
+  const cat21Ord = cat21OrdFetchReader(ordUrl());
 
   let sellerCatAddress: string;
   let sellerPaymentAddress: string;

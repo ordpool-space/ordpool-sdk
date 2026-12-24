@@ -11,7 +11,7 @@ const http = require('node:http');
 const fs   = require('node:fs');
 const path = require('node:path');
 
-// The slot's harness port (E2E_HARNESS_PORT), the same value HARNESS_URL and
+// The slot's harness port (E2E_HARNESS_PORT), the same value harnessUrl and
 // the Playwright config's webServer read.
 const { stackPort } = require('../../dist-e2e/stack-ports.js');
 

@@ -20,7 +20,7 @@ import {
   waitForCatAtAddress,
   cat21OrdKeyOfMint,
   getUtxos,
-  HARNESS_URL,
+  harnessUrl,
 } from '../../regtest/regtest-helpers';
 import { waitForApprovalPopup, closeLeftoverExtensionPages } from '../approval-popup';
 import { approveCat21WalletConnectPopup, approveCat21WalletSignPopup } from '../cat21wallet-sign-popup';
@@ -141,7 +141,7 @@ test.afterAll(async () => {
 test('transfer a cat21 on regtest via Cat21 Wallet: mint via popup, transfer via popup (one signAtIndex-array approval), broadcast', async () => {
 
   const harness = await context.newPage();
-  await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+  await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
   await harness.waitForFunction(
     () => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true,
     undefined,

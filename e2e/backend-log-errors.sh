@@ -11,8 +11,9 @@
 #
 #   backend-log-errors.sh [container]
 #
-# The container defaults to the regtest stack's backend,
-# ${E2E_PREFIX:-ordpool-e2e}-ordpool-backend (e2e/docker-compose.regtest.yml).
+# Without an argument it reads the backend of the stack E2E_PREFIX names,
+# $E2E_PREFIX-ordpool-backend (e2e/docker-compose.regtest.yml). With neither it
+# stops: a guessed name could be another session's stack.
 #
 # An error line is one the backend's logger wrote at priority `err`. Its format
 # is `<timestamp> [<pid>] ERR: <message>` (backend/src/logger.ts,
@@ -24,7 +25,11 @@
 # docker binary (default `docker`).
 set -euo pipefail
 
-container="${1:-${E2E_PREFIX:-ordpool-e2e}-ordpool-backend}"
+if [ -z "${1:-}" ] && [ -z "${E2E_PREFIX:-}" ]; then
+  echo "backend-log-errors: no regtest stack named: pass a container, or run inside the stack's environment (E2E_PREFIX, from \`node scripts/e2e-slots.mjs env --slot <n>\`)" >&2
+  exit 1
+fi
+container="${1:-$E2E_PREFIX-ordpool-backend}"
 docker_bin="${DOCKER:-docker}"
 
 if ! logs="$("$docker_bin" logs "$container" 2>&1)"; then

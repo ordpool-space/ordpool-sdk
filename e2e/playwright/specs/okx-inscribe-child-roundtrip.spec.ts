@@ -17,7 +17,7 @@ import {
   mineBlocks,
   postTx,
   getUtxos,
-  HARNESS_URL,
+  harnessUrl,
 } from '../../regtest/regtest-helpers';
 import {
   clickApprovalAndRequireClose,
@@ -211,7 +211,7 @@ test('inscribe a parent then a child via OKX: wallet signs the Taproot reveal pa
   // progress markers surface in CI (diagnostic for where the op stalls).
   // eslint-disable-next-line no-console
   harness.on('console', (m) => console.log(`[H] ${m.text()}`));
-  await harness.goto(HARNESS_URL, { waitUntil: 'domcontentloaded' });
+  await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
   await harness.waitForFunction(
     () => (window as unknown as { ordpoolSdkHarnessReady?: true }).ordpoolSdkHarnessReady === true,
     undefined,

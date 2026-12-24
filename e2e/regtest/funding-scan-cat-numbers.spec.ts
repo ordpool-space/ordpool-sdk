@@ -21,8 +21,8 @@ import {
   cat21OrdKeyOfMint,
   getOrdInscription,
   mineBlocks,
-  ORD_STOCK_URL,
-  ORD_URL,
+  ordStockUrl,
+  ordUrl,
   postTx,
   rpc,
   waitForElectrsSync,
@@ -31,7 +31,7 @@ import {
   waitForOrdSync,
   waitForTxConfirmed,
   waitForUtxoAt,
-  MEMPOOL_API_URL,
+  mempoolApiUrl,
 } from './regtest-helpers';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 
@@ -116,10 +116,10 @@ describe('funding scan: cat numbers from cat21-ord', () => {
     expect(numberB).toBe(numberA + 1);
 
     const scanner = new UtxoContentScanner({
-      mempoolApiUrl: MEMPOOL_API_URL,
+      mempoolApiUrl: mempoolApiUrl(),
       cat21ApiUrl: '',
-      ordApiUrl: ORD_STOCK_URL,
-      cat21OrdApiUrl: ORD_URL,
+      ordApiUrl: ordStockUrl(),
+      cat21OrdApiUrl: ordUrl(),
       contentScan: SCAN_WITHOUT_PALINDROMES,
     });
     const classification = await scanner.classify(sharedOutpoint);
