@@ -140,11 +140,17 @@ describe('inscribe candidateFees: the card fee is the signed fee', () => {
     expect(c.card?.startsWith(`Fee\u00a0${String(c.signed).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0')}\u00a0sats, including\u00a0`)).toBe(true);
   });
 
-  it('a coin too small at the rate is unavailable, with no fee', async () => {
-    const { snap } = await orchestratorWith([coin('b', 100_000), coin('d', 1_000)]);
-    expect(snap.candidateFees.find((f) => f.txid === 'd'.repeat(64))).toEqual({
+  // 1000 sats cover the postage but not the fees, 400 sats not even the postage.
+  it.each([1_000, 400])('a coin of %s sats is too small at the rate, with no fee', async (value) => {
+    const { snap } = await orchestratorWith([coin('b', 100_000), coin('d', value)]);
+    const row = snap.candidateFees.find((f) => f.txid === 'd'.repeat(64));
+    expect(row).toEqual({
       txid: 'd'.repeat(64), vout: 0, finalFeeSats: null, vsize: null, absorbedSubDustSats: null, unavailableReason: null,
     });
+    const card = coinCardView({ ...coin('d', value), bucket: 'clean' }, {
+      feeRate: FEE_RATE, recommendation: null, pickedOutpoint: null, fee: row, fiat: null,
+    });
+    expect(JSON.stringify(card)).toContain('too small at');
   });
 });
 

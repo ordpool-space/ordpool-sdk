@@ -11,7 +11,7 @@ import { CAT21_LOCK_TIME, assertCat21LockTime } from '../cat21-protocol/cat21-lo
 import { CAT21_POSTAGE_SATS } from '../cat21-protocol/cat21-postage.js';
 import { INSCRIBE_COMMIT_INPUT_SEQUENCE } from '../cat21-protocol/cat21-sequence.js';
 import { Network, toScureNetwork } from '../network.js';
-import { failInscribe } from './inscribe-errors.js';
+import { coinTooSmall, failInscribe } from './inscribe-errors.js';
 
 /**
  * Layer-1 builder for the inscribe **commit** transaction.
@@ -446,10 +446,10 @@ export function buildInscribeCommitPsbt(args: InscribeCommitArgs): InscribeCommi
     : satOffset + commitOutputValueSats;
   const calculatedChange = args.fundingInput.value - fromFunding - args.commitFeeSats;
   if (calculatedChange < 0) {
-    throw new Error(
+    failInscribe('insufficient-funds',
       `Funding insufficient: input=${args.fundingInput.value}, padding=${satOffset}, ` +
-      `commitOutput=${commitOutputValueSats}, commitFee=${args.commitFeeSats}`
-    );
+      `commitOutput=${commitOutputValueSats}, commitFee=${args.commitFeeSats}`,
+      coinTooSmall(args.fundingInput.value), { availableSats: args.fundingInput.value });
   }
   let changeSats = 0;
   if (calculatedChange >= changeDustLimit) {

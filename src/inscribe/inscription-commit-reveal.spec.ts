@@ -357,7 +357,7 @@ describe('buildInscribeCommitPsbt + buildInscribeRevealTx — round-trip', () =>
       body: new Uint8Array(0),
     });
     const { fundingInput, fundingAddress } = makeFundingUtxo(scureNetwork, 100);
-    expect(() => buildInscribeCommitPsbt({
+    const build = () => buildInscribeCommitPsbt({
       fundingInput,
       senderChangeAddress: fundingAddress,
       envelopeScript: envelope,
@@ -365,7 +365,9 @@ describe('buildInscribeCommitPsbt + buildInscribeRevealTx — round-trip', () =>
       commitFeeSats: 1_000,
       revealFeeReserveSats: 2_000,
       network: NETWORK,
-    })).toThrow(/Funding insufficient/);
+    });
+    expect(build).toThrow(/Funding insufficient/);
+    expect(build).toThrow(expect.objectContaining({ code: 'insufficient-funds', userMessage: 'This coin holds\u00a0100\u00a0sats, which does not cover the inscription and its fees.' }));
   });
 
   it('change below dust limit is absorbed into the commit fee', () => {
