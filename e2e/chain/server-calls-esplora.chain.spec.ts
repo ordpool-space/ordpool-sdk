@@ -4,6 +4,8 @@
  * Faked:  the ordpool backend in front of electrs in the second run: the stub opens the routes that backend opens
  * Proves: what each esplora answer (known, unknown, malformed; mempool and block) becomes in the SDK function that asks
  */
+import { randomBytes } from 'node:crypto';
+
 import { beforeAll, describe, expect, it } from '@jest/globals';
 import { firstValueFrom } from 'rxjs';
 
@@ -20,7 +22,7 @@ import { makeWatchOnlyProbe } from '../../src/wallet/xpub/make-watch-only-probe'
 import { e2eTimeoutMs } from '../e2e-timeout';
 import {
   electrsUrl, mempoolApiUrl, ordStockUrl, ordUrl,
-  fundCommonSats, mineBlocks, rpc, seedListedCat, waitForElectrsSync, waitForLeftMempool, waitForOrdReady, waitForOrdStockReady, waitForUtxoMatching,
+  fundCommonSats, makeWatchOnlyTestAccount, mineBlocks, rpc, seedListedCat, waitForElectrsSync, waitForLeftMempool, waitForOrdReady, waitForOrdStockReady, waitForUtxoMatching,
 } from '../regtest/regtest-helpers';
 
 /** A server that answers the esplora paths. Status and shape are the contract, an error text never is. */
@@ -58,7 +60,7 @@ describe.each(SERVERS)('esplora answers of $name', ({ url, mempoolApiUrl }) => {
     Network.Regtest,
   );
   const transport = esploraInscribeTransport([url], { history: memoryWalletHistory() });
-  /** Holds one coin in a block and one in the mempool. */
+  /** Holds one coin in a block and one in the mempool; no address of the paying wallet, whose coin selection could spend them. */
   let holder: string;
   let inBlock: string;
   let inMempool: string;
@@ -66,7 +68,7 @@ describe.each(SERVERS)('esplora answers of $name', ({ url, mempoolApiUrl }) => {
   beforeAll(async () => {
     await waitForOrdReady();
     await waitForOrdStockReady();
-    holder = newAddress();
+    holder = makeWatchOnlyTestAccount({ seed: randomBytes(32) }).addressAt(0);
     await fundCommonSats(holder, 0.001);
     inBlock = (await waitForUtxoMatching(holder, (u) => u.value === 100_000, 'the confirmed coin')).txid;
     inMempool = wallet('sendtoaddress', holder, '0.0005');
