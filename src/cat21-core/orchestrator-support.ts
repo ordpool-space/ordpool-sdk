@@ -1,6 +1,9 @@
 import { AnnotatedFundingUtxo, FundingRecommendation } from '../cat21-fee/funding-safety.js';
-import { FundingPreviewStaleError, FundingSelectionChangedError } from '../cat21-fee/funding-selection-changed-error.js';
-import { previewStaleFailure, TxFailureFieldsSet } from '../cat21-broadcast/tx-failure-message.js';
+import { FundingPreviewStaleError, FundingSelectionChangedError, isFundingSelectionChangedError } from '../cat21-fee/funding-selection-changed-error.js';
+import { outpointSpentFailure, previewStaleFailure, TxFailureFieldsSet } from '../cat21-broadcast/tx-failure-message.js';
+import { errorMessage } from '../wallet/wallet-error.js';
+import { preSignFailure } from './cat-utxo-content.js';
+import { isOwnSpend } from './own-spent-coins.js';
 import { ContentScanPort, CoreFundingUtxo, UtxosPort } from './ports.js';
 import { classifyFundingCoin, FundingPinContent, pinContentHeld, pinContentLost } from './select-funding.js';
 
@@ -125,6 +128,23 @@ export async function assertPinnedContentFresh(
   if (pinContentHeld(pin, { txid: pin.txid, vout: pin.vout, value: 0, ...current })) return;
   onStale();
   throw new FundingSelectionChangedError({ txid: pin.txid, vout: pin.vout, reason: pinContentLost(pin, current) }, recommendation);
+}
+
+/**
+ * The last look at the coin about to pay, right before a wallet is asked to
+ * sign and again before a signed bid is handed out: another form of the page may
+ * have spent it since the preview. It counts as a pick that is gone.
+ */
+export function assertPickUnspent(coin: { txid: string; vout: number }, recommendation: FundingRecommendation<AnnotatedFundingUtxo>): void {
+  if (isOwnSpend(`${coin.txid}:${coin.vout}`)) {
+    throw new FundingSelectionChangedError({ txid: coin.txid, vout: coin.vout, reason: 'gone' }, recommendation);
+  }
+}
+
+/** The failure fields for an error of an execute method: a paying coin that is gone keeps its own sentence, the rest is `preSignFailure`. */
+export function executeFailure(err: unknown, otherwise: (raw: string) => TxFailureFieldsSet): TxFailureFieldsSet {
+  const raw = errorMessage(err);
+  return isFundingSelectionChangedError(err) ? outpointSpentFailure(raw, raw) : preSignFailure(err, otherwise, raw);
 }
 
 /**

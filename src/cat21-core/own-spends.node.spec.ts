@@ -7,9 +7,10 @@
  */
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
-import { map, type Observable } from 'rxjs';
+import { map, Observable, of, switchMap } from 'rxjs';
 
-type SignInput = { psbtBytes: Uint8Array; broadcast(txHex: string): Observable<string> };
+/** A wallet that signs a bid hands it back instead of sending anything, so it gets no `broadcast`. */
+type SignInput = { psbtBytes: Uint8Array; broadcast?(txHex: string): Observable<string> };
 const mockSign = jest.fn();
 jest.mock('../wallet/signers', () => ({
   findSignerOrThrow: () => ({ signSingleFundingInput: mockSign, signTransfer: mockSign, signBidCreatePsbt: mockSign }),
@@ -33,6 +34,7 @@ import { Network } from '../network.js';
 import { memoryWalletHistory, recordingInscribeTransport } from '../testing/inscribe-transport.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { oneCatUtxoPort, unreadCatUtxoPort } from './cat-utxo-content.fixtures.js';
+import type { CatUtxoContentPort } from './cat-utxo-content.js';
 import { forgetOwnSpendsForTests, isOwnSpend, OWN_SPEND_ASK_MS, OWN_SPEND_GONE_MS, ownChangeUnderway, PaymentCoins, rememberOwnSpend } from './own-spends.js';
 
 const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
@@ -47,15 +49,19 @@ const coin = (byte: string, value: number, confirmed = true): TxnOutput => ({ tx
 const at = (c: { txid: string; vout: number }) => `${c.txid}:${c.vout}`;
 
 /** The transaction a wallet hands back for this PSBT, with a witness of the usual size on every input. */
-function signed(psbt: Uint8Array): string {
+const signed = (psbt: Uint8Array): string => signedInputs(psbt).hex;
+function signedInputs(psbt: Uint8Array): btc.Transaction {
   const tx = btc.Transaction.fromPSBT(psbt, { allowUnknownInputs: true, allowUnknownOutputs: true });
   for (let i = 0; i < tx.inputsLength; i++) tx.updateInput(i, { finalScriptWitness: [new Uint8Array(71).fill(1), hex.decode(PAYMENT_PUB)] }, true);
-  return tx.hex;
+  return tx;
 }
 const spentBy = (txHex: string): string[] => {
   const { inputs } = btc.RawTx.decode(hex.decode(txHex));
   return inputs.map((input) => `${hex.encode(input.txid)}:${input.index}`);
 };
+
+/** Every coin is read and carries nothing. */
+const noAssetsPort: CatUtxoContentPort = { inspectCatUtxo: async () => ({ indexed: true, assets: [], runeNames: [], runeBalances: null, spent: false, valueSats: null }) };
 
 /** A server and its node: what it lists, what it knows, what it was asked. */
 class Server {
@@ -65,6 +71,15 @@ class Server {
   status = new Map<string, TxChainStatus | Error>();
   listFails = false;
   refuses: string | null = null;
+  readonly transport = recordingInscribeTransport();
+  /** Runs while the contents of a coin are read. */
+  whileReading: (outpoint: string) => void = () => {};
+  private readonly reading = (port: CatUtxoContentPort): CatUtxoContentPort => ({ inspectCatUtxo: async (outpoint) => {
+    const content = await port.inspectCatUtxo(outpoint);
+    this.whileReading(outpoint);
+    return content;
+  } });
+  readonly history = memoryWalletHistory();
   constructor(public coins: TxnOutput[]) {}
 
   readonly getUtxos = async () => {
@@ -93,6 +108,7 @@ class Server {
   }
   /** An index that reads no unconfirmed coin. */
   readonly scan = { classify: async (outpoint: string) => {
+    this.whileReading(outpoint);
     const listed = this.coins.find((c) => at(c) === outpoint);
     if (listed?.status.confirmed === false) throw new Error('not indexed');
     return 'clean' as const;
@@ -100,10 +116,10 @@ class Server {
   private get common() {
     return { getUtxos: this.getUtxos, txStatus: this.txStatus, scan: this.scan, network: Network.Mainnet, fundingTopology: 'derive' as const };
   }
-  mint = () => new Cat21MintOrchestrator({ ...this.common, broadcast: this.broadcast, catUtxoContent: unreadCatUtxoPort, history: memoryWalletHistory() });
-  transfer = () => new Cat21TransferOrchestrator({ ...this.common, broadcast: this.broadcast, catUtxoContent: oneCatUtxoPort });
+  mint = () => new Cat21MintOrchestrator({ ...this.common, broadcast: this.broadcast, catUtxoContent: unreadCatUtxoPort, history: this.history });
+  transfer = () => new Cat21TransferOrchestrator({ ...this.common, broadcast: this.broadcast, catUtxoContent: this.reading(oneCatUtxoPort) });
   bid = () => new Cat21CreateBidOrchestrator({ ...this.common, catUtxoContent: oneCatUtxoPort });
-  inscribe = () => new InscribeMintOrchestrator({ ...this.common, catUtxoContent: unreadCatUtxoPort, transport: { ...recordingInscribeTransport(), txStatus: this.txStatus } });
+  inscribe = () => new InscribeMintOrchestrator({ ...this.common, catUtxoContent: this.reading(noAssetsPort), transport: { ...this.transport, txStatus: this.txStatus } });
 }
 
 /** Lets everything that waits for no clock finish. */
@@ -133,6 +149,7 @@ beforeEach(() => {
   page = newPage();
   (globalThis as { document?: unknown }).document = page;
   mockSign.mockReset().mockImplementation(({ psbtBytes, broadcast }: SignInput) => {
+    if (!broadcast) return of(signedInputs(psbtBytes).toPSBT());
     lastHex = signed(psbtBytes);
     return broadcast(lastHex).pipe(map((txId) => ({ txId })));
   });
@@ -279,6 +296,144 @@ describe('the coins of a page that has sent a transaction', () => {
   });
 });
 
+describe('two forms of a page, both ready to pay with the same coin', () => {
+  const GONE = { failureCode: 'outpoint-spent', userMessage: expect.stringMatching(/^The selected funding UTXO .* is no longer available\. Confirm a funding UTXO again\.$/) };
+  let nextRate = 10;
+  const forms = {
+    mint: async (server: Server) => {
+      const o = server.mint();
+      // Two mints from one coin at one fee rate would be the same transaction.
+      await preview(o, nextRate++);
+      return { o, go: () => o.mint() };
+    },
+    transfer: async (server: Server) => {
+      const o = server.transfer();
+      await o.setWallet(wallet);
+      o.setCatUtxo({ catNumber: 42, txid: 'd'.repeat(64), vout: 0, value: 546 });
+      o.setRecipientAddress(ORDINALS_ADDR);
+      o.setFeeRate(10);
+      await settle();
+      return { o, go: () => o.transfer() };
+    },
+    bid: async (server: Server) => {
+      const o = server.bid();
+      await o.setWallet(wallet);
+      o.setExpectedNames({ catIds: ['a'.repeat(64)] as never, inscriptionIds: [] });
+      o.setTargetCat({ catNumber: 42, txid: 'd'.repeat(64), vout: 0, value: 546, scriptPubKey: PAYMENT.script });
+      o.setSellerPaymentAddress(PAYMENT.address!);
+      o.setPriceSats(21_000);
+      o.setFeeRate(10);
+      await settle();
+      return { o, go: () => o.createBid() };
+    },
+    inscribe: async (server: Server) => {
+      const o = server.inscribe();
+      await o.setWallet(wallet);
+      o.setContent({ source: { kind: 'file', body: new Uint8Array([1]), contentType: 'image/png' } });
+      o.setFeeRate(2);
+      await settle();
+      return { o, go: () => o.mint() };
+    },
+    batch: async (server: Server) => {
+      const o = server.inscribe();
+      await o.setWallet(wallet);
+      o.setBatch({ mode: 'separate-outputs', inscriptions: [1, 2].map((n) => ({ source: { kind: 'file' as const, body: new Uint8Array([n]), contentType: 'image/png' } })) });
+      o.setFeeRate(2);
+      await settle();
+      return { o, go: () => o.mint() };
+    },
+  };
+  const names = Object.keys(forms) as Array<keyof typeof forms>;
+  const both = async (name: keyof typeof forms) => {
+    const server = new Server([coin('a', 50_000), coin('b', 90_000)]);
+    const first = await forms.mint(server);
+    const second = await forms[name](server);
+    expect([first, second].map(({ o }) => o.getSnapshot().resolvedFundingUtxo?.txid)).toEqual([coin('a', 0).txid, coin('a', 0).txid]);
+    return { server, first, second };
+  };
+
+  it.each(names)('%s: once the other form has sent, the wallet is not asked, and the next coin is offered', async (name) => {
+    const { server, first, second } = await both(name);
+    await first.go();
+    await expect(second.go()).rejects.toMatchObject({ code: 'funding-selection-changed', droppedSelection: { txid: coin('a', 0).txid, vout: 0, reason: 'gone' } });
+    await settle();
+    expect(mockSign).toHaveBeenCalledTimes(1);
+    expect([server.sent.length, server.transport.submitted]).toEqual([1, []]);
+    expect(second.o.getSnapshot()).toMatchObject({ ...GONE, previewUpToDate: true, resolvedFundingUtxo: { txid: coin('b', 0).txid } });
+    await second.go();
+    expect(mockSign).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(names)('%s: when the other form sends while the wallet is signing, one transaction goes out', async (name) => {
+    const { server, first, second } = await both(name);
+    const answer = mockSign.getMockImplementation()!;
+    let sign: () => void = () => {};
+    mockSign.mockImplementationOnce((input: SignInput) => new Observable<void>((o) => { sign = () => { o.next(); o.complete(); }; }).pipe(
+      switchMap((): Observable<unknown> => answer(input))));
+    const waiting = second.go().then(() => null, (err: unknown) => err as Error);
+    await settle();
+    expect(mockSign).toHaveBeenCalledTimes(1);
+    await first.go();
+    sign();
+    expect(await waiting).toBeInstanceOf(Error);
+    await settle();
+    expect([server.sent.length, server.transport.submitted]).toEqual([1, []]);
+    expect(second.o.getSnapshot().failureCode).toBe(name === 'mint' || name === 'transfer' ? `${name}-coin-spent` : 'outpoint-spent');
+    expect(second.o.getSnapshot().resolvedFundingUtxo?.txid).toBe(coin('b', 0).txid);
+  });
+
+  /** A transaction of another form that spends the coin at `d…d:0`, where the cat or the chosen sat sits. */
+  const moveIt = () => rememberOwnSpend(hex.encode(btc.RawTx.encode({
+    version: 2, segwitFlag: true, lockTime: 21, witnesses: [[new Uint8Array(64).fill(1)]],
+    inputs: [{ txid: hex.decode('d'.repeat(64)), index: 0, finalScriptSig: new Uint8Array(), sequence: 0xfffffffd }],
+    outputs: [{ amount: 546n, script: PAYMENT.script }],
+  })));
+
+  it('transfer: the cat moves in the other form while its coin is read', async () => {
+    const server = new Server([coin('a', 50_000)]);
+    const { o, go } = await forms.transfer(server);
+    server.whileReading = moveIt;
+    await expect(go()).rejects.toThrow();
+    expect(mockSign).toHaveBeenCalledTimes(0);
+    expect(o.getSnapshot()).toMatchObject({ failureCode: 'outpoint-spent', userMessage: 'This coin has already been spent, so it cannot be moved.' });
+  });
+
+  it.each(['before the click', 'while the coins are read'])('inscribe onto a chosen sat: its coin moves in the other form %s', async (when) => {
+    const server = new Server([coin('a', 50_000)]);
+    const o = server.inscribe();
+    const at = btc.p2tr(hex.decode(ORDINALS_XONLY), undefined, btc.NETWORK, true);
+    await o.setWallet(wallet);
+    o.setContent({
+      source: { kind: 'file', body: new Uint8Array([1]), contentType: 'image/png' }, recipient: ORDINALS_ADDR,
+      satTarget: { kind: 'in-utxo', offset: 0, utxo: { txid: 'd'.repeat(64), vout: 0, value: 546, scriptPubKey: at.script, tapInternalKey: hex.decode(ORDINALS_XONLY), address: ORDINALS_ADDR, offset: 0 } },
+    });
+    o.setFeeRate(2);
+    await settle();
+    expect(o.getSnapshot().resolvedFundingUtxo?.txid).toBe(coin('a', 0).txid);
+    if (when === 'before the click') moveIt();
+    else server.whileReading = moveIt;
+    await expect(o.mint()).rejects.toMatchObject({ code: 'outpoint-spent' });
+    expect(mockSign).toHaveBeenCalledTimes(0);
+    expect(o.getSnapshot()).toMatchObject({
+      failureCode: 'outpoint-spent',
+      userMessage: 'The coin with the sat you chose was already spent by a transaction you sent from this page, so it is not used. Choose another sat.',
+    });
+  });
+
+  it('a mint that was not sent for that reason is kept as not sent', async () => {
+    const { server, first, second } = await both('mint');
+    const answer = mockSign.getMockImplementation()!;
+    let sign: () => void = () => {};
+    mockSign.mockImplementationOnce((input: SignInput) => new Observable<void>((o) => { sign = () => { o.next(); o.complete(); }; }).pipe(switchMap(() => answer(input) as Observable<unknown>)));
+    const waiting = second.go().catch(() => undefined);
+    await settle();
+    await first.go();
+    sign();
+    await waiting;
+    expect(server.history.entries.map((entry) => entry.status).sort()).toEqual(['not-sent', 'pending']);
+  });
+});
+
 describe('a spent coin is free again', () => {
   const start = async () => {
     const server = new Server([coin('a', 50_000)]);
@@ -405,6 +560,11 @@ describe('a wallet whose only coin was spent waits for its change', () => {
     server.coins = [coin('c', 90_000, false)];
     await o.refreshUtxos();
     expect([o.getSnapshot().resolvedFundingStatus, o.getSnapshot().insufficientFunds]).toEqual(['expert-required', null]);
+  });
+
+  it('an address of another network has no change underway', () => {
+    rememberOwnSpend(historyTx(1).hex);
+    expect(ownChangeUnderway(wallet.paymentAddress, Network.Regtest, null)).toEqual([]);
   });
 
   it('the first output of a transaction, where the cat sits, is no change', () => {
@@ -593,6 +753,49 @@ describe('what a sent transaction leaves in the list', () => {
     await jest.runAllTimersAsync();
     await done;
     expect(kept()).toEqual(expected);
+  });
+
+  /** Another transaction that spends the first coin of `tx`. */
+  const rival = (tx: { hex: string }): string => {
+    const [txid, vout] = spentBy(tx.hex)[0].split(':');
+    const other = new btc.Transaction();
+    other.addInput({ txid, index: Number(vout), witnessUtxo: { script: PAYMENT.script, amount: 100_000n } });
+    other.addOutput({ script: PAYMENT.script, amount: 1_234n });
+    return signed(other.toPSBT());
+  };
+
+  it.each<[string, boolean, string[]]>([['the same transaction', false, [commit.hex]], ['another one with the same coin', true, []]])('sending after %s went out', async (_, isRival, expected) => {
+    rememberOwnSpend(isRival ? rival(commit) : commit.hex);
+    const sent: string[] = [];
+    const send = async (txHex: string) => { sent.push(txHex); return commit.txid; };
+    await sendUnlessOut(commit.hex, 'mint', { send, txStatus: async () => 'missing' }).catch(() => undefined);
+    expect(sent).toEqual(expected);
+  });
+
+  it.each([['commit', commit], ['reveal', reveal]] as const)('a pair whose %s spends a coin of another transaction is not sent', async (_, tx) => {
+    rememberOwnSpend(rival(tx));
+    const transport = recordingInscribeTransport();
+    await expect(broadcastCommitAndReveal(transport, pair)).rejects.toMatchObject({ code: 'outpoint-spent', userMessage: 'This coin has already been spent, so it is not used.' });
+    expect([transport.calls, transport.history.entries]).toEqual([['testPackage'], []]);
+  });
+
+  it('a commit that is out keeps its reveal when that spends a coin of another transaction', async () => {
+    rememberOwnSpend(rival(reveal));
+    const transport = recordingInscribeTransport();
+    const testPackage = async (hexes: readonly string[]) => hexes.map((h) => ({ txid: txidOf(h), allowed: h !== commit.hex, 'reject-reason': h === commit.hex ? 'txn-already-in-mempool' : null }));
+    await expect(broadcastCommitAndReveal({ ...transport, testPackage }, pair)).rejects.toMatchObject({ name: 'InscribeRevealPendingError' });
+    expect([transport.calls, transport.history.entries.length]).toEqual([[], 1]);
+  });
+
+  it('a reveal from the history that spends a coin of another transaction stays there', async () => {
+    rememberOwnSpend(rival(reveal));
+    const entry = { v: 2, kind: 'inscribe', createdAt: 1, recipients: ['bc1pto'], payer: 'bc1qpayer', count: 1, status: 'commit-only', commit, reveal } as unknown as InscribeHistoryEntry;
+    const sendTransaction = jest.fn(async () => reveal.txid);
+    const { finding } = await checkHistoryEntry(entry, {
+      txStatus: async (id) => (id === commit.txid ? 'mempool' : 'missing'), spenderOf: async () => ({ by: null }), txHex: async () => commit.hex,
+      tipHeight: async () => 1, refusalOf: async () => null, sendTransaction,
+    });
+    expect([finding, sendTransaction.mock.calls]).toEqual(['commit-only', []]);
   });
 
   it.each([['accepted', async () => reveal.txid, true], ['refused', refuse, false]] as const)('a reveal sent later from the history, %s', async (_, sendTransaction, isKept) => {

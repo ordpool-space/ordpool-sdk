@@ -33,7 +33,8 @@
  * be told, the pair is kept and nothing is claimed (`commit-outcome-unknown`).
  */
 
-import { rememberOwnSpend } from '../cat21-core/own-spends.js';
+import { OUTPOINT_SPENT_SENTENCES } from '../cat21-core/cat-utxo-content.js';
+import { coinSpentByAnother, rememberOwnSpend } from '../cat21-core/own-spends.js';
 import { InscribeInputError, InscribeRevealPendingError, SignedInscribePair } from './inscribe-errors.js';
 import { coinsOf } from '../history/check-history-entry.js';
 import { historyEntryTxid, readWalletHistory, type InscribeHistoryEntry, type WalletHistoryEntry } from '../history/wallet-history.js';
@@ -197,6 +198,10 @@ export async function broadcastCommitAndReveal(
     const unsaved = await recordWalletHistory(storage, entry).then(() => '', (err: unknown) => `; the pair could not be stored: ${errText(err)}`);
     return finishRevealAfterCommit(transport, pair, unsaved);
   }
+  const spent = coinSpentByAnother(pair.commitHex) ?? coinSpentByAnother(pair.revealHex);
+  if (spent !== null) {
+    throw new InscribeInputError('outpoint-spent', `${spent} is spent by another transaction sent from this page`, OUTPOINT_SPENT_SENTENCES.funding, { outpoint: spent }, signedPair);
+  }
   const refused = checks.filter(c => c.allowed !== true);
   if (checks.length !== hexes.length || refused.length > 0) {
     const reasons = refused.map(c => c['reject-reason']).filter(Boolean).join('; ') || 'not validated';
@@ -297,6 +302,8 @@ async function resendReveal(
   reason: string,
   unsaved = '',
 ): Promise<void> {
+  const spent = coinSpentByAnother(pair.revealHex);
+  if (spent !== null) throw new InscribeRevealPendingError({ ...pair, reason: `${spent} is spent by another transaction sent from this page${unsaved}` });
   let last = reason;
   for (let attempt = 0; attempt < REVEAL_RESENDS; attempt++) {
     try {

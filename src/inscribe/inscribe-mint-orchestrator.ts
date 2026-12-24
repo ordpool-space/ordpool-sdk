@@ -23,7 +23,7 @@ import {
 import { FundingBlockedError } from '../cat21-fee/funding-blocked-error.js';
 import type { CandidateFeeRow } from '../cat21-fee/candidate-fees.js';
 import { builderRefusal, candidateFeesOf } from './inscribe-candidate-fees.js';
-import { assertPinnedFundingResolved } from '../cat21-fee/funding-selection-changed-error.js';
+import { assertPinnedFundingResolved, isFundingSelectionChangedError } from '../cat21-fee/funding-selection-changed-error.js';
 import { sameWallet } from '../wallet/wallet-identity.js';
 import { Network } from '../network.js';
 import { TxnOutput } from '../cat21-mint/cat21.service.types.js';
@@ -49,7 +49,7 @@ import { SimulateInscribeFeesArgs, SimulateInscribeFeesResult, simulateInscribeF
 import { assertRevealWithinStandardWeight, RevealWeightVerdict, revealWeightVerdict } from './inscription-reveal.helper.js';
 import { RevealBreakdown } from './reveal-breakdown.js';
 import { failureAfter } from '../cat21-broadcast/hand-out.js';
-import { NO_TX_FAILURE, coinsUnavailableFailure, failureOutlivesWallet, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
+import { NO_TX_FAILURE, coinsUnavailableFailure, failureOutlivesWallet, outpointSpentFailure, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import type { InscriptionPropertiesInput } from './inscription-properties.js';
 import { synthesizeEnvelopeFields, type CreateInscribeTransactionsArgs } from './inscription.service.helper.js';
 import { prepareInscribeFundingInput } from './inscription-input-adapter.js';
@@ -58,7 +58,7 @@ import type { InscribeBeforeConnectEstimate } from './inscribe-pre-connect-estim
 import type { InscribeBroadcastTransport } from './inscribe-package-broadcast.js';
 import { isOwnSpend, OwnSpendWatch, PaymentCoins } from '../cat21-core/own-spends.js';
 import { coinByCoin } from '../cat21-core/slots.js';
-import { assertPinnedContentFresh, sameSelection, scanWhile, SnapshotStore, withShownContent } from '../cat21-core/orchestrator-support.js';
+import { assertPickUnspent, assertPinnedContentFresh, sameSelection, scanWhile, SnapshotStore, withShownContent } from '../cat21-core/orchestrator-support.js';
 import {
   createInscribeTransactionsOf,
   InscribeAndBroadcastArgs,
@@ -103,7 +103,7 @@ import { batchParentFromInscriptionId } from './parent-resolve.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { PreviewSnapshotFields, refuseStalePreview, sameInput } from '../cat21-core/orchestrator-support.js';
-import { ActionInputExpectation, ActionInputRefusal, actionInputRefusalOf, parentUncheckedError } from './action-input-check.js';
+import { ActionInputExpectation, ActionInputRefusal, actionInputRefusalOf, assertNotOwnSpend, parentUncheckedError } from './action-input-check.js';
 import { assertInscribeConsented, consentedLanding, consentRequestsOf, type ChosenRareSat, type ConsentedLanding, inscribeConsentContext, inscribeFlowOf, inscribeLandingCovered, landingInfoOf, landingRefusalOf, nothingLands, readActionInputs, readFundingLanding, type ActionInputsRead, type InscribeConsentContext, type InscribeFlow, type InscribeLeaving } from './inscribe-asset-consent.js';
 import { consentsStillAsked, type AssetConsent, type AssetConsentRequest } from '../cat21-core/asset-consent.js';
 import type { CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
@@ -1027,10 +1027,12 @@ export class InscribeMintOrchestrator {
     });
     try {
       const result = await this.signature.run(wallet, async (beforeSending) => {
+        const all = await this.withFundingSingle(leavings, ready, selected);
+        this.assertCoinsUnspent(selected, singleActionInputs(ready));
         return firstValueFrom(
           inscribeAndBroadcast({
             ...this.singleArgs(ready, wallet, feeRate, selected),
-            actionInputs: { leavings: await this.withFundingSingle(leavings, ready, selected), assetConsents: this.assetConsents, ownAddresses: [wallet.ordinalsAddress] },
+            actionInputs: { leavings: all, assetConsents: this.assetConsents, ownAddresses: [wallet.ordinalsAddress] },
             transport: this.deps.transport,
             beforeSending,
             onCommitHandedOut: () => this.patch({ commitHandedOut: true }),
@@ -1041,11 +1043,25 @@ export class InscribeMintOrchestrator {
       this.patch({ state: 'success', successResult: result, signing: null });
       return result;
     } catch (err) {
-      if (!this.reportMintRefusal(err)) {
-        this.patch({ state: 'error', ...inscribeFailure(err, failureAfter(this.snap.commitHandedOut)), signing: null });
-      }
+      this.reportMintFailure(err);
       throw err;
     }
+  }
+
+  /** The last look before a wallet is asked to sign: another form of the page may have spent a coin since the preview. */
+  private assertCoinsUnspent(funding: TxnOutput, inputs: ReadonlyArray<ActionInputExpectation>): void {
+    inputs.forEach(assertNotOwnSpend);
+    assertPickUnspent(funding, this.snap.fundingRecommendation);
+  }
+
+  /** Shows why a mint failed, and prices anew when another form of the page has spent a coin of this list. */
+  private reportMintFailure(err: unknown): void {
+    if (this.reportMintRefusal(err)) return;
+    const failure = isFundingSelectionChangedError(err)
+      ? outpointSpentFailure(err.message, err.message)
+      : inscribeFailure(err, failureAfter(this.snap.commitHandedOut));
+    this.patch({ state: 'error', ...failure, signing: null });
+    if (this.coins.isOutdated) void this.recompute();
   }
 
   /** The engine's args for a single inscription with this content, wallet, fee rate and funding coin. */
@@ -1216,6 +1232,8 @@ export class InscribeMintOrchestrator {
         ready = inputs.ready;
         const { leavings } = inputs;
         const args = batchArgs(ready, wallet, feeRate, this.deps.network, selected);
+        const all = await this.withFundingBatch(leavings, ready, selected);
+        this.assertCoinsUnspent(selected, batchActionInputs(ready));
         // A reveal that spends the wallet's own inputs is a second request;
         // nothing is sent until both are signed. Marking the step between them
         // works for every wallet, including those that sign without a prompt
@@ -1223,7 +1241,7 @@ export class InscribeMintOrchestrator {
         return firstValueFrom(
           inscribeBatchAndBroadcast({
             ...args,
-            actionInputs: { leavings: await this.withFundingBatch(leavings, ready, selected), assetConsents: this.assetConsents, ownAddresses: [wallet.ordinalsAddress] },
+            actionInputs: { leavings: all, assetConsents: this.assetConsents, ownAddresses: [wallet.ordinalsAddress] },
             walletType: wallet.type,
             parents: args.parents.length > 0 ? args.parents : undefined,
             transport: this.deps.transport,
@@ -1241,9 +1259,7 @@ export class InscribeMintOrchestrator {
       this.patch({ state: 'success', successResult: result, signing: null });
       return result;
     } catch (err) {
-      if (!this.reportMintRefusal(err)) {
-        this.patch({ state: 'error', ...inscribeFailure(err, failureAfter(this.snap.commitHandedOut)), signing: null });
-      }
+      this.reportMintFailure(err);
       throw err;
     }
   }

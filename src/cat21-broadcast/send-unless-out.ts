@@ -1,7 +1,7 @@
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
-import { rememberOwnSpend } from '../cat21-core/own-spends.js';
+import { coinSpentByAnother, rememberOwnSpend } from '../cat21-core/own-spends.js';
 import type { TxChainStatus } from '../inscribe/inscribe-history.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { COIN_GONE_REASONS, COIN_SPENT_SENTENCES, describeTxFailure, type CoinSpentAction } from './tx-failure-message.js';
@@ -14,6 +14,9 @@ export class CoinSpentUnsureError extends Error {
   }
 }
 
+/** Another transaction sent from this page spends a coin of this one, so it was not sent. */
+export class CoinSpentByPageError extends CoinSpentUnsureError {}
+
 /**
  * Send a signed transaction and return its txid, also when the node has it
  * already: a wallet outside the browser can send what it signed by itself, and
@@ -24,6 +27,9 @@ export class CoinSpentUnsureError extends Error {
  * (validation.cpp:855-870, v30.2). So the node is asked for the transaction;
  * without a clear answer nothing is claimed (`CoinSpentUnsureError`), because a
  * person told that nothing was sent would do it a second time.
+ *
+ * A transaction that spends a coin of another one sent from this page is not
+ * sent (`CoinSpentByPageError`).
  *
  * Once the node has the transaction, this page pays with none of its coins
  * again (`rememberOwnSpend`).
@@ -43,11 +49,13 @@ async function sendOrFind(
   action: CoinSpentAction,
   node: { send(signedHex: string): Promise<string>; txStatus(txid: string): Promise<TxChainStatus> },
 ): Promise<string> {
+  const txid = () => btc.Transaction.fromRaw(hex.decode(signedHex), { allowUnknownInputs: true, allowUnknownOutputs: true, disableScriptCheck: true }).id;
+  const spent = coinSpentByAnother(signedHex);
+  if (spent !== null) throw new CoinSpentByPageError(action, `${spent} is spent by another transaction sent from this page`);
   try {
     return await node.send(signedHex);
   } catch (err) {
     const reason = errorMessage(err);
-    const txid = () => btc.Transaction.fromRaw(hex.decode(signedHex), { allowUnknownInputs: true, allowUnknownOutputs: true, disableScriptCheck: true }).id;
     if (describeTxFailure(reason).code === 'already-sent') return txid();
     if (!COIN_GONE_REASONS.some((r) => reason.toLowerCase().includes(r))) throw err;
     const sent = txid();

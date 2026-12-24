@@ -41,10 +41,27 @@ const outpointOf = (coin: { txid: string; vout: number }): string => `${coin.txi
  * would tell the person that the sending failed.
  */
 export function rememberOwnSpend(signedHex: string): void {
-  let spend: OwnSpend;
+  const spend = readSpend(signedHex);
+  if (spend === null || byTxid.has(spend.txid)) return;
+  byTxid.set(spend.txid, spend);
+  for (const coin of spend.spends) byOutpoint.set(coin, spend);
+}
+
+/**
+ * The coin of a signed transaction that another transaction sent from this
+ * page spends already; null when there is none. The same transaction may go
+ * out again. A hex that cannot be read is for the node to refuse.
+ */
+export function coinSpentByAnother(signedHex: string): string | null {
+  if (byTxid.size === 0) return null;
+  const spend = readSpend(signedHex);
+  return spend?.spends.find((coin) => byOutpoint.has(coin) && byOutpoint.get(coin)?.txid !== spend.txid) ?? null;
+}
+
+function readSpend(signedHex: string): OwnSpend | null {
   try {
     const tx = btc.Transaction.fromRaw(hex.decode(signedHex), LENIENT);
-    spend = {
+    return {
       txid: txidOf(signedHex),
       spends: Array.from({ length: tx.inputsLength }, (_, i) => {
         const { txid, index } = tx.getInput(i);
@@ -57,11 +74,8 @@ export function rememberOwnSpend(signedHex: string): void {
       askedAt: null, missingSince: null, isLost: false, confirmedAt: null,
     };
   } catch {
-    return;
+    return null;
   }
-  if (byTxid.has(spend.txid)) return;
-  byTxid.set(spend.txid, spend);
-  for (const coin of spend.spends) byOutpoint.set(coin, spend);
 }
 
 /** The coins no transaction sent from this page spends. */
@@ -165,11 +179,17 @@ export class PaymentCoins<T extends { txid: string; vout: number; value: number 
  * least `requiredSats` (any coin while the price is not known) once they are in
  * a block and the indexes have read it. While there is one, a wallet without
  * another coin has to wait; it is not short of money. The first output is left
- * out: it carries the cat or the inscription, never the change.
+ * out: it carries the cat or the inscription, never the change. An address that
+ * is none on this network receives nothing.
  */
 export function ownChangeUnderway(paymentAddress: string, network: Network, requiredSats: number | null): string[] {
   if (byTxid.size === 0) return [];
-  const script = hex.encode(btc.OutScript.encode(btc.Address(toScureNetwork(network)).decode(paymentAddress)));
+  let script: string;
+  try {
+    script = hex.encode(btc.OutScript.encode(btc.Address(toScureNetwork(network)).decode(paymentAddress)));
+  } catch {
+    return [];
+  }
   return [...byTxid.values()].filter((spend) => !spend.isLost
     && (spend.confirmedAt === null || Date.now() - spend.confirmedAt < INDEX_CATCH_UP_MS)
     && spend.outputs.slice(1).some((o) => o.script === script && o.value >= (requiredSats ?? 1))).map((spend) => spend.txid);

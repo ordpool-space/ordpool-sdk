@@ -2,6 +2,7 @@ import { describeTxFailure, isSurelyUnsent } from '../cat21-broadcast/tx-failure
 import { txidOf } from '../inscribe/wire-txid.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { recordWalletHistory, type WalletHistoryStorage } from './wallet-history-store.js';
+import { CoinSpentByPageError } from '../cat21-broadcast/send-unless-out.js';
 import type { CatMintHistoryEntry } from './wallet-history.js';
 
 /**
@@ -40,7 +41,8 @@ export async function sendCatMint(
   try {
     return await send(mint.hex);
   } catch (err) {
-    if (entry && isSurelyUnsent(describeTxFailure(errorMessage(err)).code, mint)) {
+    const isUnsent = (err instanceof CoinSpentByPageError && !mint.sentBefore) || isSurelyUnsent(describeTxFailure(errorMessage(err)).code, mint);
+    if (entry && isUnsent) {
       // A mark that cannot be written leaves the entry open, and the next check asks the node.
       await recordWalletHistory(storage, { ...entry, status: 'not-sent' }).catch(() => undefined);
     }

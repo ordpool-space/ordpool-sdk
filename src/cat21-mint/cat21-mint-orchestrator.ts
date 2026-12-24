@@ -7,11 +7,11 @@ import { firstValueFrom, from } from 'rxjs';
 import { hex } from '@scure/base';
 
 import { ContentScanPort, CoreFundingUtxo } from '../cat21-core/ports.js';
-import { assertPinnedContentFresh, makeUtxosPort, sameSelection, scanWhile, SnapshotStore, toCoreFundingPin, toCoreFundingUtxo, withShownContent } from '../cat21-core/orchestrator-support.js';
+import { assertPickUnspent, assertPinnedContentFresh, executeFailure, makeUtxosPort, sameSelection, scanWhile, SnapshotStore, toCoreFundingPin, toCoreFundingUtxo, withShownContent } from '../cat21-core/orchestrator-support.js';
 import { consentedMint, MintCoreParams, previewMint, MintStatus } from '../cat21-core/mint.core.js';
 import { actionInputRefusalOf, type ActionInputRefusal } from '../inscribe/action-input-check.js';
 import { consentsStillAsked, type AssetConsent, type AssetConsentRequest } from '../cat21-core/asset-consent.js';
-import { preSignFailure, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
+import type { CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import { consentRequestsOf } from '../inscribe/inscribe-asset-consent.js';
 import { InscribeInputError } from '../inscribe/inscribe-errors.js';
 import { DroppedSelection, FundingPinContent, recommendedUsable, resolveFundingPick } from '../cat21-core/select-funding.js';
@@ -546,6 +546,7 @@ export class Cat21MintOrchestrator {
         // Read the funding coin again and check the transaction to be signed:
         // what sits on the sat the new cat goes onto must be confirmed as it is now.
         await consentedMint(this.mintParams(wallet, paymentPublicKey, feeRate), selected, tx.toPSBT(0), this.deps.catUtxoContent);
+        assertPickUnspent(selected, rec);
         const signer = findSignerOrThrow(wallet.type);
         return firstValueFrom(
           signer.signSingleFundingInput({
@@ -565,7 +566,9 @@ export class Cat21MintOrchestrator {
       this.patch({ state: 'success', successTxId: txId });
       return { txId };
     } catch (err) {
-      this.patch({ state: 'error', ...preSignFailure(err, failure, errorMessage(err)) });
+      this.patch({ state: 'error', ...executeFailure(err, failure) });
+      // Another form of the page may have spent a coin of this list meanwhile.
+      if (this.coins.isOutdated) void this.recompute();
       throw err;
     }
   }

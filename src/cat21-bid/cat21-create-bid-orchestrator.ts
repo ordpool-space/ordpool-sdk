@@ -18,7 +18,7 @@ import { base64, hex } from '@scure/base';
 import { buildBid, CreateBidCoreParams, CreateBidStatus, simulateCreateBid } from '../cat21-core/create-bid.core.js';
 import { DroppedSelection, FundingPinContent } from '../cat21-core/select-funding.js';
 import { ContentScanPort, CoreFundingUtxo } from '../cat21-core/ports.js';
-import { assertPinnedContentFresh, makeUtxosPort, sameSelection, scanWhile, SnapshotStore, toCoreFundingPin, toCoreFundingUtxo, withShownContent } from '../cat21-core/orchestrator-support.js';
+import { assertPickUnspent, assertPinnedContentFresh, executeFailure, makeUtxosPort, sameSelection, scanWhile, SnapshotStore, toCoreFundingPin, toCoreFundingUtxo, withShownContent } from '../cat21-core/orchestrator-support.js';
 import {
   AnnotatedFundingUtxo,
   emptyRecommendation,
@@ -453,6 +453,7 @@ export class Cat21CreateBidOrchestrator {
     try {
       const bid = await this.signature.run(wallet, async (beforeHandingOut) => {
         const built = buildBid(params, sim.buyerFundingUtxo, sim.feeSats, false);
+        assertPickUnspent(sim.buyerFundingUtxo, this.snap.fundingRecommendation);
         const signer = findSignerOrThrow(params.walletType);
         const walletSignedPsbtBytes = await firstValueFrom(
           signer.signBidCreatePsbt({
@@ -470,13 +471,16 @@ export class Cat21CreateBidOrchestrator {
           base64: base64.encode(signedPsbtBytes),
           hex: hex.encode(signedPsbtBytes),
         };
+        assertPickUnspent(sim.buyerFundingUtxo, this.snap.fundingRecommendation);
         beforeHandingOut();
         return signedBid;
       });
       this.patch({ state: 'success', bid });
       return bid;
     } catch (err) {
-      this.patch({ state: 'error', ...sendFailure(errorMessage(err)) });
+      this.patch({ state: 'error', ...executeFailure(err, sendFailure) });
+      // Another form of the page may have spent a coin of this list meanwhile.
+      if (this.coins.isOutdated) void this.recompute();
       throw err;
     }
   }

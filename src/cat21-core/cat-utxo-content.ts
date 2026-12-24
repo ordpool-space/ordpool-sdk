@@ -394,6 +394,11 @@ function spentError(outpoint: string, refusal: CatUtxoRefusal, action: OutpointS
   return new CatUtxoRefusedError(outpoint, refusal, null, { code: 'outpoint-spent', userMessage: OUTPOINT_SPENT_SENTENCES[action] });
 }
 
+/** Refuses a cat's coin that a transaction sent from this page spends; the indexes may not have read that transaction yet. */
+export function assertCatCoinUnspent(outpoint: string, action: OutpointSpentAction): void {
+  if (isOwnSpend(outpoint)) throw spentError(outpoint, refusal('spent', null), action);
+}
+
 export class CatUtxoRefusedError extends Error {
   readonly reason: CatUtxoRefusalReason;
   readonly content: CatUtxoContent | null;
@@ -706,8 +711,8 @@ function uncheckedLeaving(r: CatUtxoRefusal): CatUtxoLeaving | null {
  * be checked come back as `leaving`, for `catUtxoConsentRequest`.
  */
 export async function readCatUtxoForTransfer(port: CatUtxoContentPort, outpoint: string): Promise<CatUtxoRead> {
-  // The indexes may not have read the transaction this page sent a moment ago.
-  const read = isOwnSpend(outpoint) ? refusal('spent', null) : await readOrUnknown(port, outpoint);
+  assertCatCoinUnspent(outpoint, 'transfer');
+  const read = await readOrUnknown(port, outpoint);
   if (isRefusal(read) && read.reason === 'spent') throw spentError(outpoint, read, 'transfer');
   const content = isRefusal(read) ? null : read;
   const refused = isRefusal(read) ? read : catUtxoRefusal(read);

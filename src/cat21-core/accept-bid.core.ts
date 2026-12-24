@@ -3,7 +3,7 @@ import { firstValueFrom, from } from 'rxjs';
 import { findSignerOrThrow } from '../wallet/signers/index.js';
 import { BroadcastOutcome, BroadcastPort } from './ports.js';
 import { broadcastSigned } from './broadcast-spend.js';
-import { readCatUtxoForAccept, type CatUtxoContent, type CatUtxoContentPort } from './cat-utxo-content.js';
+import { assertCatCoinUnspent, readCatUtxoForAccept, type CatUtxoContent, type CatUtxoContentPort } from './cat-utxo-content.js';
 import type { AssetConsentRequest } from './asset-consent.js';
 import { assertCatUtxoConsented } from './cat-utxo-consent.js';
 import { acceptConsentContext, assertSellerCoinValue, assertSettleMatchesBid, validateBid, type AcceptBidCoreParams } from './accept-bid-checks.js';
@@ -30,6 +30,7 @@ export async function acceptBid(
     throw new Error(`Bid rejected: ${validation.reason}${detail}`);
   }
   const { txid, vout } = params.expectedSellerUtxo;
+  assertCatCoinUnspent(`${txid}:${vout}`, 'accept');
   const read = await readCatUtxoForAccept(ports.catUtxoContent, `${txid}:${vout}`, {
     catIds: params.expectedCatIds,
     inscriptionIds: params.expectedInscriptionIds,
@@ -38,6 +39,8 @@ export async function acceptBid(
   const assetConsentRequest = assertCatUtxoConsented(read, acceptConsentContext(params), params.assetConsents);
   const catUtxoContent = read.content;
 
+  // The page may have sent the cat elsewhere while its coin was read.
+  assertCatCoinUnspent(`${txid}:${vout}`, 'accept');
   const signer = findSignerOrThrow(params.walletType);
   const prompt = ports.promptForSignedPsbt;
   // signBidAccept only surfaces the txid; capture the broadcast channel here.

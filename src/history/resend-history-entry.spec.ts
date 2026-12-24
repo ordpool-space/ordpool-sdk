@@ -6,11 +6,14 @@
  *         the dry run refuses is not sent
  */
 import { expect, it } from '@jest/globals';
+import { hex } from '@scure/base';
+import * as btc from '@scure/btc-signer';
 
 import type { PackageAcceptResult } from '../inscribe/inscribe-package-broadcast.js';
+import { isOwnSpend, rememberOwnSpend } from '../cat21-core/own-spends.js';
 import { txidOf } from '../inscribe/wire-txid.js';
 import { memoryWalletHistory } from '../testing/inscribe-transport.js';
-import type { HistoryNodePorts } from './check-history-entry.js';
+import { coinsOf, type HistoryNodePorts } from './check-history-entry.js';
 import { historyTx } from './history-tx.fixtures.js';
 import { historySentence } from './history-sentences.js';
 import { resendFromWalletHistory } from './resend-history-entry.js';
@@ -105,4 +108,34 @@ it('when the commit is out already only the reveal is sent', async () => {
 it('an entry that is not on the list is refused', async () => {
   const { node, packages } = fakeNode();
   await expect(resendFromWalletHistory(memoryWalletHistory(), MINT.txid, node, packages)).rejects.toThrow(`the history has no entry for ${MINT.txid}`);
+});
+
+const kept = () => [MINT, COMMIT, REVEAL].map((tx) => isOwnSpend(coinsOf(tx)[0]));
+
+it.each<[string, CatMintHistoryEntry | InscribeHistoryEntry, Parameters<typeof fakeNode>[0], boolean[]]>([
+  ['a mint goes out', mint, {}, [true, false, false]],
+  ['the node has the mint', mint, { known: [MINT.txid], refuse: 'txn-already-in-mempool' }, [true, false, false]],
+  ['the node has the mint in a block', mint, { refuse: 'Transaction outputs already in utxo set' }, [true, false, false]],
+  ['the mint is refused', mint, { refuse: 'min relay fee not met' }, [false, false, false]],
+  ['nobody knows whether the mint went out', mint, { refuse: 'Failed to fetch' }, [false, false, false]],
+  ['a pair goes out', pair, {}, [false, true, true]],
+  ['the pair is refused', pair, { refusePackage: 'min relay fee not met' }, [false, false, false]],
+  ['the node has the commit and refuses the reveal', pair, { known: [COMMIT.txid], refuse: 'min relay fee not met' }, [false, true, false]],
+])('the page keeps the coins of what the node has: %s', async (_, entry, options, expected) => {
+  await resend(entry, options);
+  expect(kept()).toEqual(expected);
+});
+
+it('the page keeps the coins of a mint the node took, also when the index does not show it yet', async () => {
+  const stores = memoryWalletHistory();
+  await stores.storage.save([mint]);
+  const { node, packages } = fakeNode();
+  await resendFromWalletHistory(stores, MINT.txid, { ...node, txStatus: async () => 'missing' }, packages);
+  expect(kept()).toEqual([true, false, false]);
+});
+
+it.each([['mint', mint, MINT], ['pair', pair, COMMIT]] as const)('a %s whose coin another transaction of this page spends is not sent', async (_, entry, tx) => {
+  const [txid, index] = coinsOf(tx)[0].split(':');
+  rememberOwnSpend(hex.encode(btc.RawTx.encode({ version: 2, segwitFlag: true, witnesses: [[new Uint8Array(64).fill(1)]], lockTime: 0, inputs: [{ txid: hex.decode(txid), index: Number(index), finalScriptSig: new Uint8Array(), sequence: 0xfffffffd }], outputs: [{ amount: 1_000n, script: new Uint8Array(22) }] })));
+  expect(await resend(entry)).toMatchObject({ sent: [], failure: 'inputs-missing-or-spent' });
 });

@@ -3,7 +3,7 @@ import type { TxChainStatus } from '../inscribe/inscribe-history.js';
 import { insufficientFunds, payerOf, withInsufficientFunds, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
 import { OpenSignature, type OpenSignatureFields } from '../cat21-core/open-signature.js';
 import { firstValueFrom, from } from 'rxjs';
-import { catUtxoAwareFailure, CatUtxoRefusedError, preSignFailure, readCatUtxoForTransfer, type CatUtxoContent, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
+import { assertCatCoinUnspent, catUtxoAwareFailure, CatUtxoRefusedError, readCatUtxoForTransfer, type CatUtxoContent, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import { consentGiven, consentsStillAsked, withConsentStale, type AssetConsent, type AssetConsentRequest, type ConsentStale } from '../cat21-core/asset-consent.js';
 import { hex } from '@scure/base';
 
@@ -17,7 +17,7 @@ import {
 } from '../cat21-core/transfer.core.js';
 import { DroppedSelection, FundingPinContent } from '../cat21-core/select-funding.js';
 import { ContentScanPort, CoreFundingUtxo } from '../cat21-core/ports.js';
-import { assertPinnedContentFresh, makeUtxosPort, sameSelection, scanWhile, SnapshotStore, toCoreFundingPin, toCoreFundingUtxo, withShownContent } from '../cat21-core/orchestrator-support.js';
+import { assertPickUnspent, assertPinnedContentFresh, executeFailure, makeUtxosPort, sameSelection, scanWhile, SnapshotStore, toCoreFundingPin, toCoreFundingUtxo, withShownContent } from '../cat21-core/orchestrator-support.js';
 import {
   AnnotatedFundingUtxo,
   emptyRecommendation,
@@ -466,6 +466,8 @@ export class Cat21TransferOrchestrator {
         // Read again and check the built transaction: what leaves must be
         // confirmed as it is now, not as the preview saw it.
         consentedTransfer(params, await readCatUtxoForTransfer(this.deps.catUtxoContent, `${cat.txid}:${cat.vout}`), built.psbt);
+        assertCatCoinUnspent(`${cat.txid}:${cat.vout}`, 'transfer');
+        assertPickUnspent(sim.fundingUtxo, this.snap.fundingRecommendation);
         const signer = findSignerOrThrow(wallet.type);
         return firstValueFrom(
           signer.signTransfer({
@@ -485,7 +487,9 @@ export class Cat21TransferOrchestrator {
       this.patch({ state: 'success', successTxId: txId });
       return { txId };
     } catch (err) {
-      this.patch({ state: 'error', ...preSignFailure(err, failure, errorMessage(err)) });
+      this.patch({ state: 'error', ...executeFailure(err, failure) });
+      // Another form of the page may have spent a coin of this list meanwhile.
+      if (this.coins.isOutdated) void this.recompute();
       throw err;
     }
   }

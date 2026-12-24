@@ -22,6 +22,7 @@ import {
   AcceptBidWalletContext,
   Cat21AcceptBidOrchestrator,
 } from './cat21-accept-bid-orchestrator.js';
+import { rememberOwnSpend } from '../cat21-core/own-spends.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 import { normalizeInscriptionId, parseCatId } from '../cat21-core/cat-utxo-content.js';
 import { keepNumbersOnOneLine as nb } from '../format/mempool-format.js';
@@ -126,6 +127,59 @@ describe('Cat21AcceptBidOrchestrator — seller sign + broadcast (signer mocked)
     expect(o.getSnapshot().state).toBe('success');
     expect(o.getSnapshot().successTxId).toBe('settle-txid');
     expect(o.getSnapshot().channel).toBe('mempool');
+  });
+
+  describe('the cat already moves in another transaction of this page', () => {
+    /** A transaction that spends the cat's coin. */
+    const moved = hex.encode(btc.RawTx.encode({
+      version: 2, segwitFlag: true, witnesses: [[new Uint8Array(64).fill(1)]], lockTime: 21,
+      inputs: [{ txid: hex.decode(CAT.txid), index: CAT.vout, finalScriptSig: new Uint8Array(), sequence: 0xfffffffd }],
+      outputs: [{ amount: 546n, script: SELLER_P2TR.script }],
+    }));
+    const SPENT = { failureCode: 'outpoint-spent', userMessage: 'The coin this bid asks for has already been spent, so the bid cannot be accepted.' };
+
+    it('before the click: the bid still reads as valid, and the wallet is not asked', async () => {
+      rememberOwnSpend(moved);
+      const o = new Cat21AcceptBidOrchestrator(deps());
+      parsed(o);
+      expect(o.getSnapshot().state).toBe('parsed');
+      await expect(o.acceptBid()).rejects.toThrow();
+      expect(mockSignBidAccept).toHaveBeenCalledTimes(0);
+      expect(o.getSnapshot()).toMatchObject(SPENT);
+    });
+
+    it('and the coin cannot be read: the reason is the cat that moved', async () => {
+      rememberOwnSpend(moved);
+      const o = new Cat21AcceptBidOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => { throw new Error('no answer'); } } }));
+      parsed(o);
+      await expect(o.acceptBid()).rejects.toThrow();
+      expect(o.getSnapshot()).toMatchObject(SPENT);
+    });
+
+    it('while the coin is read: the wallet is not asked', async () => {
+      const o = new Cat21AcceptBidOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async (outpoint) => {
+        const content = await oneCatUtxoPort.inspectCatUtxo(outpoint);
+        rememberOwnSpend(moved);
+        return content;
+      } } }));
+      parsed(o);
+      await expect(o.acceptBid()).rejects.toThrow();
+      expect(mockSignBidAccept).toHaveBeenCalledTimes(0);
+      expect(o.getSnapshot()).toMatchObject(SPENT);
+    });
+
+    it('while the wallet signs: nothing is sent', async () => {
+      const broadcast = jest.fn(async () => ({ txid: 'settle-txid', channel: 'mempool' as const }));
+      mockSignBidAccept.mockImplementation((input: { psbtBytes: Uint8Array; broadcast: (h: string) => any }) => {
+        rememberOwnSpend(moved);
+        return input.broadcast(settleHex(input.psbtBytes));
+      });
+      const o = new Cat21AcceptBidOrchestrator(deps({ broadcast }));
+      parsed(o);
+      await expect(o.acceptBid()).rejects.toThrow();
+      expect(broadcast).toHaveBeenCalledTimes(0);
+      expect(o.getSnapshot().failureCode).toBe('accept-coin-spent');
+    });
   });
 
   it('acceptBid() sends nothing when a browser wallet hands back a settle whose buyer signature changed', async () => {
