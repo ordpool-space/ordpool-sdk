@@ -1,9 +1,10 @@
 import { base64, hex } from '@scure/base';
 import { askWallet, noteWalletRequest } from '../wallet-waiting.js';
+import { DECLINED_WITHOUT_WORDS, WalletRequestError } from '../wallet-error.js';
 import { captureXverseFailure } from '../xverse-legacy-failure.js';
 import * as btc from '@scure/btc-signer';
 import { defer, from, Observable, map, switchMap } from 'rxjs';
-import { MessageSigningProtocols, request, signTransaction } from 'sats-connect';
+import { MessageSigningProtocols, request, RpcErrorCode, signTransaction } from 'sats-connect';
 
 import { toBitcoinNetworkType } from '../../network.js';
 import { broadcastSignedPsbt, extractWireTxFromPsbt } from '../psbt-extract.js';
@@ -126,6 +127,15 @@ const legacy = {
   },
 };
 
+/** A `request` that did not succeed. sats-connect has its own number for a user rejection. */
+function xverseRefusal(what: string, error: { code?: number; message?: string } | undefined): WalletRequestError {
+  const { code = null, message } = error ?? {};
+  const told = message || (code === RpcErrorCode.USER_REJECTION ? DECLINED_WITHOUT_WORDS : 'unknown error');
+  return new WalletRequestError(`${what}: ${told} (code ${code ?? '?'})`, {
+    code, walletMessage: message || null, cause: error, userRejection: RpcErrorCode.USER_REJECTION,
+  });
+}
+
 /**
  * BIP-322 message signing via the low-level sats-connect `request`
  * helper (re-exported from `@sats-connect/core`), NOT the default
@@ -153,9 +163,7 @@ function callXverseSignMessage(address: string, message: string): Promise<string
     protocol: MessageSigningProtocols.BIP322,
   }).then((resp) => {
     if (resp.status !== 'success') {
-      throw new Error(
-        `Xverse signMessage failed: ${resp.error?.message ?? 'unknown error'} (code ${resp.error?.code ?? '?'})`,
-      );
+      throw xverseRefusal('Xverse signMessage failed', resp.error);
     }
     return resp.result.signature;
   });
@@ -183,9 +191,7 @@ function callXverseSignPsbtModern(
   return spaced(() => from(askWallet(KnownOrdinalWalletType.xverse, 'transaction', () => request('signPsbt', { psbt, signInputs, broadcast: false })))).pipe(
     map((resp) => {
       if (resp.status !== 'success') {
-        throw new Error(
-          `Xverse signPsbt failed: ${resp.error?.message ?? 'unknown error'} (code ${resp.error?.code ?? '?'})`,
-        );
+        throw xverseRefusal('Xverse signPsbt failed', resp.error);
       }
       return base64.decode(resp.result.psbt);
     }),

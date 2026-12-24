@@ -1,4 +1,4 @@
-import { WalletRequestError } from './wallet-error.js';
+import { WalletRequestError, walletRequestErrorOf } from './wallet-error.js';
 
 /**
  * sats-connect's legacy callbacks (`getAddress`, `signTransaction`) catch
@@ -16,7 +16,7 @@ import { WalletRequestError } from './wallet-error.js';
  */
 export interface XverseFailureCapture {
   getProvider: () => Promise<unknown>;
-  /** The error for `onCancel`: the provider's own, or "Request was cancelled" when it threw none. */
+  /** The error for `onCancel`: the provider's refusal, or "Request was cancelled" when it threw none. */
   failure: () => Error;
 }
 
@@ -41,12 +41,8 @@ export function captureXverseFailure(win: unknown = typeof window === 'undefined
       },
     });
   };
-  const failure = (): Error => {
-    if (captured === undefined) return new WalletRequestError('Request was cancelled', null);
-    const message = captured instanceof Error ? captured.message
-      : typeof (captured as { message?: unknown })?.message === 'string' ? (captured as { message: string }).message
-      : String(captured);
-    return new WalletRequestError(message || 'Request was cancelled', null, { cause: captured });
-  };
+  const failure = (): Error => (captured === undefined
+    ? new WalletRequestError('Request was cancelled', { code: null, walletMessage: null })
+    : walletRequestErrorOf(captured));
   return { getProvider, failure };
 }

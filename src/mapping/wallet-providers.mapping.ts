@@ -96,7 +96,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'CON-09',
     source: 'sats-connect `getAddress` catches every provider error and calls `options.onCancel?.()` with no argument (`dist/index.mjs:46-60`)',
-    code: '`wallet/xverse-legacy-failure.ts:23-52` (`captureXverseFailure`), used at `wallet/connectors/xverse.connector.ts:36-38,60-62`',
+    code: '`wallet/xverse-legacy-failure.ts:23-48` (`captureXverseFailure`), used at `wallet/connectors/xverse.connector.ts:36-38,60-62`',
     variants: 'Xverse',
     status: 'match',
     tests: [
@@ -313,7 +313,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'NET-02',
     source: 'sats-connect `request(\'signPsbt\')` params `{psbt, signInputs?, broadcast?}`, no network field (`dist/index.d.ts:583-597`)',
-    code: '`wallet/signers/xverse.signer.ts:165-180`',
+    code: '`wallet/signers/xverse.signer.ts:186-199`',
     variants: 'Xverse',
     status: 'match',
     tests: [
@@ -449,7 +449,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'PSBT-05',
     source: 'sats-connect legacy `signTransaction` payload `{network, message, psbtBase64, inputsToSign, broadcast?}`, response `{psbtBase64, txId?}` (`dist/index.d.ts:236-261`); every provider error goes to `onCancel` (`dist/index.mjs:2588-2604`)',
-    code: '`wallet/signers/xverse.signer.ts:44-74,93-103`; failure capture `wallet/xverse-legacy-failure.ts:23-52`',
+    code: '`wallet/signers/xverse.signer.ts:53-88,107-117`; failure capture `wallet/xverse-legacy-failure.ts:23-48`',
     variants: 'Xverse; single funding input (mint, inscribe commit)',
     status: 'match',
     tests: [
@@ -460,7 +460,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'PSBT-06',
     source: 'sats-connect `request(\'signPsbt\', {psbt, signInputs?: Record<address, number[]>, broadcast?})`, result `{psbt, txid?}` (`dist/index.d.ts:583-610`)',
-    code: '`wallet/signers/xverse.signer.ts:165-180`; operations `:204-273`',
+    code: '`wallet/signers/xverse.signer.ts:186-199`; operations `:223-292`',
     variants: 'Xverse; transfer, bid, bid accept, child reveal, padded commit',
     status: 'match',
     tests: [
@@ -543,7 +543,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'PSBT-13',
     source: 'Our rule: the inputs a wallet signs follow from the operation, never from a caller-supplied map (`ordpool-sdk/.claude/CLAUDE.md`, "signingMap is banned")',
-    code: '`wallet/signers/operation-named-defaults.ts:32-124`; padded positions `wallet/wallet.service.types.ts:272-278`; Xverse overrides `wallet/signers/xverse.signer.ts:204-273`',
+    code: '`wallet/signers/operation-named-defaults.ts:32-124`; padded positions `wallet/wallet.service.types.ts:272-278`; Xverse overrides `wallet/signers/xverse.signer.ts:223-292`',
     variants: 'Xverse, Leather, CAT-21 wallet, UniSat, Wizz, OKX, Phantom, Alby, Binance, xpub',
     status: 'match',
     tests: [
@@ -557,7 +557,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'PSBT-14',
     source: 'ord `wallet offer accept`: the seller signs input 0 only (HQ CLAUDE.md, ord parity table)',
-    code: '`wallet/signers/operation-named-defaults.ts:71-79`; Xverse `wallet/signers/xverse.signer.ts:253-265` with `child-reveal-finalize.helper.ts:39-59`; Alby refusal `alby.signer.ts:98-104`',
+    code: '`wallet/signers/operation-named-defaults.ts:71-79`; Xverse `wallet/signers/xverse.signer.ts:272-284` with `child-reveal-finalize.helper.ts:39-59`; Alby refusal `alby.signer.ts:98-104`',
     variants: 'Xverse, Leather, CAT-21 wallet, UniSat, Wizz, OKX, Phantom, Alby, Binance',
     status: 'match',
     tests: [
@@ -571,7 +571,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'PSBT-15',
     source: 'Child reveal: the wallet signs the parent inputs 0..n-1 only (ord child inscription, parent spent in the reveal)',
-    code: '`wallet/signers/operation-named-defaults.ts:81-99`, `wallet/signers/child-reveal-finalize.helper.ts:61-91`; Xverse `xverse.signer.ts:204-215`',
+    code: '`wallet/signers/operation-named-defaults.ts:81-99`, `wallet/signers/child-reveal-finalize.helper.ts:61-91`; Xverse `xverse.signer.ts:223-234`',
     variants: 'Xverse, Leather, CAT-21 wallet, UniSat, Wizz, OKX, Phantom, Alby, Binance',
     status: 'match',
     tests: [
@@ -582,7 +582,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'BRD-01',
     source: 'Leather RPC `broadcast: z.boolean().optional()` (`sign-psbt.ts:32`); sats-connect `broadcast?: boolean` (`dist/index.d.ts:240-244,592-594`); UniSat `pushPsbt`, OKX `sendPsbt` exist; Phantom `finalize`',
-    code: '`broadcast: false` at `cat21wallet.signer.ts:67`, `leather.signer.ts:72`, `xverse.signer.ts:59,170`; `autoFinalized: false` `unisat-family-signer.helper.ts:113`; `finalize: false` `phantom.signer.ts:70`; Alby `alby.signer.ts:74-79` broadcasts the returned wire tx',
+    code: '`broadcast: false` at `cat21wallet.signer.ts:67`, `leather.signer.ts:72`, `xverse.signer.ts:69,191`; `autoFinalized: false` `unisat-family-signer.helper.ts:113`; `finalize: false` `phantom.signer.ts:70`; Alby `alby.signer.ts:74-79` broadcasts the returned wire tx',
     variants: 'Xverse, Leather, CAT-21 wallet, UniSat, Wizz, OKX, Phantom, Alby, Binance',
     status: 'match',
     tests: [
@@ -619,7 +619,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'MSG-02',
     source: 'sats-connect `signMessage` params `{address, message, protocol?: ECDSA | BIP322}`, result `{signature, messageHash, address, protocol}` (`dist/index.d.ts:487-524`)',
-    code: '`wallet/signers/xverse.signer.ts:136-149`',
+    code: '`wallet/signers/xverse.signer.ts:159-170`',
     variants: 'Xverse',
     status: 'match',
     tests: [
@@ -702,7 +702,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'ERR-01',
     source: 'Leather RPC codes `USER_REJECTION = 4001`, `METHOD_NOT_SUPPORTED = 4002`, ... (`packages/rpc/src/rpc/schemas.ts:57-71`); the provider rejects with the whole response object (`packages/provider/src/index.ts:73`)',
-    code: '`wallet/wallet-error.ts:67-70`, applied at `wallet/signers/leather-family-signer.helper.ts:70-76`, `wallet/signers/wrap-sign-message.ts:18-20`',
+    code: '`wallet/wallet-error.ts:98-100,103-108`, applied at `wallet/signers/leather-family-signer.helper.ts:70-76`, `wallet/signers/wrap-sign-message.ts:18-20`',
     variants: 'CAT-21 wallet, Leather',
     status: 'match',
     tests: [
@@ -713,10 +713,10 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'ERR-02',
     source: 'sats-connect codes `USER_REJECTION = -32000`, `METHOD_NOT_SUPPORTED = -32001`, `ACCESS_DENIED = -32002`, `INTERNAL_ERROR = -32603` (`dist/index.d.ts:61-95`); `request` resolves `{status: error, error}` (`dist/index.mjs:1576-1597`)',
-    code: '`wallet/signers/xverse.signer.ts:141-147,171-177` put the code into the message text',
+    code: '`wallet/signers/xverse.signer.ts:131-137,165-167,193-195` put the code into the message text and into `WalletRequestError.code`',
     variants: 'Xverse',
     status: 'deliberate',
-    note: 'D-18: the Xverse error code lives in the message only, `WalletRequestError.code` stays unset, and its numbers differ from Leather (-32000 against 4001). No SDK code branches on a wallet code.',
+    note: 'D-18: the numbers differ from Leather (-32000 against 4001), so `WalletRequestError.declined` is read with the number of the wallet that answered. The code also stands in the message text.',
     tests: [
       { file: 'src/wallet/signers/xverse.signer.browser.spec.ts', title: 'throws with the wallet-reported reason when sats-connect returns a non-success status' },
     ],
@@ -724,7 +724,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'ERR-03',
     source: 'sats-connect legacy callbacks: provider error goes to `onCancel()` (`dist/index.mjs:56-59,2601-2604`)',
-    code: '`wallet/xverse-legacy-failure.ts:44-50`; `wallet/connectors/xverse.connector.ts:60-62`, `wallet/signers/xverse.signer.ts:71`',
+    code: '`wallet/xverse-legacy-failure.ts:44-46`; `wallet/connectors/xverse.connector.ts:60-62`, `wallet/signers/xverse.signer.ts:84`',
     variants: 'Xverse',
     status: 'match',
     tests: [
@@ -875,7 +875,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'M-02',
     source: 'sats-connect `getAddress` and `signTransaction` call `getProviderOrThrow` and check `purposes` before their `try` (`dist/index.mjs:47-52`, `:2588-2597`): the returned promise rejects and no callback runs',
-    code: '`wallet/connectors/xverse.connector.ts:37` and `wallet/signers/xverse.signer.ts:53` do not read the returned promise',
+    code: '`wallet/connectors/xverse.connector.ts:37` and `wallet/signers/xverse.signer.ts:63` do not read the returned promise',
     variants: 'Xverse',
     status: 'open',
     note: 'D-18 keeps it: with `window.XverseProviders` but no `BitcoinProvider` the Observable never emits and the rejection goes unhandled. No test pins it, because the pinned behaviour is an unhandled rejection that jest reports as an error, and suppressing it is banned. Needs the maintainer\'s call: a test, or a fix.',

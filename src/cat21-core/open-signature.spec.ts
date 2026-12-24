@@ -100,7 +100,7 @@ describe.each(WAYS)('%s', (_, start) => {
   describe('the wallet refuses', () => {
     const REFUSALS: Array<[string, Error]> = [
       ['a rejection by its text', new Error('User rejected request')],
-      ['a WalletRequestError', new WalletRequestError('Request was cancelled', null)],
+      ['a WalletRequestError', new WalletRequestError('Request was cancelled', { code: null, walletMessage: null })],
     ];
     /** What the page hears when `asked` answers with `err` after `change`. */
     const heard = async (err: Error, change: (t: ReturnType<typeof setup>) => void, asked = WALLET) => {

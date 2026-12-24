@@ -25,7 +25,7 @@ export {
   type SignMessageResult,
 } from './wallet/wallet.service.types.js';
 export { KnownOrdinalWallets } from './wallet/known-ordinal-wallets.js';
-export { errorMessage, toWalletRequestError, WalletRequestError } from './wallet/wallet-error.js';
+export { errorMessage, toWalletRequestError, WalletRequestError, type WalletRefusal } from './wallet/wallet-error.js';
 export { WALLET_WAITING_AFTER_MS, walletWaiting$, type WalletWaiting } from './wallet/wallet-waiting.js';
 export * from './cat21-core/open-signature.js';
 // Branded Bitcoin address types — see core.ts for the rationale.

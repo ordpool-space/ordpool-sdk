@@ -155,6 +155,24 @@ describe('xverseSigner.signSingleFundingInput', () => {
     }
   });
 
+  it('a provider that throws a rejection without words: declined, and no words are made up', async () => {
+    (window as unknown as Record<string, unknown>).XverseProviders = {
+      BitcoinProvider: { signTransaction: async () => { throw { code: 4001 }; } },
+    };
+    signTransactionMock.mockImplementation((async (args: SignTransactionOptions) => {
+      const provider = await args.getProvider!() as { signTransaction(t: string): Promise<unknown> };
+      try { await provider.signTransaction('token'); } catch { args.onCancel(); }
+    }) as never);
+    try {
+      const err = await lastValueFrom(xverseSigner.signSingleFundingInput({
+        psbtBytes: new Uint8Array(8), paymentAddress: 'bc1qpayment', network: Network.Mainnet, broadcast: () => of('unused'),
+      })).catch((e: unknown) => e as WalletRequestError);
+      expect(err).toMatchObject({ code: 4001, declined: true, walletMessage: null });
+    } finally {
+      delete (window as unknown as Record<string, unknown>).XverseProviders;
+    }
+  });
+
   it('when broadcastSignedPsbt errors (e.g. mempool rejected), the adapter propagates the error', async () => {
     signTransactionMock.mockImplementation(((args: SignTransactionOptions) => {
       args.onFinish({ psbtBase64: 'cHNidP8B' } as SignTransactionResponse);

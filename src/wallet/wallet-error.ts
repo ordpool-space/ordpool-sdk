@@ -9,15 +9,41 @@
  * that way.
  */
 
-/** A wallet refusal as a real `Error`: the wallet's own message, and its code when it sent one. */
-export class WalletRequestError extends Error {
-  /** The wallet's error code (4001 is a user rejection in EIP-1193 and Leather's RPC), or null. */
-  readonly code: number | string | null;
+import { describeTxFailure } from '../cat21-broadcast/tx-failure-message.js';
 
-  constructor(message: string, code: number | string | null, options?: ErrorOptions) {
-    super(message, options);
+/** A user rejection in EIP-1193 and in Leather's RPC. */
+const USER_REJECTION = 4001;
+
+/** The `message` of a user rejection whose wallet gave no words; `describeTxFailure` reads it as declined. */
+export const DECLINED_WITHOUT_WORDS = 'User rejected the request, without a message from the wallet';
+
+export interface WalletRefusal {
+  /** The wallet's error code, or null. */
+  code: number | string | null;
+  /** What the wallet itself said, or null when it gave no words: never JSON and never a bare code. */
+  walletMessage: string | null;
+  /** What the wallet answered with, for the log. */
+  cause?: unknown;
+  /** The code that stands for a user rejection where this answer comes from. */
+  userRejection?: number;
+}
+
+/**
+ * A wallet refusal as a real `Error`. `message` is for the log and for
+ * `describeTxFailure`; a page that quotes the wallet shows `walletMessage`.
+ */
+export class WalletRequestError extends Error {
+  readonly code: number | string | null;
+  readonly walletMessage: string | null;
+  /** The person declined, by the wallet's code or its words. False when the answer does not say so. */
+  readonly declined: boolean;
+
+  constructor(message: string, { code, walletMessage, cause, userRejection = USER_REJECTION }: WalletRefusal) {
+    super(message, cause === undefined ? undefined : { cause });
     this.name = 'WalletRequestError';
     this.code = code;
+    this.walletMessage = walletMessage;
+    this.declined = code === userRejection || (walletMessage !== null && describeTxFailure(walletMessage).code === 'wallet-declined');
   }
 }
 
@@ -34,6 +60,13 @@ function codeOf(value: unknown): number | string | null {
   return typeof code === 'number' || typeof code === 'string' ? code : null;
 }
 
+/** The words inside anything thrown: a string as is, a JSON-RPC error's `error.message`, an object's `message`; null when there are none. */
+function wordsOf(err: unknown): string | null {
+  return nonEmptyString(err)
+    ?? nonEmptyString(field(field(err, 'error'), 'message'))
+    ?? nonEmptyString(field(err, 'message'));
+}
+
 /**
  * The readable message of anything thrown: an `Error`'s message, a JSON-RPC
  * error's `error.message`, a plain object's `message`, a string as is. An
@@ -41,10 +74,7 @@ function codeOf(value: unknown): number | string | null {
  */
 export function errorMessage(err: unknown): string {
   if (err instanceof Error && nonEmptyString(err.message)) return err.message;
-  const text =
-    nonEmptyString(err) ??
-    nonEmptyString(field(field(err, 'error'), 'message')) ??
-    nonEmptyString(field(err, 'message'));
+  const text = wordsOf(err);
   if (text) return text;
   if (typeof err === 'object' && err !== null) {
     try {
@@ -60,11 +90,19 @@ export function errorMessage(err: unknown): string {
 
 /**
  * The value a wallet rejected with, as an `Error` the rest of the SDK can
- * rely on. An `Error` passes through unchanged; anything else becomes a
- * `WalletRequestError` with the wallet's message and code (a JSON-RPC
- * `error.code` first, then a top-level `code`).
+ * rely on. An `Error` with a message passes through unchanged; anything else
+ * becomes a `WalletRequestError` with the wallet's words, if it gave any, and
+ * its code (a JSON-RPC `error.code` first, then a top-level `code`). A user
+ * rejection without words says so in `message`, so every page tells it as one.
  */
 export function toWalletRequestError(err: unknown): Error {
-  if (err instanceof Error) return err;
-  return new WalletRequestError(errorMessage(err), codeOf(field(err, 'error')) ?? codeOf(err));
+  return err instanceof Error && wordsOf(err) !== null ? err : walletRequestErrorOf(err);
+}
+
+/** Like `toWalletRequestError`, for an answer known to come from the wallet: an `Error` is wrapped too. */
+export function walletRequestErrorOf(err: unknown): WalletRequestError {
+  const walletMessage = wordsOf(err);
+  const code = codeOf(field(err, 'error')) ?? codeOf(err);
+  const message = walletMessage === null && code === USER_REJECTION ? DECLINED_WITHOUT_WORDS : errorMessage(err);
+  return new WalletRequestError(message, { code, walletMessage, cause: err });
 }
