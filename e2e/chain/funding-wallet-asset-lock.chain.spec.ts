@@ -39,25 +39,20 @@ describe('the funding wallet never spends a parked asset as money', () => {
   it('a cat minted onto a funding-wallet address is locked; a plain coin of the wallet is not', async () => {
     // A lockTime-21 transaction, funded and signed by the wallet itself: output
     // 0 is a cat (cat21-ord indexes output 0 of any lockTime-21 tx), at an
-    // address of the same wallet. Whether Core adds change is its own choice;
-    // the plain coin to compare with is a separate send.
+    // address of the same wallet. Output 1 is the plain coin to compare with:
+    // in the same transaction, because a second send could spend the cat.
     const catAddress = rpc(WALLET, 'getnewaddress', '', 'bech32m');
-    const raw = rpc('createrawtransaction', '[]', JSON.stringify([{ [catAddress]: 0.00000546 }]), '21');
-    const funded = rpcJson<{ hex: string }>(WALLET, 'fundrawtransaction', raw, JSON.stringify({ changePosition: 1 }));
+    const plainAddress = rpc(WALLET, 'getnewaddress', '', 'bech32');
+    const raw = rpc('createrawtransaction', '[]', JSON.stringify([{ [catAddress]: 0.00000546 }, { [plainAddress]: 0.1 }]), '21');
+    const funded = rpcJson<{ hex: string }>(WALLET, 'fundrawtransaction', raw, JSON.stringify({ changePosition: 2 }));
     const signed = rpcJson<{ hex: string; complete: boolean }>(WALLET, 'signrawtransactionwithwallet', funded.hex);
     expect(signed.complete).toBe(true);
     const catTxid = rpc('sendrawtransaction', signed.hex);
-    const plainAddress = rpc(WALLET, 'getnewaddress', '', 'bech32');
-    const plainTxid = rpc(WALLET, 'sendtoaddress', plainAddress, '0.1');
     const tip = mineBlocks(1);
     await waitForTxConfirmed(catTxid);
-    await waitForTxConfirmed(plainTxid);
     await waitForOrdSync(tip);
     await waitForOrdStockSync(tip);
     await waitForCatAtAddress(cat21OrdKeyOfMint(catTxid), catAddress);
-    const plain = rpcJson<{ vout: Array<{ n: number; value: number; scriptPubKey: { address?: string } }> }>('getrawtransaction', plainTxid, 'true')
-      .vout.find((o) => o.scriptPubKey.address === plainAddress);
-    if (!plain) throw new Error(`no output to ${plainAddress} in ${plainTxid}`);
 
     // Neither coin is locked yet: the setup run before this file could not
     // see a coin that did not exist.
@@ -67,7 +62,7 @@ describe('the funding wallet never spends a parked asset as money', () => {
 
     const locked = lockedOutpoints();
     expect(locked).toContain(`${catTxid}:0`);
-    expect(locked).not.toContain(`${plainTxid}:${plain.n}`);
+    expect(locked).not.toContain(`${catTxid}:1`);
   });
 
   it.each([['cat21-ord', ordUrl()], ['stock ord', ordStockUrl()]])('%s: 1,001 coins, more than cat21-ord takes in one request, are answered in the order asked', async (_, url) => {

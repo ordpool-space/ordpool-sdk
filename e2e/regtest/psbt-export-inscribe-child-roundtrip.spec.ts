@@ -138,7 +138,11 @@ describe('psbt-export signer CHILD-INSCRIBE roundtrip on regtest (external offli
     expect(parentBefore.value).toBe(546);
 
     // ---- Phase B: build the CHILD, commit via the signer ----
-    const cf = await freshFunding();
+    // The parent sits at an address of the wallet that pays here: locked for
+    // the send, so Core's coin selection cannot spend it.
+    const parentOutpoint = JSON.stringify([{ txid: parentRevealTxid, vout: 0 }]);
+    bitcoinCliPsbtWallet('lockunspent', 'false', parentOutpoint);
+    const cf = await freshFunding().finally(() => bitcoinCliPsbtWallet('lockunspent', 'true', parentOutpoint));
     const childRecipientAddr = btc.p2tr(
       schnorr.getPublicKey(secp256k1.utils.randomPrivateKey()), undefined, scureRegtest, true,
     ).address!;

@@ -107,6 +107,11 @@ beforeAll(async () => {
   chosenSat = sat_ranges[0][0] + SAT_OFFSET;
 
   // The payment side: one coin to fund the fee, one small one to pad with.
+  // The sat coin sits at an address of the wallet that pays here (its address
+  // comes from `getnewaddress`), so Core's coin selection could spend it, and
+  // the commit would then fail with `missing-inputs` (run 48252912062). It
+  // stays locked from here on.
+  rpc('-rpcwallet=ordpool-e2e', 'lockunspent', 'false', JSON.stringify([{ txid: satCoin.txid, vout: satCoin.vout }]));
   payment = await fundUninscribed();
 
   // LOCK the payment coin before minting the padding one. fundUninscribed takes
@@ -117,15 +122,7 @@ beforeAll(async () => {
   // broadcast with `bad-txns-inputs-missingorspent`. It only happens when
   // selection lands on this coin, so it fails intermittently and for a reason
   // that points nowhere near the code under test.
-  //
-  // The sat coin is a wallet coin too (its address comes from `getnewaddress`
-  // on the same wallet), so the same selection can spend it, and the commit
-  // then fails with `missing-inputs` (run 48252912062). Lock both.
-  rpc('-rpcwallet=ordpool-e2e', 'lockunspent', 'false',
-    JSON.stringify([
-      { txid: payment.utxo.txid, vout: payment.utxo.vout },
-      { txid: satCoin.txid, vout: satCoin.vout },
-    ]));
+  rpc('-rpcwallet=ordpool-e2e', 'lockunspent', 'false', JSON.stringify([{ txid: payment.utxo.txid, vout: payment.utxo.vout }]));
 
   rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', payment.fundingAddr, (PADDING_COIN_SATS / 1e8).toFixed(8));
   tip = mineBlocks(1);
