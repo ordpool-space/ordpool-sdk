@@ -21,6 +21,7 @@ import * as recommendedFees from '../cat21-mint/recommended-fees.fixtures.js';
 import * as runeAnswers from '../cat21-mint/rune-answers.fixtures.js';
 import * as utxoContent from '../cat21-mint/utxo-content.fixtures.js';
 import * as catsAtOutput from '../cat21-ord/cats-at-output.fixtures.js';
+import * as previousTransaction from '../cat21-script/previous-transaction.fixtures.js';
 import * as historyTxs from '../history/history-tx.fixtures.js';
 
 const SRC = path.resolve(__dirname, '..');
@@ -35,6 +36,7 @@ const FIXTURES: Record<string, { where: 'testing' | 'internal'; module: Record<s
   'cat21-mint/rune-answers.fixtures.ts': { where: 'testing', module: runeAnswers },
   'cat21-mint/utxo-content.fixtures.ts': { where: 'testing', module: utxoContent },
   'cat21-ord/cats-at-output.fixtures.ts': { where: 'testing', module: catsAtOutput },
+  'cat21-script/previous-transaction.fixtures.ts': { where: 'internal', module: previousTransaction },
   'history/history-tx.fixtures.ts': { where: 'internal', module: historyTxs },
 };
 

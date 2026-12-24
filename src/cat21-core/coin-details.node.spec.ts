@@ -1,0 +1,149 @@
+/**
+ * @test-kind unit
+ * Real:   Cat21MintOrchestrator, Cat21TransferOrchestrator, Cat21CreateBidOrchestrator, the watch-only signer that
+ *         hands a PSBT out, executeMint, executeTransfer, createBid, the PSBT builders, previous transactions built here
+ * Faked:  the coin list, the content scan, the coin read, the ports for signing and sending
+ * Proves: a legacy coin whose amount, script, output or txid is not what its previous transaction says is refused
+ *         before a wallet is asked, before a PSBT is handed out and before anything is sent, with its code and
+ *         sentence; the matching coin gets as far as the wallet
+ */
+import { describe, expect, it } from '@jest/globals';
+import { hex } from '@scure/base';
+import * as btc from '@scure/btc-signer';
+
+import { Cat21CreateBidOrchestrator } from '../cat21-bid/cat21-create-bid-orchestrator.js';
+import { describeTxFailure, isSurelyUnsent } from '../cat21-broadcast/tx-failure-message.js';
+import { Cat21MintOrchestrator } from '../cat21-mint/cat21-mint-orchestrator.js';
+import type { TxnOutput } from '../cat21-mint/cat21.service.types.js';
+import { transactionPaying } from '../cat21-script/previous-transaction.fixtures.js';
+import { Cat21TransferOrchestrator } from '../cat21-transfer/cat21-transfer-orchestrator.js';
+import { memoryWalletHistory } from '../testing/inscribe-transport.js';
+import { Network } from '../network.js';
+import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
+import { ONE_CAT_ID, oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
+import { createBid } from './create-bid.core.js';
+import { executeMint } from './mint.core.js';
+import { executeTransfer } from './transfer.core.js';
+
+const PUB = hex.decode('0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b');
+const XONLY = hex.decode('5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37');
+const LEGACY = btc.p2pkh(PUB, btc.NETWORK);
+const OTHER = btc.p2wpkh(PUB, btc.NETWORK);
+const ORDINALS = btc.p2tr(XONLY, undefined, btc.NETWORK);
+const SENTENCE = 'The details of a coin for this transaction do not match the transaction it comes from, so the coin is not used and nothing was sent. Try again in a moment.';
+
+const previous = transactionPaying([{ script: LEGACY.script, amount: 400_000n }, { script: OTHER.script, amount: 400_000n }]);
+const another = transactionPaying([{ script: LEGACY.script, amount: 400_000n }, { script: LEGACY.script, amount: 1n }]);
+const COIN: TxnOutput = { txid: previous.txid, vout: 0, value: 400_000, status: { confirmed: true }, transactionHex: previous.transactionHex };
+const WRONG: Array<[string, TxnOutput]> = [
+  ['a lower amount', { ...COIN, value: 300_000 }],
+  ['a higher amount', { ...COIN, value: 500_000 }],
+  ['another script', { ...COIN, vout: 1 }],
+  ['an output that does not exist', { ...COIN, vout: 2 }],
+  ['another transaction', { ...COIN, transactionHex: another.transactionHex }],
+  ['text that is no transaction', { ...COIN, transactionHex: 'Transaction not found' }],
+];
+
+const CAT = { txid: 'f'.repeat(64), vout: 0, value: 546 };
+const scan = { classify: async () => 'clean' as const };
+interface Calls { asked: string[]; sent: string[] }
+
+const wallet = { type: KnownOrdinalWalletType.xpub, ordinalsAddress: ORDINALS.address!, ordinalsPublicKey: hex.encode(XONLY), paymentAddress: LEGACY.address!, paymentPublicKey: hex.encode(PUB) };
+const deps = (coin: TxnOutput, calls: Calls) => ({
+  getUtxos: async () => [coin], scan, network: Network.Mainnet, fundingTopology: 'derive' as const, catUtxoContent: oneCatUtxoPort,
+  broadcast: async (raw: string) => { calls.sent.push(raw); return 'txid'; }, txStatus: async () => 'missing' as const, history: memoryWalletHistory(),
+});
+/** The person at the wallet outside the browser: records the PSBT handed out and gives nothing back. */
+const handOut = (calls: Calls) => async (unsigned: { hex: string }): Promise<string> => { calls.asked.push(unsigned.hex); throw new Error('handed out'); };
+
+interface Snap { failureCode: string | null; userMessage: string | null; previewUpToDate: boolean }
+async function ready<T extends { getSnapshot(): Snap; subscribe(l: () => void): () => void }>(o: T, priced: (o: T) => boolean): Promise<void> {
+  await new Promise<void>((resolve) => {
+    const look = () => { if (o.getSnapshot().previewUpToDate && priced(o)) { stop(); resolve(); } };
+    const stop = o.subscribe(() => queueMicrotask(look));
+    queueMicrotask(look);
+  });
+}
+
+const PAGES: Array<[string, (coin: TxnOutput, calls: Calls) => Promise<{ run: () => Promise<unknown>; snapshot: () => Snap }>]> = [
+  ['mint', async (coin, calls) => {
+    const o = new Cat21MintOrchestrator(deps(coin, calls));
+    await o.setWallet(wallet);
+    o.setFeeRate(10);
+    await ready(o, () => o.getSnapshot().resolvedFundingUtxo !== null);
+    return { run: () => o.mint(handOut(calls)), snapshot: () => o.getSnapshot() };
+  }],
+  ['transfer', async (coin, calls) => {
+    const o = new Cat21TransferOrchestrator(deps(coin, calls));
+    await o.setWallet(wallet);
+    o.setCatUtxo({ ...CAT, catNumber: 1 });
+    o.setRecipientAddress(ORDINALS.address!);
+    o.setFeeRate(10);
+    await ready(o, () => o.getSnapshot().resolvedFundingUtxo !== null);
+    return { run: () => o.transfer(handOut(calls)), snapshot: () => o.getSnapshot() };
+  }],
+  ['bid', async (coin, calls) => {
+    const o = new Cat21CreateBidOrchestrator(deps(coin, calls));
+    await o.setWallet(wallet);
+    o.setTargetCat({ ...CAT, catNumber: 1, scriptPubKey: ORDINALS.script });
+    o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
+    o.setPriceSats(21_000);
+    o.setSellerPaymentAddress(OTHER.address!);
+    o.setFeeRate(10);
+    await ready(o, () => o.getSnapshot().simulation !== null);
+    return { run: () => o.createBid(handOut(calls)), snapshot: () => o.getSnapshot() };
+  }],
+];
+
+describe.each(PAGES)('%s paid with a legacy coin', (_name, start) => {
+  it.each(WRONG)('%s: refused, nothing handed out, nothing sent', async (_what, coin) => {
+    const calls: Calls = { asked: [], sent: [] };
+    const page = await start(coin, calls);
+    await expect(page.run()).rejects.toMatchObject({ code: 'coin-details-differ' });
+    const { failureCode, userMessage } = page.snapshot();
+    expect({ failureCode, userMessage, calls }).toEqual({ failureCode: 'coin-details-differ', userMessage: SENTENCE, calls: { asked: [], sent: [] } });
+  });
+
+  it('the matching coin: the PSBT is handed out', async () => {
+    const calls: Calls = { asked: [], sent: [] };
+    const page = await start(COIN, calls);
+    await expect(page.run()).rejects.toThrow('handed out');
+    expect({ asked: calls.asked.length, sent: calls.sent }).toEqual({ asked: 1, sent: [] });
+  });
+});
+
+describe('the core calls, paid with a legacy coin', () => {
+  const base = { walletType: KnownOrdinalWalletType.cat21wallet, network: Network.Mainnet, paymentPublicKey: PUB, paymentAddress: LEGACY.address!, feeRatePerVbyte: 10, fundingTopology: 'separate-payment-address' as const };
+  const ports = (coin: TxnOutput, calls: Calls) => ({
+    catUtxoContent: oneCatUtxoPort, scan, utxos: { spendableUtxos: async () => [coin] },
+    sign: { sign: async () => { calls.asked.push('sign'); return { hex: '00', weight: 600 }; } },
+    broadcast: { broadcast: async (raw: string) => { calls.sent.push(raw); return { txid: 't', channel: 'mempool' as const }; } },
+    signBid: { signBuyerInputs: async (psbt: Uint8Array) => { calls.asked.push('sign'); return psbt; } },
+  });
+  const CORES: Array<[string, (coin: TxnOutput, calls: Calls) => Promise<unknown>]> = [
+    ['executeMint', (coin, calls) => executeMint({ ...base, recipientAddress: ORDINALS.address! }, ports(coin, calls), { assetSpend: 'refuse' })],
+    ['executeTransfer', (coin, calls) => executeTransfer({ ...base, ordinalsPublicKey: XONLY, ordinalsAddress: ORDINALS.address!, catUtxo: CAT, recipientAddress: ORDINALS.address! }, ports(coin, calls), { assetSpend: 'refuse' })],
+    ['createBid', (coin, calls) => createBid({
+      ...base, buyerReceiveAddress: ORDINALS.address!, sellerPaymentAddress: OTHER.address!, targetCat: { ...CAT, scriptPubKey: ORDINALS.script },
+      expectedCatIds: [ONE_CAT_ID], expectedInscriptionIds: [], priceSats: 21_000,
+    }, ports(coin, calls), { assetSpend: 'refuse' })],
+  ];
+
+  it.each(CORES.flatMap(([name, call]) => WRONG.map(([what, coin]) => [name, what, call, coin] as const)))('%s, %s: refused before the signer', async (_name, _what, call, coin) => {
+    const calls: Calls = { asked: [], sent: [] };
+    await expect(call(coin, calls)).rejects.toMatchObject({ code: 'coin-details-differ', message: SENTENCE });
+    expect(calls).toEqual({ asked: [], sent: [] });
+  });
+
+  it.each(CORES)('%s, the matching coin: the signer is asked', async (_name, call) => {
+    const calls: Calls = { asked: [], sent: [] };
+    await call(COIN, calls).catch(() => undefined);
+    expect(calls.asked).toEqual(['sign']);
+  });
+});
+
+it('the refusal says for sure that nothing was sent, unless this transaction went out before', () => {
+  const { code } = describeTxFailure(SENTENCE);
+  expect({ code, first: isSurelyUnsent(code, { sentBefore: false }), again: isSurelyUnsent(code, { sentBefore: true }) })
+    .toEqual({ code: 'coin-details-differ', first: true, again: false });
+});

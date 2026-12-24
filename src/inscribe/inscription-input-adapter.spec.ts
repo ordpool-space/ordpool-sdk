@@ -3,6 +3,7 @@ import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
 import { Network, toScureNetwork } from '../network.js';
+import { transactionPaying } from '../cat21-script/previous-transaction.fixtures.js';
 import { prepareInscribeFundingInput } from './inscription-input-adapter.js';
 
 const PUBKEY = hex.decode('030000000000000000000000000000000000000000000000000000000000000001');
@@ -68,10 +69,7 @@ describe('prepareInscribeFundingInput', () => {
   });
 
   it('returns a Legacy shape with nonWitnessUtxo for a P2PKH payment address when transactionHex is supplied', () => {
-    const utxoWithHex = {
-      ...baseUtxo,
-      transactionHex: '02000000000101' + '00'.repeat(60), // shape-valid placeholder
-    };
+    const utxoWithHex = { ...baseUtxo, ...transactionPaying([{ script: btc.p2pkh(PUBKEY, SCURE_NET).script, amount: 100_000n }]) };
     const input = prepareInscribeFundingInput({
       utxo: utxoWithHex,
       paymentPublicKey: PUBKEY,
@@ -80,7 +78,7 @@ describe('prepareInscribeFundingInput', () => {
       network: NETWORK,
     });
     expect(input.scriptPubKey.length).toBe(25); // P2PKH = OP_DUP OP_HASH160 push20 OP_EQUALVERIFY OP_CHECKSIG
-    expect(input.nonWitnessUtxo).toBeDefined();
+    expect(hex.encode(input.nonWitnessUtxo!)).toBe(utxoWithHex.transactionHex);
     expect(input.tapInternalKey).toBeUndefined();
     expect(input.redeemScript).toBeUndefined();
   });

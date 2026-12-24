@@ -2,6 +2,7 @@ import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import type { TransactionInputUpdate } from '@scure/btc-signer/psbt';
 
+import { COIN_DETAILS_DIFFER } from '../cat21-broadcast/tx-failure-message.js';
 import { getDummyLegacyTransaction } from '../cat21-fee/dummy-keypair.js';
 import { TxnOutput } from '../cat21-mint/cat21.service.types.js';
 import { Network, toScureNetwork } from '../network.js';
@@ -35,6 +36,37 @@ export interface Cat21PreparedInput {
   nonWitnessUtxo?: Uint8Array;
 }
 
+/** A coin is not what its previous transaction says. The message is the sentence for the person. */
+export class CoinDetailsDifferError extends Error {
+  readonly code = 'coin-details-differ';
+  constructor(readonly outpoint: string, readonly detail: string) {
+    super(COIN_DETAILS_DIFFER);
+    this.name = 'CoinDetailsDifferError';
+  }
+}
+
+/**
+ * The previous transaction's bytes, once they are the transaction `txid`
+ * names and its output `vout` holds exactly `value` and `script`.
+ */
+function previousTransactionOf(utxo: TxnOutput, script: Uint8Array, transactionHex: string): Uint8Array {
+  const differs = (detail: string) => new CoinDetailsDifferError(`${utxo.txid}:${utxo.vout}`, detail);
+  let bytes: Uint8Array;
+  let previous: btc.Transaction;
+  try {
+    bytes = hex.decode(transactionHex);
+    previous = btc.Transaction.fromRaw(bytes, { allowUnknownOutputs: true, allowUnknownInputs: true, disableScriptCheck: true });
+  } catch {
+    throw differs('the previous transaction cannot be read');
+  }
+  if (previous.id !== utxo.txid) throw differs('the previous transaction has another txid');
+  if (utxo.vout >= previous.outputsLength) throw differs('the previous transaction has no such output');
+  const { amount, script: held } = previous.getOutput(utxo.vout);
+  if (amount !== BigInt(utxo.value)) throw differs('the amount differs');
+  if (!held || hex.encode(held) !== hex.encode(script)) throw differs('the script differs');
+  return bytes;
+}
+
 export interface PrepareCat21InputArgs {
   utxo: TxnOutput;
   paymentPublicKey: Uint8Array;
@@ -54,7 +86,8 @@ export interface PrepareCat21InputArgs {
  * irrelevant to script construction; only the payment address shape
  * matters. Handles taproot (`tapInternalKey`), P2SH-wrapped SegWit
  * (`redeemScript`), and legacy P2PKH (`nonWitnessUtxo`, since scure
- * refuses witnessUtxo on legacy inputs). Pure function. No I/O.
+ * refuses witnessUtxo on legacy inputs), which has to match the coin
+ * (`CoinDetailsDifferError`). Pure function. No I/O.
  */
 export function prepareCat21Input(args: PrepareCat21InputArgs): Cat21PreparedInput {
   const scureNetwork = toScureNetwork(args.network);
@@ -88,7 +121,7 @@ export function prepareCat21Input(args: PrepareCat21InputArgs): Cat21PreparedInp
       result.txid = dummyTx.id;
       result.nonWitnessUtxo = hex.decode(dummyTx.hex);
     } else if (args.utxo.transactionHex) {
-      result.nonWitnessUtxo = hex.decode(args.utxo.transactionHex);
+      result.nonWitnessUtxo = previousTransactionOf(args.utxo, scriptData.script, args.utxo.transactionHex);
     } else {
       throw new Error('Missing transaction hex for legacy UTXO input');
     }

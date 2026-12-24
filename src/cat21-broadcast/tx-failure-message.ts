@@ -62,6 +62,8 @@ export type TxFailureCode =
   | 'wallet-signed-partly'
   | 'wallet-signed-partly-unpublished'
   | SignedPsbtProblemCode
+  /** What was said about a coin does not match the transaction that made it; no wallet was asked. */
+  | 'coin-details-differ'
   | 'network-unreachable'
   | 'broadcast-busy'
   | 'broadcast-outcome-unknown'
@@ -107,6 +109,9 @@ export const WALLET_SIGNED_PARTLY =
 export const WALLET_SIGNED_PARTLY_UNPUBLISHED =
   'Your wallet\'s signature does not cover the whole transaction, so nothing was published.';
 
+export const COIN_DETAILS_DIFFER =
+  'The details of a coin for this transaction do not match the transaction it comes from, so the coin is not used and nothing was sent. Try again in a moment.';
+
 /** Why the PSBT that came back from a wallet outside the browser is not used; nothing was sent. */
 export type SignedPsbtProblemCode = 'signed-psbt-unreadable' | 'signed-psbt-unsigned' | 'signed-psbt-different' | 'signed-psbt-invalid';
 
@@ -148,6 +153,7 @@ const MESSAGES: Record<TxFailureCode, string> = {
   'wallet-signed-partly': WALLET_SIGNED_PARTLY,
   'wallet-signed-partly-unpublished': WALLET_SIGNED_PARTLY_UNPUBLISHED,
   ...SIGNED_PSBT_PROBLEMS,
+  'coin-details-differ': COIN_DETAILS_DIFFER,
   'network-unreachable':
     'The network could not be reached, so the transaction may not have been sent. Check your connection and your wallet history, then try again.',
   'broadcast-busy':
@@ -190,6 +196,7 @@ const PATTERNS: ReadonlyArray<[TxFailureCode, ReadonlyArray<string>]> = [
   ['signed-psbt-unsigned', [SIGNED_PSBT_PROBLEMS['signed-psbt-unsigned'].toLowerCase()]],
   ['signed-psbt-different', [SIGNED_PSBT_PROBLEMS['signed-psbt-different'].toLowerCase()]],
   ['signed-psbt-invalid', [SIGNED_PSBT_PROBLEMS['signed-psbt-invalid'].toLowerCase()]],
+  ['coin-details-differ', [COIN_DETAILS_DIFFER.toLowerCase()]],
   ['replacement-fee-too-low', ['insufficient fee', 'too many potential replacements']],
   ['fee-below-relay-minimum', ['min relay fee not met', 'mempool min fee not met', 'mempool full']],
   ['inputs-missing-or-spent', [
@@ -236,8 +243,8 @@ const REFUSED_UNSENT: ReadonlySet<TxFailureCode> = new Set<TxFailureCode>([
   'signature-or-script-refused', 'broadcast-busy',
 ]);
 
-/** What a wallet handed back is not used: the page stops before it asks any node. */
-const STOPPED_BEFORE_SENDING: ReadonlySet<string> = new Set([...Object.keys(SIGNED_PSBT_PROBLEMS), 'wallet-changed-transaction', 'wallet-signed-partly']);
+/** A coin or what a wallet handed back is not used: the page stops before it asks any node. */
+const STOPPED_BEFORE_SENDING: ReadonlySet<string> = new Set([...Object.keys(SIGNED_PSBT_PROBLEMS), 'wallet-changed-transaction', 'wallet-signed-partly', 'coin-details-differ']);
 
 /**
  * Whether a transaction whose sending failed with `code` is surely not on the
