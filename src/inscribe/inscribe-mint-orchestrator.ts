@@ -729,7 +729,8 @@ export class InscribeMintOrchestrator {
   // Classifying a coin is a network round trip, and recompute runs on every
   // fee-rate change, so each verdict is kept for the session.
   private readonly scanVerdicts = new Map<string, boolean>();
-  private readonly resolvedParents = new Map<string, BatchParent>();
+  // Replaced, never emptied: a lookup that is still out fills the map it was started with.
+  private resolvedParents = new Map<string, BatchParent>();
   private readonly store = new SnapshotStore<InscribeSnapshot>({
     state: 'idle',
     requestLeftOpen: null,
@@ -850,7 +851,7 @@ export class InscribeMintOrchestrator {
     // seq, land afterwards, and patch stale rows over an emptied utxo set.
     this.recomputeSeq++;
     this.patch({ state: 'loading-utxos' });
-    this.resolvedParents.clear();
+    this.resolvedParents = new Map();
     try {
       // Checked and deduped here, not only in the SDK's own electrs readers: `getUtxos` is a
       // CONSUMER-supplied port, and electrs can list the same outpoint twice around
@@ -942,6 +943,8 @@ export class InscribeMintOrchestrator {
       this.refuseSatWithoutSelection();
     }
     refuseStalePreview(this.settledSeq, this.recomputeSeq, this.snap.selectedUtxo, (failure) => this.patch({ ...failure }), this.changedThisTick);
+    // What this mint finds out is shown only while the form is the one it was started from.
+    const seq = this.recomputeSeq;
     // A refused coin stops the mint with its own reason, before any funding
     // logic runs against the empty recommendation the refusal left.
     const refusal = this.snap.actionInputRefusal;
@@ -982,13 +985,13 @@ export class InscribeMintOrchestrator {
       throw new Error('No UTXO selected');
     }
     if (!content && !batch) throw new Error('No inscription content set');
-    if (batch) return this.mintBatch(wallet, feeRate, batch, selected, promptForSignedPsbt);
+    if (batch) return this.mintBatch(seq, wallet, feeRate, batch, selected, promptForSignedPsbt);
     if (!content) throw new Error('No inscription content set');
     await this.ensureBrotli(content);
     // Compressing is cached per body, so this is the same bytes the preview
     // priced rather than a second run of the encoder.
-    let ready = await this.resolveCompression(content, this.recomputeSeq);
-    ready = await this.resolvePadding(ready, wallet, this.recomputeSeq);
+    let ready = await this.resolveCompression(content, seq);
+    ready = await this.resolvePadding(ready, wallet, seq);
     let leavings: InscribeLeaving[];
     try {
       ({ leavings } = await readActionInputs(this.deps.scan, this.deps.catUtxoContent, singleActionInputs(ready)));
@@ -1145,7 +1148,7 @@ export class InscribeMintOrchestrator {
   private reportMintRefusal(err: unknown): boolean {
     const refusal = err instanceof InscribeInputError ? actionInputRefusalOf(err) : null;
     if (refusal === null) return false;
-    if (refusal.role === 'parent') this.resolvedParents.clear();
+    if (refusal.role === 'parent') this.resolvedParents = new Map();
     this.patch({
       state: 'ready',
       signing: null,
@@ -1170,6 +1173,7 @@ export class InscribeMintOrchestrator {
    * snapshot's `signing` announces each before it happens.
    */
   private async mintBatch(
+    seq: number,
     wallet: InscribeWalletContext,
     feeRate: number,
     batch: InscribeBatchContent,
@@ -1189,8 +1193,8 @@ export class InscribeMintOrchestrator {
     try {
       const result = await this.signature.run(wallet, async (beforeSending, beforeNextRequest) => {
         await this.ensureBatchBrotli(batch);
-        let ready = await this.resolveBatchCompression(batch, this.recomputeSeq);
-        const inputs = await this.readBatchInputs(ready, wallet, this.recomputeSeq);
+        let ready = await this.resolveBatchCompression(batch, seq);
+        const inputs = await this.readBatchInputs(ready, wallet, seq);
         ready = inputs.ready;
         const { leavings } = inputs;
         const args = batchArgs(ready, wallet, feeRate, this.deps.network, selected);
@@ -1215,7 +1219,7 @@ export class InscribeMintOrchestrator {
           }),
         );
       });
-      this.resolvedParents.clear(); // the reveal moved every parent to a new coin
+      this.resolvedParents = new Map(); // the reveal moved every parent to a new coin
       this.patch({ state: 'success', successResult: result, signing: null });
       return result;
     } catch (err) {
@@ -1650,7 +1654,7 @@ export class InscribeMintOrchestrator {
       return await read();
     } catch (first) {
       if (lostParent(first) === null) throw first;
-      this.resolvedParents.clear();
+      this.resolvedParents = new Map();
       try {
         return await read();
       } catch (second) {
@@ -1685,16 +1689,17 @@ export class InscribeMintOrchestrator {
         'resolving parentIds needs the wallet\'s ordinalsPublicKey',
         'Your wallet did not provide the key needed to spend the parent inscription.');
     }
+    const known = this.resolvedParents;
     const parents: BatchParent[] = [];
     for (const id of ids) {
-      let resolved = this.resolvedParents.get(id);
+      let resolved = known.get(id);
       if (resolved === undefined) {
         resolved = await batchParentFromInscriptionId(id, {
           ordBaseUrl: this.deps.ordBaseUrl,
           ordinalsPublicKey: wallet.ordinalsPublicKey,
           network: this.deps.network,
         });
-        this.resolvedParents.set(id, resolved);
+        known.set(id, resolved);
       }
       parents.push(resolved);
     }
@@ -2032,7 +2037,7 @@ export class InscribeMintOrchestrator {
     priced: Pick<InscribeSnapshot, 'simulations' | 'fundingRecommendation'> | null = null,
   ): void {
     const fromInput = err instanceof InscribeInputError;
-    if (fromInput && actionInputRefusalOf(err)?.role === 'parent') this.resolvedParents.clear();
+    if (fromInput && actionInputRefusalOf(err)?.role === 'parent') this.resolvedParents = new Map();
     this.patchIfCurrent(seq, {
       simulations: priced?.simulations ?? [],
       fundingRecommendation: priced?.fundingRecommendation ?? EMPTY_RECOMMENDATION,
