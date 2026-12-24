@@ -4,7 +4,7 @@ import { insufficientFunds, withInsufficientFunds, type InsufficientFunds } from
 import { OpenSignature, type OpenSignatureFields } from '../cat21-core/open-signature.js';
 import { firstValueFrom, from } from 'rxjs';
 import { catUtxoAwareFailure, CatUtxoRefusedError, preSignFailure, readCatUtxoForTransfer, type CatUtxoContent, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
-import { consentGiven, withConsentStale, type AssetConsent, type AssetConsentRequest, type ConsentStale } from '../cat21-core/asset-consent.js';
+import { consentGiven, consentsStillAsked, withConsentStale, type AssetConsent, type AssetConsentRequest, type ConsentStale } from '../cat21-core/asset-consent.js';
 import { hex } from '@scure/base';
 
 import {
@@ -313,7 +313,7 @@ export class Cat21TransferOrchestrator {
     {
       this.patch({
         catUtxo: null, recipientAddress: null, selectedFundingUtxo: null, droppedSelection: null,
-        targetPostageSats: null, ...failure, successTxId: null,
+        targetPostageSats: null, assetConsentRequest: null, assetConsentGiven: true, ...failure, successTxId: null,
       });
     }
     if (!wallet) {
@@ -482,7 +482,6 @@ export class Cat21TransferOrchestrator {
   }
 
   reset(): void {
-    this.assetConsents = [];
     this.patch({
       catUtxo: null, recipientAddress: null, feeRate: null, selectedFundingUtxo: null,
       targetPostageSats: null, simulation: null, catUtxoContent: null, assetConsentRequest: null, assetConsentGiven: true, ...NO_TX_FAILURE, successTxId: null,
@@ -637,6 +636,7 @@ export class Cat21TransferOrchestrator {
    * a bare `errorMessage`.
    */
   private patch(next: Omit<Partial<TransferSnapshot>, keyof TxFailureSnapshotFields> & TxFailurePatch): void {
+    if (next.assetConsentRequest !== undefined) this.assetConsents = consentsStillAsked(this.assetConsents, next.assetConsentRequest ? [next.assetConsentRequest] : []);
     next = withConsentStale(next, this.assetConsents);
     this.store.patch(this.signature.hold(withInsufficientFunds(next)));
   }

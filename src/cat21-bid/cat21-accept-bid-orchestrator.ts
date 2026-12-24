@@ -2,7 +2,7 @@ import { sendUnlessOut } from '../cat21-broadcast/send-unless-out.js';
 import type { TxChainStatus } from '../inscribe/inscribe-history.js';
 import { acceptBid as acceptBidCore, AcceptBidCoreParams, acceptConsentContext, readBidCatUtxo } from '../cat21-core/accept-bid.core.js';
 import { OpenSignature, type OpenSignatureFields } from '../cat21-core/open-signature.js';
-import { consentGiven, withConsentStale, type AssetConsent, type AssetConsentRequest, type ConsentStale } from '../cat21-core/asset-consent.js';
+import { consentGiven, consentsStillAsked, withConsentStale, type AssetConsent, type AssetConsentRequest, type ConsentStale } from '../cat21-core/asset-consent.js';
 import { catUtxoConsentRequest } from '../cat21-core/cat-utxo-consent.js';
 import {
   acceptCheck,
@@ -143,6 +143,9 @@ export interface AcceptBidSnapshot extends TxFailureSnapshotFields, OpenSignatur
   channel: BroadcastOutcome['channel'] | null;
 }
 
+/** No question about the seller's coin, and nothing refused. */
+const NOTHING_ASKED = { acceptRefusal: null, assetConsentRequest: null, assetConsentGiven: true } as const;
+
 /**
  * Maximum acceptable paste size in bytes. PSBTs above this are rejected before
  * decoding to prevent OOM / tab-crash via a malicious `?bid=…` link. A real
@@ -239,13 +242,13 @@ export class Cat21AcceptBidOrchestrator {
     const trimmed = paste && paste.trim() ? paste.trim() : null;
     if (trimmed === this.snap.pastedBid) return;
     if (!trimmed) {
-      this.patch({ pastedBid: null, preview: null, unverifiedPreview: null, validationResult: null, state: 'idle' });
+      this.patch({ pastedBid: null, preview: null, unverifiedPreview: null, validationResult: null, ...NOTHING_ASKED, state: 'idle' });
       return;
     }
     if (trimmed.length > MAX_PASTED_BID_BYTES) {
       const msg = `Pasted bid too large: ${trimmed.length} bytes > ${MAX_PASTED_BID_BYTES} cap`;
       this.patch({
-        pastedBid: trimmed, ...bidUnreadableFailure(msg), preview: null, unverifiedPreview: null, state: 'invalid',
+        pastedBid: trimmed, ...bidUnreadableFailure(msg), preview: null, unverifiedPreview: null, ...NOTHING_ASKED, state: 'invalid',
         validationResult: { ok: false, reason: 'malformed-bid-psbt', detail: msg },
       });
       return;
@@ -303,7 +306,11 @@ export class Cat21AcceptBidOrchestrator {
    */
   setAssetConsents(consents: ReadonlyArray<AssetConsent>): void {
     this.assetConsents = [...consents];
-    this.patch(this.acceptStateOf(this.snap.catUtxoContent, namedCoinContentOf(this.snap)));
+    const { catUtxoContent, assetConsentRequest } = this.snap;
+    // While the coin is read again its request stands (`revalidate`); the read decides `acceptRefusal`.
+    this.patch(catUtxoContent === null && assetConsentRequest
+      ? { assetConsentRequest, assetConsentGiven: consentGiven(assetConsentRequest, consents) }
+      : this.acceptStateOf(catUtxoContent, namedCoinContentOf(this.snap)));
   }
   private assetConsents: AssetConsent[] = [];
 
@@ -314,7 +321,7 @@ export class Cat21AcceptBidOrchestrator {
    * until it is confirmed.
    */
   private acceptStateOf(content: CatUtxoContent | null, names: NamedCoinContent | null): Pick<AcceptBidSnapshot, 'acceptRefusal' | 'assetConsentRequest' | 'assetConsentGiven'> {
-    const none = { acceptRefusal: null, assetConsentRequest: null, assetConsentGiven: true };
+    const none = NOTHING_ASKED;
     const preview = this.snap.preview;
     const cat = this.snap.expectedCatUtxo;
     if (!content || !names || !preview || !cat || !this.wallet) return none;
@@ -425,7 +432,7 @@ export class Cat21AcceptBidOrchestrator {
     if (!paste) {
       // An error without a pasted bid outlived its wallet (`setWallet`); a change to the form does not answer it.
       const state = this.snap.state === 'error' ? 'error' : 'idle';
-      this.patch({ preview: null, unverifiedPreview: null, validationResult: null, state });
+      this.patch({ preview: null, unverifiedPreview: null, validationResult: null, ...NOTHING_ASKED, state });
       return;
     }
     let psbtBytes: Uint8Array;
@@ -434,7 +441,7 @@ export class Cat21AcceptBidOrchestrator {
     } catch (err) {
       const msg = errorMessage(err);
       this.patch({
-        ...bidUnreadableFailure(msg), preview: null, unverifiedPreview: null, state: 'invalid',
+        ...bidUnreadableFailure(msg), preview: null, unverifiedPreview: null, ...NOTHING_ASKED, state: 'invalid',
         validationResult: { ok: false, reason: 'malformed-bid-psbt', detail: msg },
       });
       return;
@@ -447,7 +454,7 @@ export class Cat21AcceptBidOrchestrator {
       // Form incomplete: never run the validator (see setPastedBid doc). Stay
       // idle, with what the bid claims for a page shown before connecting.
       const claim = previewCat21Bid({ psbt: psbtBytes });
-      this.patch({ state: 'idle', preview: null, unverifiedPreview: claim.ok ? claim : null });
+      this.patch({ state: 'idle', preview: null, unverifiedPreview: claim.ok ? claim : null, ...NOTHING_ASKED });
       return;
     }
 
@@ -465,13 +472,16 @@ export class Cat21AcceptBidOrchestrator {
     }
 
     if (validation.ok) {
+      // The same coin is only read again: its request stays on screen, with its
+      // confirmation, until the read says what is asked.
+      const sameCoin = sameInput(this.snap.preview?.catUtxo ?? null, expectedCat);
       this.patch({
         validationResult: validation,
         ...NO_TX_FAILURE,
         unverifiedPreview: null,
         preview: { psbtBytes, catUtxo: expectedCat, pricePaidSats: validation.pricePaidSats, postageSats: validation.postageSats, sellerInputValueSats: validation.sellerInputValueSats },
         catUtxoContent: null,
-        acceptRefusal: null, assetConsentRequest: null, assetConsentGiven: true,
+        ...(sameCoin && this.snap.assetConsentRequest ? {} : NOTHING_ASKED),
         state: 'parsed',
       });
       void this.readCatUtxo(expectedCat);
@@ -529,6 +539,7 @@ export class Cat21AcceptBidOrchestrator {
    * signature or broadcast is read by `sendFailure`.
    */
   private patch(next: Omit<Partial<AcceptBidSnapshot>, keyof TxFailureSnapshotFields> & TxFailurePatch): void {
+    if (next.assetConsentRequest !== undefined) this.assetConsents = consentsStillAsked(this.assetConsents, next.assetConsentRequest ? [next.assetConsentRequest] : []);
     next = withConsentStale(next, this.assetConsents);
     this.snap = { ...this.snap, ...this.signature.hold(next) };
     for (const l of this.listeners) l(this.snap);

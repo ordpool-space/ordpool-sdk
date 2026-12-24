@@ -10,7 +10,7 @@ import { ContentScanPort, CoreFundingUtxo } from '../cat21-core/ports.js';
 import { assertPinnedContentFresh, makeUtxosPort, sameSelection, scanWhile, SnapshotStore, toCoreFundingPin, toCoreFundingUtxo, withShownContent } from '../cat21-core/orchestrator-support.js';
 import { consentedMint, MintCoreParams, previewMint, MintStatus } from '../cat21-core/mint.core.js';
 import { actionInputRefusalOf, type ActionInputRefusal } from '../inscribe/action-input-check.js';
-import type { AssetConsent, AssetConsentRequest } from '../cat21-core/asset-consent.js';
+import { consentsStillAsked, type AssetConsent, type AssetConsentRequest } from '../cat21-core/asset-consent.js';
 import { preSignFailure, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import { consentRequestsOf } from '../inscribe/inscribe-asset-consent.js';
 import { InscribeInputError } from '../inscribe/inscribe-errors.js';
@@ -383,7 +383,7 @@ export class Cat21MintOrchestrator {
     this.recomputeSeq++; // invalidate any in-flight recompute from the old wallet
     const keepsFailure = !wallet && failureOutlivesWallet(this.snap);
     const failure: TxFailurePatch = keepsFailure ? {} : NO_TX_FAILURE;
-    this.patch({ previewUpToDate: false });
+    this.patch({ previewUpToDate: false, assetConsentRequests: [], assetConsentGiven: true });
     this.patch({ selectedUtxo: null, droppedSelection: null, ...failure, successTxId: null });
     if (!wallet) {
       this.utxos = [];
@@ -563,7 +563,6 @@ export class Cat21MintOrchestrator {
 
   /** "Mint another" — wipe form state, keep the wallet. */
   reset(): void {
-    this.assetConsents = [];
     this.consentRefused = false;
     this.patch({
       feeRate: null,
@@ -632,6 +631,7 @@ export class Cat21MintOrchestrator {
         resolvedFundingStatus: measuredEmpty ? 'insufficient' : 'scanning',
         // The price is not known yet, so the sentence names no amount.
         insufficientFunds: measuredEmpty && wallet ? insufficientFunds({ action: 'mint', candidates: [], requiredSats: null, paymentAddress: wallet.paymentAddress }) : null,
+        assetConsentRequests: [], assetConsentGiven: true, ...landingInfoFields([]), actionInputRefusal: null,
         droppedSelection: null,
         preConnectEstimate: !wallet && feeRate ? estimateMintBeforeConnect({ feeRatePerVbyte: feeRate, network: this.deps.network }) : null,
         ...this.settle(seq),
@@ -795,6 +795,7 @@ export class Cat21MintOrchestrator {
   private patch(next: Omit<Partial<MintSnapshot>, keyof TxFailureSnapshotFields> & TxFailurePatch): void {
     // Whether the recommendation may be shown as the best fit follows from it,
     // so it is derived with every write of it.
+    if (next.assetConsentRequests) this.assetConsents = consentsStillAsked(this.assetConsents, next.assetConsentRequests);
     if (next.fundingRecommendation) next = { ...next, recommendedUsable: recommendedUsable(next.fundingRecommendation) };
     this.store.patch(this.signature.hold(withInsufficientFunds(next)));
   }

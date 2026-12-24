@@ -105,7 +105,7 @@ import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { PreviewSnapshotFields, refuseStalePreview, sameInput } from '../cat21-core/orchestrator-support.js';
 import { ActionInputExpectation, ActionInputRefusal, actionInputRefusalOf, parentUncheckedError } from './action-input-check.js';
 import { assertInscribeConsented, consentedLanding, consentRequestsOf, type ChosenRareSat, type ConsentedLanding, inscribeConsentContext, inscribeFlowOf, inscribeLandingCovered, landingInfoOf, landingRefusalOf, nothingLands, readActionInputs, readFundingLanding, type ActionInputsRead, type InscribeConsentContext, type InscribeFlow, type InscribeLeaving } from './inscribe-asset-consent.js';
-import type { AssetConsent, AssetConsentRequest } from '../cat21-core/asset-consent.js';
+import { consentsStillAsked, type AssetConsent, type AssetConsentRequest } from '../cat21-core/asset-consent.js';
 import type { CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 
 /**
@@ -823,7 +823,7 @@ export class InscribeMintOrchestrator {
     this.recomputeSeq++; // invalidate any in-flight recompute from the old wallet
     const keepsFailure = !wallet && failureOutlivesWallet(this.snap);
     const failure: InscribePatch = keepsFailure ? {} : NO_TX_FAILURE;
-    this.patch({ previewUpToDate: false });
+    this.patch({ previewUpToDate: false, assetConsentRequests: [], assetConsentGiven: true });
     {
       const content = this.snap.content && withoutWalletCoins(this.snap.content);
       this.patch({ selectedUtxo: null, droppedSelection: null, content, batch: null, ...failure, successResult: null, compression: null, padding: null, parents: null, preConnectEstimate: null });
@@ -2068,6 +2068,7 @@ export class InscribeMintOrchestrator {
     if (next.userMessage !== undefined && next.userMessageParts === undefined) next = { ...next, userMessageParts: next.userMessage === null ? [] : [next.userMessage] };
     // Whether the recommendation may be shown as the best fit follows from it,
     // so it is derived with every write of it.
+    if (next.assetConsentRequests) this.assetConsents = consentsStillAsked(this.assetConsents, next.assetConsentRequests);
     if (next.fundingRecommendation) next = { ...next, recommendedUsable: recommendedUsable(next.fundingRecommendation) };
     const withFees = next.simulations ? { ...next, candidateFees: candidateFeesOf(next.simulations) } : next;
     // The resolved coin's figure follows from the coin and its row, so it is

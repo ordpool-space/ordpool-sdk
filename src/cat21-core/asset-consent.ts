@@ -482,6 +482,21 @@ export function withConsentStale<T extends { assetConsentGiven?: boolean; assetC
   return { ...next, consentStale: next.assetConsentGiven || !next.assetConsentRequest ? null : consentStaleOf([next.assetConsentRequest], consents) };
 }
 
+/** Stands for confirmations whose request is gone: it matches no request, so `consentStaleOf` still tells of them. */
+const LAPSED: AssetConsent = { token: '' };
+
+/**
+ * The confirmations that outlive `requests`, the ones on screen now: a
+ * confirmation belongs to the request it was given for and ends with it, so
+ * the same request coming back is asked again. While another request is still
+ * open, `LAPSED` keeps the answer that what goes along has changed.
+ */
+export function consentsStillAsked(consents: ReadonlyArray<AssetConsent>, requests: ReadonlyArray<Pick<AssetConsentRequest, 'token'>>): AssetConsent[] {
+  const held = consents.filter((c) => requests.some((r) => r.token === c.token));
+  const open = requests.some((r) => !consentGiven(r, held));
+  return open && held.length < consents.length ? [...held, LAPSED] : held;
+}
+
 /** True when `consents` holds this request's token. */
 export function consentGiven(request: Pick<AssetConsentRequest, 'token'>, consents: ReadonlyArray<AssetConsent> | undefined): boolean {
   return (consents ?? []).some((c) => c.token === request.token);
