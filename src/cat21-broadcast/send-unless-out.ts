@@ -1,7 +1,7 @@
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
-import { coinSpentByAnother, rememberOwnSpend } from '../cat21-core/own-spends.js';
+import { rememberOwnSpend, startSending } from '../cat21-core/own-spends.js';
 import type { TxChainStatus } from '../inscribe/inscribe-history.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { COIN_GONE_REASONS, COIN_SPENT_SENTENCES, describeTxFailure, type CoinSpentAction } from './tx-failure-message.js';
@@ -39,9 +39,15 @@ export async function sendUnlessOut(
   action: CoinSpentAction,
   node: { send(signedHex: string): Promise<string>; txStatus(txid: string): Promise<TxChainStatus> },
 ): Promise<string> {
-  const txid = await sendOrFind(signedHex, action, node);
-  rememberOwnSpend(signedHex);
-  return txid;
+  const { taken, end } = startSending(signedHex);
+  if (taken !== null) throw new CoinSpentByPageError(action, `${taken} is spent by another transaction sent from this page`);
+  try {
+    const txid = await sendOrFind(signedHex, action, node);
+    rememberOwnSpend(signedHex);
+    return txid;
+  } finally {
+    end();
+  }
 }
 
 async function sendOrFind(
@@ -50,8 +56,6 @@ async function sendOrFind(
   node: { send(signedHex: string): Promise<string>; txStatus(txid: string): Promise<TxChainStatus> },
 ): Promise<string> {
   const txid = () => btc.Transaction.fromRaw(hex.decode(signedHex), { allowUnknownInputs: true, allowUnknownOutputs: true, disableScriptCheck: true }).id;
-  const spent = coinSpentByAnother(signedHex);
-  if (spent !== null) throw new CoinSpentByPageError(action, `${spent} is spent by another transaction sent from this page`);
   try {
     return await node.send(signedHex);
   } catch (err) {

@@ -18,7 +18,7 @@ import type { TxChainStatus } from '../inscribe/inscribe-history.js';
 import { txidOf } from '../inscribe/wire-txid.js';
 import { Network, toScureNetwork } from '../network.js';
 import { checkedUtxos } from './dedupe-utxos.js';
-import { byOutpoint, byTxid, isOwnSpend, type OwnSpend } from './own-spent-coins.js';
+import { beingSent, byOutpoint, byTxid, isOwnSpend, type OwnSpend } from './own-spent-coins.js';
 
 export { isOwnSpend };
 
@@ -48,14 +48,26 @@ export function rememberOwnSpend(signedHex: string): void {
 }
 
 /**
- * The coin of a signed transaction that another transaction sent from this
- * page spends already; null when there is none. The same transaction may go
- * out again. A hex that cannot be read is for the node to refuse.
+ * Start sending signed transactions that belong together. `taken` is a coin
+ * that another transaction of this page spends or is being sent with; then
+ * nothing may be sent. Otherwise their coins are held until `end`, which has to
+ * be called whatever the answer is, after `rememberOwnSpend` when it was yes.
+ *
+ * Check and hold are one step, so of two forms sending at the same moment one
+ * is refused. The same transaction may go out again, and each attempt holds the
+ * coins for itself. A hex that cannot be read is for the node to refuse.
  */
-export function coinSpentByAnother(signedHex: string): string | null {
-  if (byTxid.size === 0) return null;
-  const spend = readSpend(signedHex);
-  return spend?.spends.find((coin) => byOutpoint.has(coin) && byOutpoint.get(coin)?.txid !== spend.txid) ?? null;
+export function startSending(...signedHexes: string[]): { taken: string | null; end(): void } {
+  const coins = new Map(signedHexes.flatMap((signedHex) => {
+    const spend = readSpend(signedHex);
+    return spend ? spend.spends.map((coin) => [coin, spend.txid] as const) : [];
+  }));
+  for (const [coin, txid] of coins) {
+    const holders = [byOutpoint.get(coin)?.txid, ...[...beingSent].map((held) => held.get(coin))];
+    if (holders.some((holder) => holder !== undefined && holder !== txid)) return { taken: coin, end: () => {} };
+  }
+  beingSent.add(coins);
+  return { taken: null, end: () => void beingSent.delete(coins) };
 }
 
 function readSpend(signedHex: string): OwnSpend | null {
@@ -265,5 +277,6 @@ export class OwnSpendWatch {
 /** Empties the list between two tests. Not exported from the package. */
 export function forgetOwnSpendsForTests(): void {
   byTxid.clear();
+  beingSent.clear();
   byOutpoint.clear();
 }

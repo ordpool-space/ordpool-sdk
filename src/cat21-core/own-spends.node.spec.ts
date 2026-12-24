@@ -19,7 +19,8 @@ jest.mock('../wallet/signers', () => ({
 import { sendUnlessOut } from '../cat21-broadcast/send-unless-out.js';
 import { checkHistoryEntry } from '../history/check-history-entry.js';
 import { historyTx } from '../history/history-tx.fixtures.js';
-import type { InscribeHistoryEntry } from '../history/wallet-history.js';
+import { resendFromWalletHistory } from '../history/resend-history-entry.js';
+import type { CatMintHistoryEntry, InscribeHistoryEntry } from '../history/wallet-history.js';
 import type { ActionInputExpectation } from '../inscribe/action-input-check.js';
 import { readActionInputs } from '../inscribe/inscribe-asset-consent.js';
 import { broadcastCommitAndReveal, type PackageSubmitOutcome } from '../inscribe/inscribe-package-broadcast.js';
@@ -93,7 +94,10 @@ class Server {
     if (answer instanceof Error) throw answer;
     return answer;
   };
+  /** What the node waits for before it answers a sent transaction. */
+  answers: Promise<void> = Promise.resolve();
   readonly broadcast = async (txHex: string) => {
+    await this.answers;
     if (this.refuses) throw new Error(this.refuses);
     this.sent.push(txHex);
     this.status.set(txidOf(txHex), 'mempool');
@@ -380,6 +384,55 @@ describe('two forms of a page, both ready to pay with the same coin', () => {
     expect([server.sent.length, server.transport.submitted]).toEqual([1, []]);
     expect(second.o.getSnapshot().failureCode).toBe(name === 'mint' || name === 'transfer' ? `${name}-coin-spent` : 'outpoint-spent');
     expect(second.o.getSnapshot().resolvedFundingUtxo?.txid).toBe(coin('b', 0).txid);
+  });
+
+  /** A promise and the function that resolves it. */
+  const gate = () => {
+    let open: () => void = () => {};
+    const opened = new Promise<void>((resolve) => { open = resolve; });
+    return { opened, open };
+  };
+  const sending = names.filter((name) => name !== 'bid');
+
+  it.each(sending)('%s: while the other form waits for the answer of the node, one transaction goes out', async (name) => {
+    const { server, first, second } = await both(name);
+    const { opened, open } = gate();
+    server.answers = opened;
+    const waiting = first.go();
+    await settle();
+    await expect(second.go()).rejects.toThrow();
+    expect(second.o.getSnapshot().failureCode).toBe(name === 'mint' || name === 'transfer' ? `${name}-coin-spent` : 'outpoint-spent');
+    open();
+    await waiting;
+    expect([server.sent.length, server.transport.submitted]).toEqual([1, []]);
+  });
+
+  it.each(sending)('%s: once the node has refused the other one, it goes out at the next try', async (name) => {
+    const { server, first, second } = await both(name);
+    const { opened, open } = gate();
+    server.answers = opened;
+    server.refuses = 'min relay fee not met';
+    const waiting = first.go().catch(() => undefined);
+    await settle();
+    await expect(second.go()).rejects.toThrow();
+    open();
+    await waiting;
+    server.refuses = null;
+    await second.go();
+    expect(server.sent.length + server.transport.submitted.length).toBe(name === 'inscribe' || name === 'batch' ? 2 : 1);
+    expect(spentBy(server.sent[0] ?? server.transport.submitted[0])).toContain(at(coin('a', 0)));
+  });
+
+  it('a form that pays with another coin sends although the first one gets no answer', async () => {
+    const { server, first, second } = await both('mint');
+    server.answers = new Promise(() => {});
+    void first.go();
+    await settle();
+    server.answers = Promise.resolve();
+    (second.o as Cat21MintOrchestrator).setSelectedUtxo(coin('b', 90_000));
+    await settle();
+    await second.go();
+    expect(server.sent.map(spentBy)).toEqual([[at(coin('b', 0))]]);
   });
 
   /** A transaction of another form that spends the coin at `d…d:0`, where the cat or the chosen sat sits. */
@@ -798,6 +851,64 @@ describe('what a sent transaction leaves in the list', () => {
     expect([finding, sendTransaction.mock.calls]).toEqual(['commit-only', []]);
   });
 
+  /** Every way of sending, held up at one point; `tx` is one of the transactions it sends. */
+  const node = (sendTransaction: () => Promise<string>) => ({
+    txStatus: async (id: string): Promise<TxChainStatus> => (id === commit.txid ? 'mempool' : 'missing'), spenderOf: async () => ({ by: null }), txHex: async () => commit.hex,
+    tipHeight: async () => 1, refusalOf: async () => null, sendTransaction,
+  });
+  const inscribed = { v: 2, kind: 'inscribe', createdAt: 1, recipients: ['bc1pto'], payer: 'bc1qpayer', inscriptionIds: [`${reveal.txid}i0`], commitInputs: null, status: 'commit-only', commit, reveal } as InscribeHistoryEntry;
+  const minted = { v: 2, kind: 'cat-mint', createdAt: 1, recipients: ['bc1pto'], payer: 'bc1qpayer', status: 'missing', tx: commit } as CatMintHistoryEntry;
+  const ways: Array<[string, { hex: string }, (hold: () => Promise<never>) => Promise<unknown>]> = [
+    ['one transaction', commit, (hold) => sendUnlessOut(commit.hex, 'mint', { send: hold, txStatus: async () => 'missing' })],
+    ...([['commit', commit], ['reveal', reveal]] as const).flatMap(([name, tx]): typeof ways => [
+      [`a pair, held by its ${name}, while it is stored`, tx, (hold) => {
+        const transport = recordingInscribeTransport();
+        return broadcastCommitAndReveal({ ...transport, history: { ...transport.history, storage: { ...transport.history.storage, save: hold } } }, pair);
+      }],
+      [`a pair, held by its ${name}, while it is sent`, tx, (hold) => broadcastCommitAndReveal({ ...recordingInscribeTransport(), submitPackage: async () => { await hold().catch(() => undefined); return answer('min relay fee not met', 'min relay fee not met'); } }, pair)],
+      [`a pair from the history, held by its ${name}`, tx, async (hold) => {
+        const stores = memoryWalletHistory();
+        await stores.storage.save([{ ...inscribed, status: 'commit-missing' }]);
+        return resendFromWalletHistory(stores, commit.txid, { ...node(refuse), txStatus: async () => 'missing' }, { testPackage: hold, submitPackage: hold });
+      }],
+    ]),
+    ['a reveal after its commit', reveal, (hold) => broadcastCommitAndReveal({ ...recordingInscribeTransport(), submitPackage: async () => answer(null, 'min relay fee not met'), sendTransaction: hold }, pair)],
+    ['a reveal from the history', reveal, (hold) => checkHistoryEntry(inscribed, node(hold))],
+    ['a mint from the history', commit, async (hold) => {
+      const stores = memoryWalletHistory();
+      await stores.storage.save([minted]);
+      return resendFromWalletHistory(stores, commit.txid, { ...node(hold), txStatus: async () => 'missing' }, recordingInscribeTransport());
+    }],
+  ];
+
+  it.each(ways)('%s: another transaction with its coin waits for the answer, and goes out after a refusal', async (_, tx, start) => {
+    const other = rival(tx);
+    const sent: string[] = [];
+    const sendOther = () => sendUnlessOut(other, 'mint', { send: async (txHex) => { sent.push(txHex); return txidOf(txHex); }, txStatus: async () => 'missing' });
+    let answerNow: () => void = () => {};
+    const held = new Promise<never>((__, reject) => { answerNow = () => reject(new Error('min relay fee not met')); });
+    let isHeld = false;
+    const done = start(() => { isHeld = true; return held; }).catch(() => undefined);
+    await jest.runAllTimersAsync();
+    expect(isHeld).toBe(true);
+    await expect(sendOther()).rejects.toThrow();
+    expect(sent).toEqual([]);
+    answerNow();
+    await jest.runAllTimersAsync();
+    await done;
+    await sendOther();
+    expect(sent).toEqual([other]);
+  });
+
+  it('two attempts with the same transaction: the end of one does not free the coins of the other', async () => {
+    const attempt = (send: () => Promise<string>) => sendUnlessOut(commit.hex, 'mint', { send, txStatus: async () => 'missing' }).catch(() => undefined);
+    void attempt(() => new Promise(() => {}));
+    await attempt(refuse);
+    const send = jest.fn(async () => 'x');
+    await expect(sendUnlessOut(rival(commit), 'mint', { send, txStatus: async () => 'missing' })).rejects.toThrow();
+    expect(send).toHaveBeenCalledTimes(0);
+  });
+
   it.each([['accepted', async () => reveal.txid, true], ['refused', refuse, false]] as const)('a reveal sent later from the history, %s', async (_, sendTransaction, isKept) => {
     const entry = { v: 2, kind: 'inscribe', createdAt: 1, recipients: ['bc1pto'], payer: 'bc1qpayer', count: 1, status: 'commit-only', commit, reveal } as unknown as InscribeHistoryEntry;
     await checkHistoryEntry(entry, {
@@ -805,5 +916,11 @@ describe('what a sent transaction leaves in the list', () => {
       tipHeight: async () => 1, refusalOf: async () => null, sendTransaction,
     });
     expect(kept()[1]).toBe(isKept);
+  });
+
+  it('a reveal of the history that is in the mempool already: its coins are kept, nothing is sent', async () => {
+    const send = jest.fn(async () => reveal.txid);
+    await checkHistoryEntry(inscribed, { ...node(send), txStatus: async () => 'mempool' });
+    expect([kept()[1], send.mock.calls]).toEqual([true, []]);
   });
 });

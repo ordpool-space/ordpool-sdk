@@ -15,7 +15,7 @@
  * counts as missing.
  */
 import { coinByCoin } from '../cat21-core/slots.js';
-import { coinSpentByAnother, rememberOwnSpend } from '../cat21-core/own-spends.js';
+import { rememberOwnSpend, startSending } from '../cat21-core/own-spends.js';
 import * as btc from '@scure/btc-signer';
 import { hex } from '@scure/base';
 
@@ -104,7 +104,7 @@ async function checkInscribe(entry: InscribeHistoryEntry, ports: HistoryNodePort
   }
   // The commit is out: the reveal goes first, everything else can wait.
   const refused = reveal === 'mempool' ? null : await sendReveal(entry, ports);
-  if (refused === null && entry.reveal.hex !== null) rememberOwnSpend(entry.reveal.hex);
+  if (reveal === 'mempool' && entry.reveal.hex !== null) rememberOwnSpend(entry.reveal.hex);
   const signed = entry.status === 'exported' ? await seenCommit(entry, ports) : entry;
   return {
     entry: signed.status === 'exported' ? signed : { ...signed, status: refused === null ? 'pending' : 'commit-only' },
@@ -115,15 +115,25 @@ async function checkInscribe(entry: InscribeHistoryEntry, ports: HistoryNodePort
 /** Sends the kept reveal. Null once the node has it, also when it had it before; otherwise why it refused. Rejects when that cannot be told. */
 async function sendReveal(entry: InscribeHistoryEntry, ports: HistoryNodePorts): Promise<string | null> {
   if (entry.reveal.hex === null) throw new Error('an unconfirmed entry holds its reveal');
-  const spent = coinSpentByAnother(entry.reveal.hex);
-  if (spent !== null) return `${spent} is spent by another transaction sent from this page`;
+  const { taken, end } = startSending(entry.reveal.hex);
+  if (taken !== null) return `${taken} is spent by another transaction sent from this page`;
   try {
-    await ports.sendTransaction(entry.reveal.hex);
+    const refused = await refusalOfReveal(entry.reveal.hex, entry.reveal.txid, ports);
+    if (refused === null) rememberOwnSpend(entry.reveal.hex);
+    return refused;
+  } finally {
+    end();
+  }
+}
+
+async function refusalOfReveal(signedHex: string, txid: string, ports: HistoryNodePorts): Promise<string | null> {
+  try {
+    await ports.sendTransaction(signedHex);
     return null;
   } catch (err) {
     const reason = errorMessage(err);
     if (describeTxFailure(reason).code === 'already-sent') return null;
-    if ((await ports.txStatus(entry.reveal.txid)) !== 'missing') return null;
+    if ((await ports.txStatus(txid)) !== 'missing') return null;
     // Core says this too of a transaction in a block whose outputs are spent.
     if (COIN_GONE_REASONS.some((r) => reason.toLowerCase().includes(r))) throw err;
     return reason;

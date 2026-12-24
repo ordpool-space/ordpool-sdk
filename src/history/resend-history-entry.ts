@@ -1,5 +1,5 @@
 import { type TxFailureFieldsSet, describeTxFailure, resendFailure } from '../cat21-broadcast/tx-failure-message.js';
-import { coinSpentByAnother, rememberOwnSpend } from '../cat21-core/own-spends.js';
+import { rememberOwnSpend, startSending } from '../cat21-core/own-spends.js';
 import { packageState, type InscribeBroadcastTransport } from '../inscribe/inscribe-package-broadcast.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import type { HistoryNodePorts } from './check-history-entry.js';
@@ -27,16 +27,25 @@ export async function resendFromWalletHistory(
 ): Promise<ResentHistoryEntry> {
   const entry = (await loadWalletHistory(stores)).entries.find((e) => historyEntryTxid(e) === txid);
   if (!entry) throw new Error(`the history has no entry for ${txid}`);
-  const { refused, accepted } = await send(entry, node, packages).catch((err: unknown): Sent => ({ refused: errorMessage(err), accepted: [] }));
-  const refreshed = await refreshWalletHistory(stores, node);
-  const finding = refreshed.checked[txid]?.finding ?? 'confirmed';
-  const isKnown = refused !== null && describeTxFailure(refused).code === 'already-sent';
-  const out = finding === 'waiting' || finding === 'confirmed' || finding === 'commit-only' || isKnown;
-  // A node that knows one of a pair knows the commit: it takes the reveal only with it.
-  const [first, second] = entry.kind === 'cat-mint' ? [entry.tx] : [entry.commit, entry.reveal];
-  const has = [...accepted, ...(out ? [first] : []), ...(second && (finding === 'waiting' || finding === 'confirmed') ? [second] : [])];
-  for (const tx of has) if (tx.hex !== null) rememberOwnSpend(tx.hex);
-  return { ...refreshed, failure: out ? null : resendFailure(refused ?? refreshed.checked[txid]?.reason ?? 'the node does not know the transaction after it was sent') };
+  const txs = entry.kind === 'cat-mint' ? [entry.tx] : [entry.commit, entry.reveal];
+  // Held until the refresh has found out what the node has, and that is kept.
+  const { taken, end } = startSending(...txs.flatMap((tx) => tx.hex ?? []));
+  try {
+    const { refused, accepted } = taken !== null
+      ? { refused: `txn-mempool-conflict: ${taken} is spent by another transaction sent from this page`, accepted: [] }
+      : await send(entry, node, packages).catch((err: unknown): Sent => ({ refused: errorMessage(err), accepted: [] }));
+    const refreshed = await refreshWalletHistory(stores, node);
+    const finding = refreshed.checked[txid]?.finding ?? 'confirmed';
+    const isKnown = refused !== null && describeTxFailure(refused).code === 'already-sent';
+    const out = finding === 'waiting' || finding === 'confirmed' || finding === 'commit-only' || isKnown;
+    // A node that knows one of a pair knows the commit: it takes the reveal only with it.
+    const [first, second] = txs;
+    const has = [...accepted, ...(out ? [first] : []), ...(second && (finding === 'waiting' || finding === 'confirmed') ? [second] : [])];
+    for (const tx of has) if (tx.hex !== null) rememberOwnSpend(tx.hex);
+    return { ...refreshed, failure: out ? null : resendFailure(refused ?? refreshed.checked[txid]?.reason ?? 'the node does not know the transaction after it was sent') };
+  } finally {
+    end();
+  }
 }
 
 /** `refused`: null when it was handed over, otherwise the reason. `accepted`: what the node took. */
@@ -48,8 +57,6 @@ interface Sent {
 async function send(entry: WalletHistoryEntry, node: HistoryNodePorts, packages: Pick<InscribeBroadcastTransport, 'testPackage' | 'submitPackage'>): Promise<Sent> {
   const txs = entry.kind === 'cat-mint' ? [entry.tx] : [entry.commit, entry.reveal];
   const pair = txs.map(signedHex);
-  const spent = pair.map(coinSpentByAnother).find((coin) => coin !== null);
-  if (spent) return { refused: `txn-mempool-conflict: ${spent} is spent by another transaction sent from this page`, accepted: [] };
   if (entry.kind === 'cat-mint') {
     await node.sendTransaction(pair[0]);
     return { refused: null, accepted: txs };

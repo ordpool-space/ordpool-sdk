@@ -34,7 +34,7 @@
  */
 
 import { OUTPOINT_SPENT_SENTENCES } from '../cat21-core/cat-utxo-content.js';
-import { coinSpentByAnother, rememberOwnSpend } from '../cat21-core/own-spends.js';
+import { rememberOwnSpend, startSending } from '../cat21-core/own-spends.js';
 import { InscribeInputError, InscribeRevealPendingError, SignedInscribePair } from './inscribe-errors.js';
 import { coinsOf } from '../history/check-history-entry.js';
 import { historyEntryTxid, readWalletHistory, type InscribeHistoryEntry, type WalletHistoryEntry } from '../history/wallet-history.js';
@@ -198,72 +198,76 @@ export async function broadcastCommitAndReveal(
     const unsaved = await recordWalletHistory(storage, entry).then(() => '', (err: unknown) => `; the pair could not be stored: ${errText(err)}`);
     return finishRevealAfterCommit(transport, pair, unsaved);
   }
-  const spent = coinSpentByAnother(pair.commitHex) ?? coinSpentByAnother(pair.revealHex);
-  if (spent !== null) {
-    throw new InscribeInputError('outpoint-spent', `${spent} is spent by another transaction sent from this page`, OUTPOINT_SPENT_SENTENCES.funding, { outpoint: spent }, signedPair);
+  const { taken, end } = startSending(pair.commitHex, pair.revealHex);
+  if (taken !== null) {
+    throw new InscribeInputError('outpoint-spent', `${taken} is spent by another transaction sent from this page`, OUTPOINT_SPENT_SENTENCES.funding, { outpoint: taken }, signedPair);
   }
-  const refused = checks.filter(c => c.allowed !== true);
-  if (checks.length !== hexes.length || refused.length > 0) {
-    const reasons = refused.map(c => c['reject-reason']).filter(Boolean).join('; ') || 'not validated';
-    throw new InscribeInputError(
-      'package-rejected',
-      `testmempoolaccept refused the package: ${reasons}`,
-      told(
-        `The node would not accept these transactions (${reasons}). ${IF_SENT_YOURSELF} If you did not, start again.`,
-        `The node would not accept these transactions (${reasons}), so nothing was sent and your funds were not touched.`,
-      ),
-      { checks },
-      signedPair,
-    );
-  }
-
-  beforeSending(false);
-  let exported: WalletHistoryEntry | undefined;
   try {
-    exported = readWalletHistory(await storage.load()).find((e) => e.status === 'exported' && historyEntryTxid(e) === pair.commitTxId);
-    await recordWalletHistory(storage, entry);
-  } catch (err) {
-    throw new InscribeInputError(
-      'pair-not-saved',
-      `the signed pair could not be stored: ${errText(err)}`,
-      told(
-        `Your browser could not save the signed transactions. ${IF_SENT_YOURSELF} If you did not, free up storage for this site, then try again.`,
-        'Your browser could not save the second transaction, so nothing was sent. Free up storage for this site or leave private browsing, then try again.',
-      ),
-      {},
-      signedPair,
-    );
-  }
+    const refused = checks.filter(c => c.allowed !== true);
+    if (checks.length !== hexes.length || refused.length > 0) {
+      const reasons = refused.map(c => c['reject-reason']).filter(Boolean).join('; ') || 'not validated';
+      throw new InscribeInputError(
+        'package-rejected',
+        `testmempoolaccept refused the package: ${reasons}`,
+        told(
+          `The node would not accept these transactions (${reasons}). ${IF_SENT_YOURSELF} If you did not, start again.`,
+          `The node would not accept these transactions (${reasons}), so nothing was sent and your funds were not touched.`,
+        ),
+        { checks },
+        signedPair,
+      );
+    }
 
-  // A transport that throws instead of reporting may have sent the package
-  // before failing, so the throw counts as an unanswered endpoint, never as
-  // "nothing sent".
-  const outcomes = await transport.submitPackage(hexes).catch((err: unknown): PackageSubmitOutcome[] =>
-    [{ endpoint: '(transport)', kind: 'failed', status: -1, body: errText(err) }]);
-  const state = packageState(outcomes, pair.commitTxId, pair.revealTxId);
-  if (state === 'both' || state === 'commit-only') rememberOwnSpend(pair.commitHex);
-  if (state === 'both') {
-    rememberOwnSpend(pair.revealHex);
-    return;
-  }
-  if (state === 'none') {
-    // The kept entry says so too, so no page keeps waiting for a pair that never went out.
-    // An exported commit is also in the wallet that signed it, which may still send it, so that entry stays an export.
-    const unmarked = await recordWalletHistory(storage, exported ?? { ...entry, status: 'not-sent' })
-      .then(() => '', (err: unknown) => `; the stored pair still reads as pending: ${errText(err)}`);
-    throw new InscribeInputError(
-      'package-not-accepted',
-      `submitpackage accepted neither transaction: ${describeOutcomes(outcomes)}${unmarked}`,
-      told(
-        `The transactions passed the check but were not accepted when sent. ${IF_SENT_YOURSELF} If you did not, try again.`,
-        'The transactions passed the check but were not accepted when sent. Nothing went out and your funds were not touched; try again.',
-      ),
-      { outcomes },
-      signedPair,
-    );
-  }
+    beforeSending(false);
+    let exported: WalletHistoryEntry | undefined;
+    try {
+      exported = readWalletHistory(await storage.load()).find((e) => e.status === 'exported' && historyEntryTxid(e) === pair.commitTxId);
+      await recordWalletHistory(storage, entry);
+    } catch (err) {
+      throw new InscribeInputError(
+        'pair-not-saved',
+        `the signed pair could not be stored: ${errText(err)}`,
+        told(
+          `Your browser could not save the signed transactions. ${IF_SENT_YOURSELF} If you did not, free up storage for this site, then try again.`,
+          'Your browser could not save the second transaction, so nothing was sent. Free up storage for this site or leave private browsing, then try again.',
+        ),
+        {},
+        signedPair,
+      );
+    }
 
-  return resendReveal(transport, pair, describeOutcomes(outcomes));
+    // A transport that throws instead of reporting may have sent the package
+    // before failing, so the throw counts as an unanswered endpoint, never as
+    // "nothing sent".
+    const outcomes = await transport.submitPackage(hexes).catch((err: unknown): PackageSubmitOutcome[] =>
+      [{ endpoint: '(transport)', kind: 'failed', status: -1, body: errText(err) }]);
+    const state = packageState(outcomes, pair.commitTxId, pair.revealTxId);
+    if (state === 'both' || state === 'commit-only') rememberOwnSpend(pair.commitHex);
+    if (state === 'both') {
+      rememberOwnSpend(pair.revealHex);
+      return;
+    }
+    if (state === 'none') {
+      // The kept entry says so too, so no page keeps waiting for a pair that never went out.
+      // An exported commit is also in the wallet that signed it, which may still send it, so that entry stays an export.
+      const unmarked = await recordWalletHistory(storage, exported ?? { ...entry, status: 'not-sent' })
+        .then(() => '', (err: unknown) => `; the stored pair still reads as pending: ${errText(err)}`);
+      throw new InscribeInputError(
+        'package-not-accepted',
+        `submitpackage accepted neither transaction: ${describeOutcomes(outcomes)}${unmarked}`,
+        told(
+          `The transactions passed the check but were not accepted when sent. ${IF_SENT_YOURSELF} If you did not, try again.`,
+          'The transactions passed the check but were not accepted when sent. Nothing went out and your funds were not touched; try again.',
+        ),
+        { outcomes },
+        signedPair,
+      );
+    }
+
+    return await resendReveal(transport, pair, describeOutcomes(outcomes));
+  } finally {
+    end();
+  }
 }
 
 function signedPairOf(pair: SignedCommitAndReveal): SignedInscribePair {
@@ -302,19 +306,23 @@ async function resendReveal(
   reason: string,
   unsaved = '',
 ): Promise<void> {
-  const spent = coinSpentByAnother(pair.revealHex);
-  if (spent !== null) throw new InscribeRevealPendingError({ ...pair, reason: `${spent} is spent by another transaction sent from this page${unsaved}` });
+  const { taken, end } = startSending(pair.revealHex);
+  if (taken !== null) throw new InscribeRevealPendingError({ ...pair, reason: `${taken} is spent by another transaction sent from this page${unsaved}` });
   let last = reason;
-  for (let attempt = 0; attempt < REVEAL_RESENDS; attempt++) {
-    try {
-      await transport.sendTransaction(pair.revealHex);
-      // A node takes the reveal only when it has the commit.
-      rememberOwnSpend(pair.commitHex);
-      rememberOwnSpend(pair.revealHex);
-      return;
-    } catch (err) {
-      last = errText(err);
+  try {
+    for (let attempt = 0; attempt < REVEAL_RESENDS; attempt++) {
+      try {
+        await transport.sendTransaction(pair.revealHex);
+        // A node takes the reveal only when it has the commit.
+        rememberOwnSpend(pair.commitHex);
+        rememberOwnSpend(pair.revealHex);
+        return;
+      } catch (err) {
+        last = errText(err);
+      }
     }
+  } finally {
+    end();
   }
   throw new InscribeRevealPendingError({ ...pair, reason: `${last}${unsaved}` });
 }
