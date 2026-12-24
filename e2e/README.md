@@ -73,6 +73,7 @@ fixed; only the host side of each mapping moves.
 node scripts/e2e-slots.mjs list                        # who holds which slot, how long, why
 node scripts/e2e-slots.mjs run [--kind consumer] -- <cmd...>   # slot, command, teardown, release
 node scripts/e2e-slots.mjs acquire --owner-pid "$PPID" --format github >> "$GITHUB_ENV"
+node scripts/e2e-slots.mjs acquire --slot 0 ...         # slot 0 or an error, never another number, no waiting
 node scripts/e2e-slots.mjs env --slot N                # print slot N's environment (eval it)
 node scripts/e2e-slots.mjs down N --force              # tear YOUR stack in slot N down, release it
 node scripts/e2e-slots.mjs reclaim                     # drop stale slots

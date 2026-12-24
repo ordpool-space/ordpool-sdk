@@ -471,6 +471,7 @@ async function firstBusyPort(slot, kind, io) {
  * not which numbers they get, so a port held outside the slots (another
  * project's MariaDB on 3306) moves the stack to the next number instead of
  * stopping it. The numbers passed over that way come back as `skipped`.
+ * With `slot` set that number is the only candidate.
  */
 async function tryAcquireSlot(opts, io = exports.defaultSlotIo) {
     fs.mkdirSync(opts.root, { recursive: true });
@@ -481,12 +482,15 @@ async function tryAcquireSlot(opts, io = exports.defaultSlotIo) {
         }
         const present = listSlots(opts.root, io);
         const holders = present.filter((s) => s.state === 'held');
+        const taken = new Set(present.map((s) => s.slot));
+        if (opts.slot !== undefined && taken.has(opts.slot))
+            return { record: null, reason: 'taken', holders, blocked: [] };
         if (holders.length >= opts.max)
             return { record: null, reason: 'cap', holders, blocked: [] };
-        const taken = new Set(present.map((s) => s.slot));
         const kind = opts.kind ?? 'regtest';
         const blocked = [];
-        for (let slot = 0; slot < stack_ports_1.MAX_SLOTS_SUPPORTED; slot++) {
+        const candidates = opts.slot === undefined ? Array.from({ length: stack_ports_1.MAX_SLOTS_SUPPORTED }, (_, n) => n) : [opts.slot];
+        for (const slot of candidates) {
             if (taken.has(slot))
                 continue;
             const busy = await firstBusyPort(slot, kind, io);
@@ -566,7 +570,9 @@ function formatAge(ms) {
  * every minute, so a wait is never silent, and gives up after `waitMs` with
  * the holders and the command that lists and reclaims slots. A slot number
  * passed over for a port in use is logged once the slot is taken. Ctrl-C ends
- * the wait at once; nothing is held until this resolves.
+ * the wait at once; nothing is held until this resolves. A caller that asked
+ * for one `slot` does not wait: it gets that slot or an error that says who
+ * holds it.
  */
 async function acquireSlot(opts, wait, io = exports.defaultSlotIo) {
     const sleep = wait.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
@@ -580,8 +586,12 @@ async function acquireSlot(opts, wait, io = exports.defaultSlotIo) {
                 wait.log(`skipped ${describeBlocked(b)}`);
             return res.record;
         }
-        const why = describeNotAcquired(res.reason, res.holders.length, opts.max);
         const lines = describeHolders(res.holders, res.blocked);
+        if (opts.slot !== undefined) {
+            const reason = { taken: 'it is held', cap: describeNotAcquired('cap', res.holders.length, opts.max), blocked: 'one of its ports is in use' }[res.reason];
+            throw new Error([`slot ${opts.slot} was asked for and cannot be had, ${reason}; no other slot was taken:`, ...lines].join('\n'));
+        }
+        const why = describeNotAcquired(res.reason, res.holders.length, opts.max);
         const picture = [why, ...lines.map((l) => l.replace(/, \S+ old,/, ','))].join('\n');
         const now = io.now();
         const waited = now - start;

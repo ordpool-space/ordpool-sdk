@@ -13,7 +13,8 @@
  *         containers run, a slot number whose ports are served outside the slots is passed over for the next one
  *         (max caps the count, not the numbers), the cap lock of a dead process is taken over, the queue says
  *         whether the cap or a port stops it, reports its holders and gives up at its bound, and runInSlot hands the slot's environment to
- *         the command, then tears down and releases on success and failure alike; `down` leaves a stack alone while
+ *         the command, then tears down and releases on success and failure alike; a slot asked for by number is had or
+ *         refused at once, never swapped; `down` leaves a stack alone while
  *         its owner or a container of it runs
  */
 import { spawn, spawnSync } from 'node:child_process';
@@ -282,6 +283,46 @@ describe('reclaimStaleSlots and releaseSlot', () => {
     expect(() => releaseSlot(root, 0, me + 1)).toThrow(`slot 0 is held by pid ${me}, not ${me + 1}; not released`);
     releaseSlot(root, 0, me);
     expect(fs.readdirSync(root)).toEqual([]);
+  });
+});
+
+describe('one slot asked for by number', () => {
+  const atOnce = { waitMs: 600_000, log: () => undefined, sleep: async () => { throw new Error('waited in line'); } };
+
+  it('gets that slot, though a lower one is clear', async () => {
+    expect((await acquireSlot({ root: tempRoot(), max: 1, ownerPid: me, slot: 4 }, atOnce, fakeIo())).slot).toBe(4);
+  });
+
+  it('is held: fails at once, says by whom, and takes no other', async () => {
+    const root = tempRoot();
+    plantSlot(root, 0, me, 'ordpool-e2e');
+    await expect(acquireSlot({ root, max: 5, ownerPid: me, slot: 0 }, atOnce, fakeIo())).rejects.toThrow(
+      `slot 0 was asked for and cannot be had, it is held; no other slot was taken:\n  slot 0: ordpool-e2e pid ${me} (planted), 1h00m old, held: owner pid ${me} runs`);
+    expect(fs.readdirSync(root)).toEqual(['slot-0']);
+  });
+
+  it('has a port in use: fails at once and names the port', async () => {
+    const root = tempRoot();
+    await expect(acquireSlot({ root, max: 5, ownerPid: me, slot: 0 }, atOnce, fakeIo({ portInUse: async (port) => port === 3010 }))).rejects.toThrow(
+      'slot 0 was asked for and cannot be had, one of its ports is in use; no other slot was taken:\n  slot 0: port 3010 in use by a non-slot process');
+    expect(fs.readdirSync(root)).toEqual([]);
+  });
+
+  it('is clear, but the cap is reached: fails at once', async () => {
+    const root = tempRoot();
+    plantSlot(root, 1, me, 'ordpool-e2e-s1');
+    await expect(acquireSlot({ root, max: 1, ownerPid: me, slot: 0 }, atOnce, fakeIo())).rejects.toThrow(
+      'slot 0 was asked for and cannot be had, cap reached: 1 of ORDPOOL_E2E_MAX_STACKS=1 slots held; no other slot was taken:');
+  });
+
+  it.each(['acquire', 'run'])('the command %s passes the number on', (command) => {
+    const root = tempRoot();
+    plantSlot(root, 7, me, 'ordpool-e2e-s7');
+    const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'e2e-slots.mjs'), command, '--slot', '7', '--', 'true'], {
+      encoding: 'utf8', env: { ...process.env, ORDPOOL_E2E_SLOT_DIR: root, ORDPOOL_E2E_MAX_STACKS: '9' },
+    });
+    expect({ status: r.status, stdout: r.stdout }).toEqual({ status: 1, stdout: '' });
+    expect(r.stderr).toContain('slot 7 was asked for and cannot be had, it is held; no other slot was taken:');
   });
 });
 

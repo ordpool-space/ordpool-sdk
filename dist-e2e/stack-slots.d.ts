@@ -132,6 +132,11 @@ export interface AcquireOptions {
     ownerPid: number;
     kind?: StackKind;
     label?: string;
+    /**
+     * Exactly this slot, for a caller whose product has one slot's address built
+     * in: never another number, and no waiting in line. Unset, the lowest clear one.
+     */
+    slot?: number;
 }
 /** A slot whose number is free but one of whose ports something outside the slots holds. */
 export interface BlockedSlot {
@@ -141,9 +146,10 @@ export interface BlockedSlot {
 /**
  * Why nothing was acquired: `cap` when `max` slots are held machine-wide,
  * `blocked` when fewer are held but every free slot number has a port that
- * something outside the slots already serves.
+ * something outside the slots already serves, `taken` when the one slot asked
+ * for is held.
  */
-export type NotAcquiredReason = 'cap' | 'blocked';
+export type NotAcquiredReason = 'cap' | 'blocked' | 'taken';
 export type TryAcquireResult = {
     record: SlotRecord;
     skipped: BlockedSlot[];
@@ -170,6 +176,7 @@ export declare const CAP_LOCK_WAIT_MS = 60000;
  * not which numbers they get, so a port held outside the slots (another
  * project's MariaDB on 3306) moves the stack to the next number instead of
  * stopping it. The numbers passed over that way come back as `skipped`.
+ * With `slot` set that number is the only candidate.
  */
 export declare function tryAcquireSlot(opts: AcquireOptions, io?: SlotIo): Promise<TryAcquireResult>;
 /** One line per holder: slot, prefix, owner, age, why it is held. */
@@ -195,7 +202,9 @@ export interface WaitOptions {
  * every minute, so a wait is never silent, and gives up after `waitMs` with
  * the holders and the command that lists and reclaims slots. A slot number
  * passed over for a port in use is logged once the slot is taken. Ctrl-C ends
- * the wait at once; nothing is held until this resolves.
+ * the wait at once; nothing is held until this resolves. A caller that asked
+ * for one `slot` does not wait: it gets that slot or an error that says who
+ * holds it.
  */
 export declare function acquireSlot(opts: AcquireOptions, wait: WaitOptions, io?: SlotIo): Promise<SlotRecord>;
 /**

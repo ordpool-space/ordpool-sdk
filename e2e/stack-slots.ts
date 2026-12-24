@@ -356,6 +356,11 @@ export interface AcquireOptions {
   ownerPid: number;
   kind?: StackKind;
   label?: string;
+  /**
+   * Exactly this slot, for a caller whose product has one slot's address built
+   * in: never another number, and no waiting in line. Unset, the lowest clear one.
+   */
+  slot?: number;
 }
 
 /** A slot whose number is free but one of whose ports something outside the slots holds. */
@@ -367,9 +372,10 @@ export interface BlockedSlot {
 /**
  * Why nothing was acquired: `cap` when `max` slots are held machine-wide,
  * `blocked` when fewer are held but every free slot number has a port that
- * something outside the slots already serves.
+ * something outside the slots already serves, `taken` when the one slot asked
+ * for is held.
  */
-export type NotAcquiredReason = 'cap' | 'blocked';
+export type NotAcquiredReason = 'cap' | 'blocked' | 'taken';
 
 export type TryAcquireResult =
   | { record: SlotRecord; skipped: BlockedSlot[] }
@@ -493,6 +499,7 @@ async function firstBusyPort(slot: number, kind: StackKind, io: SlotIo): Promise
  * not which numbers they get, so a port held outside the slots (another
  * project's MariaDB on 3306) moves the stack to the next number instead of
  * stopping it. The numbers passed over that way come back as `skipped`.
+ * With `slot` set that number is the only candidate.
  */
 export async function tryAcquireSlot(opts: AcquireOptions, io: SlotIo = defaultSlotIo): Promise<TryAcquireResult> {
   fs.mkdirSync(opts.root, { recursive: true });
@@ -502,11 +509,13 @@ export async function tryAcquireSlot(opts: AcquireOptions, io: SlotIo = defaultS
     }
     const present = listSlots(opts.root, io);
     const holders = present.filter((s) => s.state === 'held');
-    if (holders.length >= opts.max) return { record: null, reason: 'cap', holders, blocked: [] };
     const taken = new Set(present.map((s) => s.slot));
+    if (opts.slot !== undefined && taken.has(opts.slot)) return { record: null, reason: 'taken', holders, blocked: [] };
+    if (holders.length >= opts.max) return { record: null, reason: 'cap', holders, blocked: [] };
     const kind = opts.kind ?? 'regtest';
     const blocked: BlockedSlot[] = [];
-    for (let slot = 0; slot < MAX_SLOTS_SUPPORTED; slot++) {
+    const candidates = opts.slot === undefined ? Array.from({ length: MAX_SLOTS_SUPPORTED }, (_, n) => n) : [opts.slot];
+    for (const slot of candidates) {
       if (taken.has(slot)) continue;
       const busy = await firstBusyPort(slot, kind, io);
       if (busy !== null) {
@@ -594,7 +603,9 @@ export interface WaitOptions {
  * every minute, so a wait is never silent, and gives up after `waitMs` with
  * the holders and the command that lists and reclaims slots. A slot number
  * passed over for a port in use is logged once the slot is taken. Ctrl-C ends
- * the wait at once; nothing is held until this resolves.
+ * the wait at once; nothing is held until this resolves. A caller that asked
+ * for one `slot` does not wait: it gets that slot or an error that says who
+ * holds it.
  */
 export async function acquireSlot(opts: AcquireOptions, wait: WaitOptions, io: SlotIo = defaultSlotIo): Promise<SlotRecord> {
   const sleep = wait.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
@@ -607,8 +618,12 @@ export async function acquireSlot(opts: AcquireOptions, wait: WaitOptions, io: S
       for (const b of res.skipped) wait.log(`skipped ${describeBlocked(b)}`);
       return res.record;
     }
-    const why = describeNotAcquired(res.reason, res.holders.length, opts.max);
     const lines = describeHolders(res.holders, res.blocked);
+    if (opts.slot !== undefined) {
+      const reason = { taken: 'it is held', cap: describeNotAcquired('cap', res.holders.length, opts.max), blocked: 'one of its ports is in use' }[res.reason];
+      throw new Error([`slot ${opts.slot} was asked for and cannot be had, ${reason}; no other slot was taken:`, ...lines].join('\n'));
+    }
+    const why = describeNotAcquired(res.reason, res.holders.length, opts.max);
     const picture = [why, ...lines.map((l) => l.replace(/, \S+ old,/, ','))].join('\n');
     const now = io.now();
     const waited = now - start;

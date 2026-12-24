@@ -5,14 +5,16 @@
  *
  *   node scripts/e2e-slots.mjs list
  *       Every slot: number, prefix, owner pid, age, held or stale and why.
- *   node scripts/e2e-slots.mjs run [--kind regtest|consumer] [--label TEXT] -- <command> [args...]
+ *   node scripts/e2e-slots.mjs run [--kind regtest|consumer] [--slot N] [--label TEXT] -- <command> [args...]
  *       Acquire a slot (waiting in line), run the command with the slot's
  *       environment, then tear the slot's compose projects down and release it,
  *       on success, failure and Ctrl-C alike.
- *   node scripts/e2e-slots.mjs acquire [--kind K] [--owner-pid PID] [--label TEXT] [--format sh|github|json]
+ *   node scripts/e2e-slots.mjs acquire [--kind K] [--slot N] [--owner-pid PID] [--label TEXT] [--format sh|github|json]
  *       Acquire a slot (waiting in line) held by PID (default: the parent of
  *       this process), print its environment. `--format sh` for
  *       `eval "$(...)"`, `github` for `>> "$GITHUB_ENV"`.
+ *       `--slot N` (here and in `run`) takes slot N or fails at once, saying
+ *       who holds it: never another number, no waiting in line.
  *   node scripts/e2e-slots.mjs env --slot N [--kind K] [--format sh|github|json]
  *       Print slot N's environment without acquiring. `sh` keeps variables
  *       that are already set.
@@ -38,7 +40,7 @@ const require = createRequire(import.meta.url);
 const slots = require('../dist-e2e/stack-slots.js');
 const ports = require('../dist-e2e/stack-ports.js');
 
-const USAGE = 'usage: node scripts/e2e-slots.mjs list | run [--kind K] [--label T] -- <cmd...> | acquire [--kind K] [--owner-pid PID] [--label T] [--format sh|github|json] | env --slot N [--kind K] [--format F] | release N [--owner-pid PID] | down N [--force] | reclaim';
+const USAGE = 'usage: node scripts/e2e-slots.mjs list | run [--kind K] [--slot N] [--label T] -- <cmd...> | acquire [--kind K] [--slot N] [--owner-pid PID] [--label T] [--format sh|github|json] | env --slot N [--kind K] [--format F] | release N [--owner-pid PID] | down N [--force] | reclaim';
 
 /** Parses `--name value` and `--flag` options up to `--`; the rest are positional. */
 function parseArgs(argv) {
@@ -69,6 +71,14 @@ function intArg(value, name) {
   const n = Number(value);
   if (value === undefined || !Number.isInteger(n) || n < 0) fail(`${name} must be a non-negative integer, got ${value}`);
   return n;
+}
+
+/** The one slot a caller insists on, undefined when any will do. */
+function wantedSlot(value) {
+  if (value === undefined) return undefined;
+  const slot = intArg(value, '--slot');
+  if (slot >= ports.MAX_SLOTS_SUPPORTED) fail(`--slot must be 0..${ports.MAX_SLOTS_SUPPORTED - 1}, got ${value}`);
+  return slot;
 }
 
 function kindArg(value) {
@@ -124,7 +134,7 @@ async function main() {
       const kind = kindArg(opts.kind);
       const ownerPid = opts['owner-pid'] === undefined ? process.ppid : intArg(opts['owner-pid'], '--owner-pid');
       const record = await slots.acquireSlot(
-        { root, max: slots.maxStacks(), ownerPid, kind, label: opts.label ?? '' },
+        { root, max: slots.maxStacks(), ownerPid, kind, label: opts.label ?? '', slot: wantedSlot(opts.slot) },
         wait(),
       );
       log(`acquired slot ${record.slot} (${record.prefix}) for pid ${ownerPid}`);
@@ -166,6 +176,7 @@ async function main() {
         max: slots.maxStacks(),
         ownerPid: process.pid,
         kind: kindArg(opts.kind),
+        slot: wantedSlot(opts.slot),
         label: opts.label ?? rest.join(' ').slice(0, 80),
         command: rest[0],
         args: rest.slice(1),
