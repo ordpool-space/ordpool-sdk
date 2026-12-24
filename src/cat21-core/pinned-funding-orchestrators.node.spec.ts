@@ -313,8 +313,9 @@ describe.each(HARNESSES.map((make) => [make().name, make] as const))('%s with a 
   });
 });
 
-describe.each(HARNESSES.map((make) => [make().name, make] as const))('%s with 100 coins whose checks take a while', (_name, make) => {
-  const coins = Array.from({ length: 100 }, (_, i): TxnOutput => ({ ...PIN, txid: i.toString(16).padStart(64, '0'), value: 500_000 + i }));
+describe.each(HARNESSES.map((make) => [make().name, make] as const))('%s with more coins than are checked at once', (_name, make) => {
+  // Four rounds show what twenty would: the wait between rounds. A real wallet of 100 coins runs on regtest (coin-checks-many-coins.spec.ts).
+  const coins = Array.from({ length: 4 * COIN_CHECKS_AT_ONCE }, (_, i): TxnOutput => ({ ...PIN, txid: i.toString(16).padStart(64, '0'), value: 500_000 + i }));
 
   /** A scan that answers when the test says so; the check of the last coin fails. */
   function slowScan() {
@@ -324,7 +325,7 @@ describe.each(HARNESSES.map((make) => [make().name, make] as const))('%s with 10
       classify: async (outpoint) => {
         seen.started++;
         await new Promise<void>((resolve) => open.push(resolve));
-        if (outpoint.startsWith(coins[99].txid)) throw new Error('the index gave no answer');
+        if (outpoint.startsWith(coins[coins.length - 1].txid)) throw new Error('the index gave no answer');
         return 'clean';
       },
     };
