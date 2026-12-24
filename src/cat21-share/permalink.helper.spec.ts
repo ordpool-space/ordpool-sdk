@@ -1,4 +1,5 @@
 import {
+  type PermalinkQuery,
   buildAcceptBidQueryParams,
   buildAskQueryParams,
   buildBidQueryParams,
@@ -12,6 +13,39 @@ import {
 const REAL_TXID = 'ab49227cce490e2137872f7d08924187ee4f4bc7e8b3bda7ac63d7bba1d897df';
 const REAL_P2WPKH = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8zeqchgx';
 const REAL_P2TR = 'bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxq7pkrz9';
+
+describe('a parameter given more than once', () => {
+  const OTHER_TXID = 'f'.repeat(64);
+  const full: Record<string, [string, string]> = {
+    ask: ['21000', '22000'], askPrice: ['21000', '22000'], payTo: [REAL_P2WPKH, REAL_P2TR], catNumber: ['42', '43'],
+    fromAsk: ['1', '1'], bid: ['cHNidP8=', 'cHNidP9='], catTxid: [REAL_TXID, OTHER_TXID], catVout: ['0', '1'],
+  };
+  const outpoint = { txid: REAL_TXID, vout: 0 };
+  /** Each parser with the whole answer, and what each parameter given twice takes out of it. */
+  const parsers: Array<[string, (q: PermalinkQuery) => object, object, Record<string, object>]> = [
+    ['ask', parseAskQueryParams, { askSats: 21000, sellerPaymentAddress: REAL_P2WPKH, catOutpoint: outpoint },
+      { ask: { askSats: null }, payTo: { sellerPaymentAddress: null }, catTxid: { catOutpoint: null }, catVout: { catOutpoint: null } }],
+    ['bid', parseBidQueryParams, { catNumber: 42, askSats: 21000, fromAsk: true, sellerPaymentAddress: REAL_P2WPKH, catOutpoint: outpoint },
+      { catNumber: { catNumber: null }, askPrice: { askSats: null }, fromAsk: { fromAsk: false }, payTo: { sellerPaymentAddress: null }, catTxid: { catOutpoint: null }, catVout: { catOutpoint: null } }],
+    ['accept', parseAcceptBidQueryParams, { bidBase64: 'cHNidP8=', catOutpoint: outpoint, bundleComplete: true },
+      { bid: { bidBase64: null, bundleComplete: false }, catTxid: { catOutpoint: null, bundleComplete: false }, catVout: { catOutpoint: null, bundleComplete: false } }],
+    ['transfer', parseTransferQueryParams, { catNumber: 42, catOutpoint: outpoint },
+      { catNumber: { catNumber: null }, catTxid: { catOutpoint: null }, catVout: { catOutpoint: null } }],
+  ];
+  const cases = parsers.flatMap(([name, parse, whole, without]) => Object.entries(without).map(([key, missing]) => [name, key, parse, { ...whole, ...missing }] as const));
+  const once = Object.entries(full).map(([key, [value]]) => [key, value]);
+
+  it.each(cases)('%s link, %s twice: that value is missing, the rest is read', (_, key, parse, expected) => {
+    expect(parse({ ...Object.fromEntries(once), [key]: full[key] })).toEqual(expected);
+    expect(parse(new URLSearchParams([...once, [key, full[key][1]]]))).toEqual(expected);
+  });
+
+  it.each(parsers)('%s link: a list with one entry is that entry, an empty one is missing', (_, parse, whole, without) => {
+    expect(parse(Object.fromEntries(once.map(([key, value]) => [key, [value]])))).toEqual(whole);
+    const [key] = Object.keys(without);
+    expect(parse({ ...Object.fromEntries(once), [key]: [] })).toEqual({ ...whole, ...without[key] });
+  });
+});
 
 describe('permalink helpers', () => {
   describe('ask permalink', () => {

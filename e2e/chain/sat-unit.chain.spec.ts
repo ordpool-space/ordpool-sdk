@@ -202,11 +202,13 @@ describe('sat unit on regtest: an inscription and its cats move together through
       paymentPublicKey: seller.pub,
       paymentAddress: seller.payment,
       catUtxo: unitOutpoint,
+      expectedCatId: revealCat,
       recipientAddress: seller.ordinals,
       feeRatePerVbyte: FEE_RATE,
     };
     const ports = { utxos, scan, catUtxoContent: scanner };
 
+    await expect(simulateTransfer({ ...params, expectedCatId: 'ab'.repeat(32) }, ports)).rejects.toMatchObject({ reason: 'not-on-input', consentRequest: null });
     const sim = await simulateTransfer(params, ports);
     expect(sim.status).toBe('ready');
     // Same sat is the same satpoint, as ord decides it.
@@ -329,6 +331,7 @@ describe('sat unit on regtest: an inscription and its cats move together through
         ordinalsPublicKey: seller.xonly, ordinalsAddress: seller.ordinals,
         paymentPublicKey: seller.pub, paymentAddress: seller.payment,
         catUtxo: { txid: mergeTxid, vout: 0, value: 546 + inscribedCoin.value },
+        expectedCatId: mint.txid,
         recipientAddress: buyer.ordinals, feeRatePerVbyte: FEE_RATE,
       },
       { utxos, scan, catUtxoContent: scanner },
@@ -373,6 +376,7 @@ describe('sat unit on regtest: an inscription and its cats move together through
         ordinalsPublicKey: seller.xonly, ordinalsAddress: seller.ordinals,
         paymentPublicKey: seller.pub, paymentAddress: seller.payment,
         catUtxo: { txid: mergeTxid, vout: 0, value: 546 + inscribedCoin.value },
+        expectedCatId: mint.txid,
         recipientAddress: buyer.ordinals, feeRatePerVbyte: FEE_RATE,
         assetConsents: [{ token: request?.token ?? '' }],
       },

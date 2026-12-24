@@ -465,7 +465,7 @@ export class Cat21TransferOrchestrator {
         const built = buildTransfer(params, sim.fundingUtxo, sim.feeSats, false);
         // Read again and check the built transaction: what leaves must be
         // confirmed as it is now, not as the preview saw it.
-        consentedTransfer(params, await readCatUtxoForTransfer(this.deps.catUtxoContent, `${cat.txid}:${cat.vout}`), built.psbt);
+        consentedTransfer(params, await readCatUtxoForTransfer(this.deps.catUtxoContent, `${cat.txid}:${cat.vout}`, cat.catId), built.psbt);
         assertCatCoinUnspent(`${cat.txid}:${cat.vout}`, 'transfer');
         assertPickUnspent(sim.fundingUtxo, this.snap.fundingRecommendation);
         const signer = findSignerOrThrow(wallet.type);
@@ -645,6 +645,7 @@ export class Cat21TransferOrchestrator {
       paymentPublicKey: hex.decode(wallet.paymentPublicKey),
       paymentAddress: wallet.paymentAddress,
       catUtxo: { txid: cat.txid, vout: cat.vout, value: cat.value },
+      expectedCatId: cat.catId,
       recipientAddress: recipient,
       feeRatePerVbyte: feeRate,
       selectedFundingUtxo: this.snap.selectedFundingUtxo ? toCoreFundingPin(this.snap.selectedFundingUtxo) : undefined,

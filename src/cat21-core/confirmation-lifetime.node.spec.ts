@@ -39,7 +39,7 @@ const FOREIGN = btc.p2tr(hex.decode('c6047f9441ed7d6d3045406e95c07cd85c778e4b8ce
 /** Two coins that cover every action here, each with an inscription of its own on its last sat. */
 const [COIN, OTHER_COIN]: TxnOutput[] = ['a', 'b'].map((c) => ({ txid: c.repeat(64), vout: 0, value: 200_000, status: { confirmed: true } }));
 const inscriptionOn = (outpoint: string) => normalizeInscriptionId(`${outpoint.slice(0, 64)}i0`);
-const CAT = { txid: 'f'.repeat(64), vout: 0, value: 546, catNumber: 1 };
+const CAT = { txid: 'f'.repeat(64), vout: 0, value: 546, catNumber: 1, catId: '9'.repeat(64) };
 const OTHER_CAT = { ...CAT, txid: 'e'.repeat(64) };
 const CAT_ID = parseCatId('9'.repeat(64));
 const isCat = (outpoint: string) => [CAT, OTHER_CAT].some((c) => outpoint.startsWith(c.txid));

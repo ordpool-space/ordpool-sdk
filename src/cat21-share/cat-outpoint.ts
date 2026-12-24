@@ -3,7 +3,7 @@
  * needs to reference a specific cat on chain. Enriched siblings live
  * alongside their orchestrators and extend this shape:
  *
- *   - `Cat21Holding` (transfer): `CatOutpoint & { catNumber; value }`
+ *   - `Cat21Holding` (transfer): `CatOutpoint & { catNumber; catId; value }`
  *   - `BidTargetCat` (bid-create): `CatOutpoint & { catNumber; value; scriptPubKey }`
  *   - `ParsedBid.catUtxo` (bid-accept): re-uses `CatOutpoint`
  *

@@ -48,6 +48,11 @@ export interface TransferCoreParams {
   paymentAddress: string;
   /** The cat-bearing UTXO to move (preserved whole at output 0 by default). */
   catUtxo: { txid: string; vout: number; value: number };
+  /**
+   * The cat to move (`CatId`, its mint txid). A coin that was read and does
+   * not carry it is refused as `not-on-input`, which no confirmation lifts.
+   */
+  expectedCatId: string;
   recipientAddress: string;
   feeRatePerVbyte: number;
   /**
@@ -191,7 +196,7 @@ interface TransferPlan {
    A shared abstraction over this money-path fee/funding pipeline is exactly what the
    typed-triple rule prevents, so the structural parallelism is marked, not extracted. */
 export function buildTransfer(
-  params: TransferCoreParams,
+  params: Omit<TransferCoreParams, 'expectedCatId'>,
   funding: CoreFundingUtxo,
   feeSats: number,
   isSimulation: boolean,
@@ -236,14 +241,13 @@ export function buildTransfer(
 }
 
 /**
- * Reads the cat UTXO first (`assertCatUtxoMovable`: refused when anything sits
- * on another sat, or runes, or the content is unknown), then plans the funding.
+ * Reads the cat UTXO first (`readCatUtxoForTransfer`), then plans the funding.
  */
 async function planTransfer(
   params: TransferCoreParams,
   ports: { utxos: UtxosPort; scan: ContentScanPort; catUtxoContent: CatUtxoContentPort },
 ): Promise<TransferPlan & { catUtxoRead: CatUtxoRead }> {
-  const catUtxoRead = await readCatUtxoForTransfer(ports.catUtxoContent, `${params.catUtxo.txid}:${params.catUtxo.vout}`);
+  const catUtxoRead = await readCatUtxoForTransfer(ports.catUtxoContent, `${params.catUtxo.txid}:${params.catUtxo.vout}`, params.expectedCatId);
   return { ...await planTransferFunding(params, ports), catUtxoRead };
 }
 

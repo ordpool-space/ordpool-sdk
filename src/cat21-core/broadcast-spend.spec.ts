@@ -84,6 +84,7 @@ describe('executeTransfer: a broadcast that may have gone out carries its spend'
       paymentPublicKey: PAYMENT_PUB,
       paymentAddress: PAYMENT_ADDR,
       catUtxo: { txid: 'a'.repeat(64), vout: 0, value: catValue },
+      expectedCatId: 'a'.repeat(64),
       recipientAddress: ORDINALS_ADDR,
       feeRatePerVbyte: 10,
     };

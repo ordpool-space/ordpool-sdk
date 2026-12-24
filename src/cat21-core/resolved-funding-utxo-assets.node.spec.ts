@@ -162,7 +162,7 @@ function transferHarness(): Harness {
         fundingTopology: 'derive',
       });
       await o.setWallet({ ...wallet, ordinalsPublicKey: ORDINALS_XONLY });
-      o.setCatUtxo({ catNumber: 42, txid: 'f'.repeat(64), vout: 0, value: 546 });
+      o.setCatUtxo({ catNumber: 42, catId: 'a'.repeat(64), txid: 'f'.repeat(64), vout: 0, value: 546 });
       o.setRecipientAddress(ORDINALS_ADDR);
       o.setFeeRate(10);
     },

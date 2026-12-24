@@ -202,7 +202,7 @@ export type CatUtxoRefusalReason =
   | 'nothing-on-input'
   /** Accept: the outgoing input carries a cat or an inscription that was not named (ord: "unexpected outgoing inscription"). */
   | 'not-named'
-  /** Accept: a named cat or inscription is not on the outgoing input (ord: "outgoing input ... does not contain inscription"). */
+  /** Transfer: the cat to move is not on the coin. Accept: a named cat or inscription is not on the outgoing input (ord: "outgoing input ... does not contain inscription"). */
   | 'not-on-input'
   /** Accept: a cat or an inscription on the input does not sit at offset 0 (no ord counterpart: deliberate deviation OFA-14). */
   | 'offset-not-zero'
@@ -704,25 +704,34 @@ function uncheckedLeaving(r: CatUtxoRefusal): CatUtxoLeaving | null {
   return r.reason !== 'content-unknown' || r.unknownCause?.kind === 'unplaced' ? null : { refusal: r, assets: [], runes: false, unchecked: true };
 }
 
+/** `catUtxoRefusal`, and the cat to move has to be on the coin: that is said before what else is on it. */
+function transferRefusal(content: CatUtxoContent, catId: CatId): CatUtxoRefusal | null {
+  const refused = catUtxoRefusal(content);
+  if (refused?.reason === 'content-unknown' || refused?.reason === 'no-cat') return refused;
+  return notOnInputRefusal(content, { catIds: [catId], inscriptionIds: [] }) ?? refused;
+}
+
 /**
  * Reads the cat coin of a transfer. Throws `CatUtxoRefusedError` on what no
- * confirmation lifts: no cat on the coin, an asset the index cannot place.
+ * confirmation lifts: no cat on the coin, `expectedCatId` not among its cats,
+ * an asset the index cannot place. Other cats on the same sat move along.
  * What sits on another sat than the cat, runes, and content that could not
  * be checked come back as `leaving`, for `catUtxoConsentRequest`.
  */
-export async function readCatUtxoForTransfer(port: CatUtxoContentPort, outpoint: string): Promise<CatUtxoRead> {
+export async function readCatUtxoForTransfer(port: CatUtxoContentPort, outpoint: string, expectedCatId: string): Promise<CatUtxoRead> {
+  const catId = parseCatId(expectedCatId);
   assertCatCoinUnspent(outpoint, 'transfer');
   const read = await readOrUnknown(port, outpoint);
   if (isRefusal(read) && read.reason === 'spent') throw spentError(outpoint, read, 'transfer');
   const content = isRefusal(read) ? null : read;
-  const refused = isRefusal(read) ? read : catUtxoRefusal(read);
+  const refused = isRefusal(read) ? read : transferRefusal(read, catId);
   if (!refused) return { content: content ?? UNREAD, leaving: null };
   if (refused.reason === 'content-unknown') {
     const leaving = uncheckedLeaving(refused);
     if (!leaving) throw new CatUtxoRefusedError(outpoint, refused);
     return { content: content ?? UNREAD, leaving };
   }
-  if (refused.reason === 'no-cat' || !content) throw new CatUtxoRefusedError(outpoint, refused);
+  if (refused.reason === 'no-cat' || refused.reason === 'not-on-input' || !content) throw new CatUtxoRefusedError(outpoint, refused);
   const satpoint = catUtxoSatpoint(content);
   return {
     content,

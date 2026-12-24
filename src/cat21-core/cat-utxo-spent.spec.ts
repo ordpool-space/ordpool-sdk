@@ -57,6 +57,8 @@ const spentInBlock: CapturedCoinAnswers = {
 
 const refusalOf = (p: Promise<unknown>) => p.then(() => null, (e: { reason?: string; code?: string | null; userMessage?: string }) => ({ reason: e.reason, code: e.code, userMessage: e.userMessage }));
 
+const CAT_ID = 'a'.repeat(64);
+
 describe('a cat coin already spent is refused with the sentence of its action', () => {
   it.each([
     ['in the mempool (electrs outspend)', () => catCoin(OUTSPEND_ANSWERS.mempool)],
@@ -69,7 +71,7 @@ describe('a cat coin already spent is refused with the sentence of its action', 
       transfer: await refusalOf(assertCatUtxoMovable(port, o, 'transfer')),
       createBid: await refusalOf(assertCatUtxoMovable(port, o, 'create-bid')),
       accept: await refusalOf(readBidAcceptContent(port, o, 'accept')),
-      transferRead: await refusalOf(readCatUtxoForTransfer(port, o)),
+      transferRead: await refusalOf(readCatUtxoForTransfer(port, o, CAT_ID)),
     }).toEqual({
       transfer: { reason: 'spent', code: 'outpoint-spent', userMessage: OUTPOINT_SPENT_SENTENCES.transfer },
       createBid: { reason: 'spent', code: 'outpoint-spent', userMessage: OUTPOINT_SPENT_SENTENCES['create-bid'] },
@@ -84,12 +86,12 @@ describe('a cat coin already spent is refused with the sentence of its action', 
   ])('%s: refused as spent, never offered as a coin that could not be read', async (_name, coin, down) => {
     const answers = coin();
     const port = serve(answers, down);
-    expect(await refusalOf(readCatUtxoForTransfer(port, answers.outpoint))).toEqual({ reason: 'spent', code: 'outpoint-spent', userMessage: OUTPOINT_SPENT_SENTENCES.transfer });
+    expect(await refusalOf(readCatUtxoForTransfer(port, answers.outpoint, CAT_ID))).toEqual({ reason: 'spent', code: 'outpoint-spent', userMessage: OUTPOINT_SPENT_SENTENCES.transfer });
   });
 
   it.each([['ord', urls.ordApiUrl], ['electrs', urls.esploraApiUrl]])('unspent, but %s is down: the coin counts as not read', async (_name, down) => {
     const answers = catCoin(OUTSPEND_ANSWERS.unspent);
-    const { leaving } = await readCatUtxoForTransfer(serve(answers, down), answers.outpoint);
+    const { leaving } = await readCatUtxoForTransfer(serve(answers, down), answers.outpoint, CAT_ID);
     expect({ reason: leaving?.refusal.reason, unchecked: leaving?.unchecked }).toEqual({ reason: 'content-unknown', unchecked: true });
   });
 

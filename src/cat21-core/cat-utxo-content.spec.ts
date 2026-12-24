@@ -314,6 +314,7 @@ describe('simulateTransfer reads the cat UTXO first', () => {
     paymentPublicKey: PAYMENT_PUB,
     paymentAddress: PAYMENT_ADDR,
     catUtxo: CAT_UTXO,
+    expectedCatId: 'a'.repeat(64),
     recipientAddress: FOREIGN.address!,
     feeRatePerVbyte: 10,
   }, ports(port));

@@ -158,7 +158,7 @@ const FLOWS: Flow[] = [
       return {
         o,
         fill: async () => {
-          o.setCatUtxo({ ...CAT, catNumber: 42 });
+          o.setCatUtxo({ ...CAT, catNumber: 42, catId: 'a'.repeat(64) });
           o.setRecipientAddress(otherAccount.ordinalsAddress);
           o.setFeeRate(10);
           await until(o, (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.simulation !== null);
@@ -577,7 +577,7 @@ describe('a wallet that does not know the site as connected', () => {
 /** What a person can still change in a form without a wallet; each flow has some of these setters. */
 const FORM_CHANGES = {
   setFeeRate: 12, setSelectedUtxo: null, setSelectedFundingUtxo: null, setAssetConsents: [],
-  setCatUtxo: { ...CAT, vout: 1, catNumber: 43 }, setRecipientAddress: wallet.ordinalsAddress, setTargetPostageSats: 1_000,
+  setCatUtxo: { ...CAT, vout: 1, catNumber: 43, catId: 'a'.repeat(64) }, setRecipientAddress: wallet.ordinalsAddress, setTargetPostageSats: 1_000,
   setFloorPriceSats: 5_000, setExpectedCatUtxo: { txid: CAT.txid, vout: 1 }, setExpectedNames: { catIds: [ONE_CAT_ID], inscriptionIds: [] },
   setExpectedSellerPaymentAddress: toPaymentAddress(otherAccount.paymentAddress),
 };

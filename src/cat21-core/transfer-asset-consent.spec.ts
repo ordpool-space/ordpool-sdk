@@ -61,6 +61,7 @@ const params = (over: Partial<TransferCoreParams> = {}): TransferCoreParams => (
   paymentPublicKey: PAYMENT_PUB,
   paymentAddress: PAYMENT_ADDR,
   catUtxo: CAT_UTXO,
+  expectedCatId: 'a'.repeat(64),
   recipientAddress: FOREIGN.address!,
   feeRatePerVbyte: 10,
   ...over,
@@ -140,7 +141,7 @@ describe('transfer: what leaves beyond the cat\'s sat needs a confirmation of ex
     expect({ reason: r.reason, items: r.items, statements: r.statements }).toEqual({
       reason: 'content-unknown',
       items: [],
-      statements: [nb(`I know that the contents of this coin could not be checked, and whatever is on it goes to the recipient (${FOREIGN.address!}).`)],
+      statements: [nb(`I know that the contents of this coin could not be checked, so the cat may not be on it, and whatever is on it goes to the recipient (${FOREIGN.address!}).`)],
     });
     await expect(sim(content({ indexed: false }), { assetConsents: [{ token: r.token }] })).resolves.toMatchObject({ status: 'ready' });
   });
@@ -167,6 +168,53 @@ describe('transfer: what leaves beyond the cat\'s sat needs a confirmation of ex
 
   it('a recipient whose script is not one of the wallet\'s own addresses needs a confirmation, even when it is the caller\'s choice', async () => {
     await expect(sim(withInscriptionAt(400), { recipientAddress: OTHER_FOREIGN.address! })).rejects.toMatchObject({ consentRequest: { reason: 'additional-inscriptions' } });
+  });
+});
+
+describe('transfer: the cat to move is on the coin', () => {
+  const OTHER_CAT = parseCatId('b'.repeat(64));
+  const refusal = (c: CatUtxoContent, over: Partial<TransferCoreParams> = {}) =>
+    sim(c, { expectedCatId: OTHER_CAT, ...over }).then(() => null, (e: unknown) => e as CatUtxoRefusedError);
+
+  it.each<[string, CatUtxoContent]>([
+    ['one other cat', content()],
+    ['another cat and an inscription on another sat', withInscriptionAt(400)],
+    ['another cat and a rune', content({ runeNames: ['UNCOMMON•GOODS'] })],
+  ])('a coin with %s: refused, and there is nothing to confirm', async (_, c) => {
+    const err = await refusal(c);
+    expect({ reason: err?.reason, catIds: err?.catIds, request: err?.consentRequest, userMessage: err?.userMessage })
+      .toEqual({ reason: 'not-on-input', catIds: [OTHER_CAT], request: null, userMessage: `This coin does not carry the cat minted in ${OTHER_CAT}.` });
+  });
+
+  it('a confirmation given for that coin does not lift it', async () => {
+    const { token } = await requestOf(withInscriptionAt(400));
+    expect((await refusal(withInscriptionAt(400), { assetConsents: [{ token }] }))?.reason).toBe('not-on-input');
+  });
+
+  it('a coin the indexes have not read yet: the presence of the cat is part of what is confirmed', async () => {
+    const unread = content({ indexed: false, assets: [] });
+    const r = await requestOf(unread, { expectedCatId: OTHER_CAT });
+    expect({ reason: r.reason, statements: r.statements }).toEqual({
+      reason: 'content-unknown',
+      statements: [nb(`I know that the contents of this coin could not be checked, so the cat may not be on it, and whatever is on it goes to the recipient (${FOREIGN.address!}).`)],
+    });
+    await expect(sim(unread, { expectedCatId: OTHER_CAT, assetConsents: [{ token: r.token }] })).resolves.toMatchObject({ status: 'ready' });
+  });
+
+  it('a coin with no cat keeps its own sentence', async () => {
+    expect((await refusal(content({ assets: [] })))?.userMessage).toBe('This coin carries no cat.');
+  });
+
+  it.each([['the first', CAT_ID], ['the second', OTHER_CAT], ['one in upper case', OTHER_CAT.toUpperCase()]])('two cats on one sat move together, whichever is named: %s', async (_, expectedCatId) => {
+    const both = content({ assets: [...content().assets, { kind: 'cat', catId: OTHER_CAT, number: 2, satpoint: SATPOINT(0), sat: 1_000_000 }] });
+    const result = await sim(both, { expectedCatId });
+    expect({ status: result.status, request: result.assetConsentRequest, moved: result.catUtxoContent.assets.length }).toEqual({ status: 'ready', request: null, moved: 2 });
+  });
+
+  it('a name that is no cat id is refused before anything is read', async () => {
+    const inspectCatUtxo = jest.fn(async () => content());
+    await expect(simulateTransfer(params({ expectedCatId: `${CAT_ID}i0` }), { ...readPorts(content()), catUtxoContent: { inspectCatUtxo } })).rejects.toThrow('invalid cat id');
+    expect(inspectCatUtxo.mock.calls).toEqual([]);
   });
 });
 

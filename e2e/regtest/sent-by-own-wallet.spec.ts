@@ -209,7 +209,7 @@ describe('the wallet sent the signed transaction itself', () => {
     const earlier = await getOrdInscription(cat.inscriptionId);
     const o = new Cat21TransferOrchestrator(deps());
     await o.setWallet(w.context);
-    o.setCatUtxo({ txid: cat.txid, vout: cat.vout, value: cat.value, catNumber: cat.catNumber });
+    o.setCatUtxo({ txid: cat.txid, vout: cat.vout, value: cat.value, catNumber: cat.catNumber, catId: cat.txid });
     o.setRecipientAddress(recipient);
     o.setFeeRate(2);
     await until(o, 'a preview of the transfer', (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.simulation !== null);

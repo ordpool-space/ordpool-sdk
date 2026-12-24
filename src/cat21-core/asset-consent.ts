@@ -385,6 +385,9 @@ function uncheckedStatement(unchecked: NonNullable<AssetConsentRequestInput['unc
   if (unchecked.known.length === 0 && unchecked.nothingLandsHere) {
     return tell`I know that the contents of this coin could not be checked, and that whatever is on it can go to ${possible('it')}.`;
   }
+  if (unchecked.known.length === 0 && action === 'transfer') {
+    return tell`I know that the contents of this coin could not be checked, so the cat may not be on it, and whatever is on it goes to ${list}.`;
+  }
   if (unchecked.known.length === 0) return tell`I know that the contents of this coin could not be checked, and whatever is on it goes to ${list}.`;
   // The scan named what is on the coin; only the sat it sits on is unknown.
   const many = unchecked.known.length > 1;

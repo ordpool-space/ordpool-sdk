@@ -63,7 +63,7 @@ export function estimateTransferBeforeConnect(args: { feeRatePerVbyte: number; n
   const wallet = preConnectWallet(args.network);
   const cat = preConnectCat(args.network);
   const funding = fundingCoin(args.network);
-  const params: TransferCoreParams = {
+  const params: Omit<TransferCoreParams, 'expectedCatId'> = {
     // The wallet type picks only the input sequence, which has the same size for every wallet.
     walletType: KnownOrdinalWalletType.xverse,
     network: args.network,

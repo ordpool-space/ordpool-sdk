@@ -58,6 +58,9 @@ export const CAT21_QUERY_KEYS = {
 
 const TXID_RE = /^[0-9a-f]{64}$/i;
 
+/** A link's query, as `URLSearchParams` or as a router's record, where a parameter given more than once is a list. */
+export type PermalinkQuery = URLSearchParams | Readonly<Record<string, string | null | undefined | ReadonlyArray<string>>>;
+
 // ---------- Ask permalink ----------
 
 export interface AskQueryArgs {
@@ -155,7 +158,7 @@ export function buildAskQueryParams(args: AskQueryArgs): Record<string, string> 
  * still runs before signing.
  */
 export function parseAskQueryParams(
-  query: URLSearchParams | Record<string, string | null>,
+  query: PermalinkQuery,
 ): ParsedAskQuery {
   return {
     askSats: parseIntParam(readParam(query, CAT21_QUERY_KEYS.ask), (n) => n > 0),
@@ -223,7 +226,7 @@ export function buildBidQueryParams(args: BidQueryArgs): Record<string, string> 
 }
 
 export function parseBidQueryParams(
-  query: URLSearchParams | Record<string, string | null>,
+  query: PermalinkQuery,
 ): ParsedBidQuery {
   return {
     catNumber: parseIntParam(readParam(query, CAT21_QUERY_KEYS.catNumber), (n) => n >= 0),
@@ -260,7 +263,7 @@ export function buildAcceptBidQueryParams(args: AcceptBidQueryArgs): Record<stri
 }
 
 export function parseAcceptBidQueryParams(
-  query: URLSearchParams | Record<string, string | null>,
+  query: PermalinkQuery,
 ): { bidBase64: string | null; catOutpoint: CatOutpoint | null; bundleComplete: boolean } {
   const bidBase64 = readParam(query, CAT21_QUERY_KEYS.bid);
   const catOutpoint = parseCatOutpointParams(query);
@@ -287,7 +290,7 @@ export function buildTransferQueryParams(args: TransferQueryArgs): Record<string
 }
 
 export function parseTransferQueryParams(
-  query: URLSearchParams | Record<string, string | null>,
+  query: PermalinkQuery,
 ): { catNumber: number | null; catOutpoint: CatOutpoint | null } {
   return {
     catNumber: parseIntParam(readParam(query, CAT21_QUERY_KEYS.catNumber), (n) => n >= 0),
@@ -297,11 +300,11 @@ export function parseTransferQueryParams(
 
 // ---------- Internals ----------
 
-function readParam(
-  query: URLSearchParams | Record<string, string | null>,
-  key: string,
-): string | null {
-  return query instanceof URLSearchParams ? query.get(key) : query[key] ?? null;
+/** The one value of a parameter. Null when it is missing or given more than once: which of them counts is not ours to pick. */
+function readParam(query: PermalinkQuery, key: string): string | null {
+  const given = query instanceof URLSearchParams ? query.getAll(key) : [query[key]].flat();
+  const [value] = given;
+  return given.length === 1 && typeof value === 'string' ? value : null;
 }
 
 function parseIntParam(raw: string | null, guard: (n: number) => boolean): number | null {
@@ -312,7 +315,7 @@ function parseIntParam(raw: string | null, guard: (n: number) => boolean): numbe
 }
 
 function parseCatOutpointParams(
-  query: URLSearchParams | Record<string, string | null>,
+  query: PermalinkQuery,
 ): CatOutpoint | null {
   const txidRaw = readParam(query, CAT21_QUERY_KEYS.catTxid);
   const voutRaw = readParam(query, CAT21_QUERY_KEYS.catVout);

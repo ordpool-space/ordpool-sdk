@@ -177,7 +177,7 @@ function transferHarness(): Harness {
         paymentAddress: PAYMENT_ADDR,
         paymentPublicKey: PAYMENT_PUB,
       });
-      o.setCatUtxo({ catNumber: 42, txid: 'f'.repeat(64), vout: 0, value: 546 });
+      o.setCatUtxo({ catNumber: 42, catId: 'a'.repeat(64), txid: 'f'.repeat(64), vout: 0, value: 546 });
       o.setRecipientAddress(ORDINALS_ADDR);
       o.setFeeRate(10);
     },

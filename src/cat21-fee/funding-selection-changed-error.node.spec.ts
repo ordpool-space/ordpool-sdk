@@ -98,6 +98,7 @@ const FLOWS: Flow[] = [
         paymentPublicKey: hex.decode(PAYMENT_PUB),
         paymentAddress: PAYMENT_ADDR,
         catUtxo: { txid: 'f'.repeat(64), vout: 0, value: 546 },
+        expectedCatId: 'a'.repeat(64),
         recipientAddress: ORDINALS_ADDR,
         feeRatePerVbyte: 10,
         fundingTopology: 'separate-payment-address',

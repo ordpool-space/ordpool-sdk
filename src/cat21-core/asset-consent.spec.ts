@@ -102,7 +102,7 @@ describe('assetConsentRequest: statements', () => {
       nb('I know that Inscription cc…i0 goes to the recipient (output 0).'),
       nb('I know that Cat #7 goes to the miner as fee and is lost.'),
       nb('I know that Rune UNCOMMON•GOODS 1 goes to the buyer (output 0).'),
-      nb('I know that the contents of this coin could not be checked, and whatever is on it goes to the recipient (output 0) and the miner as fee, where it is lost.'),
+      nb('I know that the contents of this coin could not be checked, so the cat may not be on it, and whatever is on it goes to the recipient (output 0) and the miner as fee, where it is lost.'),
     ]);
   });
 

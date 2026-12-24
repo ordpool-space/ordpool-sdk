@@ -220,6 +220,7 @@ describe.each(SCENARIOS)('core flows throw FundingBlockedError, cause $cause', (
           paymentPublicKey: hex.decode(PAYMENT_PUB),
           paymentAddress: PAYMENT_ADDR,
           catUtxo: { txid: 'a'.repeat(64), vout: 0, value: 546 },
+          expectedCatId: 'a'.repeat(64),
           recipientAddress: ORDINALS_ADDR,
           feeRatePerVbyte: 10,
           fundingTopology: s.topology,
@@ -361,7 +362,7 @@ describe.each(SCENARIOS)('orchestrators throw FundingBlockedError, cause $cause'
       paymentAddress: PAYMENT_ADDR,
       paymentPublicKey: PAYMENT_PUB,
     });
-    o.setCatUtxo({ catNumber: 42, txid: 'a'.repeat(64), vout: 0, value: 546 });
+    o.setCatUtxo({ catNumber: 42, catId: 'a'.repeat(64), txid: 'a'.repeat(64), vout: 0, value: 546 });
     o.setRecipientAddress(ORDINALS_ADDR);
     o.setFeeRate(10);
     await settled<TransferSnapshot>(o, (x) => x.fundingRecommendation.status === 'expert-required');

@@ -36,7 +36,7 @@ const wallet: TransferWalletContext = {
   paymentAddress: PAYMENT_ADDR,
   paymentPublicKey: PAYMENT_PUB,
 };
-const cat: Cat21Holding = { catNumber: 42, txid: 'a'.repeat(64), vout: 0, value: 546 };
+const cat: Cat21Holding = { catNumber: 42, catId: 'a'.repeat(64), txid: 'a'.repeat(64), vout: 0, value: 546 };
 const coin = (value: number): TxnOutput => ({ txid: 'c'.repeat(64), vout: 0, status: { confirmed: true }, value });
 
 const deps = (over: Partial<TransferOrchestratorDeps> = {}): TransferOrchestratorDeps => ({

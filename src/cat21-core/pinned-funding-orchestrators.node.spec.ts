@@ -181,7 +181,7 @@ const HARNESSES: Array<(d?: { scan: ContentScanPort; getUtxos: () => Promise<Txn
       async start() {
         o = new Cat21TransferOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, ...d, broadcast: async () => 'unused', network: Network.Mainnet, fundingTopology: 'derive' });
         await o.setWallet({ ...wallet, ordinalsPublicKey: ORDINALS_XONLY });
-        o.setCatUtxo({ catNumber: 42, txid: 'f'.repeat(64), vout: 0, value: 546 });
+        o.setCatUtxo({ catNumber: 42, catId: 'a'.repeat(64), txid: 'f'.repeat(64), vout: 0, value: 546 });
         o.setRecipientAddress(ORDINALS_ADDR);
         o.setFeeRate(LOW);
       },
@@ -384,7 +384,7 @@ describe('an execute call that races the recompute after a new pin', () => {
         getUtxos: async () => [PIN, OTHER], scan, broadcast: async () => 'unused', network: Network.Mainnet, fundingTopology: 'derive',
       });
       await o.setWallet({ ...wallet, ordinalsPublicKey: ORDINALS_XONLY });
-      o.setCatUtxo({ catNumber: 42, txid: 'f'.repeat(64), vout: 0, value: 546 });
+      o.setCatUtxo({ catNumber: 42, catId: 'a'.repeat(64), txid: 'f'.repeat(64), vout: 0, value: 546 });
       o.setRecipientAddress(ORDINALS_ADDR);
       o.setFeeRate(LOW);
       await settle(o, (v) => v.status === 'ready' && v.resolvedTxid === PIN.txid);
@@ -499,7 +499,7 @@ describe('a pin whose coin gains assets after it was picked', () => {
     ['Cat21TransferOrchestrator (separate address)', async (scan) => {
       const o = new Cat21TransferOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, getUtxos: async () => [COIN], scan, broadcast: async () => 'unused', network: Network.Mainnet, fundingTopology: 'derive' });
       await o.setWallet({ ...wallet, ordinalsPublicKey: ORDINALS_XONLY });
-      o.setCatUtxo({ catNumber: 42, txid: 'f'.repeat(64), vout: 0, value: 546 });
+      o.setCatUtxo({ catNumber: 42, catId: 'a'.repeat(64), txid: 'f'.repeat(64), vout: 0, value: 546 });
       o.setRecipientAddress(ORDINALS_ADDR);
       o.setFeeRate(LOW);
       await settle(o, (v) => v.status === 'asset-notice');
@@ -589,7 +589,7 @@ describe('a pin made on a failed scan, after a retry scan finds an inscription',
     ['Cat21TransferOrchestrator.transfer', async (scan) => {
       const o = new Cat21TransferOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, getUtxos: async () => [COIN], scan, broadcast: async () => 'unused', network: Network.Mainnet, fundingTopology: 'derive' });
       await o.setWallet({ ...wallet, ordinalsPublicKey: ORDINALS_XONLY });
-      o.setCatUtxo({ catNumber: 42, txid: 'f'.repeat(64), vout: 0, value: 546 });
+      o.setCatUtxo({ catNumber: 42, catId: 'a'.repeat(64), txid: 'f'.repeat(64), vout: 0, value: 546 });
       o.setRecipientAddress(ORDINALS_ADDR);
       o.setFeeRate(LOW);
       await settle(o, (v) => v.status === 'expert-required');

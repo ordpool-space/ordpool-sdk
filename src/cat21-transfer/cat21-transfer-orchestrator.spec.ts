@@ -43,7 +43,7 @@ const wallet: TransferWalletContext = {
   paymentPublicKey: PAYMENT_PUB,
 };
 
-const cat: Cat21Holding = { catNumber: 42, txid: 'a'.repeat(64), vout: 0, value: 546 };
+const cat: Cat21Holding = { catNumber: 42, catId: 'a'.repeat(64), txid: 'a'.repeat(64), vout: 0, value: 546 };
 
 const coin = (id: string, value: number): TxnOutput => ({
   txid: id.repeat(64).slice(0, 64),
@@ -436,6 +436,36 @@ describe('setSelectedFundingUtxo is free when the selection does not change', ()
     });
     await new Promise((r) => setTimeout(r, 300));
     expect(emissions).toBeLessThan(50);
+  });
+});
+
+describe('Cat21TransferOrchestrator: the cat on the coin', () => {
+  const OTHER = 'b'.repeat(64);
+  const filled = async (catId: string, over: Parameters<typeof deps>[0] = {}) => {
+    const o = new Cat21TransferOrchestrator(deps(over));
+    await o.setWallet(wallet);
+    o.setCatUtxo({ ...cat, catId });
+    o.setRecipientAddress(ORDINALS_ADDR);
+    o.setFeeRate(10);
+    return { o, settled: await waitFor(o, (s) => s.previewUpToDate && (s.simulation !== null || s.state === 'error')) };
+  };
+
+  it('a coin without the chosen cat: no preview, the sentence names the cat', async () => {
+    const { settled } = await filled(OTHER);
+    expect({ simulation: settled.simulation, code: settled.failureCode, userMessage: settled.userMessage })
+      .toEqual({ simulation: null, code: 'cat-utxo-refused', userMessage: `This coin does not carry the cat minted in ${OTHER}.` });
+  });
+
+  it('the coin is read again before the signature: another cat on it now stops the transfer', async () => {
+    let catId = cat.catId;
+    const inspectCatUtxo = async (outpoint: string) => {
+      const read = await oneCatUtxoPort.inspectCatUtxo(outpoint);
+      return { ...read, assets: read.assets.map((a) => (a.kind === 'cat' ? { ...a, catId: parseCatId(catId) } : a)) };
+    };
+    const { o, settled } = await filled(cat.catId, { catUtxoContent: { inspectCatUtxo } });
+    expect(settled.simulation).not.toBeNull();
+    catId = OTHER;
+    await expect(o.transfer()).rejects.toMatchObject({ reason: 'not-on-input', catIds: [cat.catId] });
   });
 });
 

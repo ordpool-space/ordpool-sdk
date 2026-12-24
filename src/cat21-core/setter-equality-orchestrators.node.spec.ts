@@ -71,7 +71,7 @@ function emissionsOf(o: Observed, act: () => void): number {
   return n - baseline;
 }
 
-const catHolding = () => ({ catNumber: 42, txid: 'f'.repeat(64), vout: 0, value: 546 });
+const catHolding = () => ({ catNumber: 42, catId: 'a'.repeat(64), txid: 'f'.repeat(64), vout: 0, value: 546 });
 const targetCat = () => ({
   catNumber: 42, txid: 'f'.repeat(64), vout: 0, value: 546,
   scriptPubKey: btc.p2tr(hex.decode(SELLER_XONLY), undefined, btc.NETWORK).script,

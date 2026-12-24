@@ -74,7 +74,8 @@ const CORES: Array<{
         walletType: KnownOrdinalWalletType.cat21wallet, network: Network.Mainnet,
         ordinalsPublicKey: ORDINALS_PUB, ordinalsAddress: ORDINALS_ADDR,
         paymentPublicKey: PAYMENT_PUB, paymentAddress: PAYMENT_ADDR,
-        catUtxo: { txid: 'a'.repeat(64), vout: 0, value: 546 }, recipientAddress: ORDINALS_ADDR,
+        catUtxo: { txid: 'a'.repeat(64), vout: 0, value: 546 },
+        expectedCatId: 'a'.repeat(64), recipientAddress: ORDINALS_ADDR,
         feeRatePerVbyte: 10, selectedFundingUtxo: { ...COIN, ...pin },
       }, { catUtxoContent: oneCatUtxoPort, utxos, scan });
       return { status: sim.status, coin: sim.fundingUtxo, cause: sim.fundingCause };

@@ -91,7 +91,7 @@ const PAGES: Array<[string, (coin: TxnOutput, calls: Calls) => Promise<{ run: ()
   ['transfer', async (coin, calls) => {
     const o = new Cat21TransferOrchestrator(deps(coin, calls));
     await o.setWallet(wallet);
-    o.setCatUtxo({ ...CAT, catNumber: 1 });
+    o.setCatUtxo({ ...CAT, catNumber: 1, catId: 'a'.repeat(64) });
     o.setRecipientAddress(ORDINALS.address!);
     o.setFeeRate(10);
     await ready(o, () => o.getSnapshot().resolvedFundingUtxo !== null);
@@ -137,7 +137,7 @@ describe('the core calls, paid with a legacy coin', () => {
   });
   const CORES: Array<[string, (coin: TxnOutput, calls: Calls) => Promise<unknown>]> = [
     ['executeMint', (coin, calls) => executeMint({ ...base, recipientAddress: ORDINALS.address! }, ports(coin, calls), { assetSpend: 'refuse' })],
-    ['executeTransfer', (coin, calls) => executeTransfer({ ...base, ordinalsPublicKey: XONLY, ordinalsAddress: ORDINALS.address!, catUtxo: CAT, recipientAddress: ORDINALS.address! }, ports(coin, calls), { assetSpend: 'refuse' })],
+    ['executeTransfer', (coin, calls) => executeTransfer({ ...base, ordinalsPublicKey: XONLY, ordinalsAddress: ORDINALS.address!, catUtxo: CAT, expectedCatId: 'a'.repeat(64), recipientAddress: ORDINALS.address! }, ports(coin, calls), { assetSpend: 'refuse' })],
     ['createBid', (coin, calls) => createBid({
       ...base, buyerReceiveAddress: ORDINALS.address!, sellerPaymentAddress: OTHER.address!, targetCat: { ...CAT, scriptPubKey: ORDINALS.script },
       expectedCatIds: [ONE_CAT_ID], expectedInscriptionIds: [], priceSats: 21_000,

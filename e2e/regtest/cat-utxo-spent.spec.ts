@@ -157,7 +157,7 @@ describe('a cat coin no server can be asked about', () => {
       paymentAddress: payment.address!, paymentPublicKey: hex.encode(secp256k1.getPublicKey(keys[0], true)),
       ordinalsAddress: holder.address!, ordinalsPublicKey: hex.encode(ordinalsKey),
     });
-    o.setCatUtxo({ txid: seeded.txid, vout: seeded.vout, value: seeded.value, catNumber: seeded.cat.catNumber });
+    o.setCatUtxo({ txid: seeded.txid, vout: seeded.vout, value: seeded.value, catNumber: seeded.cat.catNumber, catId: seeded.txid });
     o.setRecipientAddress(recipient);
     o.setFeeRate(2);
     await settled((s) => s.assetConsentRequest !== null);

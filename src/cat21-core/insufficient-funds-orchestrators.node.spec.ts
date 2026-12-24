@@ -61,7 +61,7 @@ const inscribe = (getUtxos: () => Promise<TxnOutput[]>) =>
 const transfer = (targetPostageSats?: number) => async (getUtxos: () => Promise<TxnOutput[]>): Promise<Driven> => {
   const o = new Cat21TransferOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, getUtxos, scan, broadcast: async () => 'unused', network: Network.Mainnet });
   await o.setWallet(WALLET);
-  o.setCatUtxo({ catNumber: 42, txid: 'f'.repeat(64), vout: 0, value: 546 });
+  o.setCatUtxo({ catNumber: 42, catId: 'a'.repeat(64), txid: 'f'.repeat(64), vout: 0, value: 546 });
   if (targetPostageSats) o.setTargetPostageSats(targetPostageSats);
   o.setRecipientAddress(ORDINALS_ADDR);
   return o;

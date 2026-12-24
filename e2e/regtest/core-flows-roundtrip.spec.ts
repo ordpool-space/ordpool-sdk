@@ -160,6 +160,7 @@ describe('cat21-core flows over REAL ports (high-level orchestrated flow, on-cha
         paymentPublicKey: pub,
         paymentAddress,
         catUtxo: { txid: mintTxid, vout: 0, value: 546 },
+        expectedCatId: mintTxid,
         recipientAddress,
         feeRatePerVbyte: 2,
       },

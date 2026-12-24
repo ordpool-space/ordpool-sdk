@@ -10,6 +10,8 @@ import { CatOutpoint } from '../cat21-share/cat-outpoint.js';
  */
 export interface Cat21Holding extends CatOutpoint {
   catNumber: number;
+  /** The cat's id, its mint txid. A coin that does not carry this cat is not moved. */
+  catId: string;
   /**
    * The cat UTXO's actual on-chain value. Usually 546 for cats we mint (our
    * postage convention), but a cat minted by any other transaction can sit on

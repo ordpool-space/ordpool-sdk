@@ -41,6 +41,7 @@ describe('estimateTransferBeforeConnect', () => {
       paymentPublicKey: wallet.paymentPublicKey,
       paymentAddress: wallet.paymentAddress,
       catUtxo: { txid: '9'.repeat(64), vout: 1, value: 546 },
+      expectedCatId: ONE_CAT_ID,
       recipientAddress: wallet.recipientAddress,
       feeRatePerVbyte: rate,
     }, holdingThePreConnectCoin());

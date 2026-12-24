@@ -83,6 +83,7 @@ const transferParams = (over: Partial<TransferCoreParams> = {}): TransferCorePar
   paymentPublicKey: PAYMENT_PUB,
   paymentAddress: PAYMENT_P2WPKH,
   catUtxo: { txid: 'a'.repeat(64), vout: 0, value: 546 },
+  expectedCatId: 'a'.repeat(64),
   recipientAddress: RECIPIENT_P2TR,
   feeRatePerVbyte: 10,
   ...over,

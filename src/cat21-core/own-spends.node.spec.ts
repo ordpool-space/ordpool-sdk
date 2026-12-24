@@ -179,7 +179,7 @@ describe('the coins of a page that has sent a transaction', () => {
     await mintOnce(server.mint());
     const o = server.transfer();
     await o.setWallet(wallet);
-    o.setCatUtxo({ catNumber: 42, txid: 'd'.repeat(64), vout: 0, value: 546 });
+    o.setCatUtxo({ catNumber: 42, catId: 'a'.repeat(64), txid: 'd'.repeat(64), vout: 0, value: 546 });
     o.setRecipientAddress(ORDINALS_ADDR);
     o.setFeeRate(10);
     await settle();
@@ -193,7 +193,7 @@ describe('the coins of a page that has sent a transaction', () => {
     const o = server.transfer();
     const enter = async () => {
       await o.setWallet(wallet);
-      o.setCatUtxo({ catNumber: 42, txid: 'd'.repeat(64), vout: 0, value: 546 });
+      o.setCatUtxo({ catNumber: 42, catId: 'a'.repeat(64), txid: 'd'.repeat(64), vout: 0, value: 546 });
       o.setRecipientAddress(ORDINALS_ADDR);
       o.setFeeRate(10);
       await settle();
@@ -313,7 +313,7 @@ describe('two forms of a page, both ready to pay with the same coin', () => {
     transfer: async (server: Server) => {
       const o = server.transfer();
       await o.setWallet(wallet);
-      o.setCatUtxo({ catNumber: 42, txid: 'd'.repeat(64), vout: 0, value: 546 });
+      o.setCatUtxo({ catNumber: 42, catId: 'a'.repeat(64), txid: 'd'.repeat(64), vout: 0, value: 546 });
       o.setRecipientAddress(ORDINALS_ADDR);
       o.setFeeRate(10);
       await settle();

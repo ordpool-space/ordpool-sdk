@@ -91,6 +91,7 @@ const FLOWS: Flow[] = [
         ordinalsPublicKey: hex.decode(ORDINALS_XONLY),
         ordinalsAddress: ORDINALS_ADDR,
         catUtxo: { txid: 'f'.repeat(64), vout: 0, value: 546 },
+        expectedCatId: 'a'.repeat(64),
         recipientAddress: ORDINALS_ADDR,
         selectedFundingUtxo: pin,
       },

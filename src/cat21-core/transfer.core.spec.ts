@@ -34,6 +34,7 @@ const params = (over: Partial<TransferCoreParams> = {}): TransferCoreParams => (
   paymentPublicKey: PAYMENT_PUB,
   paymentAddress: PAYMENT_ADDR,
   catUtxo: { txid: 'a'.repeat(64), vout: 0, value: 546 },
+  expectedCatId: 'a'.repeat(64),
   recipientAddress: ORDINALS_ADDR,
   feeRatePerVbyte: 10,
   ...over,

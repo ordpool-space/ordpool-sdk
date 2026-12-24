@@ -110,7 +110,7 @@ const FLOWS: Record<'mint' | 'transfer' | 'accept', (node: Node) => Promise<{ ou
     const { out, deps } = setUp(node);
     const o = new Cat21TransferOrchestrator({ ...deps, catUtxoContent: oneCatUtxoPort });
     await o.setWallet(wallet);
-    o.setCatUtxo({ ...CAT, catNumber: 42 });
+    o.setCatUtxo({ ...CAT, catNumber: 42, catId: 'a'.repeat(64) });
     o.setRecipientAddress(RECIPIENT);
     o.setFeeRate(10);
     await until(o, (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.simulation !== null);
@@ -180,7 +180,7 @@ it.each(['mint', 'transfer'] as const)('%s: a second try with the coins read aga
   // One address for everything: a coin with an asset is never taken without the person choosing it.
   const single = { ...wallet, paymentAddress: wallet.ordinalsAddress };
   await (o as Cat21MintOrchestrator).setWallet(single);
-  if (flow === 'transfer') { (o as Cat21TransferOrchestrator).setCatUtxo({ ...CAT, catNumber: 42 }); (o as Cat21TransferOrchestrator).setRecipientAddress(RECIPIENT); }
+  if (flow === 'transfer') { (o as Cat21TransferOrchestrator).setCatUtxo({ ...CAT, catNumber: 42, catId: 'a'.repeat(64) }); (o as Cat21TransferOrchestrator).setRecipientAddress(RECIPIENT); }
   (o as Cat21MintOrchestrator).setFeeRate(11);
   await until(o as Cat21MintOrchestrator, (s) => s.previewUpToDate && s.fundingRecommendation.status === 'expert-required');
   await expect(act()).rejects.toMatchObject({ name: 'FundingBlockedError' });
