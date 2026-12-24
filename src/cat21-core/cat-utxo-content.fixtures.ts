@@ -14,14 +14,14 @@ export const ONE_CAT_ID: CatId = parseCatId('a'.repeat(64));
 /**
  * Test port: every cat UTXO holds exactly one cat and nothing else, both
  * indexes caught up. The shape is `inspectCatUtxoViaOrd`'s answer for such a
- * UTXO, so specs about funding, fees and signing are not refused by the cat
+ * UTXO of 546 sats, so specs about funding, fees and signing are not refused by the cat
  * UTXO check they do not test.
  */
 export const oneCatUtxoPort: CatUtxoContentPort = {
   inspectCatUtxo: async (): Promise<CatUtxoContent> => ({
     indexed: true,
     assets: [{ kind: 'cat', catId: ONE_CAT_ID, number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 }],
-    runeNames: [], runeBalances: null, spent: false,
+    runeNames: [], runeBalances: null, spent: false, valueSats: 546,
   }),
 };
 

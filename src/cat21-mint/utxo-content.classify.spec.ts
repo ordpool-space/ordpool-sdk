@@ -100,6 +100,18 @@ describe('classifyUtxoContent — the content-safety gate', () => {
     });
   });
 
+  it.each([
+    ['both name the same value', 546, 546, 546],
+    ['they name different values', 546, 547, null],
+    ['the full ord names none', undefined, 546, null],
+    ['cat21-ord names none', 546, undefined, null],
+    ['neither names one', undefined, undefined, null],
+    ['both answer text', '546' as unknown as number, '546' as unknown as number, null],
+    ['both answer less than nothing', -1, -1, null],
+  ])('the output\'s value: %s', async (_label, full, cats, valueSats) => {
+    expect((await classifyUtxoContent(ord({ value: full }), cat21({ value: cats }), SCAN_WITHOUT_PALINDROMES)).valueSats).toBe(valueSats);
+  });
+
   // The two indexes lag INDEPENDENTLY. The full ord can be caught up while
   // cat21-ord is still behind after a restart or reindex, and vice versa. A
   // classifier that derived `indexed` from the full ord alone would call a coin

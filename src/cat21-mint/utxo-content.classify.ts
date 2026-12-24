@@ -78,6 +78,8 @@ export interface UtxoContentClassification {
   rareSats: RareSatOnCoin[];
   /** The output carries more rare sats than `rareSats` lists. */
   moreRareSats: boolean;
+  /** The output's value in sats, when both indexes name the same one; null or absent otherwise. */
+  valueSats?: number | null;
 }
 
 /**
@@ -143,7 +145,12 @@ export async function classifyUtxoContent(
   // An output spent in a block either index has seen is never clean.
   const spent = ord.spent === true || cat21Ord.spent === true;
 
-  return { clean: clean && !spent, indexed, rarityChecked, networkChecked, inscriptionIds, runes, catIds, rareSat, rareSats, moreRareSats, spent };
+  return { clean: clean && !spent, indexed, rarityChecked, networkChecked, inscriptionIds, runes, catIds, rareSat, rareSats, moreRareSats, spent, valueSats: sameValue(ord.value, cat21Ord.value) };
+}
+
+/** A value both indexes name alike, or null. */
+function sameValue(a: unknown, b: unknown): number | null {
+  return typeof a === 'number' && Number.isSafeInteger(a) && a >= 0 && a === b ? a : null;
 }
 
 /**

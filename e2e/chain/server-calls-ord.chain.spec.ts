@@ -116,6 +116,18 @@ describe('an output the ords do not know', () => {
     expect(read).toEqual({ classify: { clean: false, indexed: false }, scanner: 'throws', cats: { rejected: 'error' }, sat: { status: 'unknown', lines: [] } });
   });
 
+  it('an output in the mempool: both ords name its value already', async () => {
+    const coin = await seedUnindexedCoin({ address: newAddress(), valueSats: 20_000 });
+    const outpoint = `${coin.txid}:${coin.vout}`;
+    const valueAt = async (url: string) => {
+      const { value, indexed } = (await (await fetch(`${url}/output/${outpoint}`, { headers: { Accept: 'application/json' } })).json()) as { value?: unknown; indexed?: unknown };
+      return { value, indexed };
+    };
+    const read = { ord: await valueAt(ordStockUrl()), cat21Ord: await valueAt(ordUrl()), sdk: (await classifyOutpoint(outpoint, urls)).valueSats };
+    await waitForElectrsSync(mineBlocks(1));
+    expect(read).toEqual({ ord: { value: 20_000, indexed: false }, cat21Ord: { value: 20_000, indexed: false }, sdk: 20_000 });
+  });
+
   it('a malformed outpoint throws, and is unknown to the sat picker', async () => {
     expect(await readAll('nope:0')).toEqual({ classify: 'throws', scanner: 'throws', cats: { rejected: 'error' }, sat: { status: 'unknown', lines: [] } });
   });

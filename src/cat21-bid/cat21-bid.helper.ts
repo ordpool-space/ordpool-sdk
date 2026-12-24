@@ -395,19 +395,19 @@ export function validateCat21BidPsbt(
   //     be ANY size: a cat sits on whatever UTXO it was minted on, not
   //     necessarily 546.
   //
-  //     A buyer who lies about this amount only breaks their own tx FOR
-  //     SEGWIT/TAPROOT inputs: the BIP-143/341 sighash commits the input
-  //     amount, so a wrong `witnessUtxo.amount` invalidates the seller's
-  //     signature at mempool, and the floor-price check (step 6) stays honest.
-  //     A LEGACY (P2PKH) seller input carries no `witnessUtxo` (its prevout
-  //     lives in `nonWitnessUtxo`), and legacy (pre-BIP-143) sighash does NOT
-  //     commit the input amount — so a `0` fallback here would let a buyer
-  //     under-declare the seller's contribution and drain the seller's own
-  //     UTXO value into buyer change while still clearing the floor-price net
-  //     check. Reject rather than assume 0: a value the sighash does not
-  //     commit cannot be trusted for the net-price gate. (Legacy sellers must
-  //     hold the cat on a segwit/taproot UTXO to sell here; deriving the value
-  //     from `nonWitnessUtxo` for legacy inputs is a follow-up.)
+  //     It is the value the bid STATES in input 0's `witnessUtxo`. This
+  //     function reads nothing from the chain, so a price computed here holds
+  //     for a caller that knows the coin's value from elsewhere:
+  //       - `acceptBid` and the accept-bid orchestrator hold it against the
+  //         value both ords name for the coin (`assertSellerCoinValue`)
+  //         before a wallet is asked;
+  //       - an orderbook passes `prevouts` read from the chain, and step 8
+  //         compares script and amount of every input with them.
+  //
+  //     An input 0 without a `witnessUtxo` states no value and is refused,
+  //     never counted as 0: the price would otherwise be too high by the
+  //     coin's whole value. A bid from this SDK's builder always carries
+  //     the field, whatever the script type of the seller's coin.
   const sellerValue = readSellerInputValue(tx);
   if (!sellerValue.ok) return sellerValue;
   const { sellerInputValueSats } = sellerValue;
@@ -648,9 +648,9 @@ function readBidPsbt(psbt: Uint8Array): { ok: true; tx: btc.Transaction } | Cat2
 }
 
 /**
- * Step 1b of the validator, shared with `previewCat21Bid`: the value of
- * the seller's input 0. Only a `witnessUtxo` amount counts, because the
- * segwit and taproot sighash commit it; see step 1b for why a legacy input is
+ * Step 1b of the validator, shared with `previewCat21Bid`: the value the bid
+ * states for the seller's input 0, in its `witnessUtxo`. Unchecked against the
+ * chain; see step 1b for who checks it, and why an input that states none is
  * refused rather than valued at 0.
  */
 function readSellerInputValue(tx: btc.Transaction): { ok: true; sellerInputValueSats: number } | Cat21BidValidationFailure {
@@ -658,7 +658,7 @@ function readSellerInputValue(tx: btc.Transaction): { ok: true; sellerInputValue
   if (amount == null) {
     return fail(
       'wrong-seller-input-value',
-      'seller input 0 has no witnessUtxo (legacy P2PKH): its value is not committed by the sighash and cannot be safely valued'
+      'seller input 0 has no witnessUtxo: it states no value'
     );
   }
   return { ok: true, sellerInputValueSats: Number(amount) };

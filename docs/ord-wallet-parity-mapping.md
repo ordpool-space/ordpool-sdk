@@ -119,7 +119,7 @@ Where the code is written for one variant without saying so in its signature:
 - `ord-coin-select.ts`: the whole fee model assumes P2TR inputs, and `selectOrdParityFunding` models `Target::ExactPostage` only, with the cat at offset 0 (no `align_outgoing`, no `pad_alignment_output`). Its only consumer is the e2e parity suite.
 - `transfer.core.ts` and `create-bid.core.ts` fund from exactly one coin (`fundingInputs: [fundingInput]`, `signBuyerInputs(psbt, [1])` at `create-bid.core.ts:387`), so every operation is single-funding-coin.
 - `getMinimumUtxoSize` matches lowercase prefixes only; an uppercase bech32 address or a witness v2+ address takes the 546 fallback (DUST-01c).
-- `acceptBid` calls the validator without `prevouts`, so the accept path runs the structural checks only (OFA-09).
+- `acceptBid` calls the validator without `prevouts`, so the accept path runs the structural checks only (OFA-09). The value of the seller's coin it takes from both ords (`assertSellerCoinValue`).
 
 ## Deliberate deviations
 

@@ -111,8 +111,8 @@ export interface Cat21BidValidationResult {
    */
   postageSats: number;
   /**
-   * The value of the seller's input 0, the coin the cat sits on, committed by
-   * the seller's signature. Output 1 pays it back to the seller with the price,
+   * The value of the seller's input 0, the coin the cat sits on, as the bid
+   * states it (step 1b of `validateCat21BidPsbt` says who checks it). Output 1 pays it back to the seller with the price,
    * so it is the "Cat's sats back to you" row of the seller's ledger, whatever
    * output 0 holds.
    */

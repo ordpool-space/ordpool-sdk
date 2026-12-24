@@ -7,8 +7,10 @@ import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { validateCat21BidPsbt } from '../cat21-bid/cat21-bid.helper.js';
 import { Cat21BidValidation } from '../cat21-bid/cat21-bid.types.js';
 import type { CatId } from './cat-id.js';
+import { BID_VALUE_DIFFERS } from '../cat21-broadcast/tx-failure-message.js';
 import {
   assertBidAcceptable,
+  CatUtxoRefusedError,
   namedCoinContentOf,
   readBidAcceptContent,
   type BidNamesOrPreview,
@@ -85,9 +87,48 @@ export function acceptConsentContext(params: Pick<AcceptBidCoreParams, 'network'
   };
 }
 
+/** The bid states another value for the seller's coin than the ords. Nothing was signed. */
+export class BidValueDiffersError extends Error {
+  readonly code = 'bid-value-differs';
+  constructor(readonly outpoint: string, readonly detail: string) {
+    super(BID_VALUE_DIFFERS);
+    this.name = 'BidValueDiffersError';
+  }
+}
+
 /**
- * Validate a bid against the seller's intent WITHOUT signing — the
- * preview the accept UI shows before the seller commits. Pure.
+ * The seller's coin is worth what the bid says it is. The price is output 1
+ * less that value, so it holds only when the value the ords name (`content`)
+ * is the one in the bid's input 0, in `witnessUtxo` and, where the bid
+ * carries the previous transaction, in that too.
+ *
+ * Throws `CatUtxoRefusedError` when the value is not known, which no
+ * confirmation lifts, and `BidValueDiffersError` when it differs.
+ */
+export function assertSellerCoinValue(
+  params: Pick<AcceptBidCoreParams, 'bidPsbt' | 'expectedSellerUtxo'>,
+  content: CatUtxoContent,
+): void {
+  const { txid, vout } = params.expectedSellerUtxo;
+  const outpoint = `${txid}:${vout}`;
+  const value = content.valueSats ?? null;
+  if (value === null) {
+    throw new CatUtxoRefusedError(outpoint, {
+      reason: 'content-unknown', content, unknownCause: { kind: 'read-failed', detail: `the value of ${outpoint} is not known` }, catIds: [], inscriptionIds: [],
+    });
+  }
+  const input = btc.Transaction.fromPSBT(params.bidPsbt, { allowUnknownInputs: true }).getInput(0);
+  const said = [input.witnessUtxo?.amount, ...(input.nonWitnessUtxo ? [input.nonWitnessUtxo.outputs[vout]?.amount ?? null] : [])];
+  if (said.some((amount) => amount !== BigInt(value))) {
+    throw new BidValueDiffersError(outpoint, `value of the seller's coin: stated ${said.join(' and ')}, read ${value}`);
+  }
+}
+
+/**
+ * Validate a bid against the seller's intent WITHOUT signing or reading the
+ * chain. Pure. The price counts from the seller coin's value as the bid
+ * states it; `acceptBid` holds that value against the ords
+ * (`assertSellerCoinValue`) before it signs.
  */
 export function validateBid(params: AcceptBidCoreParams): Cat21BidValidation {
   return validateCat21BidPsbt({

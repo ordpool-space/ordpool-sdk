@@ -79,7 +79,7 @@ const SAME_SAT_SET = {
     { kind: 'cat' as const, catId: ONE_CAT_ID, number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
     { kind: 'inscription' as const, inscriptionId: INSC_C, number: 7, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
   ],
-  runeNames: [], runeBalances: null, spent: false,
+  runeNames: [], runeBalances: null, spent: false, valueSats: 546,
 };
 const deps = (over: Partial<AcceptBidOrchestratorDeps> = {}): AcceptBidOrchestratorDeps => ({
   catUtxoContent: oneCatUtxoPort,
@@ -145,7 +145,7 @@ describe('Cat21AcceptBidOrchestrator — seller sign + broadcast (signer mocked)
   it('acceptBid() with a second cat on the UTXO not named: refused before the signer, the sentence names Cat #2, the error keeps ord\'s wording', async () => {
     const o = new Cat21AcceptBidOrchestrator(deps({
       // Both cats on the first sat (a bonus cat): only the missing name stops the accept.
-      catUtxoContent: { inspectCatUtxo: async () => ({ indexed: true, assets: [{ kind: 'cat', catId: ONE_CAT_ID, number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 }, { kind: 'cat', catId: CAT_B, number: 2, satpoint: satpointOf(1_000_000), sat: 1_000_000 }], runeNames: [], runeBalances: null , spent: false}) },
+      catUtxoContent: { inspectCatUtxo: async () => ({ indexed: true, assets: [{ kind: 'cat', catId: ONE_CAT_ID, number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 }, { kind: 'cat', catId: CAT_B, number: 2, satpoint: satpointOf(1_000_000), sat: 1_000_000 }], runeNames: [], runeBalances: null , spent: false, valueSats: 546 }) },
     }));
     parsed(o);
     await expect(o.acceptBid()).rejects.toMatchObject({

@@ -113,7 +113,7 @@ describe('accept-bid.core — acceptBid', () => {
         inspectCatUtxo: async (outpoint) => {
           asked.push(outpoint);
           // The cat on the coin's first sat: only the runes stand in the way.
-          return { indexed: true, assets: [{ kind: 'cat', catId: ONE_CAT_ID, number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 }], runeNames: ['UNCOMMON•GOODS'], runeBalances: null , spent: false};
+          return { indexed: true, assets: [{ kind: 'cat', catId: ONE_CAT_ID, number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 }], runeNames: ['UNCOMMON•GOODS'], runeBalances: null , spent: false, valueSats: 546 };
         },
       },
       broadcast: broadcastPort(),

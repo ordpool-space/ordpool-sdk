@@ -6,12 +6,12 @@ import { broadcastSigned } from './broadcast-spend.js';
 import { readCatUtxoForAccept, type CatUtxoContent, type CatUtxoContentPort } from './cat-utxo-content.js';
 import type { AssetConsentRequest } from './asset-consent.js';
 import { assertCatUtxoConsented } from './cat-utxo-consent.js';
-import { acceptConsentContext, assertSettleMatchesBid, validateBid, type AcceptBidCoreParams } from './accept-bid-checks.js';
+import { acceptConsentContext, assertSellerCoinValue, assertSettleMatchesBid, validateBid, type AcceptBidCoreParams } from './accept-bid-checks.js';
 
 export * from './accept-bid-checks.js';
 
 /**
- * Accept a bid end-to-end: validate → sign the seller's cat input 0 →
+ * Accept a bid end-to-end: validate → read the seller's coin → sign the seller's cat input 0 →
  * broadcast the settled tx. Throws with the validator's reason when the PSBT
  * doesn't match the seller's intent (never signs a mismatched bid).
  * `promptForSignedPsbt` is the watch-only signing bridge (Promise form).
@@ -34,6 +34,7 @@ export async function acceptBid(
     catIds: params.expectedCatIds,
     inscriptionIds: params.expectedInscriptionIds,
   });
+  assertSellerCoinValue(params, read.content);
   const assetConsentRequest = assertCatUtxoConsented(read, acceptConsentContext(params), params.assetConsents);
   const catUtxoContent = read.content;
 

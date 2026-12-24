@@ -64,6 +64,8 @@ export type TxFailureCode =
   | SignedPsbtProblemCode
   /** What was said about a coin does not match the transaction that made it; no wallet was asked. */
   | 'coin-details-differ'
+  /** A bid states another value for the seller's coin than the coin has; no wallet was asked. */
+  | 'bid-value-differs'
   | 'network-unreachable'
   | 'broadcast-busy'
   | 'broadcast-outcome-unknown'
@@ -108,6 +110,8 @@ export const WALLET_SIGNED_PARTLY =
   'Your wallet\'s signature does not cover the whole transaction, so nothing was sent.';
 export const WALLET_SIGNED_PARTLY_UNPUBLISHED =
   'Your wallet\'s signature does not cover the whole transaction, so nothing was published.';
+
+export const BID_VALUE_DIFFERS = 'This bid states a wrong value for your coin, so nothing was signed.';
 
 export const COIN_DETAILS_DIFFER =
   'The details of a coin for this transaction do not match the transaction it comes from, so the coin is not used and nothing was sent. Try again in a moment.';
@@ -154,6 +158,7 @@ const MESSAGES: Record<TxFailureCode, string> = {
   'wallet-signed-partly-unpublished': WALLET_SIGNED_PARTLY_UNPUBLISHED,
   ...SIGNED_PSBT_PROBLEMS,
   'coin-details-differ': COIN_DETAILS_DIFFER,
+  'bid-value-differs': BID_VALUE_DIFFERS,
   'network-unreachable':
     'The network could not be reached, so the transaction may not have been sent. Check your connection and your wallet history, then try again.',
   'broadcast-busy':
@@ -197,6 +202,7 @@ const PATTERNS: ReadonlyArray<[TxFailureCode, ReadonlyArray<string>]> = [
   ['signed-psbt-different', [SIGNED_PSBT_PROBLEMS['signed-psbt-different'].toLowerCase()]],
   ['signed-psbt-invalid', [SIGNED_PSBT_PROBLEMS['signed-psbt-invalid'].toLowerCase()]],
   ['coin-details-differ', [COIN_DETAILS_DIFFER.toLowerCase()]],
+  ['bid-value-differs', [BID_VALUE_DIFFERS.toLowerCase()]],
   ['replacement-fee-too-low', ['insufficient fee', 'too many potential replacements']],
   ['fee-below-relay-minimum', ['min relay fee not met', 'mempool min fee not met', 'mempool full']],
   ['inputs-missing-or-spent', [
@@ -244,7 +250,7 @@ const REFUSED_UNSENT: ReadonlySet<TxFailureCode> = new Set<TxFailureCode>([
 ]);
 
 /** A coin or what a wallet handed back is not used: the page stops before it asks any node. */
-const STOPPED_BEFORE_SENDING: ReadonlySet<string> = new Set([...Object.keys(SIGNED_PSBT_PROBLEMS), 'wallet-changed-transaction', 'wallet-signed-partly', 'coin-details-differ']);
+const STOPPED_BEFORE_SENDING: ReadonlySet<string> = new Set([...Object.keys(SIGNED_PSBT_PROBLEMS), 'wallet-changed-transaction', 'wallet-signed-partly', 'coin-details-differ', 'bid-value-differs']);
 
 /**
  * Whether a transaction whose sending failed with `code` is surely not on the
@@ -347,6 +353,9 @@ export const previewFailure = (raw: string): TxFailureFieldsSet => failureOf('pr
  * Nothing was signed; the orchestrator clears this once the new preview lands.
  */
 export const previewStaleFailure = (raw: string): TxFailureFieldsSet => failureOf('preview-stale', raw);
+
+/** The bid's value for the seller's coin is not the coin's. Nothing was signed; the text is not read. */
+export const bidValueDiffersFailure = (raw: string): TxFailureFieldsSet => failureOf('bid-value-differs', raw);
 
 /** A pasted bid could not be read. Nothing was signed; `validationResult` names why. */
 export const bidUnreadableFailure = (raw: string): TxFailureFieldsSet => failureOf('bid-unreadable', raw);

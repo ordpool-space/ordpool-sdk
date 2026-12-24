@@ -76,6 +76,7 @@ export async function inspectCatUtxoViaOrd(
     runeNames: c.runes ? Object.keys(c.runes) : [],
     runeBalances: readRuneBalances(c.runes),
     spent: false,
+    valueSats: c.valueSats,
   };
 }
 

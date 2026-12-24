@@ -209,7 +209,7 @@ describe('inspectCatUtxoViaOrd', () => {
     (globalThis as unknown as { fetch: typeof fetch }).fetch = spy as unknown as typeof fetch;
   }
   const ordOutput = (over: Record<string, unknown> = {}) =>
-    ({ indexed: true, inscriptions: [], runes: {}, sat_ranges: cat21OrdOutputWithCatFixture.sat_ranges, ...over });
+    ({ indexed: true, inscriptions: [], runes: {}, sat_ranges: cat21OrdOutputWithCatFixture.sat_ranges, value: cat21OrdOutputWithCatFixture.value, ...over });
 
   // The ord inscription is the captured stock-ord answer, placed on the cat's
   // output: its satpoint names that output, as ord reports an inscription that
@@ -256,7 +256,7 @@ describe('inspectCatUtxoViaOrd', () => {
           { kind: 'inscription', inscriptionId: ordInscriptionFixture.id, number: ordInscriptionFixture.number, satpoint: `${OUT}:0`, sat: ordInscriptionFixture.sat },
         ],
         runeNames: ['UNCOMMON•GOODS'], runeBalances: { 'UNCOMMON•GOODS': { amount: '1', divisibility: 0, symbol: '⧉' } },
-        spent: false,
+        spent: false, valueSats: 546,
       });
   });
 

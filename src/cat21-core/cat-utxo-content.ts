@@ -162,6 +162,12 @@ export interface CatUtxoContent {
    * a coin spent in a block, and when nothing says which of the two it is.
    */
   spentInMempool?: true;
+  /**
+   * The output's value in sats, as both ords name it. Null or absent when
+   * they do not agree or were not read: accepting a bid is then refused
+   * (`assertSellerCoinValue`), since its price is counted from this value.
+   */
+  valueSats?: number | null;
 }
 
 /** The satpoint of the moved unit: the cats' satpoint. Null when there is no cat. */

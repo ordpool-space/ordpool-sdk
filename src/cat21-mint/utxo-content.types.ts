@@ -43,6 +43,8 @@ export interface OrdOutputResponse {
   sat_ranges?: ReadonlyArray<readonly [number, number]> | null;
   /** True once the output is spent in a block the index has seen. */
   spent?: boolean;
+  /** The output's value in sats. */
+  value?: number;
 }
 
 /**
@@ -77,6 +79,8 @@ export interface Cat21OrdOutputResponse {
   sat_ranges?: ReadonlyArray<readonly [number, number]> | null;
   /** True once the output is spent in a block the index has seen. */
   spent?: boolean;
+  /** The output's value in sats. */
+  value?: number;
 }
 
 /**

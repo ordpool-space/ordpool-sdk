@@ -1,6 +1,6 @@
 import { sendUnlessOut } from '../cat21-broadcast/send-unless-out.js';
 import type { TxChainStatus } from '../inscribe/inscribe-history.js';
-import { acceptBid as acceptBidCore, AcceptBidCoreParams, acceptConsentContext, readBidCatUtxo } from '../cat21-core/accept-bid.core.js';
+import { acceptBid as acceptBidCore, AcceptBidCoreParams, acceptConsentContext, assertSellerCoinValue, BidValueDiffersError, readBidCatUtxo } from '../cat21-core/accept-bid.core.js';
 import { OpenSignature, type OpenSignatureFields } from '../cat21-core/open-signature.js';
 import { consentGiven, consentsStillAsked, withConsentStale, type AssetConsent, type AssetConsentRequest, type ConsentStale } from '../cat21-core/asset-consent.js';
 import { catUtxoConsentRequest } from '../cat21-core/cat-utxo-consent.js';
@@ -29,7 +29,7 @@ import { Cat21BidValidation } from './cat21-bid.types.js';
 import { decodePastedPsbt } from './decode-pasted-psbt.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { handOut } from '../cat21-broadcast/hand-out.js';
-import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, bidUnreadableFailure, failureOutlivesWallet, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
+import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, bidUnreadableFailure, bidValueDiffersFailure, failureOutlivesWallet, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { sameInput } from '../cat21-core/orchestrator-support.js';
 
 /**
@@ -75,7 +75,11 @@ export interface AcceptBidPreview {
   psbtBytes: Uint8Array;
   /** Cat being sold — sat 0 of this UTXO is the cat sat. */
   catUtxo: CatOutpoint;
-  /** Buyer's payout — sats arriving at the seller's address. */
+  /**
+   * What the seller earns. Counted from the coin's value as the bid states
+   * it until `catUtxoContent` is read; a bid whose value is not the coin's
+   * turns `invalid` then.
+   */
   pricePaidSats: number;
   /** The value of output 0, where the cat lands for the buyer (`Cat21BidValidationResult.postageSats`). */
   postageSats: number;
@@ -501,10 +505,18 @@ export class Cat21AcceptBidOrchestrator {
         this.deps.catUtxoContent,
         'accept',
       );
-      if (seq !== this.readSeq || this.snap.state !== 'parsed') return;
+      if (seq !== this.readSeq || this.snap.state !== 'parsed' || !this.snap.preview) return;
+      assertSellerCoinValue({ bidPsbt: this.snap.preview.psbtBytes, expectedSellerUtxo: cat }, content);
       this.patch({ catUtxoContent: content, ...this.acceptStateOf(content, namedCoinContentOf(this.snap)) });
     } catch (err) {
       if (seq !== this.readSeq || this.snap.state !== 'parsed') return;
+      if (err instanceof BidValueDiffersError) {
+        this.patch({
+          catUtxoContent: null, preview: null, ...NOTHING_ASKED, state: 'invalid', ...bidValueDiffersFailure(err.detail),
+          validationResult: { ok: false, reason: 'wrong-seller-input-value', detail: err.detail },
+        });
+        return;
+      }
       this.patch({ catUtxoContent: null, acceptRefusal: null, assetConsentRequest: null, assetConsentGiven: true, state: 'error', ...catUtxoAwareFailure(err, previewFailure, errorMessage(err)) });
     }
   }
