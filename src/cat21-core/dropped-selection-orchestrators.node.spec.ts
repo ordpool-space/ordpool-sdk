@@ -200,7 +200,7 @@ function createBidHarness(): Harness {
   return {
     name: 'Cat21CreateBidOrchestrator',
     async start(getUtxos, scan) {
-      o = new Cat21CreateBidOrchestrator({ catUtxoContent: oneCatUtxoPort, getUtxos, scan, network: Network.Mainnet });
+      o = new Cat21CreateBidOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, getUtxos, scan, network: Network.Mainnet });
       await o.setWallet({
         type: KnownOrdinalWalletType.cat21wallet,
         ordinalsAddress: ORDINALS_ADDR,

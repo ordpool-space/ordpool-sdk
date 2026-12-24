@@ -89,7 +89,7 @@ const ACTIONS: Array<[string, string, (getUtxos: () => Promise<TxnOutput[]>) => 
   ['a transfer', 'this transfer', transfer()],
   ['a transfer that grows the cat coin', 'this transfer', transfer(10_000)],
   ['a bid', 'this bid', async (getUtxos) => {
-    const o = new Cat21CreateBidOrchestrator({ catUtxoContent: oneCatUtxoPort, getUtxos, scan, network: Network.Mainnet });
+    const o = new Cat21CreateBidOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, getUtxos, scan, network: Network.Mainnet });
     await o.setWallet(WALLET);
     o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
     o.setTargetCat({ catNumber: 42, txid: 'f'.repeat(64), vout: 0, value: 546, scriptPubKey: btc.p2tr(hex.decode(SELLER_XONLY), undefined, btc.NETWORK).script });

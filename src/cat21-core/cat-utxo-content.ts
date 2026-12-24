@@ -52,6 +52,7 @@
  * cat".
  */
 
+import { isOwnSpend } from './own-spent-coins.js';
 import { catUtxoRefusedFailure, outpointSpentFailure, previewFailure, type TxFailureFieldsSet } from '../cat21-broadcast/tx-failure-message.js';
 import { InscribeInputError } from '../inscribe/inscribe-errors.js';
 import type { RuneBalance } from '../cat21-mint/rune-amount.js';
@@ -705,7 +706,8 @@ function uncheckedLeaving(r: CatUtxoRefusal): CatUtxoLeaving | null {
  * be checked come back as `leaving`, for `catUtxoConsentRequest`.
  */
 export async function readCatUtxoForTransfer(port: CatUtxoContentPort, outpoint: string): Promise<CatUtxoRead> {
-  const read = await readOrUnknown(port, outpoint);
+  // The indexes may not have read the transaction this page sent a moment ago.
+  const read = isOwnSpend(outpoint) ? refusal('spent', null) : await readOrUnknown(port, outpoint);
   if (isRefusal(read) && read.reason === 'spent') throw spentError(outpoint, read, 'transfer');
   const content = isRefusal(read) ? null : read;
   const refused = isRefusal(read) ? read : catUtxoRefusal(read);

@@ -17,6 +17,7 @@ module.exports = {
   preset: 'ts-jest',
   // this test runs in a normal node environment
   testEnvironment: 'node',
+  setupFilesAfterEnv: ['<rootDir>/jest.config.fresh-page.setup.ts'],
 
   // RESCUE/ holds code rescued from cat21-wallet (commit 397c997)
   // pending port to the SDK proper. Its specs import @leather.io/*

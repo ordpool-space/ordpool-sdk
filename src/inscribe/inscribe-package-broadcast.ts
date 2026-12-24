@@ -33,6 +33,7 @@
  * be told, the pair is kept and nothing is claimed (`commit-outcome-unknown`).
  */
 
+import { rememberOwnSpend } from '../cat21-core/own-spends.js';
 import { InscribeInputError, InscribeRevealPendingError, SignedInscribePair } from './inscribe-errors.js';
 import { coinsOf } from '../history/check-history-entry.js';
 import { historyEntryTxid, readWalletHistory, type InscribeHistoryEntry, type WalletHistoryEntry } from '../history/wallet-history.js';
@@ -192,6 +193,7 @@ export async function broadcastCommitAndReveal(
   if (commitIsOut) {
     // Only the reveal is missing.
     beforeSending(true);
+    rememberOwnSpend(pair.commitHex);
     const unsaved = await recordWalletHistory(storage, entry).then(() => '', (err: unknown) => `; the pair could not be stored: ${errText(err)}`);
     return finishRevealAfterCommit(transport, pair, unsaved);
   }
@@ -234,7 +236,11 @@ export async function broadcastCommitAndReveal(
   const outcomes = await transport.submitPackage(hexes).catch((err: unknown): PackageSubmitOutcome[] =>
     [{ endpoint: '(transport)', kind: 'failed', status: -1, body: errText(err) }]);
   const state = packageState(outcomes, pair.commitTxId, pair.revealTxId);
-  if (state === 'both') return;
+  if (state === 'both' || state === 'commit-only') rememberOwnSpend(pair.commitHex);
+  if (state === 'both') {
+    rememberOwnSpend(pair.revealHex);
+    return;
+  }
   if (state === 'none') {
     // The kept entry says so too, so no page keeps waiting for a pair that never went out.
     // An exported commit is also in the wallet that signed it, which may still send it, so that entry stays an export.
@@ -274,7 +280,10 @@ async function finishRevealAfterCommit(
   } catch (err) {
     throw new InscribeRevealPendingError({ ...pair, reason: `commit already in mempool; reveal check unavailable: ${errText(err)}${unsaved}` });
   }
-  if (await isOut(transport, pair.revealTxId, check?.['reject-reason'])) return;
+  if (await isOut(transport, pair.revealTxId, check?.['reject-reason'])) {
+    rememberOwnSpend(pair.revealHex);
+    return;
+  }
   if (check?.allowed !== true) {
     throw new InscribeRevealPendingError({ ...pair, reason: `${check?.['reject-reason'] || 'reveal not validated'}${unsaved}` });
   }
@@ -292,6 +301,9 @@ async function resendReveal(
   for (let attempt = 0; attempt < REVEAL_RESENDS; attempt++) {
     try {
       await transport.sendTransaction(pair.revealHex);
+      // A node takes the reveal only when it has the commit.
+      rememberOwnSpend(pair.commitHex);
+      rememberOwnSpend(pair.revealHex);
       return;
     } catch (err) {
       last = errText(err);

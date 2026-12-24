@@ -18,7 +18,7 @@ module.exports = {
   // jsdom for specs that touch browser globals (wallet signers reading
   // `window.<wallet>`, WebCrypto, DecompressionStream, TextEncoder).
   testEnvironment: 'jsdom',
-  setupFilesAfterEnv: ['<rootDir>/jest.config.browser.setup.ts'],
+  setupFilesAfterEnv: ['<rootDir>/jest.config.browser.setup.ts', '<rootDir>/jest.config.fresh-page.setup.ts'],
   // RESCUE/ holds code rescued from cat21-wallet pending port to the SDK
   // proper — see jest.config.node.js for the full rationale. `.node.spec.ts`
   // is the node-only counterpart: a spec that needs a runtime global jsdom

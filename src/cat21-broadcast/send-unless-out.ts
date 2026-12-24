@@ -1,6 +1,7 @@
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
+import { rememberOwnSpend } from '../cat21-core/own-spends.js';
 import type { TxChainStatus } from '../inscribe/inscribe-history.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { COIN_GONE_REASONS, COIN_SPENT_SENTENCES, describeTxFailure, type CoinSpentAction } from './tx-failure-message.js';
@@ -23,8 +24,21 @@ export class CoinSpentUnsureError extends Error {
  * (validation.cpp:855-870, v30.2). So the node is asked for the transaction;
  * without a clear answer nothing is claimed (`CoinSpentUnsureError`), because a
  * person told that nothing was sent would do it a second time.
+ *
+ * Once the node has the transaction, this page pays with none of its coins
+ * again (`rememberOwnSpend`).
  */
 export async function sendUnlessOut(
+  signedHex: string,
+  action: CoinSpentAction,
+  node: { send(signedHex: string): Promise<string>; txStatus(txid: string): Promise<TxChainStatus> },
+): Promise<string> {
+  const txid = await sendOrFind(signedHex, action, node);
+  rememberOwnSpend(signedHex);
+  return txid;
+}
+
+async function sendOrFind(
   signedHex: string,
   action: CoinSpentAction,
   node: { send(signedHex: string): Promise<string>; txStatus(txid: string): Promise<TxChainStatus> },

@@ -35,7 +35,7 @@ const ORCHESTRATORS: Array<[string, () => FeeRateTarget]> = [
   ['Cat21MintOrchestrator', () => new Cat21MintOrchestrator({ txStatus: async () => 'missing', history: memoryWalletHistory(), catUtxoContent: unreadCatUtxoPort, ...common, broadcast: async () => 'unused' })],
   ['InscribeMintOrchestrator', () => new InscribeMintOrchestrator({ catUtxoContent: unreadCatUtxoPort,  ...common, transport: recordingInscribeTransport() })],
   ['Cat21TransferOrchestrator', () => new Cat21TransferOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, ...common, broadcast: async () => 'unused' })],
-  ['Cat21CreateBidOrchestrator', () => new Cat21CreateBidOrchestrator({ catUtxoContent: oneCatUtxoPort, ...common })],
+  ['Cat21CreateBidOrchestrator', () => new Cat21CreateBidOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, ...common })],
 ];
 
 describe.each(ORCHESTRATORS)('%s.setFeeRate', (_name, make) => {

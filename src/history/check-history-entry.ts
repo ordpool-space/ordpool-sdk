@@ -15,6 +15,7 @@
  * counts as missing.
  */
 import { coinByCoin } from '../cat21-core/slots.js';
+import { rememberOwnSpend } from '../cat21-core/own-spends.js';
 import * as btc from '@scure/btc-signer';
 import { hex } from '@scure/base';
 
@@ -103,6 +104,7 @@ async function checkInscribe(entry: InscribeHistoryEntry, ports: HistoryNodePort
   }
   // The commit is out: the reveal goes first, everything else can wait.
   const refused = reveal === 'mempool' ? null : await sendReveal(entry, ports);
+  if (refused === null && entry.reveal.hex !== null) rememberOwnSpend(entry.reveal.hex);
   const signed = entry.status === 'exported' ? await seenCommit(entry, ports) : entry;
   return {
     entry: signed.status === 'exported' ? signed : { ...signed, status: refused === null ? 'pending' : 'commit-only' },

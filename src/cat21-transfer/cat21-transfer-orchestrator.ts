@@ -1,6 +1,6 @@
 import { sendUnlessOut } from '../cat21-broadcast/send-unless-out.js';
 import type { TxChainStatus } from '../inscribe/inscribe-history.js';
-import { insufficientFunds, withInsufficientFunds, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
+import { insufficientFunds, payerOf, withInsufficientFunds, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
 import { OpenSignature, type OpenSignatureFields } from '../cat21-core/open-signature.js';
 import { firstValueFrom, from } from 'rxjs';
 import { catUtxoAwareFailure, CatUtxoRefusedError, preSignFailure, readCatUtxoForTransfer, type CatUtxoContent, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
@@ -36,7 +36,7 @@ import { findSignerOrThrow } from '../wallet/signers/index.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { TxnOutput } from '../cat21-mint/cat21.service.types.js';
 import { Cat21Holding } from './cat21-transfer.types.js';
-import { checkedUtxos } from '../cat21-core/dedupe-utxos.js';
+import { OwnSpendWatch, PaymentCoins } from '../cat21-core/own-spends.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { handOut } from '../cat21-broadcast/hand-out.js';
@@ -213,9 +213,16 @@ export class Cat21TransferOrchestrator {
      into orchestrator-support; what stays is marked, not extracted. */
   private wallet: TransferWalletContext | null = null;
   private readonly signature = new OpenSignature(() => this.wallet);
-  private utxos: TxnOutput[] = [];
+  private readonly coins: PaymentCoins<TxnOutput>;
+  private readonly watch: OwnSpendWatch;
+  /** The coins that may pay. */
+  private get utxos(): TxnOutput[] {
+    return this.coins.list;
+  }
   /** True once `utxos` holds a completed read. An unread set is also `[]`, and only a read one can be called empty. */
-  private utxosRead = false;
+  private get utxosRead(): boolean {
+    return this.coins.isRead;
+  }
   // Monotonic guard: a setter/wallet-change bumps this; an in-flight async
   // recompute whose captured seq is stale drops its result instead of
   // overwriting a newer snapshot (the plain-class replacement for switchMap).
@@ -247,13 +254,16 @@ export class Cat21TransferOrchestrator {
     userMessageCounts: [],
     failureCode: null,
     successTxId: null,
-  });
+  }, (hasAudience) => this.watch.setAudience(hasAudience));
   /** Current snapshot; writes go only through `patch`. */
   private get snap(): TransferSnapshot {
     return this.store.snapshot;
   }
 
-  constructor(private readonly deps: TransferOrchestratorDeps) {}
+  constructor(private readonly deps: TransferOrchestratorDeps) {
+    this.coins = new PaymentCoins(deps);
+    this.watch = new OwnSpendWatch({ network: deps.network, txStatus: (txid) => deps.txStatus(txid), reload: () => this.reloadCoins() });
+  }
 
   getSnapshot(): TransferSnapshot {
     return this.store.snapshot;
@@ -317,8 +327,7 @@ export class Cat21TransferOrchestrator {
       });
     }
     if (!wallet) {
-      this.utxos = [];
-      this.utxosRead = false;
+      this.coins.clear();
       this.patch({
         simulation: null, catUtxoContent: null, assetConsentRequest: null, assetConsentGiven: true, fundingRecommendation: EMPTY_RECOMMENDATION, candidateFees: [], fundingRequirementSats: 0, fundingPreferredSats: 0,
         resolvedFundingUtxo: null, resolvedFundingStatus: 'scanning',
@@ -337,20 +346,29 @@ export class Cat21TransferOrchestrator {
     this.recomputeSeq++;
     this.patch({ state: 'loading-utxos' });
     try {
-      // Checked and deduped here, not only in the SDK's own electrs readers: `getUtxos` is a
+      // Checked and deduped by `load`, not only in the SDK's own electrs readers: `getUtxos` is a
       // CONSUMER-supplied port, and electrs can list the same outpoint twice around
       // the moment a tx confirms. A consumer wiring its own fetch would otherwise
       // double-count a funding row and show a doubled balance.
-      this.utxos = checkedUtxos(await this.deps.getUtxos(wallet.paymentAddress));
-      this.utxosRead = true;
+      if (!await this.coins.load(wallet.paymentAddress)) return;
       this.patch({ state: 'ready' });
     } catch (err) {
-      this.utxos = [];
-      this.utxosRead = false;
+      this.coins.clear();
       this.patch({ state: 'error', ...coinsUnavailableFailure(`Failed to load UTXOs: ${errorMessage(err)}`) });
       return;
     }
     await this.recompute();
+  }
+
+  /**
+   * Read the coins again for a person who waits (`OwnSpendWatch`), without
+   * taking the form away. When the read fails the waiting goes on, and the
+   * next question brings the next read.
+   */
+  private async reloadCoins(): Promise<void> {
+    if (!this.wallet) return;
+    const isRead = await this.coins.load(this.wallet.paymentAddress).catch(() => false);
+    if (isRead && this.snap.state === 'ready') await this.recompute();
   }
 
   setCatUtxo(cat: Cat21Holding | null): void {
@@ -482,6 +500,10 @@ export class Cat21TransferOrchestrator {
   }
 
   reset(): void {
+    // After a transaction this page knows its coins no better than the server
+    // does. After an unclear answer the list stays as it is: a second try then
+    // as a rule spends the same coin, so at most one of the two goes through.
+    const reread = this.snap.state === 'success' || this.coins.isOutdated ? this.wallet : null;
     this.patch({
       catUtxo: null, recipientAddress: null, feeRate: null, selectedFundingUtxo: null,
       targetPostageSats: null, simulation: null, catUtxoContent: null, assetConsentRequest: null, assetConsentGiven: true, ...NO_TX_FAILURE, successTxId: null,
@@ -490,6 +512,10 @@ export class Cat21TransferOrchestrator {
       // A recompute still running belongs to the form that is gone: it checks no further coin and shows nothing.
       ...this.settle(++this.recomputeSeq),
     });
+    if (reread) {
+      this.coins.clear();
+      void this.loadUtxos(reread);
+    }
   }
 
   // --- internals ----------------------------------------------------------
@@ -638,7 +664,8 @@ export class Cat21TransferOrchestrator {
   private patch(next: Omit<Partial<TransferSnapshot>, keyof TxFailureSnapshotFields> & TxFailurePatch): void {
     if (next.assetConsentRequest !== undefined) this.assetConsents = consentsStillAsked(this.assetConsents, next.assetConsentRequest ? [next.assetConsentRequest] : []);
     next = withConsentStale(next, this.assetConsents);
-    this.store.patch(this.signature.hold(withInsufficientFunds(next)));
+    this.store.patch(this.signature.hold(withInsufficientFunds(next, payerOf(this.wallet, this.deps.network, next.fundingRequirementSats ?? null))));
+    this.watch.follow(this.snap);
   }
 }
 

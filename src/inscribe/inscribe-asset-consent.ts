@@ -39,7 +39,7 @@ import {
 import { classificationAssets, type ContentScanPort, type RareSatOnCoin, type UtxoAssetDetail } from '../cat21-core/ports.js';
 import { rareSatGroupInSentence, shortenIdentifier } from '../cat21-fee/coin-card.js';
 import { toScureNetwork, type Network } from '../network.js';
-import { assertActionInput, judgeActionInput, parentUncheckedError, scanActionInputs, type ActionInputExpectation, type ActionInputVerdict } from './action-input-check.js';
+import { assertNotOwnSpend, assertActionInput, judgeActionInput, parentUncheckedError, scanActionInputs, type ActionInputExpectation, type ActionInputVerdict } from './action-input-check.js';
 import { keepNumbersOnOneLine } from '../format/mempool-format.js';
 import { InscribeInputError } from './inscribe-errors.js';
 import { LANDING_CHECK_FAILED, type LandingCovered, type LandingFates, type LandingRefusal } from '../cat21-fee/funding-safety.js';
@@ -695,6 +695,7 @@ export async function readActionInputs(
   catUtxoContent: CatUtxoContentPort,
   expected: ReadonlyArray<ActionInputExpectation>,
 ): Promise<ActionInputsRead> {
+  expected.forEach(assertNotOwnSpend);
   const answers = await scanActionInputs(scan, expected);
   const leavings: InscribeLeaving[] = [];
   let chosenRareSat: ChosenRareSat | null = null;

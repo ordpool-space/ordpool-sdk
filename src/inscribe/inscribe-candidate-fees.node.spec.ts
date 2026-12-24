@@ -26,6 +26,7 @@ import { builderRefusal } from './inscribe-candidate-fees.js';
 import { InscribeInputError } from './inscribe-errors.js';
 import { InscribeMintOrchestrator, InscribeSnapshot } from './inscribe-mint-orchestrator.js';
 import { unreadCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
+import { forgetOwnSpendsForTests } from '../cat21-core/own-spends.js';
 
 const PAYMENT_PRIV = new Uint8Array(32).fill(0xab);
 const PAYMENT_PUB = secp256k1.getPublicKey(PAYMENT_PRIV, true);
@@ -63,7 +64,9 @@ const outputsSum = (tx: btc.Transaction): bigint => {
   return sum;
 };
 
+/** A page of its own each time: every coin of `utxos` is unspent on it. */
 async function orchestratorWith(utxos: TxnOutput[]) {
+  forgetOwnSpendsForTests();
   const transport = recordingInscribeTransport();
   const o = new InscribeMintOrchestrator({
     catUtxoContent: unreadCatUtxoPort,

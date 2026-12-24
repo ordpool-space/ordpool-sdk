@@ -170,7 +170,7 @@ const FLOWS: Flow[] = [
   {
     name: 'create bid', busy: 'creating', sign: signWith([PAYMENT_KEY], 'half-signed'), published: true,
     start(out) {
-      const o = new Cat21CreateBidOrchestrator({ ...common, catUtxoContent: oneCatUtxoPort });
+      const o = new Cat21CreateBidOrchestrator({ txStatus: async () => 'missing', ...common, catUtxoContent: oneCatUtxoPort });
       return {
         o,
         fill: async () => {

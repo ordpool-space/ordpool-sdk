@@ -68,6 +68,7 @@ const SAME_SAT_SET = {
   runeNames: [], runeBalances: null, spent: false,
 };
 const deps = (over: Partial<CreateBidOrchestratorDeps> = {}): CreateBidOrchestratorDeps => ({
+  txStatus: async () => 'missing',
   catUtxoContent: oneCatUtxoPort,
   getUtxos: async () => [coin('c', 100_000)],
   scan: { classify: async () => 'clean' },

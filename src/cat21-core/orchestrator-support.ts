@@ -17,7 +17,8 @@ export class SnapshotStore<T extends object> {
   private current: T;
   private readonly listeners = new Set<(s: T) => void>();
 
-  constructor(initial: T) {
+  /** `onAudience` hears when the first listener comes and when the last one goes. */
+  constructor(initial: T, private readonly onAudience: (hasAudience: boolean) => void = () => {}) {
     this.current = initial;
   }
 
@@ -27,8 +28,11 @@ export class SnapshotStore<T extends object> {
 
   subscribe(listener: (s: T) => void): () => void {
     this.listeners.add(listener);
+    if (this.listeners.size === 1) this.onAudience(true);
     listener(this.current);
-    return () => this.listeners.delete(listener);
+    return () => {
+      if (this.listeners.delete(listener) && this.listeners.size === 0) this.onAudience(false);
+    };
   }
 
   patch(next: Partial<T>): void {

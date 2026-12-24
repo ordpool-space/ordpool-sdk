@@ -155,6 +155,15 @@ describe('the server-facing subpaths carry no wallet graph', () => {
     }).toEqual({ inspectCatUtxoViaOrd: 'function', bidAcceptRefusal: 'function', compareInscriptionIds: 'function', bidCatBundle: 'function', packages: [] });
   });
 
+  it('the package entries share one list of the coins a page has spent, and offer no way to empty it', async () => {
+    const own = ['cat21-core/own-spends.js', 'cat21-core/own-spent-coins.js'].map((file) => path.join(DIST, file));
+    for (const entry of ['index.js', 'core.js']) {
+      expect(graphOf(path.join(DIST, entry)).paths.filter((file) => path.basename(file).startsWith('own-sp')).sort()).toEqual(own);
+    }
+    const names = await Promise.all(['index.js', 'core.js', 'core-without-signers.js'].map(async (entry) => Object.keys(await import(path.join(DIST, entry)))));
+    expect(names.flat().filter((name) => /OwnSpend/.test(name))).toEqual([]);
+  });
+
   it('cat21-validation exposes what a seller backend needs', async () => {
     const m = await import(path.join(DIST, 'cat21-validation/index.js'));
     expect({

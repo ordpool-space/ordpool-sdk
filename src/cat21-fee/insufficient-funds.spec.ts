@@ -52,8 +52,8 @@ describe('the sentence with the value of the amount', () => {
 it('a write of the funding status without an answer clears the last one; any other write leaves it alone', () => {
   const answer = insufficientFunds({ action: 'mint', candidates: [], requiredSats: 1_000, paymentAddress: 'bc1qpay' });
   expect([
-    withInsufficientFunds({ resolvedFundingStatus: 'ready' }),
-    withInsufficientFunds({ resolvedFundingStatus: 'insufficient', insufficientFunds: answer }),
-    'insufficientFunds' in withInsufficientFunds({ state: 'ready' } as { resolvedFundingStatus?: string }),
+    withInsufficientFunds({ resolvedFundingStatus: 'ready' }, null),
+    withInsufficientFunds({ resolvedFundingStatus: 'insufficient', insufficientFunds: answer }, null),
+    'insufficientFunds' in withInsufficientFunds({ state: 'ready' } as { resolvedFundingStatus?: string }, null),
   ]).toEqual([{ resolvedFundingStatus: 'ready', insufficientFunds: null }, { resolvedFundingStatus: 'insufficient', insufficientFunds: answer }, false]);
 });

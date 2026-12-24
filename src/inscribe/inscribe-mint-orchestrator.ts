@@ -1,6 +1,6 @@
 import { amountSentence, type SentencePart } from '../format/amount-sentence.js';
 import { formatCount } from '../format/mempool-format.js';
-import { insufficientFunds, withInsufficientFunds, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
+import { insufficientFunds, payerOf, withInsufficientFunds, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
 import { firstSignedBy } from './sign-commit-and-reveal.js';
 import { OpenSignature, type OpenSignatureFields } from '../cat21-core/open-signature.js';
 import { landingInfoFields, type LandingInfoFields, type SentenceCount, type ToldSentence } from '../cat21-core/asset-names.js';
@@ -56,7 +56,7 @@ import { prepareInscribeFundingInput } from './inscription-input-adapter.js';
 import { preConnectWallet } from '../cat21-fee/pre-connect-funding.js';
 import type { InscribeBeforeConnectEstimate } from './inscribe-pre-connect-estimate.js';
 import type { InscribeBroadcastTransport } from './inscribe-package-broadcast.js';
-import { checkedUtxos } from '../cat21-core/dedupe-utxos.js';
+import { isOwnSpend, OwnSpendWatch, PaymentCoins } from '../cat21-core/own-spends.js';
 import { coinByCoin } from '../cat21-core/slots.js';
 import { assertPinnedContentFresh, sameSelection, scanWhile, SnapshotStore, withShownContent } from '../cat21-core/orchestrator-support.js';
 import {
@@ -624,8 +624,8 @@ function batchActionInputs(ready: InscribeBatchContent): ActionInputExpectation[
     ...(ready.parents ?? []).map((parent): ActionInputExpectation => ({
       role: 'parent', txid: parent.utxo.txid, vout: parent.utxo.vout, offset: -1, parentInscriptionId: parent.id,
     })),
-    ...ready.inscriptions.flatMap((entry): ActionInputExpectation[] => (entry.satpoint
-      ? [{ role: 'satpoint', txid: entry.satpoint.txid, vout: entry.satpoint.vout, offset: 0 }]
+    ...ready.inscriptions.flatMap((entry, i): ActionInputExpectation[] => (entry.satpoint
+      ? [{ role: 'satpoint', txid: entry.satpoint.txid, vout: entry.satpoint.vout, offset: 0, inscriptionNumber: i + 1 }]
       : [])),
   ];
 }
@@ -702,9 +702,16 @@ export class InscribeMintOrchestrator {
      stays is marked, not extracted. */
   private wallet: InscribeWalletContext | null = null;
   private readonly signature = new OpenSignature(() => this.wallet);
-  private utxos: TxnOutput[] = [];
+  private readonly coins: PaymentCoins<TxnOutput>;
+  private readonly watch: OwnSpendWatch;
+  /** The coins that may pay. */
+  private get utxos(): TxnOutput[] {
+    return this.coins.list;
+  }
   /** True once `utxos` holds a completed read. An unread set is also `[]`, and only a read one can be called empty. */
-  private utxosRead = false;
+  private get utxosRead(): boolean {
+    return this.coins.isRead;
+  }
   // Monotonic guard: a setter/wallet-change bumps this; an in-flight async
   // recompute whose captured seq is stale drops its result instead of
   // overwriting a newer snapshot (the plain-class replacement for switchMap).
@@ -757,13 +764,16 @@ export class InscribeMintOrchestrator {
     parents: null,
     revealWeight: null,
     preConnectEstimate: null,
-  });
+  }, (hasAudience) => this.watch.setAudience(hasAudience));
   /** Current snapshot; writes go only through `patch`. */
   private get snap(): InscribeSnapshot {
     return this.store.snapshot;
   }
 
-  constructor(private readonly deps: InscribeOrchestratorDeps) {}
+  constructor(private readonly deps: InscribeOrchestratorDeps) {
+    this.coins = new PaymentCoins({ getUtxos: (address) => deps.getUtxos(address), txStatus: (txid) => deps.transport.txStatus(txid) });
+    this.watch = new OwnSpendWatch({ network: deps.network, txStatus: (txid) => deps.transport.txStatus(txid), reload: () => this.reloadCoins() });
+  }
 
   getSnapshot(): InscribeSnapshot {
     return this.store.snapshot;
@@ -830,8 +840,7 @@ export class InscribeMintOrchestrator {
       this.patch({ selectedUtxo: null, droppedSelection: null, content, batch: null, ...failure, successResult: null, compression: null, padding: null, parents: null, preConnectEstimate: null });
     }
     if (!wallet) {
-      this.utxos = [];
-      this.utxosRead = false;
+      this.coins.clear();
       this.patch({
         simulations: [], fundingRecommendation: EMPTY_RECOMMENDATION,
         resolvedFundingUtxo: null, resolvedFundingStatus: 'scanning', resolvedFundingCause: null, actionInputRefusal: null, assetConsentRequests: [], assetConsentGiven: true, ...landingInfoFields([]), revealWeight: null,
@@ -853,20 +862,29 @@ export class InscribeMintOrchestrator {
     this.patch({ state: 'loading-utxos' });
     this.resolvedParents = new Map();
     try {
-      // Checked and deduped here, not only in the SDK's own electrs readers: `getUtxos` is a
+      // Checked and deduped by `load`, not only in the SDK's own electrs readers: `getUtxos` is a
       // CONSUMER-supplied port, and electrs can list the same outpoint twice around
       // the moment a tx confirms. A consumer wiring its own fetch would otherwise
       // double-count a funding row and show a doubled balance.
-      this.utxos = checkedUtxos(await this.deps.getUtxos(wallet.paymentAddress));
-      this.utxosRead = true;
+      if (!await this.coins.load(wallet.paymentAddress)) return;
       this.patch({ state: 'ready' });
     } catch (err) {
-      this.utxos = [];
-      this.utxosRead = false;
+      this.coins.clear();
       this.patch({ state: 'error', ...coinsUnavailableFailure(`Failed to load UTXOs: ${errorMessage(err)}`) });
       return;
     }
     await this.recompute();
+  }
+
+  /**
+   * Read the coins again for a person who waits (`OwnSpendWatch`), without
+   * taking the form away. When the read fails the waiting goes on, and the
+   * next question brings the next read.
+   */
+  private async reloadCoins(): Promise<void> {
+    if (!this.wallet) return;
+    const isRead = await this.coins.load(this.wallet.paymentAddress).catch(() => false);
+    if (isRead && this.snap.state === 'ready') await this.recompute();
   }
 
   /**
@@ -1241,6 +1259,10 @@ export class InscribeMintOrchestrator {
 
   /** "Inscribe another" — wipe form state, keep the wallet. */
   reset(): void {
+    // After a transaction this page knows its coins no better than the server
+    // does. After an unclear answer the list stays as it is: a second try then
+    // as a rule spends the same coin, so at most one of the two goes through.
+    const reread = this.snap.state === 'success' || this.coins.isOutdated ? this.wallet : null;
     this.patch({
       feeRate: null,
       selectedUtxo: null,
@@ -1264,6 +1286,10 @@ export class InscribeMintOrchestrator {
       // A recompute still running belongs to the form that is gone: it checks no further coin and shows nothing.
       ...this.settle(++this.recomputeSeq),
     });
+    if (reread) {
+      this.coins.clear();
+      void this.loadUtxos(reread);
+    }
   }
 
   // --- internals ----------------------------------------------------------
@@ -1919,7 +1945,7 @@ export class InscribeMintOrchestrator {
     }
     const paddingAddress = target.kind === 'in-utxo' ? target.utxo.address : wallet.paymentAddress;
 
-    if (content.paddingUtxo !== undefined) {
+    if (content.paddingUtxo !== undefined && !isOwnSpend(`${content.paddingUtxo.txid}:${content.paddingUtxo.vout}`)) {
       const chosen = selectPaddingUtxo([content.paddingUtxo], { satOffset: target.offset, paddingAddress });
       if (chosen.kind === 'not-needed') {
         this.patch({ padding: null });
@@ -2068,7 +2094,7 @@ export class InscribeMintOrchestrator {
    * (`InscribeFailurePatch`), and new `simulations` bring their `candidateFees`.
    */
   private patch(next: InscribePatch): void {
-    next = withInsufficientFunds(next);
+    next = withInsufficientFunds(next, payerOf(this.wallet, this.deps.network, this.fundingTarget));
     // A sentence written without parts names no amount; it never keeps the parts of the last one.
     if (next.userMessage !== undefined && next.userMessageParts === undefined) next = { ...next, userMessageParts: next.userMessage === null ? [] : [next.userMessage] };
     // Whether the recommendation may be shown as the best fit follows from it,
@@ -2083,6 +2109,7 @@ export class InscribeMintOrchestrator {
       ? { ...withFees, resolvedAbsorbedSubDustSats: resolvedAbsorbedOf(next.resolvedFundingUtxo ?? null, next.simulations ?? []) }
       : withFees;
     this.store.patch(this.signature.hold(withResolved));
+    this.watch.follow(this.snap);
   }
 }
 

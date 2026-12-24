@@ -116,7 +116,7 @@ const CASES: Case[] = [
   ...(['setTargetCat', 'setPriceSats', 'setSellerPaymentAddress', 'setBuyerReceiveAddress', 'setFeeRate'] as const).map((setter): Case => [
     `Cat21CreateBidOrchestrator.${setter}`,
     async () => {
-      const o = new Cat21CreateBidOrchestrator({ catUtxoContent: oneCatUtxoPort, ...common });
+      const o = new Cat21CreateBidOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, ...common });
       await o.setWallet(wallet);
       o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
       o.setTargetCat(targetCat()); o.setSellerPaymentAddress(PAYMENT_ADDR); o.setPriceSats(21_000); o.setFeeRate(5);

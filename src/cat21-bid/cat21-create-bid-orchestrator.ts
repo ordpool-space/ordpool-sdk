@@ -1,4 +1,4 @@
-import { insufficientFunds, withInsufficientFunds, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
+import { insufficientFunds, payerOf, withInsufficientFunds, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
 import { OpenSignature, type OpenSignatureFields } from '../cat21-core/open-signature.js';
 import { firstValueFrom, from } from 'rxjs';
 import {
@@ -38,7 +38,8 @@ import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { TxnOutput } from '../cat21-mint/cat21.service.types.js';
 import { BidTargetCat } from './cat21-bid.types.js';
 import { finalizeBidBuyerInputs } from './finalize-bid-buyer-inputs.js';
-import { checkedUtxos } from '../cat21-core/dedupe-utxos.js';
+import type { TxChainStatus } from '../inscribe/inscribe-history.js';
+import { OwnSpendWatch, PaymentCoins } from '../cat21-core/own-spends.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, failureOutlivesWallet, previewFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
@@ -68,6 +69,8 @@ export interface CreateBidWalletContext {
 
 export interface CreateBidOrchestratorDeps {
   getUtxos(paymentAddress: string): Promise<TxnOutput[]>;
+  /** Where the node has a transaction. Asked about those this page sent, so that a bid is not funded with a coin one of them spends. */
+  txStatus(txid: string): Promise<TxChainStatus>;
   scan: ContentScanPort;
   /**
    * Reads the cat UTXO before a plan is built; a UTXO carrying cats on other
@@ -200,9 +203,16 @@ export class Cat21CreateBidOrchestrator {
      surfaces, not a shared base. The shared reactive plumbing is in orchestrator-support. */
   private wallet: CreateBidWalletContext | null = null;
   private readonly signature = new OpenSignature(() => this.wallet, 'published');
-  private utxos: TxnOutput[] = [];
+  private readonly coins: PaymentCoins<TxnOutput>;
+  private readonly watch: OwnSpendWatch;
+  /** The coins that may pay. */
+  private get utxos(): TxnOutput[] {
+    return this.coins.list;
+  }
   /** True once `utxos` holds a completed read. An unread set is also `[]`, and only a read one can be called empty. */
-  private utxosRead = false;
+  private get utxosRead(): boolean {
+    return this.coins.isRead;
+  }
   // Monotonic guard: a setter/wallet-change bumps this; an in-flight async
   // recompute whose captured seq is stale drops its result instead of
   // overwriting a newer snapshot (the plain-class replacement for switchMap).
@@ -234,13 +244,16 @@ export class Cat21CreateBidOrchestrator {
     userMessage: null,
     userMessageCounts: [],
     failureCode: null,
-  });
+  }, (hasAudience) => this.watch.setAudience(hasAudience));
   /** Current snapshot; writes go only through `patch`. */
   private get snap(): CreateBidSnapshot {
     return this.store.snapshot;
   }
 
-  constructor(private readonly deps: CreateBidOrchestratorDeps) {}
+  constructor(private readonly deps: CreateBidOrchestratorDeps) {
+    this.coins = new PaymentCoins(deps);
+    this.watch = new OwnSpendWatch({ network: deps.network, txStatus: (txid) => deps.txStatus(txid), reload: () => this.reloadCoins() });
+  }
 
   getSnapshot(): CreateBidSnapshot {
     return this.store.snapshot;
@@ -305,8 +318,7 @@ export class Cat21CreateBidOrchestrator {
       });
     }
     if (!wallet) {
-      this.utxos = [];
-      this.utxosRead = false;
+      this.coins.clear();
       this.patch({
         simulation: null, catUtxoContent: null, fundingRecommendation: EMPTY_RECOMMENDATION, candidateFees: [], fundingRequirementSats: 0, fundingPreferredSats: 0,
         resolvedFundingUtxo: null, resolvedFundingStatus: 'scanning',
@@ -325,20 +337,29 @@ export class Cat21CreateBidOrchestrator {
     this.recomputeSeq++;
     this.patch({ state: 'loading-utxos' });
     try {
-      // Checked and deduped here, not only in the SDK's own electrs readers: `getUtxos` is a
+      // Checked and deduped by `load`, not only in the SDK's own electrs readers: `getUtxos` is a
       // CONSUMER-supplied port, and electrs can list the same outpoint twice around
       // the moment a tx confirms. A consumer wiring its own fetch would otherwise
       // double-count a funding row and show a doubled balance.
-      this.utxos = checkedUtxos(await this.deps.getUtxos(wallet.paymentAddress));
-      this.utxosRead = true;
+      if (!await this.coins.load(wallet.paymentAddress)) return;
       this.patch({ state: 'ready' });
     } catch (err) {
-      this.utxos = [];
-      this.utxosRead = false;
+      this.coins.clear();
       this.patch({ state: 'error', ...coinsUnavailableFailure(`Failed to load UTXOs: ${errorMessage(err)}`) });
       return;
     }
     await this.recompute();
+  }
+
+  /**
+   * Read the coins again for a person who waits (`OwnSpendWatch`), without
+   * taking the form away. When the read fails the waiting goes on, and the
+   * next question brings the next read.
+   */
+  private async reloadCoins(): Promise<void> {
+    if (!this.wallet) return;
+    const isRead = await this.coins.load(this.wallet.paymentAddress).catch(() => false);
+    if (isRead && this.snap.state === 'ready') await this.recompute();
   }
 
   setTargetCat(cat: BidTargetCat | null): void {
@@ -470,6 +491,10 @@ export class Cat21CreateBidOrchestrator {
   }
 
   reset(): void {
+    // After a transaction this page knows its coins no better than the server
+    // does. After an unclear answer the list stays as it is: a second try then
+    // as a rule spends the same coin, so at most one of the two goes through.
+    const reread = this.snap.state === 'success' || this.coins.isOutdated ? this.wallet : null;
     this.patch({
       targetCat: null, expectedCatIds: null, expectedInscriptionIds: null, priceSats: null, sellerPaymentAddress: null,
       buyerReceiveAddress: this.wallet?.ordinalsAddress ?? null,
@@ -479,6 +504,10 @@ export class Cat21CreateBidOrchestrator {
       // A recompute still running belongs to the form that is gone: it checks no further coin and shows nothing.
       ...this.settle(++this.recomputeSeq),
     });
+    if (reread) {
+      this.coins.clear();
+      void this.loadUtxos(reread);
+    }
   }
 
   // --- internals ----------------------------------------------------------
@@ -615,7 +644,8 @@ export class Cat21CreateBidOrchestrator {
    * a bare `errorMessage`.
    */
   private patch(next: Omit<Partial<CreateBidSnapshot>, keyof TxFailureSnapshotFields> & TxFailurePatch): void {
-    this.store.patch(this.signature.hold(withInsufficientFunds(next)));
+    this.store.patch(this.signature.hold(withInsufficientFunds(next, payerOf(this.wallet, this.deps.network, next.fundingRequirementSats ?? null))));
+    this.watch.follow(this.snap);
   }
 }
 

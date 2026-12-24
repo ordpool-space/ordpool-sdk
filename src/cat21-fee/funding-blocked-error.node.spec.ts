@@ -370,7 +370,7 @@ describe.each(SCENARIOS)('orchestrators throw FundingBlockedError, cause $cause'
   });
 
   it('Cat21CreateBidOrchestrator.createBid: typed error, no bid', async () => {
-    const o = new Cat21CreateBidOrchestrator({ catUtxoContent: oneCatUtxoPort,
+    const o = new Cat21CreateBidOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort,
       getUtxos: txnPool,
       scan: s.scan,
       network: Network.Mainnet,

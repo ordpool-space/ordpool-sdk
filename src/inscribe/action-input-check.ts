@@ -39,6 +39,8 @@ import {
 } from '../cat21-core/ports.js';
 import { tell, type SentenceCount } from '../cat21-core/asset-names.js';
 import { tellCoinAssets } from '../cat21-fee/coin-card.js';
+import { OUTPOINT_SPENT_SENTENCES } from '../cat21-core/cat-utxo-content.js';
+import { isOwnSpend } from '../cat21-core/own-spent-coins.js';
 import { failInscribe, InscribeInputError, isConsentRefusalCode } from './inscribe-errors.js';
 
 export type ActionInputRole = 'sat-source' | 'satpoint' | 'parent' | 'padding';
@@ -50,6 +52,8 @@ export interface ActionInputExpectation {
   vout: number;
   /** Offset in the coin of the chosen sat (`sat-source`, `satpoint`). -1 for `padding` and `parent`. */
   offset: number;
+  /** Which inscription of a batch the coin is for, counted from 1. Named when a `satpoint` coin is refused. */
+  inscriptionNumber?: number;
   /** The parent inscription the coin must carry. Required for `parent`. */
   parentInscriptionId?: string;
 }
@@ -115,6 +119,26 @@ const ROLE_NOUN: Record<ActionInputRole, string> = {
 export function parentUncheckedError(outpoint: string): InscribeInputError {
   return new InscribeInputError('action-input-unchecked', `parent ${outpoint}: where the inscription is could not be checked`,
     'We could not check where the parent inscription is just now, so nothing was signed. Try again in a moment.', { role: 'parent', outpoint });
+}
+
+/** Refuses a coin that a transaction sent from this page spends; the indexes may not have read that transaction yet. */
+export function assertNotOwnSpend(e: ActionInputExpectation): void {
+  const outpoint = `${e.txid}:${e.vout}`;
+  if (!isOwnSpend(outpoint)) return;
+  failInscribe('outpoint-spent', `${e.role} ${outpoint}: spent by a transaction sent from this page`, ownSpendSentence(e), { role: e.role, outpoint });
+}
+
+function ownSpendSentence(e: ActionInputExpectation): string {
+  switch (e.role) {
+    case 'parent':
+      return OUTPOINT_SPENT_SENTENCES.parent;
+    case 'sat-source':
+      return 'The coin with the sat you chose was already spent by a transaction you sent from this page, so it is not used. Choose another sat.';
+    case 'satpoint':
+      return `A coin with a sat you chose was already spent by a transaction you sent from this page, so nothing was sent. Choose another sat for ${e.inscriptionNumber === undefined ? 'that inscription' : `inscription ${e.inscriptionNumber}`}.`;
+    case 'padding':
+      return OUTPOINT_SPENT_SENTENCES.funding;
+  }
 }
 
 /** Throws an `InscribeInputError` naming the problem unless the verdict is ok. */

@@ -199,7 +199,7 @@ const HARNESSES: Array<(d?: { scan: ContentScanPort; getUtxos: () => Promise<Txn
     return {
       name: 'Cat21CreateBidOrchestrator.createBid',
       async start() {
-        o = new Cat21CreateBidOrchestrator({ catUtxoContent: oneCatUtxoPort, ...d, network: Network.Mainnet, fundingTopology: 'derive' });
+        o = new Cat21CreateBidOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, ...d, network: Network.Mainnet, fundingTopology: 'derive' });
         await o.setWallet(wallet);
         o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
         o.setTargetCat({
@@ -391,7 +391,7 @@ describe('an execute call that races the recompute after a new pin', () => {
       return { pin: () => o.setSelectedFundingUtxo(OTHER), run: (p: (u: { base64: string; hex: string }) => Promise<string>) => o.transfer(p) };
     }],
     ['Cat21CreateBidOrchestrator.createBid', async () => {
-      const o = new Cat21CreateBidOrchestrator({ catUtxoContent: oneCatUtxoPort,
+      const o = new Cat21CreateBidOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort,
         getUtxos: async () => [PIN, OTHER], scan, network: Network.Mainnet, fundingTopology: 'derive',
       });
       await o.setWallet(wallet);
@@ -506,7 +506,7 @@ describe('a pin whose coin gains assets after it was picked', () => {
       return { pick: () => o.setSelectedFundingUtxo(pickerRow()), refresh: () => o.refreshUtxos(), run: (p) => o.transfer(p), view: () => ({ status: o.getSnapshot().resolvedFundingStatus, resolvedTxid: o.getSnapshot().resolvedFundingUtxo?.txid ?? null, dropped: o.getSnapshot().droppedSelection?.reason ?? null }), until: (pred) => settle(o, pred) };
     }],
     ['Cat21CreateBidOrchestrator (separate address)', async (scan) => {
-      const o = new Cat21CreateBidOrchestrator({ catUtxoContent: oneCatUtxoPort, getUtxos: async () => [COIN], scan, network: Network.Mainnet, fundingTopology: 'derive' });
+      const o = new Cat21CreateBidOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, getUtxos: async () => [COIN], scan, network: Network.Mainnet, fundingTopology: 'derive' });
       await o.setWallet(wallet);
       o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
       o.setTargetCat({ catNumber: 42, txid: 'f'.repeat(64), vout: 0, value: 546, scriptPubKey: btc.p2tr(hex.decode(SELLER_XONLY), undefined, btc.NETWORK).script });
@@ -596,7 +596,7 @@ describe('a pin made on a failed scan, after a retry scan finds an inscription',
       return { pick: () => o.setSelectedFundingUtxo(pickerRow()), rescan: () => o.rescanFunding(), run: (p) => o.transfer(p), view: () => viewOf(o.getSnapshot()), until: (pred) => settle(o, pred) };
     }],
     ['Cat21CreateBidOrchestrator.createBid', async (scan) => {
-      const o = new Cat21CreateBidOrchestrator({ catUtxoContent: oneCatUtxoPort, getUtxos: async () => [COIN], scan, network: Network.Mainnet, fundingTopology: 'derive' });
+      const o = new Cat21CreateBidOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, getUtxos: async () => [COIN], scan, network: Network.Mainnet, fundingTopology: 'derive' });
       await o.setWallet(wallet);
       o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
       o.setTargetCat({ catNumber: 42, txid: 'f'.repeat(64), vout: 0, value: 546, scriptPubKey: btc.p2tr(hex.decode(SELLER_XONLY), undefined, btc.NETWORK).script });
