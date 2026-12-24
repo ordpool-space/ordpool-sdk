@@ -1,5 +1,6 @@
 import {
   BehaviorSubject,
+  catchError,
   concat,
   defer,
   distinctUntilChanged,
@@ -33,6 +34,7 @@ import { WatchOnlyAddress, WatchOnlyScriptType } from './xpub/derive-watch-only.
 import { AddressProbe, WatchOnlyScanResult, scanWatchOnly } from './xpub/scan-watch-only.js';
 import { KnownOrdinalWallet, KnownOrdinalWalletType, SignMessageArgs, SignMessageResult, WalletConnector, WalletInfo, WalletReadiness, WindowLike } from './wallet.service.types.js';
 import { KnownOrdinalWallets } from './known-ordinal-wallets.js';
+import { toWalletRequestError } from './wallet-error.js';
 import { WalletPlatform, walletsForPlatform } from './wallet-capabilities.js';
 
 
@@ -423,8 +425,14 @@ export class WalletService {
     return detectInstalledWallets(this.win);
   }
 
+  /**
+   * Asks the wallet for its addresses. What it refuses with arrives as an
+   * `Error`: a `WalletRequestError` with `declined` and `walletMessage` when
+   * the wallet answered with a plain object.
+   */
   connectWallet(key: KnownOrdinalWalletType): Observable<WalletInfo> {
     return this.findConnector(key).connect(this.network).pipe(
+      catchError((err: unknown) => throwError(() => toWalletRequestError(err))),
       tap(walletInfo => this.storageService.setValue(LAST_CONNECTED_WALLET, JSON.stringify(walletInfo))),
       tap(walletInfo => this.connectedWallet$.next(walletInfo)),
       tap(walletInfo => this.armAccountChangeSubscription(walletInfo.type)),

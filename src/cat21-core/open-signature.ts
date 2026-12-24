@@ -112,7 +112,9 @@ export class OpenSignature {
    * A refusal of a wallet that is not the connected one any more comes out as
    * `WalletLeftError`, because trying again would not ask that wallet. It stays
    * as it is once something is on its way, and for a wallet outside the browser,
-   * which may have sent what it was given.
+   * which may have sent what it was given. The refusal is read from the wallet's
+   * own error, so `work` hands that on as it is; a page puts its own sentence
+   * around the result of `run$`, never inside `work`.
    *
    * Unsubscribing before `beforeSending` ends the request like nobody asked:
    * `work` is unsubscribed and a late signature sends nothing. Unsubscribing

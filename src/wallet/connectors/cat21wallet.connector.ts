@@ -1,4 +1,4 @@
-import { from, map, Observable } from 'rxjs';
+import { from, map, Observable, throwError } from 'rxjs';
 
 import { Network, toLeatherNetworkString } from '../../network.js';
 import {
@@ -49,7 +49,7 @@ export const cat21walletConnector: WalletConnector = {
   connect(network: Network): Observable<WalletInfo> {
     const provider = findCat21WalletProvider(window as unknown as WindowLike);
     if (!provider) {
-      throw new Error('CAT-21 wallet provider not present (window.Cat21Provider undefined or missing isCat21:true marker)');
+      return throwError(() => new Error('CAT-21 wallet provider not present (window.Cat21Provider undefined or missing isCat21:true marker)'));
     }
     // CAT-21 wallet's `getAddresses` honors a `network` parameter
     // (handler at `apps/extension/src/background/messaging/rpc-methods/

@@ -884,19 +884,21 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'M-03',
     source: 'Leather and CAT-21 wallet reject `getAddresses` with the JSON-RPC response object (`packages/provider/src/index.ts:73`); UniSat rejects with a plain object (ERR-04)',
-    code: '`wallet/connectors/leather.connector.ts:35-43`, `cat21wallet.connector.ts:65-76`, `unisat.connector.ts:49-54`, `wizz.connector.ts:44-49`, `okx.connector.ts:54-59` pass a rejection through without `toWalletRequestError`',
+    code: '`wallet/wallet.service.ts` (`connectWallet`) puts every connector\'s rejection through `toWalletRequestError`',
     variants: 'Leather, CAT-21 wallet, UniSat, Wizz, OKX',
-    status: 'open',
-    note: 'Not in ABWEICHUNGEN (verify1 M3): a connect rejection reaches the caller as a plain object. `errorMessage()` renders it; `String(err)` would not.',
-    tests: [],
+    status: 'match',
+    tests: [
+      { file: 'src/wallet/wallet-connect-refusal.browser.spec.ts', title: 'a refusal of %s reaches the page as an Error in the words of the wallet' },
+    ],
   },
   {
     id: 'M-04',
     source: 'Every other connector returns an Observable that errors',
-    code: '`wallet/connectors/cat21wallet.connector.ts:50-53` throws at call time when no provider resolves',
+    code: '`wallet/connectors/cat21wallet.connector.ts` (`connect`) returns an erroring Observable when no provider resolves',
     variants: 'CAT-21 wallet',
-    status: 'open',
-    note: 'Not in ABWEICHUNGEN (verify1 M4): connect throws synchronously instead of returning an erroring Observable. Detection gates the call.',
-    tests: [],
+    status: 'match',
+    tests: [
+      { file: 'src/wallet/wallet-connect-refusal.browser.spec.ts', title: 'CAT-21 wallet without its provider ends in an error of the Observable' },
+    ],
   },
 ];
