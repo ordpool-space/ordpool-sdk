@@ -32,6 +32,14 @@ const scanner = new UtxoContentScanner({
   mempoolApiUrl: mempoolApiUrl(), cat21ApiUrl: '', ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(), contentScan: SCAN_WITHOUT_PALINDROMES,
 });
 const COIN_SATS = 30_000;
+/**
+ * The commit spends the chosen coin first and the paying coin after it. At the
+ * fee rate used here a chosen coin of 546 sats ends inside the commit output,
+ * which the paying coin fills up; one of 2,000 sats covers that output alone,
+ * and every sat of the paying coin is change.
+ */
+const FILLED_UP_BY_THE_PAYING_COIN = 546;
+const COVERS_THE_COMMIT_OUTPUT = 2_000;
 
 async function settle(): Promise<void> {
   const tip = mineBlocks(1);
@@ -41,16 +49,17 @@ async function settle(): Promise<void> {
 }
 
 /** A wallet of its own with two coins: a plain one whose sat is chosen, and one with an inscription that has to pay. */
-async function walletWith(inscriptionAt: number | undefined) {
+async function walletWith(inscriptionAt: number | undefined, chosenSats: number) {
   const priv = new Uint8Array(randomBytes(32));
   const pub = secp256k1.getPublicKey(priv, true);
   const payment = btc.p2wpkh(pub, scure).address;
   const ordinals = btc.p2tr(schnorr.getPublicKey(priv), undefined, scure, true);
   if (payment === undefined || ordinals.address === undefined) throw new Error('no address for the generated key');
   const paying = await seedInscribedCoin({ address: payment, valueSats: COIN_SATS, ...(inscriptionAt === undefined ? {} : { inscriptionAt }) });
-  rpc('-rpcwallet=ordpool-e2e', '-named', 'sendtoaddress', `address=${ordinals.address}`, 'amount=0.00001000', 'fee_rate=2');
+  rpc('-rpcwallet=ordpool-e2e', '-named', 'sendtoaddress', `address=${ordinals.address}`, `amount=${(chosenSats / 1e8).toFixed(8)}`, 'fee_rate=2');
   await settle();
   const [chosen] = await getUtxos(ordinals.address);
+  if (chosen.value !== chosenSats) throw new Error(`the chosen coin holds ${chosen.value} sats, not ${chosenSats}`);
   const params: InscribeCoreParams = {
     walletType: KnownOrdinalWalletType.xpub, network: net, paymentPublicKey: pub, paymentAddress: payment,
     recipientAddress: ordinals.address, ownAddresses: [ordinals.address], fundingTopology: 'separate-payment-address',
@@ -102,7 +111,7 @@ describe('an inscription onto a sat of another coin: the coin that pays', () => 
   });
 
   it('its inscription on the first sat is asked about, and ord finds it where the request says', async () => {
-    const w = await walletWith(undefined);
+    const w = await walletWith(undefined, FILLED_UP_BY_THE_PAYING_COIN);
     const asked = await w.requests();
     expect(saidOf(asked, w.paying.inscriptionId)).toEqual(['fee']);
     const { revealTxId } = await w.inscribe(asked);
@@ -110,8 +119,11 @@ describe('an inscription onto a sat of another coin: the coin that pays', () => 
     expect({ made: await transactionHolding(`${revealTxId}i0`), old: await transactionHolding(w.paying.inscriptionId) }).toEqual({ made: revealTxId, old: block.tx[0] });
   }, 900_000);
 
-  it('its inscription in the middle is not asked about, and ord finds it back at the payment address', async () => {
-    const w = await walletWith(COIN_SATS / 2);
+  it.each([
+    ['in the middle of the coin', COIN_SATS / 2, FILLED_UP_BY_THE_PAYING_COIN],
+    ['on the first sat, with a chosen coin that covers the commit output alone', undefined, COVERS_THE_COMMIT_OUTPUT],
+  ])('its inscription %s is not asked about, and ord finds it back at the payment address', async (_where, inscriptionAt, chosenSats) => {
+    const w = await walletWith(inscriptionAt, chosenSats);
     const asked = await w.requests();
     expect(saidOf(asked, w.paying.inscriptionId)).toEqual([]);
     const { commitTxId, revealTxId } = await w.inscribe(asked);

@@ -160,6 +160,14 @@ describe.each(SURFACES)('the coin that pays while the inscription goes onto anot
   });
 });
 
+it('a chosen coin that covers the commit output alone: every sat of the paying coin returns, and nothing is asked', async () => {
+  const kindsAt = async (value: number) => {
+    const { simulation } = await previewInscribe(params({ satSource: { ...SOURCE, value } }), corePorts({ on: inscription(0) }));
+    return simulation.assetConsentRequests.flatMap((r) => r.items).map((i) => i.destination.kind);
+  };
+  expect([await kindsAt(546), await kindsAt(5_000)]).toEqual([['fee'], []]);
+});
+
 describe('nothing is asked of the wallet before the confirmation', () => {
   it('core: refused without the token, asked with it', async () => {
     const setup: Setup = { on: inscription(0) };
