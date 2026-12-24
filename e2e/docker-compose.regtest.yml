@@ -41,7 +41,7 @@ services:
     # image) doesn't satisfy those. The bootstrap creates a descriptor
     # wallet and supplies the SDK signer's WIF itself, so no legacy/BDB
     # wallet (removed in Core 29) and no -deprecatedrpc escape hatch.
-    image: bitcoin/bitcoin:30
+    image: bitcoin/bitcoin:30.2@sha256:2b1d8a8d23c67b426afa8cd5b3ffd66b8c4ebbbceef3e214df8627aaead1f517
     container_name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-bitcoind
     command:
       - -regtest
@@ -152,11 +152,11 @@ services:
       # file. cat21-ord's own Dockerfile pins rust:1.85 for the happysrv
       # prod image; ord@0.27 + redb@3.1 need 1.89+, so we override to 1.90.
       dockerfile_inline: |
-        FROM rust:1.90-bookworm AS builder
+        FROM rust:1.90-bookworm@sha256:3914072ca0c3b8aad871db9169a651ccfce30cf58303e5d6f2db16d1d8a7e58f AS builder
         WORKDIR /usr/src/ord
         COPY . .
         RUN cargo build --bin ord --release
-        FROM debian:bookworm-slim
+        FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
         COPY --from=builder /usr/src/ord/target/release/ord /usr/local/bin
         RUN apt-get update && apt-get install -y openssl ca-certificates && rm -rf /var/lib/apt/lists/*
         ENV RUST_BACKTRACE=1
@@ -211,11 +211,11 @@ services:
     build:
       context: ${CAT21_ORD_SRC:-../../cat21-ord}
       dockerfile_inline: |
-        FROM rust:1.90-bookworm AS builder
+        FROM rust:1.90-bookworm@sha256:3914072ca0c3b8aad871db9169a651ccfce30cf58303e5d6f2db16d1d8a7e58f AS builder
         WORKDIR /usr/src/ord
         COPY . .
         RUN cargo build --bin ord --release
-        FROM debian:bookworm-slim
+        FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
         COPY --from=builder /usr/src/ord/target/release/ord /usr/local/bin
         RUN apt-get update && apt-get install -y openssl ca-certificates && rm -rf /var/lib/apt/lists/*
         ENV RUST_BACKTRACE=1
