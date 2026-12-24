@@ -41,7 +41,7 @@ import { finalizeBidBuyerInputs } from './finalize-bid-buyer-inputs.js';
 import { checkedUtxos } from '../cat21-core/dedupe-utxos.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
-import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, previewFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
+import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, failureOutlivesWallet, previewFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { PreviewSnapshotFields, refuseStalePreview, sameInput } from '../cat21-core/orchestrator-support.js';
 
 /**
@@ -294,20 +294,23 @@ export class Cat21CreateBidOrchestrator {
     if (sameWallet(this.wallet, wallet)) return;
     this.wallet = wallet;
     this.recomputeSeq++; // invalidate any in-flight recompute from the old wallet
+    const keepsFailure = !wallet && failureOutlivesWallet(this.snap);
+    const failure: TxFailurePatch = keepsFailure ? {} : NO_TX_FAILURE;
     this.patch({ previewUpToDate: false });
     {
       this.patch({
         targetCat: null, expectedCatIds: null, expectedInscriptionIds: null, priceSats: null, sellerPaymentAddress: null,
         buyerReceiveAddress: wallet?.ordinalsAddress ?? null,
-        selectedFundingUtxo: null, droppedSelection: null, bid: null, ...NO_TX_FAILURE,
+        selectedFundingUtxo: null, droppedSelection: null, bid: null, ...failure,
       });
     }
     if (!wallet) {
       this.utxos = [];
       this.utxosRead = false;
       this.patch({
-        state: 'idle', simulation: null, catUtxoContent: null, fundingRecommendation: EMPTY_RECOMMENDATION, candidateFees: [], fundingRequirementSats: 0, fundingPreferredSats: 0,
+        simulation: null, catUtxoContent: null, fundingRecommendation: EMPTY_RECOMMENDATION, candidateFees: [], fundingRequirementSats: 0, fundingPreferredSats: 0,
         resolvedFundingUtxo: null, resolvedFundingStatus: 'scanning',
+        ...(keepsFailure ? {} : { state: 'idle' as const }),
       });
       return;
     }

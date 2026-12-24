@@ -762,7 +762,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
     variants: 'CAT-21 wallet',
     status: 'match',
     tests: [
-      { file: 'src/cat21-core/open-signature-orchestrators.node.spec.ts', title: '$name: says so, sends nothing, forgets the wallet and asks nothing by itself' },
+      { file: 'src/cat21-core/open-signature-orchestrators.node.spec.ts', title: '$name, the page passes the wallet on $when: says so, sends nothing, forgets the wallet and asks nothing by itself' },
       { file: 'src/cat21-core/open-signature-orchestrators.node.spec.ts', title: 'a message, as for a sign-in: the same error, and the wallet is forgotten' },
     ],
   },

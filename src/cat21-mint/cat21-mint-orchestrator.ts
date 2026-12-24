@@ -41,7 +41,7 @@ import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { sendCatMint } from '../history/send-cat-mint.js';
 import type { WalletHistoryStores } from '../history/wallet-history-store.js';
 import { handOut } from '../cat21-broadcast/hand-out.js';
-import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
+import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, failureOutlivesWallet, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { PreviewSnapshotFields, refuseStalePreview } from '../cat21-core/orchestrator-support.js';
 
 /**
@@ -381,14 +381,17 @@ export class Cat21MintOrchestrator {
     if (sameWallet(this.wallet, wallet)) return;
     this.wallet = wallet;
     this.recomputeSeq++; // invalidate any in-flight recompute from the old wallet
+    const keepsFailure = !wallet && failureOutlivesWallet(this.snap);
+    const failure: TxFailurePatch = keepsFailure ? {} : NO_TX_FAILURE;
     this.patch({ previewUpToDate: false });
-    this.patch({ selectedUtxo: null, droppedSelection: null, ...NO_TX_FAILURE, successTxId: null });
+    this.patch({ selectedUtxo: null, droppedSelection: null, ...failure, successTxId: null });
     if (!wallet) {
       this.utxos = [];
       this.utxosRead = false;
       this.patch({
-        state: 'idle', simulations: [], fundingRecommendation: EMPTY_RECOMMENDATION, candidateFees: [], fundingRequirementSats: 0, fundingPreferredSats: 0,
+        simulations: [], fundingRecommendation: EMPTY_RECOMMENDATION, candidateFees: [], fundingRequirementSats: 0, fundingPreferredSats: 0,
         resolvedFundingUtxo: null, resolvedAbsorbedSubDustSats: null, resolvedFundingStatus: 'scanning', assetConsentRequests: [], assetConsentGiven: true, ...landingInfoFields([]), actionInputRefusal: null,
+        ...(keepsFailure ? {} : { state: 'idle' as const }),
       });
       // Back to the pre-connect price.
       await this.recompute();

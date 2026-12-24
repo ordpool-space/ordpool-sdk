@@ -356,6 +356,25 @@ export type TxFailurePatch =
   | typeof NO_TX_FAILURE
   | { errorMessage?: never; userMessage?: never; userMessageCounts?: never; failureCode?: never };
 
+/** The failures after which a transaction may be on the network, and the two of an inscribe after which one of the pair may be. */
+const MAY_BE_OUT: ReadonlySet<string> = new Set<TxFailureCode | 'commit-outcome-unknown' | 'reveal-pending'>([
+  'inputs-missing-or-spent', 'already-sent', 'mint-coin-spent', 'transfer-coin-spent', 'accept-coin-spent',
+  'network-unreachable', 'broadcast-outcome-unknown', 'unknown', 'commit-outcome-unknown', 'reveal-pending',
+]);
+
+/**
+ * Whether a flow keeps showing its failure once its wallet is gone: when a
+ * transaction may be out, because the person still has to look after it, and
+ * when the wallet does not know this site any more, because that is why the
+ * wallet is gone. A page may pass the disconnect on before or after the
+ * failure, and both end the same. Any other failure goes with the wallet, and
+ * the next wallet starts without any.
+ */
+export function failureOutlivesWallet(shown: { failureCode: string | null; userMessage: string | null }): boolean {
+  if (shown.failureCode === null) return false;
+  return shown.failureCode === 'wallet-not-connected' || MAY_BE_OUT.has(shown.failureCode) || !!shown.userMessage?.includes(CHECK_WALLET_FIRST.trim());
+}
+
 /** The failure fields of the mint, transfer and create-bid snapshots. */
 export interface TxFailureSnapshotFields {
   /** The raw failure text (a node's reject reason, a wallet's refusal), for agents and logs. A page shows `userMessage`. */

@@ -14,7 +14,7 @@ import { memoryWalletHistory } from '../testing/inscribe-transport.js';
 import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
 import { base64, hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, skip } from 'rxjs';
 
 import { buildCat21BidPsbt } from '../cat21-bid/cat21-bid.helper.js';
 import { prepareBidBuyerInput } from '../cat21-bid/cat21-bid-input-adapter.js';
@@ -33,6 +33,7 @@ import { WalletService } from '../wallet/wallet.service.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { ONE_CAT_ID, oneCatUtxoPort, unreadCatUtxoPort } from './cat-utxo-content.fixtures.js';
 import { OpenSignature, REQUEST_LEFT_OPEN, WalletLeftError } from './open-signature.js';
+import { failureOutlivesWallet } from '../cat21-broadcast/tx-failure-message.js';
 
 // Every flow that asks for a signature, with real keys: the watch-only signer
 // hands the unsigned PSBT to a prompt, and the test decides when the signed one
@@ -225,6 +226,7 @@ const FLOWS: Flow[] = [
             },
           },
           submitPackage: async (hexes) => { out.sent.push(...hexes); await out.beforeAnswer; return transport.submitPackage(hexes); },
+          sendTransaction: async (txHex) => { out.sent.push(txHex); await out.beforeAnswer; return transport.sendTransaction(txHex); },
         },
       });
       const file = { source: { kind: 'file' as const, body: new TextEncoder().encode('hello cat'), contentType: 'text/plain' } };
@@ -289,6 +291,11 @@ describe.each(FLOWS)('$name: the wallet changes while its signature is open', (f
     expect(await result).toBeInstanceOf(WalletLeftError);
     expect(o.getSnapshot()).toMatchObject(left);
     expect(out.sent).toEqual([]);
+    await o.setWallet(next);
+    expect(o.getSnapshot()).toMatchObject(left);
+    await o.setWallet(null);
+    await o.setWallet(wallet);
+    expect(o.getSnapshot()).toMatchObject({ failureCode: null, userMessage: null });
   });
 
   it.each([['switched', otherAccount], ['disconnected', null]])('%s and back: the signature counts', async (_what, between) => {
@@ -454,7 +461,9 @@ describe('inscribe on a chosen sat: the wallet is asked twice', () => {
     const err = await o.mint().catch((e: unknown) => e);
     delete (globalThis as unknown as { window?: unknown }).window;
     expect(err).toBeInstanceOf(WalletNotConnectedError);
+    await o.setWallet(null);
     expect([service.connectedWallet$.getValue(), JSON.stringify(history.entries)]).toEqual([null, kept]);
+    expect(o.getSnapshot()).toMatchObject({ state: 'error', failureCode: 'wallet-not-connected' });
   });
 
   it('disconnected during the first request: no second one opens', async () => {
@@ -503,11 +512,20 @@ describe('a wallet that does not know the site as connected', () => {
   const forgotten = { now: null, afterReload: null };
   const known = ({ service, afterReload }: ReturnType<typeof connectedPage>) => ({ now: service.connectedWallet$.getValue(), afterReload: afterReload() });
 
-  it.each(FLOWS)('$name: says so, sends nothing, forgets the wallet and asks nothing by itself', async (flow) => {
+  /** When the page tells its flow that the wallet is gone: at once, or in its next update, after the flow's error; often more than once. */
+  const LATER = {
+    'at once': (tell: () => void) => tell(),
+    'at once, twice': (tell: () => void) => { tell(); tell(); },
+    'after the error': (tell: () => void) => void setTimeout(tell, 5),
+    'after the error, twice': (tell: () => void) => { setTimeout(tell, 5); setTimeout(tell, 8); },
+    'at once and after the error': (tell: () => void) => { tell(); setTimeout(tell, 5); },
+  };
+  it.each(FLOWS.flatMap((flow) => (Object.keys(LATER) as Array<keyof typeof LATER>).map((when) => ({ ...flow, when }))))(
+    '$name, the page passes the wallet on $when: says so, sends nothing, forgets the wallet and asks nothing by itself', async ({ when, ...flow }) => {
     const p = connectedPage();
     const out: Outside = { sent: [], beforeAnswer: Promise.resolve() };
     const { o, fill, act } = flow.start(out);
-    p.service.connectedWallet$.subscribe((w) => { void o.setWallet(w as Wallet | null); });
+    p.service.connectedWallet$.pipe(skip(1)).subscribe((w) => LATER[when](() => { void o.setWallet(w as Wallet | null); }));
     await o.setWallet(p.connected);
     await fill();
     const err = await act(async () => { throw new Error('no prompt for a wallet in the browser'); }).catch((e: unknown) => e);
@@ -516,6 +534,12 @@ describe('a wallet that does not know the site as connected', () => {
     expect(o.getSnapshot()).toMatchObject({ state: 'error', failureCode: 'wallet-not-connected', userMessage: NOT_CONNECTED, requestLeftOpen: null });
     expect([out.sent, p.asked, known(p)]).toEqual([[], ['signPsbt'], forgotten]);
     expect(inscribeSentNothing(err, false)).toBe(true);
+    p.service.connectFakeWallet(p.connected);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const connectedAgain = o.getSnapshot();
+    expect(connectedAgain).toMatchObject({ failureCode: null, userMessage: null });
+    await o.setWallet(null);
+    expect(o.getSnapshot()).toMatchObject({ state: 'idle', failureCode: null, userMessage: null });
   });
 
   it('a message, as for a sign-in: the same error, and the wallet is forgotten', async () => {
@@ -547,6 +571,76 @@ describe('a wallet that does not know the site as connected', () => {
 
   it.each([KnownOrdinalWalletType.leather, KnownOrdinalWalletType.unisat])('the number is read in no other wallet\'s answer: %s', (type) => {
     expect(signRefusal(type, { error: { code: 16, message: 'x' } })).toBeInstanceOf(WalletRequestError);
+  });
+});
+
+describe.each(FLOWS)('$name: what the page still says once the person disconnected', (flow) => {
+  /** Clicked, answered by `prompt`, ended; then the wallet is gone, told twice. */
+  async function endedThenDisconnected(prompt: (unsigned: string) => Promise<string>, beforeAnswer: Promise<void> = Promise.resolve()) {
+    beforeAnswer.catch(() => undefined);
+    const { o, fill, act } = flow.start({ sent: [], beforeAnswer });
+    await o.setWallet(wallet);
+    await fill();
+    await act((unsigned) => prompt(unsigned.base64)).catch(() => undefined);
+    const before = o.getSnapshot();
+    await o.setWallet(null);
+    await o.setWallet(null);
+    return { o, before, after: o.getSnapshot() };
+  }
+  const told = ({ state, failureCode, userMessage }: Snapshot) => ({ state, failureCode, userMessage });
+  const NOTHING = { state: 'idle', failureCode: null, userMessage: null };
+
+  it('nothing went wrong: no sentence', async () => {
+    const { o, fill } = flow.start({ sent: [], beforeAnswer: Promise.resolve() });
+    await o.setWallet(wallet);
+    await fill();
+    await o.setWallet(null);
+    expect(told(o.getSnapshot())).toEqual(NOTHING);
+  });
+
+  if (flow.published) {
+    it('declined, and nothing was published: the sentence goes with the wallet', async () => {
+      const { before, after } = await endedThenDisconnected(async () => { throw new Error('User rejected request'); });
+      expect([before.failureCode, told(after)]).toEqual(['wallet-declined', NOTHING]);
+    });
+    return;
+  }
+
+  it('declined after a wallet outside the browser was given the transaction: the advice to look there first stays', async () => {
+    const { before, after } = await endedThenDisconnected(async () => { throw new Error('User rejected request'); });
+    expect(before.userMessage).toContain('Check your wallet activity before you try again');
+    expect(told(after)).toEqual({ state: 'error', failureCode: 'wallet-declined', userMessage: before.userMessage });
+  });
+
+  it('no answer from the network: that it may be out stays, and the next wallet starts without it', async () => {
+    const { o, before, after } = await endedThenDisconnected(async (unsigned) => flow.sign(unsigned), Promise.reject(new Error('Failed to fetch')));
+    expect(before).toMatchObject({ state: 'error', failureCode: flow.name.startsWith('inscribe') ? 'reveal-pending' : 'network-unreachable' });
+    expect(told(after)).toEqual(told(before));
+    const connecting = o.setWallet(otherAccount);
+    expect(o.getSnapshot()).toMatchObject({ failureCode: null, userMessage: null });
+    await connecting;
+    expect(o.getSnapshot()).toMatchObject({ failureCode: null, userMessage: null });
+  });
+});
+
+it('accept bid: what is wrong with a bid pasted before connecting is still said after connecting', async () => {
+  const o = new Cat21AcceptBidOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, network: Network.Mainnet, broadcast: async () => { throw new Error('not reached'); } });
+  o.setPastedBid('not a bid');
+  const pasted = o.getSnapshot();
+  expect(pasted).toMatchObject({ state: 'invalid', failureCode: 'bid-unreadable' });
+  o.setWallet(wallet);
+  expect(o.getSnapshot()).toEqual(pasted);
+});
+
+describe('failureOutlivesWallet', () => {
+  const shown = (failureCode: string | null, userMessage: string | null = 'x') => failureOutlivesWallet({ failureCode, userMessage });
+  it.each(['wallet-not-connected', 'inputs-missing-or-spent', 'already-sent', 'mint-coin-spent', 'transfer-coin-spent', 'accept-coin-spent',
+    'network-unreachable', 'broadcast-outcome-unknown', 'unknown', 'commit-outcome-unknown', 'reveal-pending'])('%s stays', (code) => {
+    expect(shown(code)).toBe(true);
+  });
+  it.each([null, 'wallet-declined', 'wallet-left', 'wallet-changed-transaction', 'fee-below-relay-minimum', 'broadcast-busy', 'coins-unavailable',
+    'preview-failed', 'preview-stale', 'bid-unreadable', 'cat-utxo-refused', 'outpoint-spent', 'insufficient-funds'])('%s goes', (code) => {
+    expect(shown(code)).toBe(false);
   });
 });
 

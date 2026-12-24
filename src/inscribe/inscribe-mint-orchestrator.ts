@@ -49,7 +49,7 @@ import { SimulateInscribeFeesArgs, SimulateInscribeFeesResult, simulateInscribeF
 import { assertRevealWithinStandardWeight, RevealWeightVerdict, revealWeightVerdict } from './inscription-reveal.helper.js';
 import { RevealBreakdown } from './reveal-breakdown.js';
 import { failureAfter } from '../cat21-broadcast/hand-out.js';
-import { NO_TX_FAILURE, coinsUnavailableFailure, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
+import { NO_TX_FAILURE, coinsUnavailableFailure, failureOutlivesWallet, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import type { InscriptionPropertiesInput } from './inscription-properties.js';
 import { synthesizeEnvelopeFields, type CreateInscribeTransactionsArgs } from './inscription.service.helper.js';
 import { prepareInscribeFundingInput } from './inscription-input-adapter.js';
@@ -821,17 +821,20 @@ export class InscribeMintOrchestrator {
     if (sameWallet(this.wallet, wallet)) return;
     this.wallet = wallet;
     this.recomputeSeq++; // invalidate any in-flight recompute from the old wallet
+    const keepsFailure = !wallet && failureOutlivesWallet(this.snap);
+    const failure: InscribePatch = keepsFailure ? {} : NO_TX_FAILURE;
     this.patch({ previewUpToDate: false });
     {
       const content = this.snap.content && withoutWalletCoins(this.snap.content);
-      this.patch({ selectedUtxo: null, droppedSelection: null, content, batch: null, ...NO_TX_FAILURE, successResult: null, compression: null, padding: null, parents: null, preConnectEstimate: null });
+      this.patch({ selectedUtxo: null, droppedSelection: null, content, batch: null, ...failure, successResult: null, compression: null, padding: null, parents: null, preConnectEstimate: null });
     }
     if (!wallet) {
       this.utxos = [];
       this.utxosRead = false;
       this.patch({
-        state: 'idle', simulations: [], fundingRecommendation: EMPTY_RECOMMENDATION,
+        simulations: [], fundingRecommendation: EMPTY_RECOMMENDATION,
         resolvedFundingUtxo: null, resolvedFundingStatus: 'scanning', resolvedFundingCause: null, actionInputRefusal: null, assetConsentRequests: [], assetConsentGiven: true, ...landingInfoFields([]), revealWeight: null,
+        ...(keepsFailure ? {} : { state: 'idle' as const }),
       });
       // Back to the pre-connect price for the content still held.
       await this.recompute();

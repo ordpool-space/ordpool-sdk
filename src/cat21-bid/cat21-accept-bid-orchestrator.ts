@@ -29,7 +29,7 @@ import { Cat21BidValidation } from './cat21-bid.types.js';
 import { decodePastedPsbt } from './decode-pasted-psbt.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { handOut } from '../cat21-broadcast/hand-out.js';
-import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, bidUnreadableFailure, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
+import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, bidUnreadableFailure, failureOutlivesWallet, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { sameInput } from '../cat21-core/orchestrator-support.js';
 
 /**
@@ -210,11 +210,18 @@ export class Cat21AcceptBidOrchestrator {
     this.patch({}); // `requestLeftOpen` follows the wallet, also when the form is kept
     const identity = wallet ? walletIdentity(wallet) : null;
     if (!wallet) {
-      if (this.lastWalletIdentity !== null) this.resetFormFields();
+      if (this.lastWalletIdentity !== null) {
+        const { state, errorMessage, userMessage, userMessageCounts, failureCode } = this.snap;
+        const kept = failureOutlivesWallet(this.snap) ? { state, errorMessage, userMessage, userMessageCounts, failureCode } as TxFailurePatch : {};
+        this.resetFormFields();
+        this.patch(kept);
+      }
       this.lastWalletIdentity = null;
       return;
     }
     if (this.lastWalletIdentity === null || this.lastWalletIdentity === identity) {
+      // An error without a pasted bid is what the last wallet's try ended with; one about a bid pasted before connecting stays.
+      if (this.lastWalletIdentity === null && this.snap.state === 'error' && this.snap.pastedBid === null) this.patch({ state: 'idle', ...NO_TX_FAILURE });
       this.lastWalletIdentity = identity;
       return;
     }
