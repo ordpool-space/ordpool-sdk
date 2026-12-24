@@ -423,7 +423,9 @@ export class Cat21AcceptBidOrchestrator {
   private revalidate(): void {
     const paste = this.snap.pastedBid;
     if (!paste) {
-      this.patch({ preview: null, unverifiedPreview: null, validationResult: null, state: 'idle' });
+      // An error without a pasted bid outlived its wallet (`setWallet`); a change to the form does not answer it.
+      const state = this.snap.state === 'error' ? 'error' : 'idle';
+      this.patch({ preview: null, unverifiedPreview: null, validationResult: null, state });
       return;
     }
     let psbtBytes: Uint8Array;

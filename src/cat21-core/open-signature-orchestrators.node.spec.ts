@@ -574,6 +574,14 @@ describe('a wallet that does not know the site as connected', () => {
   });
 });
 
+/** What a person can still change in a form without a wallet; each flow has some of these setters. */
+const FORM_CHANGES = {
+  setFeeRate: 12, setSelectedUtxo: null, setSelectedFundingUtxo: null, setAssetConsents: [],
+  setCatUtxo: { ...CAT, vout: 1, catNumber: 43 }, setRecipientAddress: wallet.ordinalsAddress, setTargetPostageSats: 1_000,
+  setFloorPriceSats: 5_000, setExpectedCatUtxo: { txid: CAT.txid, vout: 1 }, setExpectedNames: { catIds: [ONE_CAT_ID], inscriptionIds: [] },
+  setExpectedSellerPaymentAddress: toPaymentAddress(otherAccount.paymentAddress),
+};
+
 describe.each(FLOWS)('$name: what the page still says once the person disconnected', (flow) => {
   /** Clicked, answered by `prompt`, ended; then the wallet is gone, told twice. */
   async function endedThenDisconnected(prompt: (unsigned: string) => Promise<string>, beforeAnswer: Promise<void> = Promise.resolve()) {
@@ -610,6 +618,17 @@ describe.each(FLOWS)('$name: what the page still says once the person disconnect
     const { before, after } = await endedThenDisconnected(async () => { throw new Error('User rejected request'); });
     expect(before.userMessage).toContain('Check your wallet activity before you try again');
     expect(told(after)).toEqual({ state: 'error', failureCode: 'wallet-declined', userMessage: before.userMessage });
+  });
+
+  it('no answer from the network: a change to the form without a wallet leaves the sentence', async () => {
+    const { o, before } = await endedThenDisconnected(async (unsigned) => flow.sign(unsigned), Promise.reject(new Error('Failed to fetch')));
+    const setters = o as unknown as Record<string, ((value: unknown) => void) | undefined>;
+    const changed = Object.entries(FORM_CHANGES).filter(([setter]) => setters[setter]);
+    expect(changed.length).toBeGreaterThan(0);
+    for (const [setter, value] of changed) {
+      setters[setter]!(value);
+      expect({ setter, ...told(o.getSnapshot()) }).toEqual({ setter, ...told(before) });
+    }
   });
 
   it('no answer from the network: that it may be out stays, and the next wallet starts without it', async () => {
