@@ -126,6 +126,20 @@ describe('Cat21MintOrchestrator — sign + broadcast (signer mocked)', () => {
     expect(o.getSnapshot().historyError).toBeNull();
   });
 
+  it('a second mint the person declines does not carry the history error of the first', async () => {
+    const signed = historyTx(1);
+    mockSignSingleFundingInput.mockImplementationOnce((input: { broadcast: (h: string) => any }) =>
+      input.broadcast(signed.hex).pipe(map((txid: string) => ({ txId: txid }))));
+    const full = { load: () => null, save: () => { throw new Error('quota'); }, exclusive: pageQueue() };
+    const o = new Cat21MintOrchestrator(deps({ history: { storage: full, earlier: full }, broadcast: async () => signed.txid }));
+    await ready(o);
+    await o.mint();
+    const first = o.getSnapshot().historyError;
+    mockSignSingleFundingInput.mockReturnValue(throwError(() => new Error('user rejected')));
+    await o.mint().catch(() => undefined);
+    expect([first, o.getSnapshot().state, o.getSnapshot().historyError]).toEqual(['quota', 'error', null]);
+  });
+
   it('mint() failure: the signer/broadcast rejects -> state error with the message', async () => {
     mockSignSingleFundingInput.mockReturnValue(throwError(() => new Error('user rejected')));
     const o = new Cat21MintOrchestrator(deps());
