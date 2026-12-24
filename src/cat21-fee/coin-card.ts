@@ -37,6 +37,9 @@ export const COIN_LIST_ARIA_LABEL = 'Funding coin';
 /** Prefix of every reason a coin cannot be picked. Typographic apostrophe. */
 export const COIN_CANNOT_BE_PICKED_PREFIX = 'Can’t be picked: ';
 
+/** The reason on the card when building with the coin failed and nobody worded why; the error itself is the row's `unavailableReason`. */
+export const COIN_BUILD_FAILED_REASON = 'the transaction cannot be built with this coin.';
+
 export { shortenIdentifier, shortenOutpoint } from '../format/short-id.js';
 
 /**
@@ -499,7 +502,8 @@ export function coinCardView(candidate: CoinCardCandidate, options: CoinCardOpti
 
   let disabledReason: string | null = null;
   if (feeState === 'unavailable') {
-    const builderReason = fee?.unavailableReasonParts ? sentenceWithFiat(fee.unavailableReasonParts, options.fiat) : fee?.unavailableReason ?? null;
+    const unworded = fee?.unavailableReason == null ? null : COIN_BUILD_FAILED_REASON;
+    const builderReason = fee?.unavailableReasonParts ? sentenceWithFiat(fee.unavailableReasonParts, options.fiat) : unworded;
     const rate = options.feeRate === null ? 'this fee rate' : formatFeeRateLabel(options.feeRate);
     disabledReason = COIN_CANNOT_BE_PICKED_PREFIX + (builderReason ?? `too small at${NBSP}${rate}.`);
   }

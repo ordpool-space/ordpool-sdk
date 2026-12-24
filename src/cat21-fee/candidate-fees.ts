@@ -55,10 +55,11 @@ export interface CandidateFeeRow {
    * priced. `finalFeeSats: null` alone cannot distinguish "does not cover at
    * this rate" (lower the rate and it appears) from "the builder threw"
    * (no rate will ever help), and a consumer that conflates them prints an
-   * instruction the user cannot act on.
+   * instruction the user cannot act on. For a log: it can be a developer's
+   * text, so the coin card never shows it.
    */
   unavailableReason?: string | null;
-  /** `unavailableReason` for `sentenceWithFiat`, when the builder worded it for the person. The coin card reads it. */
+  /** `unavailableReason` for `sentenceWithFiat`, when the builder worded it for the person. The coin card shows only this, so whoever copies a row copies it too. */
   unavailableReasonParts?: SentencePart[];
 }
 

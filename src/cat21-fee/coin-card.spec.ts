@@ -16,7 +16,7 @@ import * as main from '../index.js';
 import { parseCatId } from '../cat21-core/cat-id.js';
 import { UtxoAssetDetail } from '../cat21-core/ports.js';
 import { formatFiatAmount, formatSatAmount } from '../format/mempool-format.js';
-import { CandidateFeeRow } from './candidate-fees.js';
+import { CandidateFeeRow, resolveCandidateFees } from './candidate-fees.js';
 import {
   COIN_LIST_ARIA_LABEL,
   COIN_LIST_TITLE,
@@ -182,9 +182,20 @@ describe('coinCardView', () => {
         .toBe('Can’t be picked: too small at\u00a0this fee rate.');
     });
 
-    it('puts the builder reason after the prefix when the builder refused the coin', () => {
-      const view = coinCardView(coin(), opts({ fee: { ...unavailable, unavailableReason: 'script type not supported' } }));
-      expect(view.disabledReason).toBe('Can’t be picked: script type not supported');
+    it('puts the builder reason after the prefix when the builder worded it for the person', () => {
+      const view = coinCardView(coin(), opts({ fee: { ...unavailable, unavailableReason: 'This sat needs a second coin.', unavailableReasonParts: ['This sat needs a second coin.'] } }));
+      expect(view.disabledReason).toBe('Can’t be picked: This sat needs a second coin.');
+    });
+
+    it.each([
+      'Funding insufficient: input=700, padding=0, commitOutput=1546, commitFee=0',
+      'missing transactionHex for a legacy input',
+      '{"code":-1}',
+      '',
+    ])('says in plain words that building failed, never the text of the error: %j', (thrown) => {
+      const [fee] = resolveCandidateFees([coin()], { feeRatePerVbyte: 5, feeBudgetFor: () => 21_000, simulate: () => { throw new Error(thrown); } });
+      expect({ kept: fee.unavailableReason, shown: coinCardView(coin(), opts({ fee })).disabledReason })
+        .toEqual({ kept: thrown, shown: 'Can’t be picked: the transaction cannot be built with this coin.' });
     });
   });
 
