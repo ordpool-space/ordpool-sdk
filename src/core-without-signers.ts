@@ -57,6 +57,7 @@ export * from './cat21-core/open-signature.js';
 /* jscpd:ignore-start -- entry-point barrels: index.ts (full API) and this file (wallet
    subset) deliberately re-export an overlapping set of modules. A shared barrel would
    merge the two entry-point contracts, which is exactly what the split prevents. */
+export { WalletNotConnectedError } from './wallet/wallet-not-connected.js';
 export * from './wallet/address-types.js';
 export * from './format/mempool-format.js';
 export * from './format/amount-sentence.js';

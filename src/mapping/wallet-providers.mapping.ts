@@ -756,6 +756,17 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
     ],
   },
   {
+    id: 'ERR-06',
+    source: 'CAT-21 wallet RPC code `UNAUTHENTICATED = 16`: the site has to connect first (`packages/rpc/src/rpc/schemas.ts:70`)',
+    code: '`wallet/wallet-not-connected.ts` (`signRefusal`), applied at `wallet/signers/leather-family-signer.helper.ts` and `wallet/signers/wrap-sign-message.ts`; `wallet/wallet.service.ts` forgets the wallet',
+    variants: 'CAT-21 wallet',
+    status: 'match',
+    tests: [
+      { file: 'src/cat21-core/open-signature-orchestrators.node.spec.ts', title: '$name: says so, sends nothing, forgets the wallet and asks nothing by itself' },
+      { file: 'src/cat21-core/open-signature-orchestrators.node.spec.ts', title: 'a message, as for a sign-in: the same error, and the wallet is forgotten' },
+    ],
+  },
+  {
     id: 'EVT-01',
     source: 'sats-connect events `accountChange`, `networkChange`, `disconnect` (`dist/index.d.ts:271,283,301`); `addListener` throws without a provider and logs plus returns a no-op when the provider has no `addListener` (`dist/index.mjs:1632-1676`)',
     code: '`wallet/connectors/xverse.connector.ts:67-89`',

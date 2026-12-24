@@ -1,15 +1,20 @@
 /**
  * @test-kind unit
- * Real:   the mint, transfer, create-bid, accept-bid and inscribe orchestrators, the watch-only signer, keys and signatures
+ * Real:   WalletService, the mint, transfer, create-bid, accept-bid and inscribe orchestrators, the watch-only signer, keys and signatures
  * Faked:  the coins, the scan, the broadcast answer, the person at the wallet
  * Proves: a wallet that is disconnected or switched while it signs leaves the page busy and told; its signature sends
- *         and stores nothing; switched back it counts; once sending began the result is reported; no answer locks no page
+ *         and stores nothing; switched back it counts; once sending began the result is reported; no answer locks no
+ *         page; a wallet that does not know the site is told as such and forgotten, also in the storage, and what was
+ *         kept to send stays
  */
+import { historyTx } from '../history/history-tx.fixtures.js';
+import { recordWalletHistory } from '../history/wallet-history-store.js';
 import { inscribeSentNothing } from '../inscribe/inscribe-errors.js';
 import { memoryWalletHistory } from '../testing/inscribe-transport.js';
 import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
 import { base64, hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
+import { firstValueFrom } from 'rxjs';
 
 import { buildCat21BidPsbt } from '../cat21-bid/cat21-bid.helper.js';
 import { prepareBidBuyerInput } from '../cat21-bid/cat21-bid-input-adapter.js';
@@ -22,6 +27,9 @@ import { InscribeMintOrchestrator } from '../inscribe/inscribe-mint-orchestrator
 import { Network } from '../network.js';
 import { recordingInscribeTransport } from '../testing/inscribe-transport.js';
 import { toPaymentAddress } from '../wallet/address-types.js';
+import { WalletRequestError } from '../wallet/wallet-error.js';
+import { signRefusal, WalletNotConnectedError } from '../wallet/wallet-not-connected.js';
+import { WalletService } from '../wallet/wallet.service.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { ONE_CAT_ID, oneCatUtxoPort, unreadCatUtxoPort } from './cat-utxo-content.fixtures.js';
 import { OpenSignature, REQUEST_LEFT_OPEN, WalletLeftError } from './open-signature.js';
@@ -330,6 +338,12 @@ describe.each(FLOWS)('$name: the wallet changes while its signature is open', (f
 });
 
 describe('inscribe on a chosen sat: the wallet is asked twice', () => {
+  const onAChosenSat = (): Parameters<InscribeMintOrchestrator['setBatch']>[0] => ({ mode: 'satpoints', inscriptions: [{
+    source: { kind: 'file', body: new TextEncoder().encode('hello cat'), contentType: 'text/plain' },
+    satpoint: { txid: 'd'.repeat(64), vout: 0, value: 20_000, scriptPubKey: CAT_SCRIPT, tapInternalKey: schnorr.getPublicKey(ORDINALS_KEY) },
+    destination: wallet.ordinalsAddress,
+  }] });
+
   /** Clicked, with the first request open; `prompts` counts the requests that reached the person. */
   async function askedForTheFirst(transport = recordingInscribeTransport()) {
     const sent: string[] = [];
@@ -341,11 +355,7 @@ describe('inscribe on a chosen sat: the wallet is asked twice', () => {
     const closed: Array<() => void> = [];
     const click = async () => {
       await o.setWallet(wallet);
-      o.setBatch({ mode: 'satpoints', inscriptions: [{
-        source: { kind: 'file', body: new TextEncoder().encode('hello cat'), contentType: 'text/plain' },
-        satpoint: { txid: 'd'.repeat(64), vout: 0, value: 20_000, scriptPubKey: CAT_SCRIPT, tapInternalKey: schnorr.getPublicKey(ORDINALS_KEY) },
-        destination: wallet.ordinalsAddress,
-      }] });
+      o.setBatch(onAChosenSat());
       o.setFeeRate(10);
       await until(o as unknown as Orchestrator, (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.fundingRecommendation.status === 'auto');
       const before = prompts.length;
@@ -422,6 +432,31 @@ describe('inscribe on a chosen sat: the wallet is asked twice', () => {
     expect(o.getSnapshot()).toMatchObject({ state: 'minting', commitHandedOut: false });
   });
 
+  it('a kept second transaction and the list of own mints outlive a wallet that does not know the site any more', async () => {
+    const { o, prompts, closed, result, history } = await askedForTheFirst();
+    prompts[0]();
+    while (prompts.length < 2) await tick();
+    closed[1]();
+    await result;
+    await recordWalletHistory(history.storage, { v: 2, kind: 'cat-mint', createdAt: 5, recipients: [], payer: null, tx: historyTx(3), status: 'pending' });
+    const kept = JSON.stringify(history.entries);
+    expect(history.entries.map((e) => `${e.kind} ${e.status}`).sort()).toEqual(['cat-mint pending', 'inscribe exported']);
+
+    (globalThis as unknown as { window?: unknown }).window = { Cat21Provider: { isCat21: true, request: async () => { throw { error: { code: 16, message: 'x' } }; } } };
+    const service = new WalletService({ storage: { getValue: () => null, setValue: () => undefined, removeItem: () => undefined }, network: Network.Mainnet });
+    service.connectedWallet$.subscribe((w) => { void o.setWallet(w); });
+    const connected = { ...wallet, type: KnownOrdinalWalletType.cat21wallet, signingSupported: true };
+    service.connectFakeWallet(connected);
+    await o.setWallet(connected);
+    o.setBatch(onAChosenSat());
+    o.setFeeRate(10);
+    await until(o as unknown as Orchestrator, (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.fundingRecommendation.status === 'auto');
+    const err = await o.mint().catch((e: unknown) => e);
+    delete (globalThis as unknown as { window?: unknown }).window;
+    expect(err).toBeInstanceOf(WalletNotConnectedError);
+    expect([service.connectedWallet$.getValue(), JSON.stringify(history.entries)]).toEqual([null, kept]);
+  });
+
   it('disconnected during the first request: no second one opens', async () => {
     const { o, sent, prompts, result } = await askedForTheFirst();
     await o.setWallet(null);
@@ -440,6 +475,78 @@ describe('inscribe on a chosen sat: the wallet is asked twice', () => {
     prompts[0]();
     await settle();
     expect([prompts.length, sent, o.getSnapshot().signing]).toEqual([2, [], { step: 1, of: 2, what: 'satpoint-inputs' }]);
+  });
+});
+
+describe('a wallet that does not know the site as connected', () => {
+  const NOT_CONNECTED = 'Your wallet is not connected to this site any more. Connect it and try again.';
+  const FOR_DEVELOPERS = 'words for developers';
+  const page = globalThis as unknown as { window?: unknown };
+  afterEach(() => { delete page.window; });
+
+  /** A page as the apps build it: the service holds the wallet, its storage survives a reload, the flows follow it. */
+  function connectedPage(code = 16) {
+    const asked: string[] = [];
+    page.window = { Cat21Provider: { isCat21: true, request: async (method: string) => {
+      asked.push(method);
+      throw { jsonrpc: '2.0', id: '1', error: { code, message: FOR_DEVELOPERS } };
+    } } };
+    const stored = new Map<string, string>([['own mints', 'a list']]);
+    const storage = { getValue: (k: string) => stored.get(k) ?? null, setValue: (k: string, v: string) => { stored.set(k, v); }, removeItem: (k: string) => { stored.delete(k); } };
+    const service = new WalletService({ storage, network: Network.Mainnet });
+    const connected = { ...wallet, type: KnownOrdinalWalletType.cat21wallet, signingSupported: true };
+    service.connectFakeWallet(connected);
+    const afterReload = () => new WalletService({ storage, network: Network.Mainnet }).connectedWallet$.getValue();
+    expect(afterReload()).toEqual(connected);
+    return { asked, service, connected, afterReload, stored };
+  }
+  const forgotten = { now: null, afterReload: null };
+  const known = ({ service, afterReload }: ReturnType<typeof connectedPage>) => ({ now: service.connectedWallet$.getValue(), afterReload: afterReload() });
+
+  it.each(FLOWS)('$name: says so, sends nothing, forgets the wallet and asks nothing by itself', async (flow) => {
+    const p = connectedPage();
+    const out: Outside = { sent: [], beforeAnswer: Promise.resolve() };
+    const { o, fill, act } = flow.start(out);
+    p.service.connectedWallet$.subscribe((w) => { void o.setWallet(w as Wallet | null); });
+    await o.setWallet(p.connected);
+    await fill();
+    const err = await act(async () => { throw new Error('no prompt for a wallet in the browser'); }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(WalletNotConnectedError);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(o.getSnapshot()).toMatchObject({ state: 'error', failureCode: 'wallet-not-connected', userMessage: NOT_CONNECTED, requestLeftOpen: null });
+    expect([out.sent, p.asked, known(p)]).toEqual([[], ['signPsbt'], forgotten]);
+    expect(inscribeSentNothing(err, false)).toBe(true);
+  });
+
+  it('a message, as for a sign-in: the same error, and the wallet is forgotten', async () => {
+    const p = connectedPage();
+    const err = await firstValueFrom(p.service.signMessage({ address: wallet.ordinalsAddress, message: 'hello', network: Network.Mainnet })).catch((e: unknown) => e) as WalletNotConnectedError;
+    expect([err instanceof WalletNotConnectedError, err instanceof WalletRequestError, err.message]).toEqual([true, false, NOT_CONNECTED]);
+    expect(err.cause).toMatchObject({ error: { message: FOR_DEVELOPERS } });
+    expect([p.asked, known(p), [...p.stored]]).toEqual([['signMessage'], forgotten, [['own mints', 'a list']]]);
+  });
+
+  it('any other code leaves the wallet connected', async () => {
+    const p = connectedPage(4001);
+    const err = await firstValueFrom(p.service.signMessage({ address: wallet.ordinalsAddress, message: 'hello', network: Network.Mainnet })).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(WalletRequestError);
+    expect(known(p)).toEqual({ now: p.connected, afterReload: p.connected });
+  });
+
+  it('another wallet connected meanwhile stays, and the person is told about the switch', async () => {
+    const p = connectedPage();
+    const unisat = { ...p.connected, type: KnownOrdinalWalletType.unisat };
+    const signature = new OpenSignature(() => p.service.connectedWallet$.getValue());
+    const err = await signature.run(p.connected, async () => {
+      p.service.connectFakeWallet(unisat);
+      throw signRefusal(KnownOrdinalWalletType.cat21wallet, { error: { code: 16, message: FOR_DEVELOPERS } });
+    }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(WalletLeftError);
+    expect(p.service.connectedWallet$.getValue()).toEqual(unisat);
+  });
+
+  it.each([KnownOrdinalWalletType.leather, KnownOrdinalWalletType.unisat])('the number is read in no other wallet\'s answer: %s', (type) => {
+    expect(signRefusal(type, { error: { code: 16, message: 'x' } })).toBeInstanceOf(WalletRequestError);
   });
 });
 

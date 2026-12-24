@@ -11,7 +11,7 @@ import {
   WalletSigner,
   WalletSignerInternalImpls,
 } from '../wallet.service.types.js';
-import { toWalletRequestError } from '../wallet-error.js';
+import { signRefusal } from '../wallet-not-connected.js';
 import { operationNamedDefaults } from './operation-named-defaults.js';
 import { flattenSigningIndexes } from './signing-targets.helper.js';
 
@@ -67,12 +67,13 @@ function signedMultiInputPsbt(
  */
 export function makeLeatherFamilySigner(walletConfig: LeatherFamilyConfig): WalletSigner {
   // The provider rejects with its JSON-RPC response object, not an Error;
-  // every caller downstream gets a WalletRequestError with the wallet's message.
+  // every caller downstream gets a WalletRequestError with the wallet's message,
+  // or a WalletNotConnectedError.
   const config: LeatherFamilyConfig = {
     ...walletConfig,
     signPsbt: (psbtHex, signAtIndex, network) =>
       askWallet(walletConfig.walletType, 'transaction', () => walletConfig.signPsbt(psbtHex, signAtIndex, network)).catch((err: unknown) => {
-        throw toWalletRequestError(err);
+        throw signRefusal(walletConfig.walletType, err);
       }),
   };
   const legacy: WalletSignerInternalImpls = {

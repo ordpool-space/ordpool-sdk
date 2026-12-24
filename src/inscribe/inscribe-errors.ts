@@ -111,7 +111,7 @@ const NOTHING_ASKED: ReadonlySet<string> = new Set<TxFailureCode>(['coins-unavai
 
 /** Codes of `describeTxFailure` that stand for a signature that was never given or never used. */
 const NOTHING_SIGNED: ReadonlySet<string> = new Set<TxFailureCode>([
-  'wallet-declined', 'wallet-left', 'wallet-changed-transaction', 'wallet-signed-partly',
+  'wallet-declined', 'wallet-left', 'wallet-not-connected', 'wallet-changed-transaction', 'wallet-signed-partly',
   'signed-psbt-unreadable', 'signed-psbt-unsigned', 'signed-psbt-different', ...NOTHING_ASKED,
 ] as TxFailureCode[]);
 

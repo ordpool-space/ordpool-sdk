@@ -60,6 +60,11 @@ function codeOf(value: unknown): number | string | null {
   return typeof code === 'number' || typeof code === 'string' ? code : null;
 }
 
+/** The code of a wallet's answer: a JSON-RPC `error.code` first, then a top-level `code`. */
+export function rpcErrorCodeOf(err: unknown): number | string | null {
+  return codeOf(field(err, 'error')) ?? codeOf(err);
+}
+
 /** The words inside anything thrown: a string as is, a JSON-RPC error's `error.message`, an object's `message`; null when there are none. */
 function wordsOf(err: unknown): string | null {
   return nonEmptyString(err)
@@ -102,7 +107,7 @@ export function toWalletRequestError(err: unknown): Error {
 /** Like `toWalletRequestError`, for an answer known to come from the wallet: an `Error` is wrapped too. */
 export function walletRequestErrorOf(err: unknown): WalletRequestError {
   const walletMessage = wordsOf(err);
-  const code = codeOf(field(err, 'error')) ?? codeOf(err);
+  const code = rpcErrorCodeOf(err);
   const message = walletMessage === null && code === USER_REJECTION ? DECLINED_WITHOUT_WORDS : errorMessage(err);
   return new WalletRequestError(message, { code, walletMessage, cause: err });
 }

@@ -3,6 +3,7 @@ import { defer, firstValueFrom, from, Observable, Subscription, take } from 'rxj
 import { describeTxFailure, NO_TX_FAILURE, WALLET_LEFT, WALLET_LEFT_UNPUBLISHED } from '../cat21-broadcast/tx-failure-message.js';
 import { errorMessage, WalletRequestError } from '../wallet/wallet-error.js';
 import type { WalletIdentityFields } from '../wallet/wallet-identity.js';
+import { WalletNotConnectedError } from '../wallet/wallet-not-connected.js';
 import { dropWalletWaiting } from '../wallet/wallet-waiting.js';
 import { signsOutsideTheBrowser } from '../wallet/wallet.service.types.js';
 
@@ -150,7 +151,10 @@ export class OpenSignature {
       }, assertOpen)).pipe(take(1)).subscribe({
         next: (result) => { close(); page.next(result); },
         error: (err: unknown) => {
-          const left = !mine.sending && !signsOutsideTheBrowser(wallet.type) && !stillConnected(this.connected(), wallet) && refusedByWallet(err);
+          // A wallet that does not know the site is forgotten before its error gets here.
+          // Its own sentence stands, unless another wallet is connected by now.
+          const refused = refusedByWallet(err) || (err instanceof WalletNotConnectedError && this.connected() !== null);
+          const left = !mine.sending && !signsOutsideTheBrowser(wallet.type) && !stillConnected(this.connected(), wallet) && refused;
           close();
           page.error(left ? new WalletLeftError(this.result, { cause: err }) : err);
         },

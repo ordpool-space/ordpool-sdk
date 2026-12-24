@@ -35,6 +35,7 @@ import { AddressProbe, WatchOnlyScanResult, scanWatchOnly } from './xpub/scan-wa
 import { KnownOrdinalWallet, KnownOrdinalWalletType, SignMessageArgs, SignMessageResult, WalletConnector, WalletInfo, WalletReadiness, WindowLike } from './wallet.service.types.js';
 import { KnownOrdinalWallets } from './known-ordinal-wallets.js';
 import { toWalletRequestError } from './wallet-error.js';
+import { walletNotConnected$ } from './wallet-not-connected.js';
 import { WalletPlatform, walletsForPlatform } from './wallet-capabilities.js';
 
 
@@ -368,6 +369,10 @@ export class WalletService {
       distinctUntilChanged(),
     );
 
+    walletNotConnected$.subscribe((type) => {
+      if (this.connectedWallet$.getValue()?.type === type) this.disconnectWallet();
+    });
+
     const raw = this.storageService.getValue(LAST_CONNECTED_WALLET);
     if (!raw) return;
 
@@ -545,6 +550,7 @@ export class WalletService {
     });
   }
 
+  /** Forgets the wallet, also in the storage. Never opens a window: connecting again starts with a click. */
   disconnectWallet(): void {
     this.tearDownAccountChangeSubscription();
     this.storageService.removeItem(LAST_CONNECTED_WALLET);

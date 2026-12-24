@@ -53,6 +53,8 @@ export type TxFailureCode =
   /** The wallet was disconnected or switched before it signed; nothing was sent, or for a bid nothing was published. */
   | 'wallet-left'
   | 'wallet-left-unpublished'
+  /** The wallet does not know this site as connected and asked nobody to sign. */
+  | 'wallet-not-connected'
   /** The wallet returned another transaction than the one it was asked to sign; nothing was sent, or for a bid nothing was published. */
   | 'wallet-changed-transaction'
   | 'wallet-changed-transaction-unpublished'
@@ -82,6 +84,9 @@ export const WALLET_LEFT =
   'You disconnected the wallet or switched accounts before it signed, so nothing was sent. Connect it and try again.';
 export const WALLET_LEFT_UNPUBLISHED =
   'You disconnected the wallet or switched accounts before it signed, so nothing was published. Connect it and try again.';
+
+export const WALLET_NOT_CONNECTED =
+  'Your wallet is not connected to this site any more. Connect it and try again.';
 
 /** An action whose signed transaction a wallet outside the browser can send by itself. */
 export type CoinSpentAction = 'mint' | 'transfer' | 'accept';
@@ -137,6 +142,7 @@ const MESSAGES: Record<TxFailureCode, string> = {
     'The signature was declined in the wallet. Nothing was sent.',
   'wallet-left': WALLET_LEFT,
   'wallet-left-unpublished': WALLET_LEFT_UNPUBLISHED,
+  'wallet-not-connected': WALLET_NOT_CONNECTED,
   'wallet-changed-transaction': WALLET_CHANGED_TRANSACTION,
   'wallet-changed-transaction-unpublished': WALLET_CHANGED_TRANSACTION_UNPUBLISHED,
   'wallet-signed-partly': WALLET_SIGNED_PARTLY,
@@ -175,6 +181,7 @@ const PATTERNS: ReadonlyArray<[TxFailureCode, ReadonlyArray<string>]> = [
   ['broadcast-outcome-unknown', [BROADCAST_OUTCOME_UNKNOWN_LEAD.toLowerCase()]],
   ['wallet-left', [WALLET_LEFT.toLowerCase()]],
   ['wallet-left-unpublished', [WALLET_LEFT_UNPUBLISHED.toLowerCase()]],
+  ['wallet-not-connected', [WALLET_NOT_CONNECTED.toLowerCase()]],
   ['wallet-changed-transaction', [WALLET_CHANGED_TRANSACTION.toLowerCase()]],
   ['wallet-changed-transaction-unpublished', [WALLET_CHANGED_TRANSACTION_UNPUBLISHED.toLowerCase()]],
   ['wallet-signed-partly', [WALLET_SIGNED_PARTLY.toLowerCase()]],
