@@ -15,7 +15,7 @@ import { Cat21CreateBidOrchestrator } from '../cat21-bid/cat21-create-bid-orches
 import { describeTxFailure, isSurelyUnsent } from '../cat21-broadcast/tx-failure-message.js';
 import { Cat21MintOrchestrator } from '../cat21-mint/cat21-mint-orchestrator.js';
 import type { TxnOutput } from '../cat21-mint/cat21.service.types.js';
-import { transactionPaying } from '../cat21-script/previous-transaction.fixtures.js';
+import { ANCHOR_SCRIPT, segwitTransactionPaying, transactionPaying } from '../cat21-script/previous-transaction.fixtures.js';
 import { Cat21TransferOrchestrator } from '../cat21-transfer/cat21-transfer-orchestrator.js';
 import { memoryWalletHistory } from '../testing/inscribe-transport.js';
 import { Network } from '../network.js';
@@ -35,12 +35,26 @@ const SENTENCE = 'The details of a coin for this transaction do not match the tr
 const previous = transactionPaying([{ script: LEGACY.script, amount: 400_000n }, { script: OTHER.script, amount: 400_000n }]);
 const another = transactionPaying([{ script: LEGACY.script, amount: 400_000n }, { script: LEGACY.script, amount: 1n }]);
 const COIN: TxnOutput = { txid: previous.txid, vout: 0, value: 400_000, status: { confirmed: true }, transactionHex: previous.transactionHex };
+/** The coin next to an OP_RETURN and an anchor output, from transactions with a witness and an input that carries nothing. */
+const segwitCoin = (version: number): TxnOutput => {
+  const from = segwitTransactionPaying([
+    { script: new Uint8Array([0x6a, 0x02, 0x68, 0x69]), amount: 0n }, { script: LEGACY.script, amount: 400_000n }, { script: ANCHOR_SCRIPT, amount: 400_000n },
+  ], version);
+  return { ...COIN, txid: from.txid, vout: 1, transactionHex: from.transactionHex };
+};
+const MATCHING: Array<[string, TxnOutput]> = [
+  ['a legacy transaction', COIN],
+  ...[1, 2, 3].map((version): [string, TxnOutput] => [`a segwit transaction of version ${version} with an empty input, an OP_RETURN and an anchor`, segwitCoin(version)]),
+];
 const WRONG: Array<[string, TxnOutput]> = [
   ['a lower amount', { ...COIN, value: 300_000 }],
   ['a higher amount', { ...COIN, value: 500_000 }],
   ['another script', { ...COIN, vout: 1 }],
   ['an output that does not exist', { ...COIN, vout: 2 }],
   ['another transaction', { ...COIN, transactionHex: another.transactionHex }],
+  ['a segwit transaction with another txid', { ...segwitCoin(2), txid: 'c'.repeat(64) }],
+  ['a segwit transaction, a lower amount', { ...segwitCoin(3), value: 300_000 }],
+  ['a segwit transaction, the anchor as the coin', { ...segwitCoin(3), vout: 2 }],
   ['text that is no transaction', { ...COIN, transactionHex: 'Transaction not found' }],
 ];
 
@@ -104,9 +118,9 @@ describe.each(PAGES)('%s paid with a legacy coin', (_name, start) => {
     expect({ failureCode, userMessage, calls }).toEqual({ failureCode: 'coin-details-differ', userMessage: SENTENCE, calls: { asked: [], sent: [] } });
   });
 
-  it('the matching coin: the PSBT is handed out', async () => {
+  it.each(MATCHING)('the matching coin from %s: the PSBT is handed out', async (_what, coin) => {
     const calls: Calls = { asked: [], sent: [] };
-    const page = await start(COIN, calls);
+    const page = await start(coin, calls);
     await expect(page.run()).rejects.toThrow('handed out');
     expect({ asked: calls.asked.length, sent: calls.sent }).toEqual({ asked: 1, sent: [] });
   });
@@ -135,9 +149,9 @@ describe('the core calls, paid with a legacy coin', () => {
     expect(calls).toEqual({ asked: [], sent: [] });
   });
 
-  it.each(CORES)('%s, the matching coin: the signer is asked', async (_name, call) => {
+  it.each(CORES.flatMap(([name, call]) => MATCHING.map(([what, coin]) => [name, what, call, coin] as const)))('%s, the matching coin from %s: the signer is asked', async (_name, _what, call, coin) => {
     const calls: Calls = { asked: [], sent: [] };
-    await call(COIN, calls).catch(() => undefined);
+    await call(coin, calls).catch(() => undefined);
     expect(calls.asked).toEqual(['sign']);
   });
 });

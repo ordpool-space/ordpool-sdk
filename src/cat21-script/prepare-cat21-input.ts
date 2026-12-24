@@ -1,3 +1,4 @@
+import { sha256 } from '@noble/hashes/sha2';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import type { TransactionInputUpdate } from '@scure/btc-signer/psbt';
@@ -48,22 +49,28 @@ export class CoinDetailsDifferError extends Error {
 /**
  * The previous transaction's bytes, once they are the transaction `txid`
  * names and its output `vout` holds exactly `value` and `script`.
+ *
+ * The txid is the double sha256 of the bytes without witness, as Core
+ * computes it. `btc.Transaction.id` answers only for a transaction whose every
+ * input carries a scriptSig or a witness; an input spending an anchor output
+ * (P2A) carries neither.
  */
 function previousTransactionOf(utxo: TxnOutput, script: Uint8Array, transactionHex: string): Uint8Array {
   const differs = (detail: string) => new CoinDetailsDifferError(`${utxo.txid}:${utxo.vout}`, detail);
   let bytes: Uint8Array;
-  let previous: btc.Transaction;
+  let previous: ReturnType<typeof btc.RawTx.decode>;
   try {
     bytes = hex.decode(transactionHex);
-    previous = btc.Transaction.fromRaw(bytes, { allowUnknownOutputs: true, allowUnknownInputs: true, disableScriptCheck: true });
+    previous = btc.RawTx.decode(bytes);
   } catch {
     throw differs('the previous transaction cannot be read');
   }
-  if (previous.id !== utxo.txid) throw differs('the previous transaction has another txid');
-  if (utxo.vout >= previous.outputsLength) throw differs('the previous transaction has no such output');
-  const { amount, script: held } = previous.getOutput(utxo.vout);
-  if (amount !== BigInt(utxo.value)) throw differs('the amount differs');
-  if (!held || hex.encode(held) !== hex.encode(script)) throw differs('the script differs');
+  const withoutWitness = btc.RawTx.encode({ ...previous, segwitFlag: false });
+  if (hex.encode(sha256(sha256(withoutWitness)).reverse()) !== utxo.txid) throw differs('the previous transaction has another txid');
+  const output = previous.outputs[utxo.vout];
+  if (output === undefined) throw differs('the previous transaction has no such output');
+  if (output.amount !== BigInt(utxo.value)) throw differs('the amount differs');
+  if (hex.encode(output.script) !== hex.encode(script)) throw differs('the script differs');
   return bytes;
 }
 
