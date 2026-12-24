@@ -195,7 +195,7 @@ describe('the compose files and scripts', () => {
     'docker-compose.regtest.yml',
     'docker-compose.consumer-environment.yml',
   ];
-  const envToService = new Map(Object.entries(SLOT_PORT_ENV).map(([s, e]) => [e, s as StackService]));
+  const slotPortNames = new Set<string>(Object.values(SLOT_PORT_ENV));
 
   it.each(files)('%s runs cat21-ord without HTML, as production does, and the stock ord with it', (file) => {
     const text = fs.readFileSync(path.join(e2eDir, file), 'utf8');
@@ -204,24 +204,28 @@ describe('the compose files and scripts', () => {
       .toEqual([{ cats: true, noHtml: true }, { cats: false, noHtml: false }]);
   });
 
-  it.each(files)('%s publishes only host ports from the slot variables, defaulting to slot 0', (file) => {
+  it.each(files)('%s publishes only host ports from the slot variables, with no default', (file) => {
     const text = fs.readFileSync(path.join(e2eDir, file), 'utf8');
     const mappings = [...text.matchAll(/^\s*- "([^"]+):(\d+)"/gm)];
     expect(mappings.length).toBeGreaterThan(3);
     for (const [, host] of mappings) {
-      const m = /^\$\{(E2E_[A-Z0-9_]+):-(\d+)\}$/.exec(host);
-      if (!m) throw new Error(`${file}: host port "${host}" is not \${E2E_*:-<slot 0 port>}`);
-      const service = envToService.get(m[1]);
-      if (!service) throw new Error(`${file}: ${m[1]} is no slot port variable`);
-      expect(`${m[1]}=${m[2]}`).toBe(`${m[1]}=${SLOT_0[service]}`);
+      const m = /^\$\{(E2E_[A-Z0-9_]+):\?no slot, use scripts\/e2e-slots\.mjs run\}$/.exec(host);
+      if (!m) throw new Error(`${file}: host port "${host}" is not \${E2E_*:?<message>}`);
+      if (!slotPortNames.has(m[1])) throw new Error(`${file}: ${m[1]} is no slot port variable`);
     }
+  });
+
+  it.each(files)('%s has no default for a variable of the slot', (file) => {
+    const text = fs.readFileSync(path.join(e2eDir, file), 'utf8');
+    expect(text.match(/\$\{E2E_[A-Z0-9_]+(?!:\?)[^A-Z0-9_].*/g)).toBeNull();
+    expect(/^name: (.*)$/m.exec(text)?.[1]).toMatch(/^\$\{E2E_PREFIX:\?no slot, use scripts\/e2e-slots\.mjs run\}-(regtest|consumer)$/);
   });
 
   it.each(files)('%s names every container after E2E_PREFIX', (file) => {
     const text = fs.readFileSync(path.join(e2eDir, file), 'utf8');
-    const names = [...text.matchAll(/container_name: (\S+)/g)].map((m) => m[1]);
+    const names = [...text.matchAll(/container_name: (.+)$/gm)].map((m) => m[1]);
     expect(names.length).toBeGreaterThan(1);
-    for (const n of names) expect(n.startsWith('${E2E_PREFIX:-ordpool-e2e}-') && n).toBe(n);
+    for (const n of names) expect(n.startsWith('${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-') && n).toBe(n);
   });
 
   /**

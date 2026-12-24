@@ -13,7 +13,7 @@
 #       (slot, stack, specs and teardown in one command)
 #   ./e2e/regtest-bootstrap.sh
 #       (acquires a slot of its own; the stack keeps it until
-#        `node scripts/e2e-slots.mjs down <slot>`)
+#        `node scripts/e2e-slots.mjs down <slot> --force`)
 #   eval $(./e2e/regtest-bootstrap.sh | jq -r '"export REGTEST_FUNDED_ADDR=" + .address + " REGTEST_FUNDED_WIF=" + .wif')
 #
 # Profiles beyond bitcoind + electrs come from compose's own COMPOSE_PROFILES,
@@ -114,5 +114,5 @@ jq -n \
 if [ "$STACK_SLOT_ACQUIRED_HERE" = 1 ]; then
   echo "regtest-bootstrap: the stack holds slot $E2E_SLOT ($E2E_PREFIX) until it is torn down." >&2
   echo "  its environment, for the specs: eval \"\$(node $STACK_SLOTS_CLI env --slot $E2E_SLOT)\"" >&2
-  echo "  tear it down:                   node $STACK_SLOTS_CLI down $E2E_SLOT" >&2
+  echo "  tear it down:                   node $STACK_SLOTS_CLI down $E2E_SLOT --force" >&2
 fi

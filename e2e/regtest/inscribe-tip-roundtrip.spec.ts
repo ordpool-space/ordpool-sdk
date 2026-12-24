@@ -18,8 +18,7 @@
  *   - 21 000-sat tip        (heftier — covers any rounding edge)
  *
  * Requires the `ord-stock` compose profile to be up:
- *     docker compose -f e2e/docker-compose.regtest.yml \
- *       --profile ord-stock up -d
+ *     COMPOSE_PROFILES=ord-stock bash e2e/regtest-bootstrap.sh
  */
 
 import { describe, expect, it, beforeAll } from '@jest/globals';

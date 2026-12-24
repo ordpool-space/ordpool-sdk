@@ -19,8 +19,7 @@
  * here would just add stock-ord startup time to every features run.
  *
  * Requires the cat21-ord profile in the regtest stack:
- *   docker compose -f e2e/docker-compose.regtest.yml \
- *     --profile cat21-ord up -d
+ *   COMPOSE_PROFILES=cat21-ord bash e2e/regtest-bootstrap.sh
  */
 
 import { describe, expect, it, beforeAll } from '@jest/globals';

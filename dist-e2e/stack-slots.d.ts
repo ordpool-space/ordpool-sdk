@@ -204,6 +204,13 @@ export declare function acquireSlot(opts: AcquireOptions, wait: WaitOptions, io?
  * by a wrong number.
  */
 export declare function releaseSlot(root: string, slot: number, ownerPid?: number): void;
+/**
+ * Why slot `slot` is not to be torn down without `--force`, or null when it is
+ * free to go. A stack outlives the script that started it, so its containers
+ * count like a running owner: a mistyped number names somebody else's stack,
+ * and the refusal says whose.
+ */
+export declare function teardownRefusal(root: string, slot: number, io?: SlotIo): string | null;
 /** `docker compose -p <project> down -v --remove-orphans` for each of the slot's projects. */
 export declare function composeDown(record: SlotRecord): void;
 export interface RunInSlotOptions extends AcquireOptions {

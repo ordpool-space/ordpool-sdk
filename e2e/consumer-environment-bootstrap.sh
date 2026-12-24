@@ -36,7 +36,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # and container name below comes from it, and no more than
 # ORDPOOL_E2E_MAX_STACKS stacks run on this machine at once. A caller that
 # acquired the slot exports E2E_SLOT; otherwise this script acquires one, and
-# the stack keeps it until `node scripts/e2e-slots.mjs down <slot>`.
+# the stack keeps it until `node scripts/e2e-slots.mjs down <slot> --force`.
 # shellcheck source=stack-slot.sh
 . "$HERE/stack-slot.sh"
 use_stack_slot consumer
@@ -279,5 +279,5 @@ EOF
 if [ "$STACK_SLOT_ACQUIRED_HERE" = 1 ]; then
   echo "consumer-environment-bootstrap: the stack holds slot $E2E_SLOT ($E2E_PREFIX) until it is torn down." >&2
   echo "  its environment, for the specs: eval \"\$(node $STACK_SLOTS_CLI env --slot $E2E_SLOT --kind consumer)\"" >&2
-  echo "  tear it down:                   node $STACK_SLOTS_CLI down $E2E_SLOT" >&2
+  echo "  tear it down:                   node $STACK_SLOTS_CLI down $E2E_SLOT --force" >&2
 fi

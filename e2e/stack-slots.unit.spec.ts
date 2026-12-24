@@ -7,13 +7,14 @@
  * Faked:  SlotIo.runningProjects (the `docker ps` answer: a set of compose project names, the shape
  *         `docker ps --format '{{.Label "com.docker.compose.project"}}'` prints one per line), portInUse where a
  *         case decides which ports are taken, the clock and sleep of the waiting queue, and the teardown of runInSlot
- *         (a recorder instead of `docker compose down`)
+ *         (a recorder instead of `docker compose down`); for the command `down` a `docker` script on the PATH
  * Proves: concurrent acquirers never share a slot and never hold more than max between them, wherever the held
  *         slots sit, a stale slot is reclaimed exactly once, a slot whose owner is gone stays held while its
  *         containers run, a slot number whose ports are served outside the slots is passed over for the next one
  *         (max caps the count, not the numbers), the cap lock of a dead process is taken over, the queue says
  *         whether the cap or a port stops it, reports its holders and gives up at its bound, and runInSlot hands the slot's environment to
- *         the command, then tears down and releases on success and failure alike
+ *         the command, then tears down and releases on success and failure alike; `down` leaves a stack alone while
+ *         its owner or a container of it runs
  */
 import { spawn, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -31,6 +32,7 @@ import {
   runInSlot,
   slotStatus,
   slotWaitMs,
+  teardownRefusal,
   tryAcquireSlot,
   type SlotIo,
   type SlotRecord,
@@ -280,6 +282,70 @@ describe('reclaimStaleSlots and releaseSlot', () => {
     expect(() => releaseSlot(root, 0, me + 1)).toThrow(`slot 0 is held by pid ${me}, not ${me + 1}; not released`);
     releaseSlot(root, 0, me);
     expect(fs.readdirSync(root)).toEqual([]);
+  });
+});
+
+describe('teardownRefusal', () => {
+  const PLANTED = 'slot 4 (ordpool-e2e-s4, "planted", 1h00m old) is in use: ';
+
+  it('refuses while a container runs, though the script that started it is gone, and says whose stack it is', () => {
+    const root = tempRoot();
+    const pid = deadPid();
+    plantSlot(root, 4, pid, 'ordpool-e2e-s4');
+    expect(teardownRefusal(root, 4, fakeIo({ running: ['ordpool-e2e-s4-regtest'] })))
+      .toBe(`${PLANTED}owner pid ${pid} is gone, compose project ordpool-e2e-s4-regtest still runs. Pass --force only if that stack is yours.`);
+  });
+
+  it('refuses while the owner runs', () => {
+    const root = tempRoot();
+    plantSlot(root, 4, me, 'ordpool-e2e-s4');
+    expect(teardownRefusal(root, 4, fakeIo())).toBe(`${PLANTED}owner pid ${me} runs. Pass --force only if that stack is yours.`);
+  });
+
+  it('refuses while docker does not answer, because a container may run', () => {
+    const root = tempRoot();
+    plantSlot(root, 4, deadPid(), 'ordpool-e2e-s4');
+    expect(teardownRefusal(root, 4, fakeIo({ runningProjects: () => { throw new Error('Cannot connect to the Docker daemon'); } })))
+      .toContain('its containers cannot be ruled out: Cannot connect to the Docker daemon');
+  });
+
+  it('lets a slot go whose owner is gone and whose containers are down, and only another slot runs', () => {
+    const root = tempRoot();
+    plantSlot(root, 4, deadPid(), 'ordpool-e2e-s4');
+    expect(teardownRefusal(root, 4, fakeIo({ running: ['ordpool-e2e-regtest'] }))).toBeNull();
+  });
+
+  it('a slot nobody holds has nothing to tear down', () => {
+    expect(teardownRefusal(tempRoot(), 4, fakeIo())).toBe('slot 4 has no owner record; nothing to tear down');
+  });
+});
+
+describe('the command down', () => {
+  /** `scripts/e2e-slots.mjs down 4`, with a `docker` on the PATH that notes its calls and answers `docker ps` with the slot's project. */
+  function down(...flags: string[]) {
+    const root = tempRoot();
+    const bin = tempRoot();
+    const calls = path.join(bin, 'calls');
+    fs.writeFileSync(path.join(bin, 'docker'), `#!/bin/sh\necho "$*" >> "${calls}"\n[ "$1" = ps ] && echo ordpool-e2e-s4-regtest\nexit 0\n`, { mode: 0o755 });
+    plantSlot(root, 4, deadPid(), 'ordpool-e2e-s4');
+    const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'e2e-slots.mjs'), 'down', '4', ...flags], {
+      encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ORDPOOL_E2E_SLOT_DIR: root },
+    });
+    const composed = fs.readFileSync(calls, 'utf8').split('\n').filter((c) => c.startsWith('compose'));
+    return { status: r.status, stderr: r.stderr, composed, held: fs.existsSync(path.join(root, 'slot-4')) };
+  }
+
+  it('leaves a running stack and its slot alone', () => {
+    const r = down();
+    expect(r).toMatchObject({ status: 2, composed: [], held: true });
+    expect(r.stderr).toContain('compose project ordpool-e2e-s4-regtest still runs. Pass --force only if that stack is yours.');
+  });
+
+  it('with --force tears both projects of the slot down and releases it', () => {
+    expect(down('--force')).toMatchObject({
+      status: 0, held: false,
+      composed: ['regtest', 'consumer'].map((k) => `compose -p ordpool-e2e-s4-${k} down -v --remove-orphans`),
+    });
   });
 });
 

@@ -12,15 +12,15 @@
 # Alternate ports do NOT isolate; only the project does.
 #
 # Tying the project to the prefix makes two differently-prefixed stacks genuinely
-# separate, volumes included. Same default, so nothing changes for a single
-# session.
-name: ${E2E_PREFIX:-ordpool-e2e}-consumer
+# separate, volumes included. There is no default prefix: compose refuses a call
+# without a slot, so it never reaches the stack another session holds.
+name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-consumer
 
 # HOST PORTS AND NAMES: every `ports:` entry publishes `${E2E_*_HOST_PORT}` and
 # every container is named after E2E_PREFIX, both set by the stack's slot
 # (e2e/stack-ports.ts: slot N publishes base + 10*N, E2E_PREFIX is
-# ordpool-e2e-s<N>, ordpool-e2e for slot 0). The defaults are slot 0's. The container side of
-# each mapping is fixed; services reach each other on it inside the network.
+# ordpool-e2e-s<N>, ordpool-e2e for slot 0). Unset, compose stops before it
+# starts anything. The container side of each mapping is fixed; services reach each other on it inside the network.
 
 # Shared infrastructure for consumer E2E workflows (ordpool + cat21).
 #
@@ -36,7 +36,7 @@ name: ${E2E_PREFIX:-ordpool-e2e}-consumer
 #   redis      — opt-in redis cache. Pass `--profile redis` when bringing up
 #                if the consumer's backend uses it.
 #
-# Usage:
+# Usage, with a slot's environment set (`node scripts/e2e-slots.mjs run --kind consumer -- <command>`):
 #   # cat21-indexer (no redis, just mariadb is enough):
 #   docker compose -f e2e/docker-compose.consumer-environment.yml \
 #                  -f e2e/docker-compose.cat21-indexer.yml \
@@ -61,7 +61,7 @@ services:
     # the consumer substrate matches what cat21-ord and the SDK specs
     # are verified against.
     image: bitcoin/bitcoin:30
-    container_name: ${E2E_PREFIX:-ordpool-e2e}-consumer-bitcoind
+    container_name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-consumer-bitcoind
     command:
       - -regtest
       - -server=1
@@ -77,10 +77,10 @@ services:
     volumes:
       - bitcoind-data:/home/bitcoin/.bitcoin
     ports:
-      - "${E2E_BITCOIND_RPC_HOST_PORT:-18443}:18443"
-      - "${E2E_BITCOIND_P2P_HOST_PORT:-18444}:18444"
-      - "${E2E_ZMQ_RAWBLOCK_HOST_PORT:-28332}:28332"
-      - "${E2E_ZMQ_RAWTX_HOST_PORT:-28333}:28333"
+      - "${E2E_BITCOIND_RPC_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:18443"
+      - "${E2E_BITCOIND_P2P_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:18444"
+      - "${E2E_ZMQ_RAWBLOCK_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:28332"
+      - "${E2E_ZMQ_RAWTX_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:28333"
     healthcheck:
       test: ["CMD", "bitcoin-cli", "-regtest", "-rpcuser=ordpool", "-rpcpassword=ordpool", "getblockchaininfo"]
       interval: 2s
@@ -108,8 +108,8 @@ services:
       # default suits an in-repo / sibling layout (SDK repo, workspace HQ).
       context: ${ELECTRS_SRC:-../../ordpool-electrs}
       dockerfile: Dockerfile
-    image: ${E2E_PREFIX:-ordpool-e2e}-electrs:local
-    container_name: ${E2E_PREFIX:-ordpool-e2e}-consumer-electrs
+    image: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-electrs:local
+    container_name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-consumer-electrs
     depends_on:
       bitcoind:
         condition: service_healthy
@@ -125,8 +125,8 @@ services:
     volumes:
       - electrs-data:/data
     ports:
-      - "${E2E_ELECTRS_HOST_PORT:-3010}:3000"   # Esplora HTTP API (slot 0: host 3010, so 3000 stays free for local dev servers)
-      - "${E2E_ELECTRUM_HOST_PORT:-50001}:50001"
+      - "${E2E_ELECTRS_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:3000"   # Esplora HTTP API (slot 0: host 3010, so 3000 stays free for local dev servers)
+      - "${E2E_ELECTRUM_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:50001"
     healthcheck:
       # debian-slim runtime has no wget/curl/nc; bash /dev/tcp socket
       # probe checks the REST port for free. electrs opens RocksDB +
@@ -151,12 +151,12 @@ services:
       dockerfile_inline: |
         FROM mariadb:11
         COPY *.sql /docker-entrypoint-initdb.d/
-    image: ${E2E_PREFIX:-ordpool-e2e}-consumer-mariadb:local
-    container_name: ${E2E_PREFIX:-ordpool-e2e}-consumer-mariadb
+    image: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-consumer-mariadb:local
+    container_name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-consumer-mariadb
     environment:
       MARIADB_ROOT_PASSWORD: ordpool
     ports:
-      - "${E2E_MARIADB_HOST_PORT:-3306}:3306"
+      - "${E2E_MARIADB_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:3306"
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 2s
@@ -169,10 +169,10 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: ${E2E_PREFIX:-ordpool-e2e}-consumer-redis
+    container_name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-consumer-redis
     profiles: ["redis"]
     ports:
-      - "${E2E_REDIS_HOST_PORT:-6379}:6379"
+      - "${E2E_REDIS_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 2s
@@ -202,8 +202,8 @@ services:
         RUN apt-get update && apt-get install -y openssl ca-certificates && rm -rf /var/lib/apt/lists/*
         ENV RUST_BACKTRACE=1
         ENV RUST_LOG=info
-    image: ${E2E_PREFIX:-ordpool-e2e}-consumer-cat21-ord:local
-    container_name: ${E2E_PREFIX:-ordpool-e2e}-consumer-cat21-ord
+    image: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-consumer-cat21-ord:local
+    container_name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-consumer-cat21-ord
     depends_on:
       bitcoind:
         condition: service_healthy
@@ -227,7 +227,7 @@ services:
       # Like production: only `Accept: application/json` gets an answer, anything else a 406.
       - --disable-html
     ports:
-      - "${E2E_ORD_HOST_PORT:-8080}:8080"     # ord HTTP API
+      - "${E2E_ORD_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:8080"     # ord HTTP API
     volumes:
       - cat21-ord-data:/data
     # No healthcheck: the slim runtime image has no wget/curl. Consumers
@@ -261,8 +261,8 @@ services:
         RUN apt-get update && apt-get install -y openssl ca-certificates && rm -rf /var/lib/apt/lists/*
         ENV RUST_BACKTRACE=1
         ENV RUST_LOG=info
-    image: ${E2E_PREFIX:-ordpool-e2e}-consumer-ord-stock:local
-    container_name: ${E2E_PREFIX:-ordpool-e2e}-consumer-ord-stock
+    image: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-consumer-ord-stock:local
+    container_name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-consumer-ord-stock
     depends_on:
       bitcoind:
         condition: service_healthy
@@ -290,7 +290,7 @@ services:
       - --http-port=8080
       - --address=0.0.0.0
     ports:
-      - "${E2E_ORD_STOCK_HOST_PORT:-8081}:8080"     # full-ord HTTP API
+      - "${E2E_ORD_STOCK_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:8080"     # full-ord HTTP API
     volumes:
       - ord-stock-data:/data
     # No healthcheck: the slim runtime image has no wget/curl. Consumers
@@ -306,7 +306,7 @@ services:
   ordpool-backend:
     profiles:
       - ordpool-backend
-    image: ${E2E_PREFIX:-ordpool-e2e}-consumer-ordpool-backend:local
+    image: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-consumer-ordpool-backend:local
     build:
       context: ${ORDPOOL_SRC:-../../ordpool}/docker/backend
       dockerfile: Dockerfile
@@ -315,7 +315,7 @@ services:
         rustgbt: ${ORDPOOL_SRC:-../../ordpool}/rust
       args:
         commitHash: e2e-regtest
-    container_name: ${E2E_PREFIX:-ordpool-e2e}-consumer-ordpool-backend
+    container_name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-consumer-ordpool-backend
     depends_on:
       bitcoind:
         condition: service_healthy
@@ -333,7 +333,7 @@ services:
       - MEMPOOL_AUTOMATIC_POOLS_UPDATE=false
       - ESPLORA_REST_API_URL=http://electrs:3000
     ports:
-      - "${E2E_ORDPOOL_BACKEND_HOST_PORT:-8999}:8999"
+      - "${E2E_ORDPOOL_BACKEND_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:8999"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:8999/api/v1/backend-info || exit 1"]
       interval: 3s

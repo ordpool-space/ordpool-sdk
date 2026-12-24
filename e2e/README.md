@@ -74,12 +74,12 @@ node scripts/e2e-slots.mjs list                        # who holds which slot, h
 node scripts/e2e-slots.mjs run [--kind consumer] -- <cmd...>   # slot, command, teardown, release
 node scripts/e2e-slots.mjs acquire --owner-pid "$PPID" --format github >> "$GITHUB_ENV"
 node scripts/e2e-slots.mjs env --slot N                # print slot N's environment (eval it)
-node scripts/e2e-slots.mjs down N                      # tear YOUR stack in slot N down, release it
+node scripts/e2e-slots.mjs down N --force              # tear YOUR stack in slot N down, release it
 node scripts/e2e-slots.mjs reclaim                     # drop stale slots
 ```
 
-Never `down` another session's slot: `list` shows the owner, and a slot whose
-owner still runs needs `--force`.
+Never `down` another session's slot: without `--force`, `down` refuses while the
+owner or a container of the slot runs, and names the slot's label and age.
 
 **Waiting in line.** When the cap is reached, or below it every free slot
 number has a port in use outside the slots, an acquirer waits: it prints which

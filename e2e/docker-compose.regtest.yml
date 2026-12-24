@@ -12,15 +12,14 @@
 # Alternate ports do NOT isolate; only the project does.
 #
 # Tying the project to the prefix makes two differently-prefixed stacks genuinely
-# separate, volumes included. Same default, so nothing changes for a single
-# session.
-name: ${E2E_PREFIX:-ordpool-e2e}-regtest
+# separate, volumes included. There is no default prefix: compose refuses a call
+# without a slot, so it never reaches the stack another session holds.
+name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-regtest
 
 # HOST PORTS: every `ports:` entry publishes `${E2E_*_HOST_PORT}`, which the
 # stack's slot sets (e2e/stack-ports.ts: slot N publishes base + 10*N, and
-# E2E_PREFIX is ordpool-e2e-s<N>). The defaults here are slot 0's values, the
-# ports a single CI runner uses (and slot 0's prefix is the default,
-# ordpool-e2e). The container side of each mapping is fixed:
+# E2E_PREFIX is ordpool-e2e-s<N>, ordpool-e2e for slot 0). Unset, compose stops
+# before it starts anything. The container side of each mapping is fixed:
 # services reach each other inside the compose network on those ports
 # (bitcoind:18443, electrs:3000, ord :8080), never on a host port.
 
@@ -43,7 +42,7 @@ services:
     # wallet and supplies the SDK signer's WIF itself, so no legacy/BDB
     # wallet (removed in Core 29) and no -deprecatedrpc escape hatch.
     image: bitcoin/bitcoin:30
-    container_name: ${E2E_PREFIX:-ordpool-e2e}-bitcoind
+    container_name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-bitcoind
     command:
       - -regtest
       - -server=1
@@ -64,8 +63,8 @@ services:
       # having everything else disagree with it, is not.
       - bitcoind-data:/home/bitcoin/.bitcoin
     ports:
-      - "${E2E_BITCOIND_RPC_HOST_PORT:-18443}:18443"   # RPC (regtest)
-      - "${E2E_BITCOIND_P2P_HOST_PORT:-18444}:18444"   # P2P (regtest)
+      - "${E2E_BITCOIND_RPC_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:18443"   # RPC (regtest)
+      - "${E2E_BITCOIND_P2P_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:18444"   # P2P (regtest)
     healthcheck:
       test: ["CMD", "bitcoin-cli", "-regtest", "-rpcuser=ordpool", "-rpcpassword=ordpool", "getblockchaininfo"]
       interval: 2s
@@ -86,8 +85,8 @@ services:
       # workspace-sibling used by this repo's own workflows + local dev.
       context: ${ELECTRS_SRC:-../../ordpool-electrs}
       dockerfile: Dockerfile
-    image: ${E2E_PREFIX:-ordpool-e2e}-electrs:local
-    container_name: ${E2E_PREFIX:-ordpool-e2e}-electrs
+    image: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-electrs:local
+    container_name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-electrs
     depends_on:
       bitcoind:
         condition: service_healthy
@@ -106,8 +105,8 @@ services:
       # Host port is configurable so the regtest stack does not squat the
       # developer's port 3000 (the NestJS default). Container side stays
       # 3000 — that is the Esplora default every consumer config expects.
-      - "${E2E_ELECTRS_HOST_PORT:-3010}:3000"   # Esplora HTTP API (slot 0: host 3010, so 3000 stays free for local dev servers)
-      - "${E2E_ELECTRUM_HOST_PORT:-50001}:50001"   # Electrum protocol
+      - "${E2E_ELECTRS_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:3000"   # Esplora HTTP API (slot 0: host 3010, so 3000 stays free for local dev servers)
+      - "${E2E_ELECTRUM_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:50001"   # Electrum protocol
     healthcheck:
       # debian-slim runtime has no wget/curl; bash /dev/tcp probes the port.
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3000"]
@@ -162,8 +161,8 @@ services:
         RUN apt-get update && apt-get install -y openssl ca-certificates && rm -rf /var/lib/apt/lists/*
         ENV RUST_BACKTRACE=1
         ENV RUST_LOG=info
-    image: ${E2E_PREFIX:-ordpool-e2e}-cat21-ord:local
-    container_name: ${E2E_PREFIX:-ordpool-e2e}-cat21-ord
+    image: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-cat21-ord:local
+    container_name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-cat21-ord
     depends_on:
       bitcoind:
         condition: service_healthy
@@ -187,7 +186,7 @@ services:
       # Like production: only `Accept: application/json` gets an answer, anything else a 406.
       - --disable-html
     ports:
-      - "${E2E_ORD_HOST_PORT:-8080}:8080"     # ord HTTP API
+      - "${E2E_ORD_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:8080"     # ord HTTP API
     volumes:
       - ord-data:/data
     # No healthcheck. The runtime image is debian:bookworm-slim with only
@@ -208,7 +207,7 @@ services:
   ord-stock:
     profiles:
       - ord-stock
-    image: ${E2E_PREFIX:-ordpool-e2e}-cat21-ord:local
+    image: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-cat21-ord:local
     build:
       context: ${CAT21_ORD_SRC:-../../cat21-ord}
       dockerfile_inline: |
@@ -221,7 +220,7 @@ services:
         RUN apt-get update && apt-get install -y openssl ca-certificates && rm -rf /var/lib/apt/lists/*
         ENV RUST_BACKTRACE=1
         ENV RUST_LOG=info
-    container_name: ${E2E_PREFIX:-ordpool-e2e}-ord-stock
+    container_name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-ord-stock
     depends_on:
       bitcoind:
         condition: service_healthy
@@ -243,7 +242,7 @@ services:
       - --http-port=8080
       - --address=0.0.0.0
     ports:
-      - "${E2E_ORD_STOCK_HOST_PORT:-8081}:8080"     # its own host port, container :8080 like cat21-ord
+      - "${E2E_ORD_STOCK_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:8080"     # its own host port, container :8080 like cat21-ord
     volumes:
       - ord-stock-data:/data
 
@@ -261,7 +260,7 @@ services:
   ordpool-backend:
     profiles:
       - ordpool-backend
-    image: ${E2E_PREFIX:-ordpool-e2e}-ordpool-backend:local
+    image: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-ordpool-backend:local
     build:
       # Context is docker/backend (holds the tracked Dockerfile +
       # mempool-config.json template + start.sh + wait-for-it.sh). The
@@ -274,7 +273,7 @@ services:
         rustgbt: ${ORDPOOL_SRC:-../../ordpool}/rust
       args:
         commitHash: e2e-regtest
-    container_name: ${E2E_PREFIX:-ordpool-e2e}-ordpool-backend
+    container_name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-ordpool-backend
     depends_on:
       bitcoind:
         condition: service_healthy
@@ -295,7 +294,7 @@ services:
       # Only used by the backend's /api/* esplora-proxy middleware; harmless.
       - ESPLORA_REST_API_URL=http://electrs:3000
     ports:
-      - "${E2E_ORDPOOL_BACKEND_HOST_PORT:-8999}:8999"
+      - "${E2E_ORDPOOL_BACKEND_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:8999"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:8999/api/v1/backend-info || exit 1"]
       interval: 3s

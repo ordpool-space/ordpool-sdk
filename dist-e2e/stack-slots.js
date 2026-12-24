@@ -48,6 +48,7 @@ exports.describeNotAcquired = describeNotAcquired;
 exports.formatAge = formatAge;
 exports.acquireSlot = acquireSlot;
 exports.releaseSlot = releaseSlot;
+exports.teardownRefusal = teardownRefusal;
 exports.composeDown = composeDown;
 exports.runInSlot = runInSlot;
 /**
@@ -589,7 +590,7 @@ async function acquireSlot(opts, wait, io = exports.defaultSlotIo) {
                 `no regtest stack slot came free within ${formatAge(wait.waitMs)}, ${why}:`,
                 ...lines,
                 'A slot held longer than the longest lane runs is a stack nobody tore down.',
-                `List them: node scripts/e2e-slots.mjs list (in the ordpool-sdk package). Tear down YOUR OWN: node scripts/e2e-slots.mjs down <slot>.`,
+                `List them: node scripts/e2e-slots.mjs list (in the ordpool-sdk package). Tear down YOUR OWN: node scripts/e2e-slots.mjs down <slot> --force.`,
             ].join('\n'));
         }
         if (picture !== lastPicture || now - lastPrinted >= exports.SLOT_HEARTBEAT_MS) {
@@ -613,6 +614,21 @@ function releaseSlot(root, slot, ownerPid) {
         throw new Error(`slot ${slot} is held by pid ${record.ownerPid}, not ${ownerPid}; not released`);
     }
     removeSlotDir(root, slot);
+}
+/**
+ * Why slot `slot` is not to be torn down without `--force`, or null when it is
+ * free to go. A stack outlives the script that started it, so its containers
+ * count like a running owner: a mistyped number names somebody else's stack,
+ * and the refusal says whose.
+ */
+function teardownRefusal(root, slot, io = exports.defaultSlotIo) {
+    const status = slotStatus(root, slot, io);
+    if (!status?.record)
+        return `slot ${slot} has no owner record; nothing to tear down`;
+    if (status.state === 'stale')
+        return null;
+    return `slot ${slot} (${status.record.prefix}, "${status.record.label}", ${formatAge(status.ageMs)} old) is in use: ${status.reason}. `
+        + 'Pass --force only if that stack is yours.';
 }
 /** `docker compose -p <project> down -v --remove-orphans` for each of the slot's projects. */
 function composeDown(record) {

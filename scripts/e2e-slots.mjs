@@ -20,7 +20,8 @@
  *       Release slot N (only when PID holds it, if given). Leaves containers alone.
  *   node scripts/e2e-slots.mjs down N [--force]
  *       Tear slot N's compose projects down and release it. Refused while the
- *       owner process still runs, unless --force. For YOUR OWN stacks only.
+ *       owner process or a container of the slot runs, unless --force. For
+ *       YOUR OWN stacks only.
  *   node scripts/e2e-slots.mjs reclaim
  *       Remove every stale slot (owner gone, no container running).
  *
@@ -146,9 +147,8 @@ async function main() {
       const status = slots.slotStatus(root, slot);
       const record = status?.record ?? null;
       if (!record) fail(`slot ${slot} has no owner record; nothing to tear down`);
-      if (!opts.force && slots.defaultSlotIo.isOwnerAlive(record.ownerPid, record.ownerStartedAt)) {
-        fail(`slot ${slot} (${record.prefix}) is held by pid ${record.ownerPid}, which still runs. Pass --force only if that run is yours.`);
-      }
+      const refusal = opts.force ? null : slots.teardownRefusal(root, slot);
+      if (refusal !== null) fail(refusal);
       slots.composeDown(record);
       slots.releaseSlot(root, slot);
       log(`slot ${slot} (${record.prefix}) torn down and released`);

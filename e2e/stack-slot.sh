@@ -10,7 +10,7 @@
 #   variable the caller already set.
 # - E2E_SLOT unset: acquires a slot for this script, waiting in line while all
 #   are held, and exports its environment. The running containers keep the slot
-#   held after this script exits; `scripts/e2e-slots.mjs down <slot>` tears the
+#   held after this script exits; `scripts/e2e-slots.mjs down <slot> --force` tears the
 #   stack down and frees it. If this script fails, it tears down what it started
 #   and releases the slot itself (release_stack_slot_on_failure).
 
