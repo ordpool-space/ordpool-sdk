@@ -15,6 +15,7 @@ import { Cat21CreateBidOrchestrator } from '../cat21-bid/cat21-create-bid-orches
 import { describeTxFailure, isSurelyUnsent } from '../cat21-broadcast/tx-failure-message.js';
 import { Cat21MintOrchestrator } from '../cat21-mint/cat21-mint-orchestrator.js';
 import type { TxnOutput } from '../cat21-mint/cat21.service.types.js';
+import { prepareCat21Input } from '../cat21-script/prepare-cat21-input.js';
 import { ANCHOR_SCRIPT, segwitTransactionPaying, transactionPaying } from '../cat21-script/previous-transaction.fixtures.js';
 import { Cat21TransferOrchestrator } from '../cat21-transfer/cat21-transfer-orchestrator.js';
 import { memoryWalletHistory } from '../testing/inscribe-transport.js';
@@ -160,4 +161,29 @@ it('the refusal says for sure that nothing was sent, unless this transaction wen
   const { code } = describeTxFailure(SENTENCE);
   expect({ code, first: isSurelyUnsent(code, { sentBefore: false }), again: isSurelyUnsent(code, { sentBefore: true }) })
     .toEqual({ code: 'coin-details-differ', first: true, again: false });
+});
+
+/**
+ * A coinbase transaction of block 824205 with a witness, paying a P2PKH
+ * address whose key a later spend showed. Bytes and txid as our Esplora server
+ * gave them on 2026-12-24, so this txid comes from no code of this package.
+ */
+describe('a coin of a real transaction with a witness', () => {
+  const transactionHex = '010000000001010000000000000000000000000000000000000000000000000000000000000000ffffffff61031f930c1a2f5669614254432f4d696e6564206279206a6972696b61726c2f2cfabe6d6da363da4c0e6e8c0bf929b49bd5b23f7fe19f75bc60dd1ec6b358f5de2a92a61d1000000000000000107e28cf0077c2f1cfd4ab8d008097020000000000ffffffff034674b828000000001976a914536ffa992491508dca0354e52f32a3a7a679a53a88ac00000000000000002b6a2952534b424c4f434b3a87fb4fe02fa1b2ed41bffd61e06224ef973e85b911d659600e50a919005aed8f0000000000000000266a24aa21a9eda4fd540d8ce2c2d9555cbf9542d1b348bd195a1642bcffc5719e8f5f4c31bd400120000000000000000000000000000000000000000000000000000000000000000000000000';
+  const paymentPublicKey = hex.decode('031277e88390c528ef8efac312d77d0566f756ed54046b8ba557a15b088b86e20b');
+  const input = (txid: string) => prepareCat21Input({
+    utxo: { txid, vout: 0, value: 683_177_030, status: { confirmed: true }, transactionHex },
+    paymentPublicKey, paymentAddress: '18cBEMRxXHqzWWCxZNtU91F5sbUNKhL5PX', isSimulation: false, network: Network.Mainnet,
+  });
+
+  it('is used under its own txid, with the bytes as they came', () => {
+    const { txid, nonWitnessUtxo } = input('f70e24816613065f63bba050e49a1be16f315669eabc3bac054d72ad006e963c');
+    expect([txid, hex.encode(nonWitnessUtxo!)]).toEqual(['f70e24816613065f63bba050e49a1be16f315669eabc3bac054d72ad006e963c', transactionHex]);
+  });
+
+  it('is refused under another txid', () => {
+    let refusal: unknown;
+    try { input('e70e24816613065f63bba050e49a1be16f315669eabc3bac054d72ad006e963c'); } catch (err) { refusal = err; }
+    expect(refusal).toMatchObject({ code: 'coin-details-differ', detail: 'the previous transaction has another txid' });
+  });
 });
