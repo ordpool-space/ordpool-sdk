@@ -318,6 +318,11 @@ export interface ValidateCat21BidArgs {
  * MUST NOT be grounds for rejection — a rejected bid is a lost sale.
  * See `feedback_validator_audience_check` memory.
  *
+ * **The value of the seller's coin is taken as the bid states it**, unless
+ * `prevouts` are passed. Before a seller signs, the caller holds it against
+ * the value read from the chain, as `acceptBid` and
+ * `Cat21AcceptBidOrchestrator` do; see step 1b.
+ *
  *   1. Input 0 references the seller's cat UTXO.
  *   2. No input specifies a sighash type other than SIGHASH_ALL (absent
  *      is the ord-compatible form), and every buyer signature, partial

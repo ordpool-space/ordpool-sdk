@@ -8,6 +8,9 @@
  * pre-decoded resources (scriptPubKey, parsed catId pieces) so
  * downstream code never re-decodes.
  *
+ * No network: what a coin is worth or carries on the chain is checked by the
+ * action itself, `acceptBid` for the coin a bid asks for.
+ *
  * Spec coverage is exhaustive: every member of `Cat21GateRejectReason`
  * has a dedicated test in `cat21-operation-gate.spec.ts`.
  */
@@ -244,6 +247,13 @@ function validatePlaceBid(
   });
 }
 
+/**
+ * Judges the form of the intent, without reading the chain: that its catId,
+ * names, price and coin are well-formed and the bid is a PSBT of allowed size. The price
+ * inside the bid and the value of the seller's coin are not judged here.
+ * `acceptBid` and `Cat21AcceptBidOrchestrator` judge them, reading that value
+ * from the ords; a caller that signs a bid by another way has to do the same.
+ */
 function validateAcceptBid(
   intent: Cat21AcceptBidIntent,
   config: Cat21OperationGateConfig,
