@@ -191,7 +191,9 @@ describe('inscribe package broadcast on regtest (bitcoind behind electrs)', () =
   it('a coin spent by another transaction: refused while that one is pending, kept and not claimed as unsent once it is in a block', async () => {
     const other = await signedInscribe('the other spend');
     const { pair } = await signedInscribe('the coin is gone', other.f);
-    await broadcastCommitAndReveal(transport, other.pair);
+    // Straight to the node, as another wallet or another tab does: this page knows nothing of it.
+    await transport.sendTransaction(other.pair.commitHex);
+    await transport.sendTransaction(other.pair.revealHex);
     expect(await refusalOf(pair)).toBe('bip125-replacement-disallowed');
     expect(await broadcastCommitAndReveal(transport, pair).catch((e) => e.code)).toBe('package-rejected');
 
