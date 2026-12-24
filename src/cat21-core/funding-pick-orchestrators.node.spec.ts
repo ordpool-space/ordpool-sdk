@@ -24,7 +24,7 @@ import { FundingBlockedError } from '../cat21-fee/funding-blocked-error.js';
 import { InscribeMintOrchestrator, InscribeSnapshot } from '../inscribe/inscribe-mint-orchestrator.js';
 import { Cat21MintOrchestrator, MintSnapshot } from '../cat21-mint/cat21-mint-orchestrator.js';
 import { UtxoAssetDetail, UtxoClassification } from './ports.js';
-import { inscriptionOffFirstSatPort } from './cat-utxo-content.fixtures.js';
+import { inscriptionOffFirstSatPort, OFF_FIRST_SAT_ID } from './cat-utxo-content.fixtures.js';
 
 const PAYMENT_PRIV = new Uint8Array(32).fill(0xab);
 const PAYMENT_PUB = secp256k1.getPublicKey(PAYMENT_PRIV, true);
@@ -34,7 +34,7 @@ const ORDINALS_ADDR = btc.p2tr(hex.decode(ORDINALS_XONLY), undefined, btc.NETWOR
 
 /** The only coin in the wallet: it covers, and its scan names an inscription. */
 const ASSET_COIN: TxnOutput = { txid: 'd'.repeat(64), vout: 2, status: { confirmed: true }, value: 100_000 };
-const NAMED_DETAIL: UtxoAssetDetail = { inscriptionIds: ['abc123i0'], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false};
+const NAMED_DETAIL: UtxoAssetDetail = { inscriptionIds: [OFF_FIRST_SAT_ID], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false};
 const NAMED: UtxoClassification = { verdict: 'has-assets', assets: NAMED_DETAIL };
 const scan = { classify: async (): Promise<UtxoClassification> => NAMED };
 

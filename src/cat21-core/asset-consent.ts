@@ -101,7 +101,7 @@ export interface AssetConsentRequest {
    * sats go to, and what the scan named on the coin (`known`, full names) when
    * it named something but not on which sat. Null otherwise.
    */
-  unchecked: { destinations: AssetDestination[]; known: NamedAsset[] } | null;
+  unchecked: { destinations: AssetDestination[]; known: NamedAsset[]; nothingLandsHere?: true } | null;
   /**
    * Set when the coin carries more rare sats than the scan lists and some of
    * its sats leave: the listed ones (`items`), and every destination the
@@ -367,7 +367,10 @@ function moreRareSatsStatement(more: NonNullable<AssetConsentRequestInput['moreR
 
 /** "the recipient (…) and the miner as fee, where it is lost". */
 function destinationList(destinations: ReadonlyArray<AssetDestination>): string {
-  const phrases = destinations.map(destinationPhrase);
+  return joinPhrases(destinations.map(destinationPhrase));
+}
+
+function joinPhrases(phrases: ReadonlyArray<string>): string {
   return phrases.length <= 1 ? (phrases[0] ?? '') : `${phrases.slice(0, -1).join(', ')} and ${phrases[phrases.length - 1]}`;
 }
 
@@ -381,6 +384,11 @@ function uncheckedStatement(unchecked: NonNullable<AssetConsentRequestInput['unc
   // The scan named what is on the coin; only the sat it sits on is unknown.
   const many = unchecked.known.length > 1;
   const made = action === 'mint' ? 'cat' : 'inscription';
+  if (unchecked.nothingLandsHere) {
+    const it = many ? 'they' : 'it';
+    const possible = joinPhrases(unchecked.destinations.map((d) => (d.kind === 'fee' ? `the miner as fee, where ${it} would be lost` : destinationPhrase(d))));
+    return tell`I know that this coin carries ${joinAssetNames(mentionsOf(unchecked.known))}, but not on which of its sats, and that ${it} can go to ${possible}.`;
+  }
   return tell`I know that this coin carries ${joinAssetNames(mentionsOf(unchecked.known))}, but not on which of its sats, so the new ${made} may go onto ${many ? 'one of them' : 'it'}, and ${many ? 'they go' : 'it goes'} to ${list}.`;
 }
 

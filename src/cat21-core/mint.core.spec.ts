@@ -10,7 +10,7 @@ import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { BroadcastPort, ContentScanPort, CoreFundingUtxo, SignPort, UtxoClassification, UtxosPort } from './ports.js';
 import { MintCoreParams, executeMint, simulateMint } from './mint.core.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
-import { inscriptionOffFirstSatPort } from './cat-utxo-content.fixtures.js';
+import { inscriptionOffFirstSatPort, OFF_FIRST_SAT_ID } from './cat-utxo-content.fixtures.js';
 
 // Plain NODE unit test — no jsdom.
 
@@ -42,7 +42,7 @@ const scanPort = (verdicts: Record<string, UtxoClassification> = {}): ContentSca
  * A `has-assets` verdict that NAMES what it found, which is what a coin needs to
  * stand behind a notice. A bare `'has-assets'` blocks on every topology.
  */
-const NAMED_DETAIL = { inscriptionIds: ['abc123i0'], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false};
+const NAMED_DETAIL = { inscriptionIds: [OFF_FIRST_SAT_ID], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false};
 const NAMED: UtxoClassification = { verdict: 'has-assets', assets: NAMED_DETAIL };
 const signPort = () => {
   const calls: Array<'all' | number[]> = [];

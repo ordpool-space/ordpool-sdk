@@ -324,10 +324,11 @@ export function resolveFundingPick<T extends AnnotatedFundingUtxo>(
 /**
  * What the landing check answers for one coin on the real build: a refusal
  * (a checkbox, or refused outright), or what an information line names on its
- * landing sat (`covered`) when nothing needs a word beyond that. `null`: the
- * coin carries nothing the check reads.
+ * landing sat (`covered`) when nothing needs a word beyond that. Without
+ * `covered` the coin could not be read. `null`: the coin carries nothing the
+ * check reads.
  */
-export type LandingRead = (LandingRefusal & { fates?: LandingFates }) | { covered: LandingCovered; fates: LandingFates } | null;
+export type LandingRead = (LandingRefusal & { fates?: LandingFates }) | { covered?: LandingCovered; fates: LandingFates } | null;
 
 function refusalOfRead(r: LandingRead): LandingRefusal | null {
   if (r === null || !('code' in r)) return null;

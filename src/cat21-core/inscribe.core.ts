@@ -20,7 +20,7 @@ import { ContentScanPort, CoreFundingUtxo, UtxosPort } from './ports.js';
 import type { InscribeBroadcastTransport } from '../inscribe/inscribe-package-broadcast.js';
 import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, readOncePerOutpoint, recommendAvoidingConfirmation, recommendedUsable, selectFunding, unpickedFundingStatus, withoutActionInputs, type FundingStatus } from './select-funding.js';
 import { InscribeInputError } from '../inscribe/inscribe-errors.js';
-import { assertInscribeConsented, consentedLanding, consentRequestsOf, type ChosenRareSat, inscribeConsentContext, inscribeFlowOf, inscribeLandingCovered, inscribeLandingFates, landingInfoOf, landingRefusalOf, readActionInputs, readFundingLanding, type InscribeLeaving } from '../inscribe/inscribe-asset-consent.js';
+import { consentedLanding, consentRequestsOf, type ChosenRareSat, inscribeConsentContext, inscribeFlowOf, landingInfoOf, landingRefusalOf, readActionInputs, readFundingLanding, type InscribeLeaving } from '../inscribe/inscribe-asset-consent.js';
 import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
 import type { CatUtxoContentPort } from './cat-utxo-content.js';
 
@@ -337,23 +337,26 @@ type InscribePlanPorts = { utxos: UtxosPort; scan: ContentScanPort; catUtxoConte
 
 /**
  * The funding plan plus everything that leaves with a spent coin: what sits
- * on the action inputs and, without a sat source, what already sits on the
- * funding coin's sat the inscription goes onto (its first, or the one at
- * satOffset), which makes it a reinscription.
+ * on the action inputs and on the funding coin. On its sat the inscription
+ * goes onto (the first, or the one at satOffset; none with a sat source) an
+ * inscription makes it a reinscription.
  */
 async function planInscribe(params: InscribeCoreParams, ports: InscribePlanPorts): Promise<InscribePlan> {
   const funded = await planInscribeFunding(params, ports);
-  if (!funded.pick || params.satSource) return funded;
+  if (!funded.pick) return funded;
   // A refusal no confirmation lifts is kept on the plan rather than thrown,
   // so a preview still carries the priced coins for another pick.
   try {
-    const fundingLeaving = await readFundingLanding(funded.pick, params.satOffset ?? 0, 'inscribe', ports.catUtxoContent);
+    const fundingLeaving = await readFundingLanding(funded.pick, landingOffsetOf(params), 'inscribe', ports.catUtxoContent);
     return fundingLeaving ? { ...funded, leavings: [...funded.leavings, fundingLeaving] } : funded;
   } catch (err) {
     if (!(err instanceof InscribeInputError)) throw err;
     return { ...funded, fundingRefusal: err };
   }
 }
+
+/** The funding coin's sat the inscription goes onto; null when a sat source carries it. */
+const landingOffsetOf = (params: InscribeCoreParams): number | null => (params.satSource ? null : params.satOffset ?? 0);
 
 /** The consent context of an inscribe with these params: home, the tip, the spent coins. */
 function inscribeContextOf(params: InscribeCoreParams) {
@@ -423,18 +426,18 @@ async function planInscribeFunding(params: InscribeCoreParams, ports: InscribePl
   // to a tight coin when none has headroom — never a false insufficient.
   const preferredTarget = target + changeDustFloor(params.paymentAddress);
   const scanned = await selectFunding(utxos, target, ports.scan, preferredTarget, params.fundingTopology);
-  // Without a sat source, a coin whose landing sat would need a checkbox or be
-  // refused is never recommended while another covers. Asked on the real build,
+  // A coin with something that would need a checkbox or be refused is never
+  // recommended while another covers. Asked on the real build,
   // without confirmations, and also beside an explicit pick, as for a mint.
-  const recommendation = params.satSource ? scanned : await recommendAvoidingConfirmation(
+  const recommendation = await recommendAvoidingConfirmation(
     scanned, target, preferredTarget, params.fundingTopology,
     async (coin) => {
       try {
-        const leaving = await readFundingLanding(coin, params.satOffset ?? 0, 'inscribe', ports.catUtxoContent);
+        const leaving = await readFundingLanding(coin, landingOffsetOf(params), 'inscribe', ports.catUtxoContent);
         if (!leaving) return null;
         const flow = inscribeFlowOf(createInscribeTransactionsOf(inscribeArgsOn(params, coin)), params.network);
-        assertInscribeConsented([leaving], flow, inscribeContextOf(params), null, []);
-        return { covered: inscribeLandingCovered([leaving], flow, inscribeContextOf(params)), fates: inscribeLandingFates([leaving], flow, inscribeContextOf(params)) };
+        const { landingCovered: covered, landingFates: fates } = consentedLanding([leaving], flow, inscribeContextOf(params), null, []);
+        return { covered, fates };
       } catch (err) {
         return landingRefusalOf(err);
       }

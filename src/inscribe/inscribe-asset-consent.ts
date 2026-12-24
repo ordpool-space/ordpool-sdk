@@ -88,6 +88,8 @@ export interface InscribeLeaving {
    * sat. Empty otherwise.
    */
   known: NamedAsset[];
+  /** True when the new inscription or cat goes onto another coin: no sat of this one is the landing sat. */
+  nothingLandsHere?: true;
 }
 
 /**
@@ -284,7 +286,7 @@ export function inscribeConsentRequest(leaving: InscribeLeaving, flow: InscribeF
     if (destination !== 'home') for (const rune of leaving.runes) items.push(consentItem(runeAsset(rune), destination));
   }
   const everyDestination = () => distinctDestinations(satEndsOfInput(flow.chain, at.step, at.inputIndex).map((end) => destinationOfEnd(flow, end, ctx)));
-  const unchecked = leaving.unchecked ? { destinations: everyDestination(), known: leaving.known } : null;
+  const unchecked = leaving.unchecked ? { destinations: everyDestination(), known: leaving.known, ...(leaving.nothingLandsHere ? { nothingLandsHere: true as const } : {}) } : null;
   const rareSatsLeaveTo = leaving.moreRareSats ? everyDestination() : [];
   const input = {
     network: ctx.network,
@@ -506,7 +508,7 @@ export function inscribeLandingCovered(leavings: ReadonlyArray<InscribeLeaving>,
 const noAssets = () => ({ inscriptionIds: [], catIds: [], rareSats: [], runeNames: [] });
 const noFates = (): LandingFates => ({ stays: noAssets(), leaves: noAssets() });
 
-/** The answer for a build nothing lands on and nothing leaves with. */
+/** The answer for a build nothing lands on and nothing leaves with: the funding coin was read and carries nothing. */
 export const nothingLands = (): ConsentedLanding => ({ requests: [], ...landingInfoFields([]), landingCovered: noAssets(), landingFates: noFates() });
 
 /**
@@ -646,7 +648,8 @@ export function landingInfoOf(err: InscribeInputError): LandingInfoFields {
 /** A build whose leavings are all confirmed: its requests, its information lines and what those name. */
 export interface ConsentedLanding extends LandingInfoFields {
   requests: AssetConsentRequest[];
-  landingCovered: LandingCovered;
+  /** Absent when the funding coin could not be read: nothing on it was followed, so nothing may be said to stay. */
+  landingCovered?: LandingCovered;
   landingFates: LandingFates;
 }
 
@@ -661,7 +664,7 @@ export function consentedLanding(
   return {
     requests: assertInscribeConsented(leavings, flow, ctx, chosenRareSat, consents),
     ...landingInfoFields(inscribeLandingInfo(leavings, flow, ctx, chosenRareSat)),
-    landingCovered: inscribeLandingCovered(leavings, flow, ctx),
+    ...(leavings.some((l) => l.role === 'funding' && l.unchecked) ? {} : { landingCovered: inscribeLandingCovered(leavings, flow, ctx) }),
     landingFates: inscribeLandingFates(leavings, flow, ctx),
   };
 }
@@ -785,18 +788,20 @@ export function inscribeConsentContext(args: {
 /**
  * What the funding coin already carries on the sat a new inscription (or a
  * new cat) lands on: without a chosen sat that is the funding coin's first
- * sat, with one chosen inside it the sat at that offset. Where that sat
+ * sat, with one chosen inside it the sat at that offset, and null when the
+ * new inscription goes onto another coin. Where that sat
  * goes decides the answer (`inscribeConsentRequest`, `inscribeLandingInfo`):
  * the wallet's own address is information, anywhere else a confirmation.
- * Null when the coin is clean or nothing sits on that sat; a coin whose
- * content could not be read is unchecked, confirmed, since nothing says the
- * sat is free. Refused outright: an asset without a position, and a cat
+ * Everything elsewhere on the coin is followed the same way. Null when the
+ * coin is clean or carries nothing; a coin whose content could not be read, or
+ * whose read misses something the scan named, is unchecked, confirmed, since
+ * nothing says where its content goes. Refused outright: an asset without a position, and a cat
  * under a new cat (how cat21-ord counts a second cat on one sat is not
  * settled).
  */
 export async function readFundingLanding(
   funding: { txid: string; vout: number; bucket?: string; assets?: UtxoAssetDetail },
-  satOffset: number,
+  satOffset: number | null,
   action: 'inscribe' | 'mint',
   port: CatUtxoContentPort,
 ): Promise<InscribeLeaving | null> {
@@ -811,6 +816,13 @@ export async function readFundingLanding(
     tell`The coin paying for ${paying} ${userWhat} on the sat the new ${subject} goes onto. Confirm it below to use this coin.`,
     { role: 'funding', outpoint },
   );
+  const elsewhere = satOffset === null ? { nothingLandsHere: true as const } : {};
+  const uncheckedElsewhere = () => new InscribeInputError(
+    'funding-sat-unconfirmed',
+    `funding ${outpoint}: contents could not be checked, unconfirmed`,
+    `The contents of the coin paying for ${paying} could not be checked. Confirm it below to use this coin.`,
+    { role: 'funding', outpoint },
+  );
   // What the scan named on the coin, when it did: then only the sat it sits on is unknown.
   const scanned = funding.bucket === 'assets' && funding.assets ? funding.assets : null;
   const scannedAssets: UnplacedAsset[] = scanned
@@ -819,7 +831,7 @@ export async function readFundingLanding(
   const knownFull = scannedAssets.map((a) => namedAssetOf(a));
   const unchecked = (): InscribeLeaving => (knownFull.length > 0
     ? {
-      role: 'funding', outpoint, placed: [], rareSats: [], moreRareSats: false, runes: [], unchecked: true, known: knownFull,
+      role: 'funding', outpoint, placed: [], rareSats: [], moreRareSats: false, runes: [], unchecked: true, known: knownFull, ...elsewhere,
       refusal: new InscribeInputError(
         'funding-sat-position-unknown',
         `funding ${outpoint}: carries ${knownFull.map((k) => k.name).join(' and ')}, the sat it sits on could not be read, unconfirmed`,
@@ -827,7 +839,7 @@ export async function readFundingLanding(
         { role: 'funding', outpoint },
       ),
     }
-    : { role: 'funding', outpoint, refusal: refusal('could not be checked for what sits'), placed: [], rareSats: [], moreRareSats: false, runes: [], unchecked: true, known: [] });
+    : { role: 'funding', outpoint, refusal: satOffset === null ? uncheckedElsewhere() : refusal('could not be checked for what sits'), placed: [], rareSats: [], moreRareSats: false, runes: [], unchecked: true, known: [], ...elsewhere });
   let content;
   try {
     content = await port.inspectCatUtxo(outpoint);
@@ -869,15 +881,15 @@ export async function readFundingLanding(
   }
   // Every asset on the coin, each where it sits: the build decides where each
   // one goes (`inscribeConsentRequest`), the landing sat is marked.
+  const landing = satOffset === null ? null : BigInt(satOffset);
   const placed = content.assets.map((a) => {
     const offset = BigInt(satpointOffset(a.satpoint));
-    return { ...placedNames(a), offset, onChosenSat: offset === BigInt(satOffset) };
+    return { ...placedNames(a), offset, onChosenSat: landing !== null && offset === landing };
   });
   // Every rare sat the scan names, the one at the landing offset being that sat itself.
-  const rareSats = rareSatsBySat(funding.assets?.rareSats ?? [], BigInt(satOffset));
+  const rareSats = rareSatsBySat(funding.assets?.rareSats ?? [], landing);
   const runes = content.runeNames.map((name) => ({ name, text: runeLine(name, content.runeBalances) }));
   const moreRareSats = funding.assets ? unlistedRareSats(funding.assets) : false;
-  if (placed.length === 0 && rareSats.length === 0 && !moreRareSats && runes.length === 0) return null;
   const onLanding = placed.filter((p) => p.onChosenSat);
   const texts = [...onLanding.map((p) => p.text), ...rareSats.filter((r) => r.onChosenSat).map((r) => r.text)];
   const cats = onLanding.filter((p) => p.kind === 'cat');
@@ -889,6 +901,14 @@ export async function readFundingLanding(
       { role: 'funding', outpoint },
     );
   }
+  // Something the scan named and the read misses has no position and so no destination. Asked after
+  // the refusals above, which no confirmation lifts.
+  const read = new Set<string>(content.assets.map((a) => (a.kind === 'cat' ? a.catId : a.inscriptionId)));
+  const missing = scanned !== null && (
+    [...scanned.inscriptionIds, ...scanned.catIds].some((id) => !read.has(id)) || scanned.runeNames.some((name) => !content.runeNames.includes(name))
+  );
+  if (missing) return unchecked();
+  if (placed.length === 0 && rareSats.length === 0 && !moreRareSats && runes.length === 0) return null;
   return {
     role: 'funding',
     outpoint,

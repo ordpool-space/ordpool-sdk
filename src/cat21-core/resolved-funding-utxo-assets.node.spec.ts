@@ -27,7 +27,7 @@ import { Cat21TransferOrchestrator } from '../cat21-transfer/cat21-transfer-orch
 import { Cat21CreateBidOrchestrator } from '../cat21-bid/cat21-create-bid-orchestrator.js';
 import { ContentScanPort, UtxoAssetDetail, UtxoClassification } from './ports.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
-import { inscriptionOffFirstSatPort } from './cat-utxo-content.fixtures.js';
+import { inscriptionOffFirstSat } from './cat-utxo-content.fixtures.js';
 
 const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
 const ORDINALS_XONLY = '5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37';
@@ -46,8 +46,8 @@ const coin = (id: string, value: number): TxnOutput => ({
 const COIN_X = coin('a', 300_000);
 const COIN_Y = coin('b', 400_000);
 const CLEAN = coin('c', 500_000);
-const DETAIL_X: UtxoAssetDetail = { inscriptionIds: ['x'.repeat(64) + 'i0'], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false};
-const DETAIL_Y: UtxoAssetDetail = { inscriptionIds: ['y'.repeat(64) + 'i0'], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false};
+const DETAIL_X: UtxoAssetDetail = { inscriptionIds: [`${'1'.repeat(64)}i0`], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false};
+const DETAIL_Y: UtxoAssetDetail = { inscriptionIds: [`${'2'.repeat(64)}i0`], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false};
 
 const scan: ContentScanPort = {
   classify: async (outpoint: string): Promise<UtxoClassification> => {
@@ -56,6 +56,8 @@ const scan: ContentScanPort = {
     return 'clean';
   },
 };
+
+const coinRead = inscriptionOffFirstSat((outpoint) => (outpoint.startsWith(COIN_X.txid) ? DETAIL_X : DETAIL_Y).inscriptionIds[0]);
 
 interface AssetsView {
   status: string | null;
@@ -119,7 +121,7 @@ function inscribeHarness(): Harness {
     name: 'InscribeMintOrchestrator',
     async start(utxos) {
       o = new InscribeMintOrchestrator({
-        catUtxoContent: inscriptionOffFirstSatPort,
+        catUtxoContent: coinRead,
         getUtxos: async () => utxos, scan, transport: recordingInscribeTransport(), network: Network.Mainnet,
         fundingTopology: 'derive',
       });
@@ -138,7 +140,7 @@ function cat21MintHarness(): Harness {
     name: 'Cat21MintOrchestrator',
     async start(utxos) {
       o = new Cat21MintOrchestrator({ txStatus: async () => 'missing', history: memoryWalletHistory(),
-        catUtxoContent: inscriptionOffFirstSatPort,
+        catUtxoContent: coinRead,
         getUtxos: async () => utxos, scan, broadcast: async () => 'unused', network: Network.Mainnet,
         fundingTopology: 'derive',
       });

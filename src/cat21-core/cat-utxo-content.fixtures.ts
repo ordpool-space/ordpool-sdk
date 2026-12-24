@@ -45,13 +45,17 @@ export const unreadCatUtxoPort: CatUtxoContentPort = {
  * change and nothing is stated about it. The shape is
  * `inspectCatUtxoViaOrd`'s answer for such a coin.
  */
-export const inscriptionOffFirstSatPort: CatUtxoContentPort = {
+export const inscriptionOffFirstSat = (idOn: (outpoint: string) => string): CatUtxoContentPort => ({
   inspectCatUtxo: async (outpoint: string): Promise<CatUtxoContent> => ({
     indexed: true,
-    assets: [{ kind: 'inscription', inscriptionId: normalizeInscriptionId('eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeei0'), number: 7, satpoint: `${outpoint}:10000`, sat: null }],
+    assets: [{ kind: 'inscription', inscriptionId: normalizeInscriptionId(idOn(outpoint)), number: 7, satpoint: `${outpoint}:10000`, sat: null }],
     runeNames: [], runeBalances: null, spent: false,
   }),
-};
+});
+
+/** The inscription `inscriptionOffFirstSatPort` places, for the scan of the same spec to name. */
+export const OFF_FIRST_SAT_ID = `${'e'.repeat(64)}i0`;
+export const inscriptionOffFirstSatPort: CatUtxoContentPort = inscriptionOffFirstSat(() => OFF_FIRST_SAT_ID);
 
 /**
  * Test port: every coin is indexed by both indexes and carries nothing, the

@@ -27,7 +27,7 @@ import { describeFundingPick, pickedFundingStatus, unpickedFundingStatus } from 
 import { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
 import { AnnotatedFundingUtxo, ExpertRequiredCause, FundingRecommendation } from '../cat21-fee/funding-safety.js';
 import { UtxoAssetDetail } from './ports.js';
-import { inscriptionOffFirstSatPort } from './cat-utxo-content.fixtures.js';
+import { inscriptionOffFirstSatPort, OFF_FIRST_SAT_ID } from './cat-utxo-content.fixtures.js';
 
 const PAYMENT_PUB = hex.decode('0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b');
 const ORDINALS_PUB = hex.decode('5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37');
@@ -35,7 +35,7 @@ const PAYMENT_ADDR = btc.p2wpkh(PAYMENT_PUB, btc.NETWORK).address!;
 const ORDINALS_ADDR = btc.p2tr(ORDINALS_PUB, undefined, btc.NETWORK).address!;
 const SELLER_KEY = hex.decode('030000000000000000000000000000000000000000000000000000000000000002');
 
-const NAMED_DETAIL: UtxoAssetDetail = { inscriptionIds: ['abc123i0'], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false};
+const NAMED_DETAIL: UtxoAssetDetail = { inscriptionIds: [OFF_FIRST_SAT_ID], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false};
 
 /** The one funding coin every case offers, picked explicitly. */
 const COIN: CoreFundingUtxo = { txid: 'd'.repeat(64), vout: 0, value: 200_000 };

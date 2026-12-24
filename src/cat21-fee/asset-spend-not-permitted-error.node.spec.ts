@@ -33,7 +33,7 @@ import { isFundingBlockedError } from './funding-blocked-error.js';
 import * as mainEntry from '../index.js';
 import * as coreEntry from '../core.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
-import { inscriptionOffFirstSatPort } from '../cat21-core/cat-utxo-content.fixtures.js';
+import { inscriptionOffFirstSatPort, OFF_FIRST_SAT_ID } from '../cat21-core/cat-utxo-content.fixtures.js';
 
 const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
 const ORDINALS_XONLY = '5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37';
@@ -44,7 +44,7 @@ const SELLER_CAT_SCRIPT = btc.p2tr(hex.decode(SELLER_XONLY), undefined, btc.NETW
 
 /** The only coin, covering every action at 10 sat/vB and carrying a named inscription. */
 const ASSET_COIN: CoreFundingUtxo = { txid: 'fedcba9876543210'.repeat(4), vout: 1, value: 400_000 };
-const ASSET_DETAIL: UtxoAssetDetail = { inscriptionIds: ['y'.repeat(64) + 'i0'], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false};
+const ASSET_DETAIL: UtxoAssetDetail = { inscriptionIds: [OFF_FIRST_SAT_ID], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false};
 const CLEAN_COIN: CoreFundingUtxo = { txid: 'c'.repeat(64), vout: 0, value: 400_000 };
 
 const scan: ContentScanPort = {

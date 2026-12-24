@@ -26,7 +26,7 @@ import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { TxnOutput } from '../cat21-mint/cat21.service.types.js';
 import { recordingInscribeTransport } from '../testing/inscribe-transport.js';
 import { InscribeMintOrchestrator, InscribeOrchestratorDeps, InscribeSnapshot, InscribeWalletContext } from './inscribe-mint-orchestrator.js';
-import type { UtxoAssetDetail, UtxoClassification } from '../cat21-core/ports.js';
+import type { ContentScanPort, UtxoAssetDetail, UtxoClassification } from '../cat21-core/ports.js';
 import { normalizeInscriptionId } from '../cat21-core/inscription-id.js';
 import { parseCatId } from '../cat21-core/cat-id.js';
 import type { CatUtxoAsset, CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
@@ -75,10 +75,21 @@ const named: UtxoClassification = { verdict: 'has-assets', assets: { ...NOTHING,
 const reading = (assets: CatUtxoAsset[]): CatUtxoContentPort => ({
   inspectCatUtxo: async () => ({ indexed: true, assets, runeNames: [], runeBalances: null , spent: false}),
 });
+/** The scan beside a coin read: it names what the read places at that moment, and `named` when the read fails. */
+const scanOf = (read: CatUtxoContentPort): ContentScanPort => ({
+  classify: async (outpoint) => {
+    if (outpoint !== FUNDING) return 'clean';
+    const content = await read.inspectCatUtxo(outpoint).catch(() => null);
+    if (!content) return named;
+    const cats = content.assets.flatMap((a) => (a.kind === 'cat' ? [{ catId: a.catId, number: a.number, sat: a.sat }] : []));
+    const inscriptionIds = content.assets.flatMap((a) => (a.kind === 'inscription' ? [a.inscriptionId] : []));
+    return cats.length + inscriptionIds.length === 0 ? 'clean' : { verdict: 'has-assets', assets: { ...NOTHING, inscriptionIds, cats, catIds: cats.map((c) => c.catId) } };
+  },
+});
 const deps = (assets: CatUtxoAsset[]): InscribeOrchestratorDeps => ({
   catUtxoContent: reading(assets),
   getUtxos: async () => [funding],
-  scan: { classify: async (outpoint) => (outpoint === FUNDING ? named : 'clean') },
+  scan: scanOf(reading(assets)),
   transport: recordingInscribeTransport(),
   network: Network.Mainnet,
   // A separate payment address: a coin with named assets is spent after the notice.
@@ -215,24 +226,26 @@ describe('InscribeMintOrchestrator: a funding coin whose sat already carries an 
     expect({ refusal: ready.actionInputRefusal, given: ready.assetConsentGiven }).toEqual({ refusal: null, given: true });
   });
 
-  it('batch in satpoints mode: the inscriptions sit on their own coins, the funding coin\'s first sat carries none', async () => {
+  it('batch in satpoints mode: the inscriptions sit on their own coins, and what is on the funding coin\'s first sat goes to the miner: asked about', async () => {
     const satpointCoin = { txid: 'c'.repeat(64), vout: 0, value: 20_000, scriptPubKey: ordTr.script, tapInternalKey: schnorr.getPublicKey(ordKey) };
     const o = new InscribeMintOrchestrator(deps([inscriptionAt(0)]));
     await o.setWallet(wallet);
     o.setFeeRate(10);
     o.setBatch({ mode: 'satpoints', inscriptions: [{ source: file('on its own sat'), satpoint: satpointCoin, destination: ordTr.address! }] });
     const s = await settled(o);
-    expect({ refusal: s.actionInputRefusal, requests: s.assetConsentRequests }).toEqual({ refusal: null, requests: [] });
+    expect({ code: s.actionInputRefusal?.code, statements: s.assetConsentRequests.map((r) => r.statements) }).toEqual({
+      code: 'funding-assets-leave', statements: [[nb(`I know that Inscription ${OTHER} goes to the miner as fee and is lost.`)]],
+    });
   });
 });
 
 describe('Cat21MintOrchestrator: the new cat goes onto the funding coin\'s first sat', () => {
   const cat = { kind: 'cat' as const, catId: parseCatId('d'.repeat(64)), number: 42, satpoint: `${FUNDING}:0`, sat: null };
   const mintDecided = (x: MintSnapshot) => x.assetConsentRequests.length > 0 || (x.resolvedFundingStatus !== null && x.resolvedFundingStatus !== 'scanning');
-  const orchestrator = (port: CatUtxoContentPort, onFunding: UtxoClassification = named) => new Cat21MintOrchestrator({ txStatus: async () => 'missing', history: memoryWalletHistory(),
+  const orchestrator = (port: CatUtxoContentPort, onFunding?: UtxoClassification) => new Cat21MintOrchestrator({ txStatus: async () => 'missing', history: memoryWalletHistory(),
     catUtxoContent: port,
     getUtxos: async () => [funding],
-    scan: { classify: async (outpoint) => (outpoint === FUNDING ? onFunding : 'clean') },
+    scan: onFunding ? { classify: async (outpoint) => (outpoint === FUNDING ? onFunding : 'clean') } : scanOf(port),
     broadcast: async () => 'broadcast-txid',
     network: Network.Mainnet,
     fundingTopology: 'derive',
@@ -454,8 +467,12 @@ describe('an asset exchanged for another at the same count after the confirmatio
   /** Twelve inscriptions, the last one `last`; at the coin's end they go to the miner, on its first sat along with what is made. */
   const twelve = (last: number, offset: number) => [...Array.from({ length: 11 }, (_, i) => insc(i + 1, offset)), insc(last, offset)];
   const LAST_SAT = funding.value - 1;
+  /** The scan names one of them, which stays on the coin; a coin with several named would not be picked by itself. */
+  const namesTheFirst: ContentScanPort = {
+    classify: async (outpoint) => (outpoint === FUNDING ? { verdict: 'has-assets', assets: { ...NOTHING, inscriptionIds: [normalizeInscriptionId(`${'1'.padStart(64, '0')}i0`)] } } : 'clean'),
+  };
   const inscribeOnto = async (read: CatUtxoContentPort) => {
-    const o = new InscribeMintOrchestrator({ ...deps([]), catUtxoContent: read });
+    const o = new InscribeMintOrchestrator({ ...deps([]), catUtxoContent: read, scan: namesTheFirst });
     await o.setWallet(wallet);
     o.setContent({ source: file('onto the funding coin'), recipient: FOREIGN });
     o.setFeeRate(10);
@@ -483,7 +500,7 @@ describe('an asset exchanged for another at the same count after the confirmatio
     const o = new Cat21MintOrchestrator({ txStatus: async () => 'missing', history: memoryWalletHistory(),
       catUtxoContent: { inspectCatUtxo: async (outpoint) => reading(content).inspectCatUtxo(outpoint) },
       getUtxos: async () => [funding],
-      scan: { classify: async (outpoint) => (outpoint === FUNDING ? named : 'clean') },
+      scan: namesTheFirst,
       broadcast: async () => 'broadcast-txid',
       network: Network.Mainnet,
       fundingTopology: 'derive',

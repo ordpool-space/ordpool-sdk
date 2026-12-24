@@ -68,13 +68,21 @@ const getUtxos = async (): Promise<TxnOutput[]> => [PIN, FALLBACK];
  * in the middle of the 1 000 000-sat coin, past the commit output even at
  * 300 sat/vB. The spec is about the pin, not about where the asset goes.
  */
-const fallbackPort: CatUtxoContentPort = {
+const portNaming = (ids: () => string[]): CatUtxoContentPort => ({
   inspectCatUtxo: async (outpoint) => ({
     indexed: true,
-    assets: [{ kind: 'inscription', inscriptionId: normalizeInscriptionId('c'.repeat(64) + 'i0'), number: 7, satpoint: `${outpoint}:500000`, sat: null }],
+    assets: ids().map((id) => ({ kind: 'inscription', inscriptionId: normalizeInscriptionId(id), number: 7, satpoint: `${outpoint}:500000`, sat: null })),
     runeNames: [], runeBalances: null, spent: false,
   }),
-};
+});
+/** The coin read beside a scan: it names what the scan names at that moment. */
+const readOf = (scan: ContentScanPort): CatUtxoContentPort => ({
+  inspectCatUtxo: async (outpoint) => {
+    const answer = await scan.classify(outpoint);
+    return portNaming(() => (typeof answer === 'object' ? answer.assets?.inscriptionIds ?? [] : [])).inspectCatUtxo(outpoint);
+  },
+});
+const fallbackPort = portNaming(() => ['c'.repeat(64) + 'i0']);
 const wallet = {
   type: KnownOrdinalWalletType.cat21wallet,
   ordinalsAddress: ORDINALS_ADDR,
@@ -474,14 +482,14 @@ describe('a pin whose coin gains assets after it was picked', () => {
     until(pred: (v: View) => boolean): Promise<View>;
   }>]> = [
     ['Cat21MintOrchestrator (one address)', async (scan) => {
-      const o = new Cat21MintOrchestrator({ txStatus: async () => 'missing', history: memoryWalletHistory(), catUtxoContent: fallbackPort, getUtxos: async () => [COIN], scan, broadcast: async () => 'unused', network: Network.Mainnet, fundingTopology: 'derive' });
+      const o = new Cat21MintOrchestrator({ txStatus: async () => 'missing', history: memoryWalletHistory(), catUtxoContent: readOf(scan), getUtxos: async () => [COIN], scan, broadcast: async () => 'unused', network: Network.Mainnet, fundingTopology: 'derive' });
       await o.setWallet(ONE_ADDRESS_WALLET);
       o.setFeeRate(LOW);
       await settle(o, (v) => v.status === 'expert-required');
       return { pick: () => o.setSelectedUtxo(pickerRow()), refresh: () => o.refreshUtxos(), run: (p) => o.mint(p), view: () => ({ status: o.getSnapshot().resolvedFundingStatus, resolvedTxid: o.getSnapshot().resolvedFundingUtxo?.txid ?? null, dropped: o.getSnapshot().droppedSelection?.reason ?? null }), until: (pred) => settle(o, pred) };
     }],
     ['InscribeMintOrchestrator (one address)', async (scan) => {
-      const o = new InscribeMintOrchestrator({ catUtxoContent: fallbackPort,  getUtxos: async () => [COIN], scan, transport: recordingInscribeTransport(), network: Network.Mainnet, fundingTopology: 'derive' });
+      const o = new InscribeMintOrchestrator({ catUtxoContent: readOf(scan),  getUtxos: async () => [COIN], scan, transport: recordingInscribeTransport(), network: Network.Mainnet, fundingTopology: 'derive' });
       await o.setWallet(ONE_ADDRESS_WALLET);
       o.setContent({ source: { kind: 'file', body: new TextEncoder().encode('hello cat'), contentType: 'text/plain' } });
       o.setFeeRate(LOW);
@@ -564,14 +572,14 @@ describe('a pin made on a failed scan, after a retry scan finds an inscription',
 
   const cases: Array<[string, (scan: ContentScanPort) => Promise<Driver>]> = [
     ['Cat21MintOrchestrator.mint', async (scan) => {
-      const o = new Cat21MintOrchestrator({ txStatus: async () => 'missing', history: memoryWalletHistory(), catUtxoContent: fallbackPort, getUtxos: async () => [COIN], scan, broadcast: async () => 'unused', network: Network.Mainnet, fundingTopology: 'derive' });
+      const o = new Cat21MintOrchestrator({ txStatus: async () => 'missing', history: memoryWalletHistory(), catUtxoContent: portNaming(() => [X]), getUtxos: async () => [COIN], scan, broadcast: async () => 'unused', network: Network.Mainnet, fundingTopology: 'derive' });
       await o.setWallet(wallet);
       o.setFeeRate(LOW);
       await settle(o, (v) => v.status === 'expert-required');
       return { pick: () => o.setSelectedUtxo(pickerRow()), rescan: () => o.rescanFunding(), run: (p) => o.mint(p), view: () => viewOf(o.getSnapshot()), until: (pred) => settle(o, pred) };
     }],
     ['InscribeMintOrchestrator.mint', async (scan) => {
-      const o = new InscribeMintOrchestrator({ catUtxoContent: fallbackPort,  getUtxos: async () => [COIN], scan, transport: recordingInscribeTransport(), network: Network.Mainnet, fundingTopology: 'derive' });
+      const o = new InscribeMintOrchestrator({ catUtxoContent: portNaming(() => [X]),  getUtxos: async () => [COIN], scan, transport: recordingInscribeTransport(), network: Network.Mainnet, fundingTopology: 'derive' });
       await o.setWallet(wallet);
       o.setContent({ source: { kind: 'file', body: new TextEncoder().encode('hello cat'), contentType: 'text/plain' } });
       o.setFeeRate(LOW);

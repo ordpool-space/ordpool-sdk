@@ -1089,20 +1089,21 @@ export class InscribeMintOrchestrator {
 
   /**
    * The action inputs' leavings plus what already sits on the funding coin's
-   * sat the inscription goes onto: its first, or the chosen one inside it. A
-   * sat source carries the inscription instead, so then nothing is added.
+   * sat the inscription goes onto (its first, or the chosen one inside it) and
+   * everything elsewhere on it. With a sat source the inscription goes onto
+   * that coin, and the funding coin is followed all the same.
    */
   private async withFundingSingle(leavings: InscribeLeaving[], ready: InscribeContent, coin: (TxnOutput & { bucket?: string }) | null, port: CatUtxoContentPort = this.deps.catUtxoContent): Promise<InscribeLeaving[]> {
     const inputs = contentInputs(ready);
-    if (!coin || inputs.satSource) return leavings;
-    const funding = await readFundingLanding(coin, inputs.satOffset ?? 0, 'inscribe', port);
+    if (!coin) return leavings;
+    const funding = await readFundingLanding(coin, inputs.satSource ? null : inputs.satOffset ?? 0, 'inscribe', port);
     return funding ? [...leavings, funding] : leavings;
   }
 
-  /** The same for a batch: the funding coin's first sat carries the first inscription, except in satpoints mode. */
+  /** The same for a batch: the funding coin's first sat carries the first inscription; in satpoints mode none of its sats does. */
   private async withFundingBatch(leavings: InscribeLeaving[], ready: InscribeBatchContent, coin: (TxnOutput & { bucket?: string }) | null, port: CatUtxoContentPort = this.deps.catUtxoContent): Promise<InscribeLeaving[]> {
-    if (!coin || ready.mode === 'satpoints') return leavings;
-    const funding = await readFundingLanding(coin, 0, 'inscribe', port);
+    if (!coin) return leavings;
+    const funding = await readFundingLanding(coin, ready.mode === 'satpoints' ? null : 0, 'inscribe', port);
     return funding ? [...leavings, funding] : leavings;
   }
 
@@ -1481,7 +1482,7 @@ export class InscribeMintOrchestrator {
     const resolvedFundingCause = picked ? picked.pickCause : null;
     let assetConsentRequests: AssetConsentRequest[] = [];
     let landing = landingInfoFields([]);
-    let landingCovered: LandingCovered = { inscriptionIds: [], catIds: [], rareSats: [], runeNames: [] };
+    let landingCovered: LandingCovered | undefined;
     try {
       const landed = this.consentedSingle(await this.withFundingSingle(leavings, ready, resolvedFundingUtxo, landingPort), chosenRareSat, ready, wallet, feeRate, resolvedFundingUtxo);
       ({ requests: assetConsentRequests, landingCovered } = landed);
@@ -1494,7 +1495,7 @@ export class InscribeMintOrchestrator {
     const shortfall = resolvedFundingStatus === 'insufficient'
       ? insufficientFunds({ action: 'inscribe', candidates: fundingRecommendation.candidates, requiredSats: target, paymentAddress: wallet.paymentAddress })
       : null;
-    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo: resolvedFundingUtxo ? { ...resolvedFundingUtxo, landingCovered } : null, resolvedFundingStatus, insufficientFunds: shortfall, resolvedFundingCause, actionInputRefusal: null, assetConsentRequests, assetConsentGiven: true, ...landing, droppedSelection, revealWeight, ...this.settle(seq) });
+    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo: resolvedFundingUtxo ? { ...resolvedFundingUtxo, ...(landingCovered ? { landingCovered } : {}) } : null, resolvedFundingStatus, insufficientFunds: shortfall, resolvedFundingCause, actionInputRefusal: null, assetConsentRequests, assetConsentGiven: true, ...landing, droppedSelection, revealWeight, ...this.settle(seq) });
   }
 
   /** The same grid and funding pick as a single inscription, for a batch. */
@@ -1614,7 +1615,7 @@ export class InscribeMintOrchestrator {
     const resolvedFundingCause = picked ? picked.pickCause : null;
     let assetConsentRequests: AssetConsentRequest[] = [];
     let landing = landingInfoFields([]);
-    let landingCovered: LandingCovered = { inscriptionIds: [], catIds: [], rareSats: [], runeNames: [] };
+    let landingCovered: LandingCovered | undefined;
     try {
       const landed = this.consentedBatch(await this.withFundingBatch(leavings, ready, resolvedFundingUtxo, landingPort), chosenRareSat, ready, wallet, feeRate, resolvedFundingUtxo);
       ({ requests: assetConsentRequests, landingCovered } = landed);
@@ -1627,7 +1628,7 @@ export class InscribeMintOrchestrator {
     const shortfall = resolvedFundingStatus === 'insufficient'
       ? insufficientFunds({ action: 'inscribe', candidates: fundingRecommendation.candidates, requiredSats: target, paymentAddress: wallet.paymentAddress })
       : null;
-    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo: resolvedFundingUtxo ? { ...resolvedFundingUtxo, landingCovered } : null, resolvedFundingStatus, insufficientFunds: shortfall, resolvedFundingCause, actionInputRefusal: null, assetConsentRequests, assetConsentGiven: true, ...landing, droppedSelection, revealWeight, ...this.settle(seq) });
+    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo: resolvedFundingUtxo ? { ...resolvedFundingUtxo, ...(landingCovered ? { landingCovered } : {}) } : null, resolvedFundingStatus, insufficientFunds: shortfall, resolvedFundingCause, actionInputRefusal: null, assetConsentRequests, assetConsentGiven: true, ...landing, droppedSelection, revealWeight, ...this.settle(seq) });
   }
 
   /**

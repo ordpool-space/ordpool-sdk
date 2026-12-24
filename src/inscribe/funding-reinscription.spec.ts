@@ -58,6 +58,12 @@ const NOTHING: UtxoAssetDetail = {
 const scanNaming = (detail: Partial<UtxoAssetDetail>): ContentScanPort => ({
   classify: async (outpoint) => outpoint === FUNDING ? { verdict: 'has-assets', assets: { ...NOTHING, ...detail } } : 'clean',
 });
+/** The scan's detail for the assets the read places: both read the same ord. */
+const detailOf = (assets: CatUtxoAsset[]): Partial<UtxoAssetDetail> => ({
+  inscriptionIds: assets.flatMap((a) => (a.kind === 'inscription' ? [a.inscriptionId] : [])),
+  catIds: assets.flatMap((a) => (a.kind === 'cat' ? [a.catId] : [])),
+  cats: assets.flatMap((a) => (a.kind === 'cat' ? [{ catId: a.catId, number: a.number, sat: a.sat }] : [])),
+});
 const readSaying = (content: Partial<CatUtxoContent> | Error): CatUtxoContentPort & { reads: string[] } => {
   const reads: string[] = [];
   return {
@@ -147,7 +153,7 @@ describe('inscribe without a sat source: the funding coin\'s sat', () => {
   });
   const ports = (assets: CatUtxoAsset[]) => ({
     utxos: { spendableUtxos: async () => [{ txid: FUNDING_TXID, vout: 0, value: 100_000 }] },
-    scan: scanNaming({ inscriptionIds: [OTHER] }),
+    scan: scanNaming(detailOf(assets)),
     catUtxoContent: readSaying({ assets }),
   });
   const SENTENCE = nb(`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${OTHER}, and both go to the recipient (${FOREIGN}).`);
@@ -260,7 +266,7 @@ describe('mint: the new cat goes onto the funding coin\'s first sat', () => {
   });
   const ports = (assets: CatUtxoAsset[]) => ({
     utxos: { spendableUtxos: async () => [{ txid: FUNDING_TXID, vout: 0, value: 50_000 }] },
-    scan: scanNaming({ inscriptionIds: [OTHER], catIds: [CAT_ID], cats: [{ catId: CAT_ID, number: 42, sat: null }] }),
+    scan: scanNaming(detailOf(assets)),
     catUtxoContent: readSaying({ assets }),
   });
   const signer = () => {
