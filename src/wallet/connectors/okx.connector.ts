@@ -9,6 +9,7 @@ import {
 } from '../wallet.service.helper.js';
 import { KnownOrdinalWalletType, WalletConnector, WalletInfo, WindowLike } from '../wallet.service.types.js';
 import { KnownOrdinalWallets } from '../known-ordinal-wallets.js';
+import { askWallet } from '../connect-failure.js';
 
 
 interface OkxBtcApi {
@@ -21,9 +22,9 @@ interface OkxBtcApi {
 
 async function getBasicOkxInfo(): Promise<{ address: string; publicKey: string }> {
   const okxBtc = (window as unknown as { okxwallet: { bitcoin: OkxBtcApi } }).okxwallet.bitcoin;
-  await okxBtc.requestAccounts();
-  const address = firstAccountOrThrow(await okxBtc.getAccounts(), 'OKX');
-  const publicKey = await okxBtc.getPublicKey();
+  await askWallet(() => okxBtc.requestAccounts());
+  const address = firstAccountOrThrow(await askWallet(() => okxBtc.getAccounts()), 'OKX');
+  const publicKey = await askWallet(() => okxBtc.getPublicKey());
   return { address, publicKey };
 }
 

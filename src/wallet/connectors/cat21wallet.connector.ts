@@ -8,6 +8,7 @@ import {
 } from '../wallet.service.helper.js';
 import { KnownOrdinalWalletType, LeatherAddressResponse, WalletConnector, WalletInfo, WindowLike } from '../wallet.service.types.js';
 import { KnownOrdinalWallets } from '../known-ordinal-wallets.js';
+import { askWallet } from '../connect-failure.js';
 
 
 /**
@@ -63,7 +64,7 @@ export const cat21walletConnector: WalletConnector = {
     // separate `deriveRegtestAddresses` step in the harness.
     const walletNetwork = toLeatherNetworkString(network);
     return from(
-      provider.request('getAddresses', { network: walletNetwork }) as Promise<LeatherAddressResponse>,
+      askWallet(() => provider.request('getAddresses', { network: walletNetwork }) as Promise<LeatherAddressResponse>),
     ).pipe(
       map(resp => {
         const info = parseLeatherAddressResponse(resp);

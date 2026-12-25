@@ -8,6 +8,7 @@ import {
 } from '../wallet.service.helper.js';
 import { KnownOrdinalWalletType, LeatherAddressResponse, WalletConnector, WalletInfo, WindowLike } from '../wallet.service.types.js';
 import { KnownOrdinalWallets } from '../known-ordinal-wallets.js';
+import { askWallet } from '../connect-failure.js';
 
 
 /**
@@ -33,10 +34,10 @@ export const leatherConnector: WalletConnector = {
   },
 
   connect(network: Network): Observable<WalletInfo> {
-    return from(
+    return from(askWallet(() =>
       (window as unknown as { LeatherProvider: { request(method: string): Promise<LeatherAddressResponse> } })
-        .LeatherProvider.request('getAddresses')
-    ).pipe(
+        .LeatherProvider.request('getAddresses'),
+    )).pipe(
       map(parseLeatherAddressResponse),
       map(info => network === Network.Regtest ? toRegtestWalletInfo(info) : info),
     );

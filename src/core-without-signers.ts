@@ -62,6 +62,7 @@ export * from './wallet/address-types.js';
 export * from './format/mempool-format.js';
 export * from './format/amount-sentence.js';
 export * from './wallet/connect-ui.js';
+export { connectFailureText } from './wallet/connect-failure.js';
 export * from './inscribe/inscription-properties.js';
 export * from './inscribe/inscription-batch.helper.js';
 export * from './inscribe/sat-offset.js';

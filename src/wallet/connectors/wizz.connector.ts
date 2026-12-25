@@ -10,14 +10,15 @@ import {
 import { KnownOrdinalWalletType, WalletConnector, WalletInfo, WindowLike } from '../wallet.service.types.js';
 import { KnownOrdinalWallets } from '../known-ordinal-wallets.js';
 import { firstAccountOrThrow, UnisatFamilyProviderApi } from './injected-provider-api.js';
+import { askWallet } from '../connect-failure.js';
 
 
 async function getBasicWizzInfo(): Promise<{ address: string; publicKey: string }> {
   const wizz = findWizzProvider<UnisatFamilyProviderApi>(window as unknown as WindowLike);
   if (!wizz) throw new Error('Wizz provider not present (window.wizz / window.atom undefined)');
-  await wizz.requestAccounts();
-  const address = firstAccountOrThrow(await wizz.getAccounts(), 'Wizz');
-  const publicKey = await wizz.getPublicKey();
+  await askWallet(() => wizz.requestAccounts());
+  const address = firstAccountOrThrow(await askWallet(() => wizz.getAccounts()), 'Wizz');
+  const publicKey = await askWallet(() => wizz.getPublicKey());
   return { address, publicKey };
 }
 

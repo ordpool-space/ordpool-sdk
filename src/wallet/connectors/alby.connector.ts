@@ -4,6 +4,7 @@ import { Network } from '../../network.js';
 import { isAlbyInstalled } from '../wallet.service.helper.js';
 import { KnownOrdinalWalletType, WalletConnector, WalletInfo, WindowLike } from '../wallet.service.types.js';
 import { KnownOrdinalWallets } from '../known-ordinal-wallets.js';
+import { askWallet, WalletConnectError } from '../connect-failure.js';
 
 
 interface WebBtcApi {
@@ -62,16 +63,19 @@ export const albyConnector: WalletConnector = {
   connect(_network: Network): Observable<WalletInfo> {
     const alby = (window as unknown as { alby: AlbyApi }).alby;
     const p = (async () => {
-      await alby.enable();
+      await askWallet(() => alby.enable());
       if (!alby.webbtc) {
         throw new Error('Alby has no Bitcoin provider (window.alby.webbtc)');
       }
-      if (alby.webbtc.enable) await alby.webbtc.enable();
-      const res = await alby.webbtc.getAddress();
+      const { webbtc } = alby;
+      const res = await askWallet(async () => {
+        await webbtc.enable?.();
+        return webbtc.getAddress();
+      });
       const address = typeof res === 'string' ? res : res?.address ?? '';
       const publicKey = typeof res === 'string' ? '' : res?.publicKey ?? '';
       if (!address) {
-        throw new Error('Alby returned no Bitcoin address');
+        throw new WalletConnectError('Alby returned no Bitcoin address');
       }
       return {
         type: KnownOrdinalWalletType.alby,
