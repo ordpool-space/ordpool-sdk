@@ -1,7 +1,7 @@
 /**
  * @test-kind chain
- * Real:   bitcoind 30, ordpool-electrs, both ords, transactions made on regtest
- * Faked:  the ordpool backend in front of electrs in the second run: the stub opens the routes that backend opens
+ * Real:   bitcoind 30, ordpool-electrs, rbitcoin, both ords, transactions made on regtest
+ * Faked:  the ordpool backend in front of each server in its second run: the stub opens the routes that backend opens
  * Proves: what each esplora answer (known, unknown, malformed; mempool and block) becomes in the SDK function that asks
  */
 import { randomBytes } from 'node:crypto';
@@ -9,21 +9,26 @@ import { randomBytes } from 'node:crypto';
 import { beforeAll, describe, expect, it } from '@jest/globals';
 import { firstValueFrom } from 'rxjs';
 
+import { sendUnlessOut } from '../../src/cat21-broadcast/send-unless-out';
 import { Cat21Service } from '../../src/cat21-mint/cat21.service';
 import { readOutspend } from '../../src/cat21-ord/inspect-cat-utxo';
 import { checkHistoryEntry } from '../../src/history/check-history-entry';
 import { esploraHistoryNode } from '../../src/history/esplora-history-node';
 import { esploraTxStatus } from '../../src/inscribe/inscribe-history';
-import { esploraInscribeTransport } from '../../src/inscribe/inscribe-package-broadcast';
+import { broadcastCommitAndReveal, esploraInscribeTransport, type SignedCommitAndReveal } from '../../src/inscribe/inscribe-package-broadcast';
 import { Network } from '../../src/network';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import { memoryWalletHistory } from '../../src/testing/inscribe-transport';
+import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import { makeWatchOnlyProbe } from '../../src/wallet/xpub/make-watch-only-probe';
 import { e2eTimeoutMs } from '../e2e-timeout';
 import {
-  electrsUrl, mempoolApiUrl, ordStockUrl, ordUrl,
-  fundCommonSats, makeWatchOnlyTestAccount, mineBlocks, rpc, seedListedCat, waitForElectrsSync, waitForLeftMempool, waitForOrdReady, waitForOrdStockReady, waitForUtxoMatching,
+  electrsUrl, ordStockUrl, ordUrl,
+  fundCommonSats, makeWatchOnlyTestAccount, mineBlocks, rpc, seedListedCat, waitForOrdReady, waitForOrdStockReady, type ElectrsUtxo,
 } from '../regtest/regtest-helpers';
+import { waitForElectrsBlock } from '../regtest/electrs-synced';
+import { stackUrl } from '../stack-ports';
+import { SPENT_ON_REFUSAL } from './esplora-differences';
 
 /** A server that answers the esplora paths. Status and shape are the contract, an error text never is. */
 interface EsploraServer {
@@ -32,12 +37,19 @@ interface EsploraServer {
   url: string;
   /** The same server under `/api`, as production serves it. */
   mempoolApiUrl: string;
+  /** The server itself, with every route it has: what the waits ask. */
+  own: string;
+  /** Why it refuses a transaction of a block whose outputs are all spent. */
+  spentOn: { tested: string; sent: string };
 }
 
 const SERVERS: EsploraServer[] = [
-  { name: 'electrs', url: electrsUrl(), mempoolApiUrl: mempoolApiUrl() },
-  { name: 'electrs behind the routes ordpool.space opens', url: `${mempoolApiUrl()}/api`, mempoolApiUrl: mempoolApiUrl() },
-];
+  { name: 'electrs', own: electrsUrl(), stub: stackUrl('feesStub'), spentOn: SPENT_ON_REFUSAL.electrs },
+  { name: 'rbitcoin', own: stackUrl('rbitcoin'), stub: stackUrl('rbitcoinStub'), spentOn: SPENT_ON_REFUSAL.rbitcoin },
+].flatMap(({ name, own, stub, spentOn }) => [
+  { name, url: own, mempoolApiUrl: stub, own, spentOn },
+  { name: `${name} behind the routes ordpool.space opens`, url: `${stub}/api`, mempoolApiUrl: stub, own, spentOn },
+]);
 
 const UNKNOWN_TXID = '11'.repeat(32);
 const wallet = (...args: string[]) => rpc('-rpcwallet=ordpool-e2e', ...args).trim();
@@ -47,6 +59,19 @@ const brokenAddress = (address: string) => address.slice(0, -1) + (address.endsW
 /** The value, or `rejected` with whether the error says anything. */
 const outcome = <T>(p: Promise<T>) => p.then((value) => ({ value }), (e: Error) => ({ rejected: e.message.length > 0 }));
 
+/**
+ * Resolves once bitcoind holds `txid` in its mempool. electrs hands a sent
+ * transaction to bitcoind itself; rbitcoin checks it on its own and passes it on
+ * over p2p, so a block mined or a coin picked right after the send could miss it.
+ */
+async function inNode(txid: string): Promise<void> {
+  const deadline = Date.now() + e2eTimeoutMs();
+  while (!(JSON.parse(rpc('getrawmempool')) as string[]).includes(txid)) {
+    if (Date.now() > deadline) throw new Error(`bitcoind never got ${txid}`);
+    await new Promise((r) => setTimeout(r, 200));
+  }
+}
+
 /** A signed transaction of the funding wallet that nobody has seen. */
 function signedUnsent(address: string): { hex: string; txid: string; unsigned: string } {
   const funded = JSON.parse(wallet('-named', 'fundrawtransaction', `hexstring=${rpc('createrawtransaction', '[]', JSON.stringify([{ [address]: 0.0002 }])).trim()}`, 'options={"fee_rate":2}')) as { hex: string };
@@ -54,7 +79,52 @@ function signedUnsent(address: string): { hex: string; txid: string; unsigned: s
   return { hex: signed.hex, unsigned: funded.hex, txid: (JSON.parse(rpc('decoderawtransaction', signed.hex)) as { txid: string }).txid };
 }
 
-describe.each(SERVERS)('esplora answers of $name', ({ url, mempoolApiUrl }) => {
+interface SignedTx { hex: string; txid: string }
+
+/** Signs `inputs` of the funding wallet to one new address, 2,000 sats less than they hold. */
+function signedSweep(inputs: Array<{ txid: string; vout: number }>, sats: number, prevtxs: unknown[] = []): SignedTx {
+  const raw = rpc('createrawtransaction', JSON.stringify(inputs), JSON.stringify([{ [newAddress()]: ((sats - 2_000) / 1e8).toFixed(8) }])).trim();
+  const { hex } = JSON.parse(wallet('signrawtransactionwithwallet', raw, JSON.stringify(prevtxs))) as { hex: string };
+  return { hex, txid: (JSON.parse(rpc('decoderawtransaction', hex)) as { txid: string }).txid };
+}
+
+interface DecodedTx { vin: Array<{ txid: string; vout: number }>; vout: Array<{ value: number; n: number; scriptPubKey: { hex: string } }> }
+const decoded = (hex: string) => JSON.parse(rpc('decoderawtransaction', hex)) as DecodedTx;
+const outputSats = ({ vout }: DecodedTx) => vout.reduce((sum, o) => sum + Math.round(o.value * 1e8), 0);
+
+/** The transaction that spends every output of `parent`, which nobody needs to have seen. */
+function spendingAllOf(parent: SignedTx): SignedTx {
+  const tx = decoded(parent.hex);
+  const outputs = tx.vout.map((o) => ({ txid: parent.txid, vout: o.n, scriptPubKey: o.scriptPubKey.hex, amount: o.value }));
+  return signedSweep(outputs.map(({ txid, vout }) => ({ txid, vout })), outputSats(tx), outputs);
+}
+
+/** Another transaction over the very coins of `tx`, which pays a higher fee. */
+function rivalOf(tx: SignedTx): SignedTx {
+  const { vin, vout } = decoded(tx.hex);
+  return signedSweep(vin.map(({ txid, vout: n }) => ({ txid, vout: n })), outputSats({ vin, vout }));
+}
+
+describe.each(SERVERS)('esplora answers of $name', ({ url, mempoolApiUrl, own, spentOn }) => {
+  /** Resolves once this server has read the block at `height`, its address history included. */
+  const synced = (height: number) =>
+    waitForElectrsBlock({ electrsUrl: own, height, blockHash: rpc('getblockhash', String(height)).trim(), timeoutMs: e2eTimeoutMs() });
+  /** Asks this server for `path` until `done` accepts the answer, and returns what it made of it. */
+  async function answered<T, R>(path: string, done: (body: T) => R | undefined, what: string): Promise<R> {
+    const deadline = Date.now() + e2eTimeoutMs();
+    for (;;) {
+      const res = await fetch(`${own}${path}`);
+      const text = await res.text();
+      const found = res.ok ? done(JSON.parse(text) as T) : undefined;
+      if (found !== undefined) return found;
+      if (Date.now() > deadline) throw new Error(`${what}: ${own}${path} still answers ${res.status} ${text.slice(0, 500)}`);
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  }
+  const coinAt = (address: string, fits: (u: ElectrsUtxo) => boolean, what: string) =>
+    answered<ElectrsUtxo[], ElectrsUtxo>(`/address/${address}/utxo`, (coins) => coins.find(fits), what);
+  const leftMempool = (address: string, txid: string) =>
+    answered<Array<{ txid: string }>, true>(`/address/${address}/txs/mempool`, (txs) => (txs.some((t) => t.txid === txid) ? undefined : true), `${txid} leaves the mempool`);
   const service = () => new Cat21Service(
     { mempoolApiUrl, cat21ApiUrl: mempoolApiUrl, ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(), contentScan: SCAN_WITHOUT_PALINDROMES },
     Network.Regtest,
@@ -70,9 +140,9 @@ describe.each(SERVERS)('esplora answers of $name', ({ url, mempoolApiUrl }) => {
     await waitForOrdStockReady();
     holder = makeWatchOnlyTestAccount({ seed: randomBytes(32) }).addressAt(0);
     await fundCommonSats(holder, 0.001);
-    inBlock = (await waitForUtxoMatching(holder, (u) => u.value === 100_000, 'the confirmed coin')).txid;
+    inBlock = (await coinAt(holder, (u) => u.value === 100_000, 'the confirmed coin')).txid;
     inMempool = wallet('sendtoaddress', holder, '0.0005');
-    await waitForUtxoMatching(holder, (u) => u.txid === inMempool, 'the coin in the mempool');
+    await coinAt(holder, (u) => u.txid === inMempool, 'the coin in the mempool');
   });
 
   it('getUtxos lists the coins of an address, in a block and in the mempool', async () => {
@@ -141,6 +211,7 @@ describe.each(SERVERS)('esplora answers of $name', ({ url, mempoolApiUrl }) => {
     const tx = signedUnsent(newAddress());
     expect([await outcome(firstValueFrom(service().postTransaction(tx.hex))), await outcome(firstValueFrom(service().postTransaction('00')))])
       .toEqual([{ value: tx.txid }, { rejected: true }]);
+    await inNode(tx.txid);
   });
 
   it('a transaction the node refuses is an error on every way to send it', async () => {
@@ -155,7 +226,8 @@ describe.each(SERVERS)('esplora answers of $name', ({ url, mempoolApiUrl }) => {
     const again = await transport.sendTransaction(tx.hex).then((txid) => `sent ${txid}`, (e: Error) => e.message);
     const posted = await outcome(firstValueFrom(service().postTransaction(tx.hex)));
     const tested = await transport.testPackage([tx.hex]).then((r) => JSON.stringify(r), (e: Error) => e.message);
-    await waitForElectrsSync(mineBlocks(1));
+    await inNode(tx.txid);
+    await synced(mineBlocks(1));
     const inABlock = await transport.sendTransaction(tx.hex).then((txid) => `sent ${txid}`, (e: Error) => e.message);
     const postedInABlock = await outcome(firstValueFrom(service().postTransaction(tx.hex)));
     expect({ again, posted, tested, inABlock, postedInABlock }).toEqual({
@@ -170,8 +242,8 @@ describe.each(SERVERS)('esplora answers of $name', ({ url, mempoolApiUrl }) => {
   it('esploraHistoryNode reads an unspent coin, the hex and the tip', async () => {
     const node = esploraHistoryNode([url]);
     const before = Number(rpc('getblockcount'));
-    const read = [await node.tipHeight(), await node.spenderOf(`${inBlock}:${(await waitForUtxoMatching(holder, (u) => u.txid === inBlock, 'the confirmed coin')).vout}`), await node.txHex(inBlock)];
-    await waitForElectrsSync(mineBlocks(1));
+    const read = [await node.tipHeight(), await node.spenderOf(`${inBlock}:${(await coinAt(holder, (u) => u.txid === inBlock, 'the confirmed coin')).vout}`), await node.txHex(inBlock)];
+    await synced(mineBlocks(1));
     expect([...read, await node.tipHeight()]).toEqual([before, { by: null }, (JSON.parse(wallet('gettransaction', inBlock)) as { hex: string }).hex, before + 1]);
   });
 
@@ -191,6 +263,7 @@ describe.each(SERVERS)('esplora answers of $name', ({ url, mempoolApiUrl }) => {
     const node = esploraHistoryNode([url]);
     const { txid, hex } = signedUnsent(newAddress());
     await transport.sendTransaction(hex);
+    await inNode(txid);
     const entry = { v: 2 as const, kind: 'cat-mint' as const, createdAt: 1, recipients: [], payer: null, tx: { txid, hex }, status: 'pending' as const };
     const finding = async () => (await checkHistoryEntry(entry, node)).finding;
     const waiting = await finding();
@@ -210,7 +283,7 @@ describe.each(SERVERS)('esplora answers of $name', ({ url, mempoolApiUrl }) => {
     const inPool = await readUntil((s) => s.by === by);
     const replaced = await finding();
     const height = mineBlocks(1);
-    await waitForElectrsSync(height);
+    await synced(height);
     const mined = await readUntil((s) => s.by === by && s.height !== null);
     expect({ waiting, inPool, replaced, mined, gone: await finding() }).toEqual({
       waiting: 'waiting', inPool: { by, height: null }, replaced: 'replaced-unconfirmed', mined: { by, height }, gone: 'replaced-confirmed',
@@ -223,6 +296,7 @@ describe.each(SERVERS)('esplora answers of $name', ({ url, mempoolApiUrl }) => {
     const entry = { v: 2 as const, kind: 'cat-mint' as const, createdAt: 1, recipients: [], payer: null, tx: { txid, hex }, status: 'pending' as const };
     const before = (await checkHistoryEntry(entry, node)).finding;
     await node.sendTransaction(hex);
+    await inNode(txid);
     expect([before, (await checkHistoryEntry(entry, node)).finding]).toEqual(['missing', 'waiting']);
   });
 
@@ -239,19 +313,72 @@ describe.each(SERVERS)('esplora answers of $name', ({ url, mempoolApiUrl }) => {
     };
     const unsent = await seen();
     await node.sendTransaction(hex);
-    await waitForElectrsSync(mineBlocks(1));
+    await inNode(txid);
+    await synced(mineBlocks(1));
     const inABlock = await seen();
     // Every output goes on, so none of them says any more that the transaction exists.
-    const { vout } = JSON.parse(rpc('decoderawtransaction', hex)) as { vout: Array<{ value: number; n: number }> };
-    const sats = vout.reduce((sum, o) => sum + Math.round(o.value * 1e8), 0) - 2_000;
-    const next = rpc('createrawtransaction', JSON.stringify(vout.map(({ n }) => ({ txid, vout: n }))), JSON.stringify([{ [newAddress()]: (sats / 1e8).toFixed(8) }])).trim();
-    await node.sendTransaction((JSON.parse(wallet('signrawtransactionwithwallet', next)) as { hex: string }).hex);
-    await waitForElectrsSync(mineBlocks(1));
+    await inNode(await node.sendTransaction(spendingAllOf({ hex, txid }).hex));
+    await synced(mineBlocks(1));
     expect({ unsent, inABlock, spentOn: await seen(), malformed: await outcome(node.refusalOf('00')) }).toEqual({
       unsent: [null, 'missing', { ...entry, status: 'missing' }],
       inABlock: ['txn-already-known', 'unavailable', entry],
-      spentOn: [expect.stringMatching(/missing-inputs|missingorspent/), 'unavailable', entry],
+      spentOn: [spentOn.tested, 'unavailable', entry],
       malformed: { rejected: true },
+    });
+  });
+
+  /** What each way to send makes of a pair signed earlier, and what reached the node on the way. */
+  async function sendAgain(commit: SignedTx, reveal: SignedTx) {
+    const send = [transport.sendTransaction, (hex: string) => firstValueFrom(service().postTransaction(hex))];
+    const refusals = await Promise.all(send.map((way) => way(commit.hex).then((txid) => `sent ${txid}`, (e: Error) => e.message)));
+    const mints: unknown[] = [];
+    for (const way of send) {
+      mints.push(await sendUnlessOut(commit.hex, 'mint', { send: way, txStatus: transport.txStatus }).catch((e: Error) => e.name));
+    }
+    const carried: string[] = [];
+    const counting = {
+      ...transport, history: memoryWalletHistory(),
+      submitPackage: async (hexes: readonly string[]) => { carried.push(...hexes); return transport.submitPackage(hexes); },
+      sendTransaction: async (hex: string) => { carried.push(hex); return transport.sendTransaction(hex); },
+    };
+    const pair: SignedCommitAndReveal = {
+      commitHex: commit.hex, revealHex: reveal.hex, commitTxId: commit.txid, revealTxId: reveal.txid, commitAddress: holder,
+      ephemeral: { privKey: new Uint8Array(32), pubkeyXonly: new Uint8Array(32) }, inscriptionCount: 1, recipients: [holder], payer: holder, walletType: KnownOrdinalWalletType.xverse,
+    };
+    const inscribe = await broadcastCommitAndReveal(counting, pair).then(() => 'both out', (e: Error & { code?: string }) => e.code ?? e.message);
+    return { refusals, mints, inscribe, carried };
+  }
+  const waitingInNode = () => (JSON.parse(rpc('getrawmempool')) as string[]).sort();
+
+  it('a transaction of a block whose outputs are all spent counts as sent, and nothing goes out a second time', async () => {
+    const commit: SignedTx = signedUnsent(newAddress());
+    const reveal = spendingAllOf(commit);
+    for (const tx of [commit, reveal, spendingAllOf(reveal)]) await inNode(await transport.sendTransaction(tx.hex));
+    await synced(mineBlocks(1));
+    const before = waitingInNode();
+    const { refusals, ...told } = await sendAgain(commit, reveal);
+    expect(refusals).toEqual([expect.stringContaining(spentOn.sent), expect.stringContaining(spentOn.sent)]);
+    expect({ ...told, status: await transport.txStatus(commit.txid), waiting: waitingInNode() })
+      .toEqual({ mints: [commit.txid, commit.txid], inscribe: 'both out', carried: [], status: 'confirmed', waiting: before });
+  });
+
+  it('a transaction whose coins another one spent in a block never counts as sent', async () => {
+    const node = esploraHistoryNode([url]);
+    const commit: SignedTx = signedUnsent(newAddress());
+    const reveal = spendingAllOf(commit);
+    await inNode(await transport.sendTransaction(rivalOf(commit).hex));
+    await synced(mineBlocks(1));
+    const entry = { v: 2 as const, kind: 'cat-mint' as const, createdAt: 1, recipients: [], payer: null, tx: { txid: commit.txid, hex: commit.hex }, status: 'pending' as const };
+    const before = waitingInNode();
+    const { refusals, ...told } = await sendAgain(commit, reveal);
+    // The same words from both servers: neither knows the transaction.
+    expect(refusals).toEqual([expect.stringContaining('bad-txns-inputs-missingorspent'), expect.stringContaining('bad-txns-inputs-missingorspent')]);
+    expect({
+      ...told, tested: await node.refusalOf(commit.hex), finding: (await checkHistoryEntry(entry, node)).finding,
+      status: await transport.txStatus(commit.txid), waiting: waitingInNode(),
+    }).toEqual({
+      mints: ['CoinSpentUnsureError', 'CoinSpentUnsureError'], inscribe: 'commit-outcome-unknown', carried: [],
+      tested: 'missing-inputs', finding: 'replaced-confirmed', status: 'missing', waiting: before,
     });
   });
 
@@ -267,10 +394,10 @@ describe.each(SERVERS)('esplora answers of $name', ({ url, mempoolApiUrl }) => {
     const funded = JSON.parse(wallet('-named', 'fundrawtransaction', `hexstring=${raw}`, 'options={"fee_rate":2,"changePosition":1}')) as { hex: string };
     const signed = JSON.parse(wallet('signrawtransactionwithwallet', funded.hex)) as { hex: string };
     const mint = rpc('sendrawtransaction', signed.hex).trim();
-    await waitForUtxoMatching(recipient, (u) => u.txid === mint, 'the mint in the mempool');
+    await coinAt(recipient, (u) => u.txid === mint, 'the mint in the mempool');
     const waiting = await firstValueFrom(service().pendingMints$([recipient]));
-    await waitForElectrsSync(mineBlocks(1));
-    await waitForLeftMempool(recipient, mint);
+    await synced(mineBlocks(1));
+    await leftMempool(recipient, mint);
     expect([{ ...waiting, mints: waiting.mints.map((m) => [m.txid, m.recipientAddress]) }, await firstValueFrom(service().pendingMints$([recipient]))])
       .toEqual([{ mints: [[mint, recipient]], complete: true }, { mints: [], complete: true }]);
   });

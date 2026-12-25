@@ -31,6 +31,9 @@ const SLOT_0 = {
   zmqRawTx: 28333,
   electrs: 3010,
   electrum: 50001,
+  rbitcoin: 3011,
+  rbitcoinHealth: 9332,
+  rbitcoinStub: 8997,
   ord: 8080,
   ordStock: 8081,
   ordpoolBackend: 8999,
@@ -110,6 +113,9 @@ describe('slotPrefix and slotEnv', () => {
       E2E_ZMQ_RAWTX_HOST_PORT: '28353',
       E2E_ELECTRS_HOST_PORT: '3030',
       E2E_ELECTRUM_HOST_PORT: '50021',
+      E2E_RBITCOIN_HOST_PORT: '3031',
+      E2E_RBITCOIN_HEALTH_HOST_PORT: '9352',
+      E2E_RBITCOIN_STUB_PORT: '9017',
       E2E_ORD_HOST_PORT: '8100',
       E2E_ORD_STOCK_HOST_PORT: '8101',
       E2E_ORDPOOL_BACKEND_HOST_PORT: '9019',
@@ -206,13 +212,19 @@ describe('the compose files and scripts', () => {
 
   it.each(files)('%s publishes only host ports from the slot variables, with no default', (file) => {
     const text = fs.readFileSync(path.join(e2eDir, file), 'utf8');
-    const mappings = [...text.matchAll(/^\s*- "([^"]+):(\d+)"/gm)];
+    const mappings = [...text.matchAll(/^\s*- "(?:127\.0\.0\.1:)?([^"]+):(\d+)"/gm)];
     expect(mappings.length).toBeGreaterThan(3);
     for (const [, host] of mappings) {
       const m = /^\$\{(E2E_[A-Z0-9_]+):\?no slot, use scripts\/e2e-slots\.mjs run\}$/.exec(host);
       if (!m) throw new Error(`${file}: host port "${host}" is not \${E2E_*:?<message>}`);
       if (!slotPortNames.has(m[1])) throw new Error(`${file}: ${m[1]} is no slot port variable`);
     }
+  });
+
+  it('rbitcoin and the p2p port of bitcoind are published on the loopback address only', () => {
+    const text = fs.readFileSync(path.join(e2eDir, 'docker-compose.regtest.yml'), 'utf8');
+    const ports = text.split('\n').filter((l) => /^\s*- .*E2E_(RBITCOIN|BITCOIND_P2P)_/.test(l)).map((l) => l.trim().slice(0, 13));
+    expect(ports).toEqual(Array(3).fill('- "127.0.0.1:'));
   });
 
   it.each(files)('%s has no default for a variable of the slot', (file) => {

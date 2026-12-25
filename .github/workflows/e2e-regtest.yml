@@ -119,6 +119,14 @@ jobs:
           printf '.git\ntarget\n' > ordpool-electrs/.dockerignore
           printf '.git\ntarget\n' > cat21-ord/.dockerignore
 
+      # The rbitcoin release build-pins.env names: downloaded without a login,
+      # its checksums compared before and after unpacking.
+      - name: Fetch rbitcoin
+        working-directory: ordpool-sdk
+        run: |
+          dir="$(./e2e/fetch-rbitcoin.sh)"
+          echo "RBITCOIN_DIR=$dir" >> "$GITHUB_ENV"
+
       # Compile the electrs + cat21-ord images through buildx bake so the
       # gha overlay's cache_from/to take effect. On an unchanged source
       # tree (electrs + cat21-ord are pinned by sha in build-pins.env) this is a
@@ -133,7 +141,7 @@ jobs:
           docker compose
           -f e2e/docker-compose.regtest.yml
           -f e2e/docker-compose.gha-cache.yml
-          --profile cat21-ord --profile ord-stock
+          --profile cat21-ord --profile ord-stock --profile rbitcoin
           build
 
       - name: Start bitcoind + electrs + cat21-ord + ord-stock (regtest)
@@ -150,7 +158,7 @@ jobs:
         # Both run from the same cat21-ord image — one build, two
         # containers.
         working-directory: ordpool-sdk
-        run: docker compose -f e2e/docker-compose.regtest.yml --profile cat21-ord --profile ord-stock up -d --no-build
+        run: docker compose -f e2e/docker-compose.regtest.yml --profile cat21-ord --profile ord-stock --profile rbitcoin up -d --no-build
 
       - name: Bootstrap regtest funds (101 blocks, emit funder keypair)
         id: bootstrap
@@ -175,6 +183,8 @@ jobs:
           docker logs "$E2E_PREFIX-bitcoind" || true
           echo "=== electrs ==="
           docker logs "$E2E_PREFIX-electrs" || true
+          echo "=== rbitcoin ==="
+          docker logs "$E2E_PREFIX-rbitcoin" || true
           echo "=== cat21-ord ==="
           docker logs "$E2E_PREFIX-cat21-ord" || true
           echo "=== ord-stock ==="

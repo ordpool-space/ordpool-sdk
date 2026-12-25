@@ -63,8 +63,8 @@ fixed; only the host side of each mapping moves.
 | `ORDPOOL_E2E_SLOT_DIR` | rarely | slot directory, default `~/.ordpool-e2e/slots` |
 | `ORDPOOL_E2E_SLOT_WAIT_MS` | rarely | how long to wait in line; default 40 min, the longest lane's job cap |
 | `E2E_SLOT`, `E2E_PREFIX` | the slot | slot number and prefix |
-| `E2E_BITCOIND_RPC_HOST_PORT`, `E2E_BITCOIND_P2P_HOST_PORT`, `E2E_ZMQ_RAWBLOCK_HOST_PORT`, `E2E_ZMQ_RAWTX_HOST_PORT`, `E2E_ELECTRS_HOST_PORT`, `E2E_ELECTRUM_HOST_PORT`, `E2E_ORD_HOST_PORT`, `E2E_ORD_STOCK_HOST_PORT`, `E2E_ORDPOOL_BACKEND_HOST_PORT`, `E2E_MARIADB_HOST_PORT`, `E2E_REDIS_HOST_PORT` | the slot | the compose files' host ports |
-| `E2E_FEES_STUB_PORT`, `E2E_HARNESS_PORT`, `E2E_APP_PORT`, `E2E_APP_BACKEND_PORT` | the slot | ports of what runs beside the stack: the fees stub, the SDK harness page, a consumer's static app server and its own backend |
+| `E2E_BITCOIND_RPC_HOST_PORT`, `E2E_BITCOIND_P2P_HOST_PORT`, `E2E_ZMQ_RAWBLOCK_HOST_PORT`, `E2E_ZMQ_RAWTX_HOST_PORT`, `E2E_ELECTRS_HOST_PORT`, `E2E_ELECTRUM_HOST_PORT`, `E2E_RBITCOIN_HOST_PORT`, `E2E_RBITCOIN_HEALTH_HOST_PORT`, `E2E_ORD_HOST_PORT`, `E2E_ORD_STOCK_HOST_PORT`, `E2E_ORDPOOL_BACKEND_HOST_PORT`, `E2E_MARIADB_HOST_PORT`, `E2E_REDIS_HOST_PORT` | the slot | the compose files' host ports |
+| `E2E_FEES_STUB_PORT`, `E2E_RBITCOIN_STUB_PORT`, `E2E_HARNESS_PORT`, `E2E_APP_PORT`, `E2E_APP_BACKEND_PORT` | the slot | ports of what runs beside the stack: the fees stub, the same stub in front of rbitcoin, the SDK harness page, a consumer's static app server and its own backend |
 | `REGTEST_BITCOIND_CONTAINER`, `REGTEST_ORD_CONTAINER`, `REGTEST_ORD_STOCK_CONTAINER` | the slot (`--kind consumer` names the consumer compose's containers) | what the helpers `docker exec` into |
 
 `scripts/e2e-slots.mjs` (`npm run e2e:slots -- <command>`):
@@ -112,6 +112,19 @@ the ports and container names above.
 `feesStub`, `harness`, `app`, `appBackend`), `stackPort(service)`,
 `stackUrl(service)`, `electrsUrl()`, `ordUrl()`, `ordStockUrl()`, `mempoolApiUrl()`,
 `harnessUrl()`, all from `ordpool-sdk/e2e`.
+
+**rbitcoin** answers the same Esplora routes as electrs over the same bitcoind,
+so a spec can ask both. It is off by default and only in the regtest compose:
+
+```bash
+export RBITCOIN_DIR="$(e2e/fetch-rbitcoin.sh)"   # the pinned release, its checksums compared
+COMPOSE_PROFILES=cat21-ord,ord-stock,rbitcoin ./e2e/regtest-bootstrap.sh
+```
+
+`e2e/chain/server-calls-esplora.chain.spec.ts` puts the same questions to both,
+`e2e/chain/esplora-servers.chain.spec.ts` compares their address answers. Both
+need the profile. Where the two answer differently on purpose is one table,
+`e2e/chain/esplora-differences.ts`; any other difference fails.
 
 **There is no default stack.** A port, URL or container name that is not set
 throws at the first use, before a process starts or a connection opens, and the

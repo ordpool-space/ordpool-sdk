@@ -41,10 +41,13 @@ function checkBuildPin(dir: string, pinned: string, ci: boolean): { status: numb
 }
 
 describe('build-pins.env', () => {
-  it('pins electrs, cat21-ord, Cat21 Wallet and the ordpool backend, each by a full sha', () => {
+  it('pins electrs, cat21-ord, Cat21 Wallet, the ordpool backend and rbitcoin, each by a full sha', () => {
     const p = pins();
-    expect(Object.keys(p).sort()).toEqual(['CAT21_ORD_SHA', 'CAT21_WALLET_SHA', 'ORDPOOL_ELECTRS_SHA', 'ORDPOOL_SHA']);
-    for (const [key, sha] of Object.entries(p)) expect(`${key}=${sha}`).toMatch(/^[A-Z0-9_]+=[0-9a-f]{40}$/);
+    expect(Object.keys(p).sort()).toEqual([
+      'CAT21_ORD_SHA', 'CAT21_WALLET_SHA', 'ORDPOOL_ELECTRS_SHA', 'ORDPOOL_SHA',
+      'RBITCOIN_AARCH64_ARCHIVE_SHA256', 'RBITCOIN_AARCH64_NODE_SHA256', 'RBITCOIN_SHA', 'RBITCOIN_X86_64_ARCHIVE_SHA256', 'RBITCOIN_X86_64_NODE_SHA256',
+    ]);
+    for (const [key, sha] of Object.entries(p)) expect(`${key}=${sha}`).toMatch(key.endsWith('_SHA256') ? /=[0-9a-f]{64}$/ : /=[0-9a-f]{40}$/);
   });
 
   it('regtest-bootstrap.sh compares the electrs, cat21-ord and ordpool checkouts with their pins', () => {

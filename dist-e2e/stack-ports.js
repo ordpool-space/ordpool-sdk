@@ -41,6 +41,7 @@ exports.stackUrl = stackUrl;
  *   `ordpool-backend`) keeps 8999, the port cubes' regtest build compiles in;
  *   the fees stub, which every consumer lane starts with an explicit `PORT`,
  *   takes 8998. Both can then run in one stack.
+ * - `rbitcoinStub` is a second fees stub, which hands /api/* to rbitcoin.
  * - `app` is a consumer's static app server, `appBackend` its own backend
  *   process (cat21-indexer's NestJS). One value for every consumer, so two
  *   consumers' lanes in two slots never meet.
@@ -52,6 +53,9 @@ exports.SLOT_PORT_BASES = {
     zmqRawTx: 28333,
     electrs: 3010,
     electrum: 50001,
+    rbitcoin: 3011,
+    rbitcoinHealth: 9332,
+    rbitcoinStub: 8997,
     ord: 8080,
     ordStock: 8081,
     ordpoolBackend: 8999,
@@ -76,6 +80,9 @@ exports.SLOT_PORT_ENV = {
     zmqRawTx: 'E2E_ZMQ_RAWTX_HOST_PORT',
     electrs: 'E2E_ELECTRS_HOST_PORT',
     electrum: 'E2E_ELECTRUM_HOST_PORT',
+    rbitcoin: 'E2E_RBITCOIN_HOST_PORT',
+    rbitcoinHealth: 'E2E_RBITCOIN_HEALTH_HOST_PORT',
+    rbitcoinStub: 'E2E_RBITCOIN_STUB_PORT',
     ord: 'E2E_ORD_HOST_PORT',
     ordStock: 'E2E_ORD_STOCK_HOST_PORT',
     ordpoolBackend: 'E2E_ORDPOOL_BACKEND_HOST_PORT',
@@ -143,7 +150,7 @@ function stackServices(kind) {
     const all = Object.keys(exports.SLOT_PORT_BASES);
     const notPublished = kind === 'regtest'
         ? ['zmqRawBlock', 'zmqRawTx', 'mariadb', 'redis']
-        : [];
+        : ['rbitcoin', 'rbitcoinHealth', 'rbitcoinStub'];
     return all.filter((s) => !notPublished.includes(s));
 }
 /**

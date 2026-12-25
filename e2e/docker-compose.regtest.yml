@@ -55,6 +55,10 @@ services:
       - -listen=1
       - -zmqpubrawblock=tcp://0.0.0.0:28332
       - -zmqpubrawtx=tcp://0.0.0.0:28333
+      # For regtest only: rbitcoin reads the mempool over p2p (BIP 35), which
+      # Core allows a whitelisted peer only. The range is the one Docker takes
+      # its networks from; the p2p port is published on the loopback address.
+      - -whitelist=noban,mempool@172.16.0.0/12
     volumes:
       # A NAMED volume. Without one bitcoind uses the image's anonymous volume,
       # so a recreated container silently comes up at height 0 on fresh storage
@@ -64,7 +68,7 @@ services:
       - bitcoind-data:/home/bitcoin/.bitcoin
     ports:
       - "${E2E_BITCOIND_RPC_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:18443"   # RPC (regtest)
-      - "${E2E_BITCOIND_P2P_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:18444"   # P2P (regtest)
+      - "127.0.0.1:${E2E_BITCOIND_P2P_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:18444"   # P2P (regtest)
     healthcheck:
       test: ["CMD", "bitcoin-cli", "-regtest", "-rpcuser=ordpool", "-rpcpassword=ordpool", "getblockchaininfo"]
       interval: 2s
@@ -115,6 +119,54 @@ services:
       retries: 30
       # electrs opens RocksDB + runs the initial index before binding :3000.
       start_period: 90s
+
+  # rbitcoin beside electrs: the same Esplora routes over the same bitcoind, so
+  # a spec can ask both. Off by default; COMPOSE_PROFILES=rbitcoin starts it,
+  # with RBITCOIN_DIR="$(e2e/fetch-rbitcoin.sh)" as its build context. The
+  # program is the pinned release (build-pins.env), nothing is compiled.
+  #
+  # It follows bitcoind over p2p and answers over HTTP. /healthz says that it
+  # runs, not that it has caught up: a spec waits for the block it needs.
+  rbitcoin:
+    profiles:
+      - rbitcoin
+    build:
+      context: ${RBITCOIN_DIR:-./rbitcoin-not-fetched}
+      dockerfile_inline: |
+        FROM debian:bookworm-slim
+        COPY rbitcoin-node /usr/local/bin/rbitcoin-node
+    image: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-rbitcoin:local
+    container_name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-rbitcoin
+    depends_on:
+      bitcoind:
+        condition: service_healthy
+    environment:
+      - RBITCOIN_IO=pread
+    command:
+      - rbitcoin-node
+      - --network
+      - regtest
+      - --datadir
+      - /data
+      - --no-listen
+      - --connect
+      - bitcoind:18444
+      - --sh-index
+      - --sh-totals
+      - --peer-mempool-sync
+      - --sh-spend-index
+      - --sh-unspent
+      - --esplora-listen
+      - 0.0.0.0:3000
+      - --health-listen
+      - 0.0.0.0:9332
+      - --log-level
+      - info
+    volumes:
+      - rbitcoin-data:/data
+    ports:
+      - "127.0.0.1:${E2E_RBITCOIN_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:3000"   # Esplora HTTP API
+      - "127.0.0.1:${E2E_RBITCOIN_HEALTH_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:9332"   # /healthz, /readyz
 
   # cat21-ord. The cat21 fork of ord (https://github.com/ordpool-space/cat21-ord)
   # with --index-cat21 active. Two roles in the regtest spec:
@@ -305,5 +357,6 @@ services:
 volumes:
   bitcoind-data:
   electrs-data:
+  rbitcoin-data:
   ord-data:
   ord-stock-data:

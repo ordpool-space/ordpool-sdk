@@ -20,7 +20,7 @@
  * all read the same answer.
  */
 /** Every host port a stack, its harness or its consumer app publishes. */
-export type StackService = 'bitcoindRpc' | 'bitcoindP2p' | 'zmqRawBlock' | 'zmqRawTx' | 'electrs' | 'electrum' | 'ord' | 'ordStock' | 'ordpoolBackend' | 'feesStub' | 'mariadb' | 'redis' | 'harness' | 'app' | 'appBackend';
+export type StackService = 'bitcoindRpc' | 'bitcoindP2p' | 'zmqRawBlock' | 'zmqRawTx' | 'electrs' | 'electrum' | 'rbitcoin' | 'rbitcoinHealth' | 'rbitcoinStub' | 'ord' | 'ordStock' | 'ordpoolBackend' | 'feesStub' | 'mariadb' | 'redis' | 'harness' | 'app' | 'appBackend';
 /**
  * Slot 0's host port per service: the ports a single CI runner publishes.
  *
@@ -29,6 +29,7 @@ export type StackService = 'bitcoindRpc' | 'bitcoindP2p' | 'zmqRawBlock' | 'zmqR
  *   `ordpool-backend`) keeps 8999, the port cubes' regtest build compiles in;
  *   the fees stub, which every consumer lane starts with an explicit `PORT`,
  *   takes 8998. Both can then run in one stack.
+ * - `rbitcoinStub` is a second fees stub, which hands /api/* to rbitcoin.
  * - `app` is a consumer's static app server, `appBackend` its own backend
  *   process (cat21-indexer's NestJS). One value for every consumer, so two
  *   consumers' lanes in two slots never meet.
