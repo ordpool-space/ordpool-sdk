@@ -80,6 +80,8 @@ export interface TestBidOptions {
   buyerSighash?: number;
   /** Default 21. */
   lockTime?: number;
+  /** The sequence of every funding coin of the buyer, set before it is signed. Default 0xffffffff. */
+  buyerSequence?: number;
 }
 
 /** Default change: with the default funding coin it leaves a 10,000-sat fee. */
@@ -122,6 +124,7 @@ export function buildSignedTestBid(
     tx.addInput({
       txid: coin.txid,
       index: coin.vout,
+      sequence: opts.buyerSequence ?? btc.DEFAULT_SEQUENCE,
       witnessUtxo: { script: buyerPayment.script, amount: BigInt(coin.value) },
       sighashType: sighash,
     });

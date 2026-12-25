@@ -48,6 +48,18 @@ describe('buildSignedTestBid', () => {
     ).toEqual({ ok: true, pricePaidSats: 21_000, postageSats: 9_000, sellerInputValueSats: 9_000, buyerAddresses: BUYER_ADDRESSES });
   });
 
+  it('signs the buyer coins with the sequence asked for, and with none asked 0xffffffff', () => {
+    const buyerFunding = [1, 2].map((vout) => ({ txid: 'c'.repeat(64), vout, value: 60_000 }));
+    const sequences = (buyerSequence?: number) => {
+      const { bytes, prevouts } = buildSignedTestBid({ sellerUtxo: CAT, buyerFunding, buyerSequence });
+      expect(validate(bytes, { prevouts })).toMatchObject({ ok: true });
+      const tx = btc.Transaction.fromPSBT(bytes);
+      return [0, 1, 2].map((i) => tx.getInput(i).sequence);
+    };
+    expect(sequences()).toEqual([0xffffffff, 0xffffffff, 0xffffffff]);
+    expect(sequences(144)).toEqual([0xffffffff, 144, 144]);
+  });
+
   it('returns the same PSBT as base64 and as bytes', () => {
     const bid = buildSignedTestBid({ sellerUtxo: CAT });
     expect(base64.decode(bid.base64)).toEqual(bid.bytes);
