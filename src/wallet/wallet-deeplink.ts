@@ -29,10 +29,10 @@ export function walletInAppBrowserDeepLink(
       // Verified against docs.xverse.app/sats-connect/guides/mobile-integration
       // (read 2026-08-26): Universal Link on iOS, Application Link on
       // Android, same format for both. `browser` is the ONLY supported
-      // deep-link parameter. The value follows Xverse's documented
-      // examples (`url=<target>`, e.g. url=www.gamma.io). The `xverse://`
+      // deep-link parameter. The target is one query value, so
+      // it is encoded: its own `&` and `#` belong to it. The `xverse://`
       // custom scheme is deprecated in favour of this.
-      return `https://connect.xverse.app/browser?url=${targetUrl}`;
+      return `https://connect.xverse.app/browser?url=${encodeURIComponent(targetUrl)}`;
 
     default:
       // OKX, Binance, Phantom, …: no in-app-browser deep-link scheme has

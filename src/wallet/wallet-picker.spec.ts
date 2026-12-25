@@ -67,7 +67,7 @@ describe('walletPickerRows', () => {
     expect(xverse?.action).toBe('open-in-app');
     expect(xverse?.actionLabel).toBe('Open in Xverse');
     // Unencoded on purpose: Xverse's own docs show `url=www.gamma.io`.
-    expect(xverse?.deepLink).toBe('https://connect.xverse.app/browser?url=https://cat21.space/cat/42');
+    expect(xverse?.deepLink).toBe('https://connect.xverse.app/browser?url=https%3A%2F%2Fcat21.space%2Fcat%2F42');
   });
 
   it('lists a wallet unreachable on this platform instead of hiding it, with an inert action', () => {
