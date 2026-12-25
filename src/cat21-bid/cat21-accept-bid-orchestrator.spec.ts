@@ -14,6 +14,8 @@ import {
   Cat21AcceptBidOrchestrator,
 } from './cat21-accept-bid-orchestrator.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
+import { OUTPOINT_SPENT_SENTENCES } from '../cat21-core/cat-utxo-content.js';
+import { forgetOwnSpendsForTests, rememberOwnSpend, startSending } from '../cat21-core/own-spends.js';
 
 // Node unit test. Builds a REAL buyer-signed bid so the paste
 // reaches `parsed`. Pins the framework-agnostic accept-bid orchestration:
@@ -96,6 +98,44 @@ function fillIntent(o: Cat21AcceptBidOrchestrator): void {
 describe('Cat21AcceptBidOrchestrator (framework-agnostic)', () => {
   it('starts idle', () => {
     expect(new Cat21AcceptBidOrchestrator(deps()).getSnapshot().state).toBe('idle');
+  });
+
+  describe('the cat has left with a transaction of this page', () => {
+    const moved = () => {
+      const tx = new btc.Transaction();
+      tx.addInput({ txid: CAT.txid, index: CAT.vout });
+      tx.addOutput({ script: SELLER_P2TR.script, amount: 546n });
+      tx.updateInput(0, { finalScriptSig: new Uint8Array([0x51]) }, true);
+      return tx.hex;
+    };
+    const SPENT = { state: 'error', failureCode: 'outpoint-spent', userMessage: OUTPOINT_SPENT_SENTENCES.accept, acceptRefusal: null, catUtxoContent: null };
+    const pasted = async (reads: () => void = () => {}) => {
+      const o = new Cat21AcceptBidOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async (outpoint) => { reads(); return oneCatUtxoPort.inspectCatUtxo(outpoint); } } }));
+      await o.setWallet(wallet);
+      fillIntent(o);
+      o.setPastedBid(buildBidBase64());
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return o.getSnapshot();
+    };
+    afterEach(() => forgetOwnSpendsForTests());
+
+    it('refused once the bid is pasted, before any click, although the server calls the coin free', async () => {
+      rememberOwnSpend(moved());
+      const reads = jest.fn();
+      expect(await pasted(reads)).toMatchObject(SPENT);
+      expect(reads).toHaveBeenCalledTimes(0);
+    });
+
+    it('also when it leaves while its coin is read', async () => {
+      expect(await pasted(() => rememberOwnSpend(moved()))).toMatchObject(SPENT);
+    });
+
+    it('a transaction still being sent has no known outcome, and the bid is not refused for it', async () => {
+      const { end } = startSending(moved());
+      const s = await pasted();
+      end();
+      expect([s.state, s.failureCode, s.catUtxoContent !== null]).toEqual(['parsed', null, true]);
+    });
   });
 
   it('garbage paste => invalid with malformed reason', () => {

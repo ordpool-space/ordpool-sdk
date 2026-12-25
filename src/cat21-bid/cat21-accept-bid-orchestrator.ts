@@ -6,6 +6,7 @@ import { consentGiven, consentsStillAsked, withConsentStale, type AssetConsent, 
 import { catUtxoConsentRequest } from '../cat21-core/cat-utxo-consent.js';
 import {
   acceptCheck,
+  assertCatCoinUnspent,
   catUtxoAwareFailure,
   preSignFailure,
   isCatUtxoRefusal,
@@ -497,7 +498,10 @@ export class Cat21AcceptBidOrchestrator {
   /** Reads the seller's cat UTXO for the parsed bid; a newer revalidation supersedes it. */
   private async readCatUtxo(cat: CatOutpoint): Promise<void> {
     const seq = ++this.readSeq;
+    const outpoint = `${cat.txid}:${cat.vout}`;
     try {
+      // The indexes may still call a coin free that this page has spent.
+      assertCatCoinUnspent(outpoint, 'accept');
       // Lists the coin for the seller to name; the names are checked in
       // `acceptRefusal` and again by `acceptBid()`.
       const content = await readBidCatUtxo(
@@ -506,6 +510,7 @@ export class Cat21AcceptBidOrchestrator {
         'accept',
       );
       if (seq !== this.readSeq || this.snap.state !== 'parsed' || !this.snap.preview) return;
+      assertCatCoinUnspent(outpoint, 'accept');
       assertSellerCoinValue({ bidPsbt: this.snap.preview.psbtBytes, expectedSellerUtxo: cat }, content);
       this.patch({ catUtxoContent: content, ...this.acceptStateOf(content, namedCoinContentOf(this.snap)) });
     } catch (err) {
