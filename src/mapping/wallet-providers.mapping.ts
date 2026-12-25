@@ -912,4 +912,73 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
       { file: 'src/wallet/wallet-connect-refusal.browser.spec.ts', title: 'CAT-21 wallet without its provider ends in an error of the Observable' },
     ],
   },
+  {
+    id: 'PHONE-01',
+    source: '`secretkeylabs/xverse-web-extension` 0.49.0: `connect` answers `{addresses}` with `purpose`, `addressType`, `publicKey`, `walletType`; a declined one rejects with the bare string `cancel` (`src/inpage/sats.inpage.ts`)',
+    code: '`e2e/playwright/xverse-app-wallet.ts` (`connect`)',
+    variants: 'Xverse',
+    status: 'match',
+    tests: [
+      { file: 'e2e/pages/xverse-app.spec.ts', title: 'the replica answers what XVERSE_ANSWERS holds' },
+      { file: 'e2e/playwright/specs/xverse-answers.spec.ts', title: 'Xverse answers what XVERSE_ANSWERS holds, granted and declined' },
+    ],
+  },
+  {
+    id: 'PHONE-02',
+    source: '`secretkeylabs/xverse-web-extension` 0.49.0: `signTransaction` answers `{psbtBase64, txId}`, `txId` empty and the inputs not finalized without `broadcast` (`src/app/screens/signPsbtRequest/index.tsx`, `useSignPsbt.ts`); a declined one rejects with `cancel`',
+    code: '`e2e/playwright/xverse-app-wallet.ts` (`signTransaction`)',
+    variants: 'Xverse; single funding input (mint, inscribe commit)',
+    status: 'match',
+    tests: [
+      { file: 'e2e/pages/xverse-app.spec.ts', title: 'the replica answers what XVERSE_ANSWERS holds' },
+      { file: 'e2e/playwright/specs/xverse-answers.spec.ts', title: 'Xverse answers what XVERSE_ANSWERS holds, granted and declined' },
+      { file: 'e2e/regtest/xverse-app-wallet.spec.ts', title: 'a mint, signed with %s' },
+    ],
+  },
+  {
+    id: 'PHONE-03',
+    source: '`secretkeylabs/xverse-web-extension` 0.49.0: `signPsbt` answers `{psbt, txid}`, `txid` empty and the inputs not finalized without `broadcast`; a declined one resolves with `{code: -32000, message: \'User rejected request to sign Psbt\'}` (`useSignPsbt.ts`)',
+    code: '`e2e/playwright/xverse-app-wallet.ts` (`signPsbt`)',
+    variants: 'Xverse; transfer, bid, bid accept, child reveal, padded commit',
+    status: 'match',
+    tests: [
+      { file: 'e2e/pages/xverse-app.spec.ts', title: 'the replica answers what XVERSE_ANSWERS holds' },
+      { file: 'e2e/playwright/specs/xverse-answers.spec.ts', title: 'Xverse answers what XVERSE_ANSWERS holds, granted and declined' },
+      { file: 'e2e/regtest/xverse-app-wallet.spec.ts', title: 'a transfer with two paying coins' },
+    ],
+  },
+  {
+    id: 'PHONE-04',
+    source: '`secretkeylabs/xverse-web-extension` 0.49.0: `signMessage` answers `{address, messageHash, signature, protocol}`, `messageHash` the hex BIP-322 message hash (`src/app/screens/signMessageRequest/index.tsx`; `bip0322Hash` in `secretkeylabs/xverse-core` `connect/messageSigning.ts`); a declined one resolves with `{code: -32000, message: \'User rejected the request.\'}`',
+    code: '`e2e/playwright/xverse-app-wallet.ts` (`signMessage`)',
+    variants: 'Xverse',
+    status: 'match',
+    tests: [
+      { file: 'e2e/pages/xverse-app.spec.ts', title: 'the replica answers what XVERSE_ANSWERS holds' },
+      { file: 'e2e/playwright/specs/xverse-answers.spec.ts', title: 'Xverse answers what XVERSE_ANSWERS holds, granted and declined' },
+    ],
+  },
+  {
+    id: 'PHONE-05',
+    source: '`getInfo` names the platform `mobile` from version 1.55.0 of the phone app on (`@sats-connect/core` 0.10.0 `dist/index.mjs`, `sanitizeRequest`)',
+    code: '`e2e/playwright/xverse-app-wallet.ts` (`getInfo`)',
+    variants: 'Xverse phone app',
+    status: 'deliberate',
+    note: 'The only documented difference between the phone app and the extension. The vendor docs name no other one and say nothing about regtest in the app, so the replica answers everything else like the extension and refuses what no row covers.',
+    tests: [
+      { file: 'e2e/pages/xverse-app.spec.ts', title: 'a request no mapping row covers is told to the test, not answered' },
+    ],
+  },
+  {
+    id: 'PHONE-06',
+    source: 'docs.xverse.app `/sats-connect/guides/mobile-integration`: `https://connect.xverse.app/browser?url=YOUR_URL_HERE` for iOS and Android, `browser` the only parameter (read 2026-12-25); `connect.xverse.app` claims the address for the Xverse app (`assetlinks.json`, `apple-app-site-association`, read 2026-12-25)',
+    code: '`wallet/wallet-deeplink.ts`; `e2e/playwright/xverse-app-link.ts`',
+    variants: 'Xverse phone app',
+    status: 'deliberate',
+    note: 'We send the full address, percent-encoded, because an unencoded `&` ends the `url` value. The docs show addresses without scheme and encoding and state no rule. Not proven: that the real app opens the encoded address.',
+    tests: [
+      { file: 'e2e/pages/xverse-app.spec.ts', title: 'a link that would open another page is noticed' },
+      { file: 'e2e/pages/xverse-app.spec.ts', title: 'the link opens the same address in the app, and the wallet signs there' },
+    ],
+  },
 ];
