@@ -723,13 +723,16 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   },
   {
     id: 'ERR-03',
-    source: 'sats-connect legacy callbacks: provider error goes to `onCancel()` (`dist/index.mjs:56-59,2601-2604`)',
-    code: '`wallet/xverse-legacy-failure.ts:44-46`; `wallet/connectors/xverse.connector.ts:60-62`, `wallet/signers/xverse.signer.ts:84`',
+    source: 'sats-connect legacy callbacks: provider error goes to `onCancel()` (`dist/index.mjs:56-59,2601-2604`); Xverse 2.3.2 rejects a declined `getAddress` or `signTransaction` with the bare string `cancel` (`XVERSE_ANSWERS`), and 0.49.0 sends the same when the person only closes the window (`src/common/utils/legacy-external-message-handler.ts`)',
+    code: '`wallet/xverse-legacy-failure.ts:59-67`; `wallet/connectors/xverse.connector.ts:63-65`, `wallet/signers/xverse.signer.ts:84`',
     variants: 'Xverse',
     status: 'match',
     tests: [
       { file: 'src/wallet/signers/xverse.signer.browser.spec.ts', title: 'when sats-connect calls onCancel, the adapter throws an error to the caller' },
       { file: 'src/wallet/signers/xverse.signer.browser.spec.ts', title: 'a provider error swallowed by sats-connect reaches the caller with its own text' },
+      { file: 'src/wallet/xverse-declined.browser.spec.ts', title: 'connect: declined, and the next try connects' },
+      { file: 'src/wallet/xverse-declined.browser.spec.ts', title: 'mint: declined, nothing sent and nothing kept, and the next try mints' },
+      { file: 'src/wallet/xverse-declined.browser.spec.ts', title: 'inscription commit: declined, nothing sent, and the next try inscribes' },
     ],
   },
   {
