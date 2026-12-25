@@ -194,6 +194,20 @@ describe('inscribe package broadcast on regtest (bitcoind behind esplora)', () =
     await waitForEsploraSync(mineBlocks(1));
   });
 
+  it.each([
+    ['in the mempool', false, false],
+    ['in a block', true, false],
+    ['in a block, the coin cache written out', true, true],
+  ])('both transactions are out already, %s: sending the pair again is done, not an error', async (_, inABlock, flush) => {
+    const { pair } = await signedInscribe(`sent twice, ${inABlock}, ${flush}`);
+    await transport.sendTransaction(pair.commitHex);
+    await transport.sendTransaction(pair.revealHex);
+    if (inABlock) await waitForEsploraSync(mineBlocks(1));
+    if (flush) rpc('gettxoutsetinfo', 'none');
+    await expect(broadcastCommitAndReveal(transport, pair)).resolves.toBeUndefined();
+    if (!inABlock) await waitForEsploraSync(mineBlocks(1));
+  });
+
   it('a coin spent by another transaction: refused while that one is pending, kept and not claimed as unsent once it is in a block', async () => {
     const other = await signedInscribe('the other spend');
     const { pair } = await signedInscribe('the coin is gone', other.f);

@@ -402,6 +402,23 @@ describe('why the node refused the pair, in our own words', () => {
     expect(t.log).toEqual(['test c0,e7', 'test e7']);
   });
 
+  it.each(['mempool', 'confirmed'] as const)('a coin of the reveal is gone because the reveal itself is out (%s): done, no error', async (status) => {
+    let asked = 0;
+    const t = scripted({ test: async () => (await answers(UNFINISHED, [false, 'missing-inputs'])()).slice(asked++ === 0 ? 0 : 1), status: async () => status });
+    await broadcastCommitAndReveal(t, PAIR);
+    expect(t.log).toEqual(['test c0,e7', 'test e7']);
+  });
+
+  it('the sentence is about the transaction whose coin is gone', async () => {
+    const commitGone = await refuse([false, 'missing-inputs'], UNFINISHED);
+    const revealGone = await refuse(UNFINISHED, [false, 'missing-inputs']);
+    const rest = ' If you sent the first transaction from your wallet, keep this page open or come back in this browser, so the second one can follow. If you did not, refresh your wallet and start again.';
+    expect([commitGone, revealGone].map(({ err }) => [err.code, err.userMessage])).toEqual([
+      ['commit-outcome-unknown', `The coin that pays for this is already spent.${rest}`],
+      ['commit-outcome-unknown', `A coin the second transaction needs is missing or already spent.${rest}`],
+    ]);
+  });
+
   it.each([
     ['txn-already-known, says a server that adds words', UNFINISHED],
     ['missing-inputs, says a server that adds words', UNFINISHED],
