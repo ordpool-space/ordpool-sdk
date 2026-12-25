@@ -3,9 +3,10 @@
 # that should READ the cache the e2e-regtest workflow writes, without
 # paying the export cost themselves.
 #
-# Why a reader-only variant exists: e2e-playwright builds the same image as
-# e2e-regtest. An export from there too uploads identical content to the same
-# scope and costs the shard that time. e2e-regtest is the sole writer
+# Why a reader-only variant exists: e2e-playwright and the electrs job of
+# e2e-regtest build the same image as the regtest job of e2e-regtest. An
+# export from there too uploads identical content to the same scope and costs
+# that job the time. The regtest job is the sole writer
 # (docker-compose.gha-cache.yml), so the scopes get populated.
 #
 # Same rules as the writer overlay: NEVER pass this to a local `docker

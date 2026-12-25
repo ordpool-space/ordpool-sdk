@@ -300,22 +300,19 @@ jobs:
           dir="$(./e2e/fetch-rbitcoin.sh)"
           echo "RBITCOIN_DIR=$dir" >> "$GITHUB_ENV"
 
-      # Compile the cat21-ord image through buildx bake so the
-      # gha overlay's cache_from/to take effect. On an unchanged source
-      # tree (cat21-ord is pinned by sha in build-pins.env) this is a
-      # full cache hit and skips the multi-minute Rust compile. COMPOSE_BAKE
-      # routes `compose build` through bake; bake loads each image (they all
-      # have an `image:` name) into the local store for the up step.
+      # Compile electrs and the cat21-ord image through buildx bake, each from
+      # its own cache scope. This job is the only one that builds electrs, so
+      # it writes that scope. The regtest job writes the cat21-ord scope; here
+      # it is only read. COMPOSE_BAKE routes `compose build` through bake,
+      # which loads each image (they all have an `image:` name) into the local
+      # store for the up step.
       - name: Build the images (buildx, gha-cached)
         working-directory: ordpool-sdk
         env:
           COMPOSE_BAKE: "true"
-        run: >
-          docker compose
-          -f e2e/docker-compose.regtest.yml
-          -f e2e/docker-compose.gha-cache.yml
-          --profile cat21-ord --profile ord-stock --profile electrs
-          build
+        run: |
+          docker compose -f e2e/docker-compose.regtest.yml -f e2e/docker-compose.gha-cache.yml --profile electrs build electrs
+          docker compose -f e2e/docker-compose.regtest.yml -f e2e/docker-compose.gha-cache-ro.yml --profile cat21-ord --profile ord-stock build ord ord-stock
 
       - name: Start bitcoind + rbitcoin + electrs + cat21-ord + ord-stock (regtest)
         # regtest-bootstrap.sh polls readiness itself, so no --wait.
