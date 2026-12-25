@@ -260,7 +260,9 @@ services:
   ord-stock:
     profiles:
       - ord-stock
-    image: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-cat21-ord:local
+    # A name of its own, although the content is that of `ord`: one build run
+    # that stores two services under one name can fail with "already exists".
+    image: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-ord-stock:local
     build:
       context: ${CAT21_ORD_SRC:-../../cat21-ord}
       dockerfile_inline: |

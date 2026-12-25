@@ -70,6 +70,14 @@ describe('the images of the stack', () => {
     expect(jobs.map(({ job }) => job)).toEqual(['e2e-playwright.yml playwright', 'e2e-regtest.yml regtest', 'e2e-regtest.yml electrs']);
   });
 
+  it.each(['regtest', 'consumer-environment'])('of docker-compose.%s.yml are built under a name of their own', (file) => {
+    const names = read(`e2e/docker-compose.${file}.yml`).split(/^(?= {2}[a-z0-9-]+:$)/m)
+      .filter((service) => /^ {4}build:/m.test(service)).map((service) => /^ {4}image: (.+)$/m.exec(service)?.[1]);
+    expect(names.length).toBeGreaterThan(3);
+    expect(names).not.toContain(undefined);
+    expect(names.filter((name, i) => names.indexOf(name) !== i)).toEqual([]);
+  });
+
   it.each(jobs)('$job builds every image it starts', ({ commands }) => {
     const made = commands.flatMap((c) => {
       const named = / build((?: [a-z0-9-]+)*)$/.exec(c.trimEnd());
