@@ -2,7 +2,7 @@
  * @jest-environment node
  *
  * @test-kind chain
- * Real:   bitcoind, electrs, the coins, the SDK's PSBTs, the replica's signatures
+ * Real:   bitcoind, the chosen Esplora server, the coins, the SDK's PSBTs, the replica's signatures
  * Faked:  Xverse's in-app browser: the replica answers without a page
  * Proves: a node accepts what the replica signs: one input over `signTransaction` with the sighash the request names, and a
  *         cat with two paying coins over `signPsbt`; a cat of 3,000 sats keeps its size

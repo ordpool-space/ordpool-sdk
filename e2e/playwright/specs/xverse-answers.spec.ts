@@ -1,6 +1,6 @@
 /**
  * @test-kind e2e
- * Real:   the published Xverse extension, bitcoind, electrs, one coin on each address, the person's clicks in Xverse's windows
+ * Real:   the published Xverse extension, bitcoind, the chosen Esplora server, one coin on each address, the person's clicks in Xverse's windows
  * Faked:  nothing
  * Proves: the extension answers every raw provider call, granted and declined, as XVERSE_ANSWERS holds it. The replica of the
  *         phone app is held to the same table (`e2e/pages/xverse-app.spec.ts`), so it cannot drift away from the extension.
@@ -11,7 +11,7 @@ import * as path from 'node:path';
 import { firstValueFrom, from } from 'rxjs';
 
 import { createRequestSpacing } from '../../../src/wallet/signers/request-spacing';
-import { harnessUrl, mineBlocks, rpc, waitForElectrsSync, waitForUtxoAt } from '../../regtest/regtest-helpers';
+import { harnessUrl, mineBlocks, rpc, waitForEsploraSync, waitForUtxoAt } from '../../regtest/regtest-helpers';
 import { clickApprovalAndRequireClose, approvalGate, waitForApprovalPopup } from '../approval-popup';
 import { SEED_USER_DATA_DIR } from '../global-setup';
 import { launchWalletContext } from '../launch-wallet-context';
@@ -62,7 +62,7 @@ test('Xverse answers what XVERSE_ANSWERS holds, granted and declined', async () 
   const answers = await readXverseAnswers(page, person, async ({ payment, ordinals }) => {
     rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', payment, '0.0005');
     rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', ordinals, '0.00003');
-    await waitForElectrsSync(mineBlocks(1));
+    await waitForEsploraSync(mineBlocks(1));
     return { payment: await waitForUtxoAt(payment, 50_000), ordinals: await waitForUtxoAt(ordinals, 3_000) };
   });
   console.log(`[xverse-answers] ${JSON.stringify(answers)}`);
