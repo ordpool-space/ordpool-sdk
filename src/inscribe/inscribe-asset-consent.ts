@@ -108,7 +108,7 @@ export async function readInscribeLeaving(
   port: CatUtxoContentPort,
 ): Promise<InscribeLeaving | InscribeInputError> {
   const outpoint = `${expected.txid}:${expected.vout}`;
-  const base = { role: expected.role, outpoint, refusal, placed: [], rareSats: [], moreRareSats: false, runes: [], known: [] };
+  const base = { role: expected.role, outpoint, refusal, placed: [], rareSats: [], moreRareSats: false, runes: runesNamedBy(verdictDetail), known: [] };
   if (!verdictDetail) return { ...base, unchecked: true };
   let content;
   try {
@@ -131,9 +131,12 @@ export async function readInscribeLeaving(
     return { ...placedNames(a), offset, onChosenSat: expected.role !== 'padding' && offset === chosen };
   });
   const rareSats = rareSatsBySat([...verdictDetail.rareSats, ...chosenRareSats], expected.role === 'padding' ? null : chosen);
-  const runes = verdictDetail.runeNames.map((name) => ({ name, text: runeLine(name, verdictDetail.runeBalances) }));
-  return { ...base, placed, rareSats, moreRareSats: unlistedRareSats(verdictDetail), runes, unchecked: false };
+  return { ...base, placed, rareSats, moreRareSats: unlistedRareSats(verdictDetail), unchecked: false };
 }
+
+/** The runes a scan named, also on a coin whose positions cannot be read: runes have none. */
+const runesNamedBy = (assets: UtxoAssetDetail | null): InscribeLeaving['runes'] =>
+  (assets?.runeNames ?? []).map((name) => ({ name, text: runeLine(name, assets?.runeBalances ?? null) }));
 
 /** Whether the coin carries rare sats the list gives no position for: more than it holds, or a headline rare sat with an empty list. */
 const unlistedRareSats = (assets: UtxoAssetDetail): boolean => assets.moreRareSats || (assets.rareSat !== null && assets.rareSats.length === 0);
@@ -240,8 +243,9 @@ function destinationOfEnd(flow: InscribeFlow, end: SatEnd, ctx: InscribeConsentC
 
 /**
  * The request for what leaves with one action input in the built flow, null
- * when nothing leaves, 'underivable' when runes leave and the transactions
- * give them no derived destination.
+ * when nothing leaves, 'underivable' when the coin carries runes, or may as
+ * its content could not be read, and the transactions give them no derived
+ * destination.
  */
 export function inscribeConsentRequest(leaving: InscribeLeaving, flow: InscribeFlow, ctx: InscribeConsentContext): AssetConsentRequest | null | 'underivable' {
   const at = flow.inputAt(leaving.outpoint);
@@ -279,15 +283,18 @@ export function inscribeConsentRequest(leaving: InscribeLeaving, flow: InscribeF
     const destination = endOf(r.offset);
     if (destination !== 'home') items.push(consentItem(rareSatAsset(r), destination));
   }
-  if (leaving.runes.length > 0) {
+  // Runes follow no sat. A coin that could not be read may carry some.
+  const runesTo: Array<AssetDestination | 'home'> = [];
+  if (leaving.runes.length > 0 || leaving.unchecked) {
     const end = runeEnd(flow, at.step);
     if (end === null) return 'underivable';
     const destination = destinationOfEnd(flow, end, ctx);
+    runesTo.push(destination);
     if (destination !== 'home') for (const rune of leaving.runes) items.push(consentItem(runeAsset(rune), destination));
   }
-  const everyDestination = () => distinctDestinations(satEndsOfInput(flow.chain, at.step, at.inputIndex).map((end) => destinationOfEnd(flow, end, ctx)));
-  const unchecked = leaving.unchecked ? { destinations: everyDestination(), known: leaving.known, ...(leaving.nothingLandsHere ? { nothingLandsHere: true as const } : {}) } : null;
-  const rareSatsLeaveTo = leaving.moreRareSats ? everyDestination() : [];
+  const satsTo = () => satEndsOfInput(flow.chain, at.step, at.inputIndex).map((end) => destinationOfEnd(flow, end, ctx));
+  const unchecked = leaving.unchecked ? { destinations: distinctDestinations([...satsTo(), ...runesTo]), known: leaving.known, ...(leaving.nothingLandsHere ? { nothingLandsHere: true as const } : {}) } : null;
+  const rareSatsLeaveTo = leaving.moreRareSats ? distinctDestinations(satsTo()) : [];
   const input = {
     network: ctx.network,
     action: ctx.action,
@@ -832,7 +839,7 @@ export async function readFundingLanding(
   const knownFull = scannedAssets.map((a) => namedAssetOf(a));
   const unchecked = (): InscribeLeaving => (knownFull.length > 0
     ? {
-      role: 'funding', outpoint, placed: [], rareSats: [], moreRareSats: false, runes: [], unchecked: true, known: knownFull, ...elsewhere,
+      role: 'funding', outpoint, placed: [], rareSats: [], moreRareSats: false, runes: runesNamedBy(scanned), unchecked: true, known: knownFull, ...elsewhere,
       refusal: new InscribeInputError(
         'funding-sat-position-unknown',
         `funding ${outpoint}: carries ${knownFull.map((k) => k.name).join(' and ')}, the sat it sits on could not be read, unconfirmed`,
@@ -840,7 +847,7 @@ export async function readFundingLanding(
         { role: 'funding', outpoint },
       ),
     }
-    : { role: 'funding', outpoint, refusal: satOffset === null ? uncheckedElsewhere() : refusal('could not be checked for what sits'), placed: [], rareSats: [], moreRareSats: false, runes: [], unchecked: true, known: [], ...elsewhere });
+    : { role: 'funding', outpoint, refusal: satOffset === null ? uncheckedElsewhere() : refusal('could not be checked for what sits'), placed: [], rareSats: [], moreRareSats: false, runes: runesNamedBy(scanned), unchecked: true, known: [], ...elsewhere });
   let content;
   try {
     content = await port.inspectCatUtxo(outpoint);

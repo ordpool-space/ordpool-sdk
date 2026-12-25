@@ -246,7 +246,10 @@ describe('inscribe without a sat source: the funding coin\'s sat', () => {
     expect({ own: toOwn.statements, ownFees: toOwn.unchecked?.destinations.filter((d) => d.kind === 'fee').length, foreign: toForeign.statements }).toEqual({
       own: [nb('I know that the contents of this coin could not be checked, and whatever is on it goes to the miner as fee, where it is lost.')],
       ownFees: 1,
-      foreign: [nb(`I know that the contents of this coin could not be checked, and whatever is on it goes to the recipient (${FOREIGN}) and the miner as fee, where it is lost.`)],
+      foreign: [
+        nb(`I know that Rune UNCOMMONGOODS (amount unknown) goes to the recipient (${FOREIGN}).`),
+        nb(`I know that the contents of this coin could not be checked, and whatever is on it goes to the recipient (${FOREIGN}) and the miner as fee, where it is lost.`),
+      ],
     });
   });
 });
@@ -303,6 +306,7 @@ describe('mint: the new cat goes onto the funding coin\'s first sat', () => {
   it('an unchecked coin: the one transaction names the recipient and the miner once each', async () => {
     const err = await refusalOf(simulateMint(params(), { ...ports([]), scan: scanNaming({ runeNames: ['UNCOMMONGOODS'] }), catUtxoContent: readSaying(new Error('ord down')) }));
     expect(consentRequestsOf(err)[0].statements).toEqual([
+      nb(`I know that Rune UNCOMMONGOODS (amount unknown) goes to the recipient (${FOREIGN}).`),
       nb(`I know that the contents of this coin could not be checked, and whatever is on it goes to the recipient (${FOREIGN}) and the miner as fee, where it is lost.`),
     ]);
   });

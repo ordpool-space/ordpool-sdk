@@ -585,6 +585,46 @@ describe('InscribeMintOrchestrator: a coin the inscription spends for its own sa
     expect({ refusal: s.actionInputRefusal, requests: s.assetConsentRequests, priced: s.simulations.length > 0 }).toEqual({ refusal: null, requests: [], priced: true });
   });
 
+  /** Two satpoint coins: the inscription on the first goes to `first`, the one on the second back to the wallet. */
+  async function twoSatpoints(first: string, second: 'scan fails' | 'read fails' | 'not indexed') {
+    const [one, two] = [coin('d', 4_000), coin('e', 6_000)];
+    const o = new InscribeMintOrchestrator({
+      ...depsAnswering({}),
+      scan: { classify: async (outpoint) => {
+        if (outpoint !== `${two.txid}:0`) return 'clean';
+        if (second === 'scan fails') throw new Error('no answer');
+        return detail({ runeNames: ['UNCOMMON•GOODS'] });
+      } },
+      catUtxoContent: { inspectCatUtxo: async () => {
+        if (second !== 'not indexed') throw new Error('no answer');
+        return { indexed: false, assets: [], runeNames: [], runeBalances: null, spent: false };
+      } },
+    });
+    await o.setWallet(wallet);
+    o.setFeeRate(10);
+    const entry = (c: typeof one, destination: string) => ({
+      source: { kind: 'file' as const, body: new TextEncoder().encode('on a sat'), contentType: 'text/plain' },
+      satpoint: { txid: c.txid, vout: 0, value: c.value, scriptPubKey: satTr.script, tapInternalKey: satXonly }, destination,
+    });
+    o.setBatch({ mode: 'satpoints', inscriptions: [entry(one, first), entry(two, satTr.address!)] });
+    const s = await failed(o);
+    return { priced: s.simulations.length > 0, statements: s.assetConsentRequests.flatMap((r) => r.statements) };
+  }
+  const UNREAD = nb(`I know that the contents of this coin could not be checked, and whatever is on it goes to the recipient (${FOREIGN}).`);
+  const NAMED = nb(`I know that Rune UNCOMMON•GOODS (amount unknown) goes to the recipient (${FOREIGN}).`);
+
+  it.each([
+    ['scan fails', [UNREAD]],
+    ['read fails', [NAMED, UNREAD]],
+    ['not indexed', [NAMED, UNREAD]],
+  ] as const)('batch: the content of a satpoint coin is unknown (%s): asked about where its runes go, though its sats return', async (second, statements) => {
+    expect(await twoSatpoints(FOREIGN, second)).toEqual({ priced: false, statements });
+  });
+
+  it.each(['scan fails', 'read fails', 'not indexed'] as const)('batch: the content of a satpoint coin is unknown (%s) and everything stays with the wallet: nothing is asked', async (second) => {
+    expect(await twoSatpoints(satTr.address!, second)).toEqual({ priced: true, statements: [] });
+  });
+
   it('batch: a parent coin with a second inscription is accepted, since it all goes back with the parent', async () => {
     const parentCoin = coin('b', 10_000);
     const parentId = `${'ab'.repeat(32)}i0`;

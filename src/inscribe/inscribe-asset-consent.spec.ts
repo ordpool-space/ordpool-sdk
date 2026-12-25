@@ -223,6 +223,8 @@ describe('runes on the sat-source coin', () => {
     };
     expect(inscribeConsentRequest(leaving({ runes }), flow, ctx())).toBe('underivable');
     expect(() => assertInscribeConsented([leaving({ runes })], flow, ctx(), null, [{ token: 'f'.repeat(64) }])).toThrow('sat-source carries more');
+    // A coin whose content is unknown may carry runes as well.
+    expect(inscribeConsentRequest(leaving({ unchecked: true }), flow, ctx())).toBe('underivable');
   });
 });
 

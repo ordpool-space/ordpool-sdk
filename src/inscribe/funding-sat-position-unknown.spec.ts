@@ -61,16 +61,19 @@ describe('the scan names what the funding coin carries, the read cannot say on w
     });
   });
 
-  it('a scan that named no inscription or cat keeps the unchecked statement, with its own token', async () => {
+  it('a scan that named only runes: the runes with their destination and the unchecked statement, with its own token', async () => {
     const runesOnly = await mint(scanNaming({ runeNames: ['UNCOMMONGOODS'] }));
     const named = await mint(scanNaming({ inscriptionIds: [INSC] }));
     expect({
       code: runesOnly.refusal?.code,
-      statement: runesOnly.simulation.assetConsentRequests[0]?.statements[0],
+      statements: runesOnly.simulation.assetConsentRequests[0]?.statements,
       tokensDiffer: runesOnly.simulation.assetConsentRequests[0]?.token !== named.simulation.assetConsentRequests[0]?.token,
     }).toEqual({
       code: 'funding-sat-unconfirmed',
-      statement: `I know that the contents of this coin could not be checked, and whatever is on it goes to the recipient (${FOREIGN}) and the miner as fee, where it is lost.`,
+      statements: [
+        `I know that Rune UNCOMMONGOODS (amount unknown) goes to the recipient (${FOREIGN}).`,
+        `I know that the contents of this coin could not be checked, and whatever is on it goes to the recipient (${FOREIGN}) and the miner as fee, where it is lost.`,
+      ],
       tokensDiffer: true,
     });
   });
