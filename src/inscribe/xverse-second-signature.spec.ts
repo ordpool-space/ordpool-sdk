@@ -20,6 +20,7 @@ jest.mock('sats-connect', () => ({
 }));
 import { request, signTransaction } from 'sats-connect';
 
+import { awaitsClick } from '../cat21-core/awaits-click.js';
 import { nothingOnCoinPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 import { Network } from '../network.js';
 import { recordingInscribeTransport } from '../testing/inscribe-transport.js';
@@ -102,6 +103,17 @@ describe('a batch with a parent on Xverse, two signatures', () => {
     await expect(o.mint()).rejects.toBeInstanceOf(Error);
     expect({ asked: requests.map((r) => r.what), calls: transport.calls, page: page() })
       .toEqual({ asked, calls: [], page: { state: 'error', signing: null, told: true } });
+  });
+
+  it('the reveal is declined: the button stays, and the next click asks for both again and sends the pair', async () => {
+    xverse('signs', 'refuses');
+    const { o, transport } = await readyBatch();
+    await expect(o.mint()).rejects.toBeInstanceOf(Error);
+    expect([awaitsClick(o.getSnapshot()), transport.calls]).toEqual([true, []]);
+    xverse('signs', 'signs');
+    await o.mint();
+    expect([o.getSnapshot().state, transport.submitted.length, requests.map((r) => r.what)])
+      .toEqual(['success', 2, ['commit', 'reveal', 'commit', 'reveal']]);
   });
 
   it('the reveal is never answered: nothing is sent, and the page still says signature 2 of 2', async () => {

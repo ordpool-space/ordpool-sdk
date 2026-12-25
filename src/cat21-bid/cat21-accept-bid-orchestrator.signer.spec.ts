@@ -27,6 +27,7 @@ import { rememberOwnSpend } from '../cat21-core/own-spends.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 import { normalizeInscriptionId, parseCatId } from '../cat21-core/cat-utxo-content.js';
 import { keepNumbersOnOneLine as nb } from '../format/mempool-format.js';
+import { awaitsClick } from '../cat21-core/awaits-click.js';
 
 /**
  * A satpoint for a sat in these fixtures: one satpoint per sat, the same sat the same satpoint (`<txid>:<vout>:<offset>`).
@@ -129,6 +130,37 @@ describe('Cat21AcceptBidOrchestrator — seller sign + broadcast (signer mocked)
     expect(o.getSnapshot().state).toBe('success');
     expect(o.getSnapshot().successTxId).toBe(settled);
     expect(o.getSnapshot().channel).toBe('mempool');
+  });
+
+  describe('declined in the wallet', () => {
+    /** The bid is on the page, the wallet has declined it once and signs from now on. */
+    async function declinedOnce(over: Partial<AcceptBidOrchestratorDeps> = {}) {
+      const sent: string[] = [];
+      mockSignBidAccept.mockReturnValueOnce(throwError(() => ({ jsonrpc: '2.0', id: 'x', error: { code: 4001, message: 'User rejected request' } })));
+      const o = new Cat21AcceptBidOrchestrator(deps({ broadcast: async (txHex) => { sent.push(txHex); return { txid: txidOf(txHex), channel: 'mempool' }; }, ...over }));
+      parsed(o);
+      await expect(o.acceptBid()).rejects.toBeDefined();
+      mockSignBidAccept.mockImplementation((input: { psbtBytes: Uint8Array; broadcast: (h: string) => any }) =>
+        input.broadcast(settleHex(input.psbtBytes)).pipe(map((txid: string) => ({ txId: txid }))));
+      return { o, sent };
+    }
+
+    it('nothing is sent, the button stays, and the next click accepts the same bid', async () => {
+      const { o, sent } = await declinedOnce();
+      expect([awaitsClick(o.getSnapshot()), o.getSnapshot().userMessage, sent]).toEqual([true, 'The signature was declined in the wallet. Nothing was sent.', []]);
+      const { txid } = await o.acceptBid();
+      expect([o.getSnapshot().state, o.getSnapshot().userMessage, sent.map(txidOf)]).toEqual(['success', null, [txid]]);
+      expect(mockSignBidAccept.mock.calls[1][0].psbtBytes).toEqual(mockSignBidAccept.mock.calls[0][0].psbtBytes);
+    });
+
+    it('the next click checks the coin like the first: spent in between, the wallet is not asked again, and the button goes', async () => {
+      let spent = false;
+      const { o, sent } = await declinedOnce({ catUtxoContent: { inspectCatUtxo: async (outpoint) => ({ ...await oneCatUtxoPort.inspectCatUtxo(outpoint), spent }) } });
+      spent = true;
+      await expect(o.acceptBid()).rejects.toBeDefined();
+      expect([mockSignBidAccept.mock.calls.length, awaitsClick(o.getSnapshot()), sent]).toEqual([1, false, []]);
+      await expect(o.acceptBid()).rejects.toThrow('No validated bid to accept');
+    });
   });
 
   describe('the cat already moves in another transaction of this page', () => {

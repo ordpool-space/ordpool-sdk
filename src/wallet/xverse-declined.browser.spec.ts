@@ -22,6 +22,7 @@ import { xverseConnector } from './connectors/xverse.connector.js';
 import { WalletRequestError } from './wallet-error.js';
 import { KnownOrdinalWalletType } from './wallet.service.types.js';
 import { captureXverseFailure } from './xverse-legacy-failure.js';
+import { awaitsClick } from '../cat21-core/awaits-click.js';
 
 const KEY = new Uint8Array(32).fill(0xab);
 const PAYMENT_PUB = secp256k1.getPublicKey(KEY, true);
@@ -86,26 +87,29 @@ describe('declined in Xverse', () => {
     o.setFeeRate(10);
     await new Promise<void>((resolve) => { o.subscribe((s) => { if (s.fundingRecommendation.status === 'auto') resolve(); }); });
     expect(await refusalOf(o.mint())).toEqual(DECLINED);
-    expect([o.getSnapshot().state, o.getSnapshot().userMessage, sent, history.entries]).toEqual(['error', TOLD, [], []]);
+    expect([o.getSnapshot().state, awaitsClick(o.getSnapshot()), o.getSnapshot().userMessage, sent, history.entries]).toEqual(['error', true, TOLD, [], []]);
     await o.mint();
     expect([o.getSnapshot().state, sent.length, askedToSend]).toEqual(['success', 1, [false, false]]);
   });
 
-  it('inscription commit: declined, nothing sent, and the next try inscribes', async () => {
+  const declinedCommit = async (contentType: string, body: string) => {
     xverse('cancel');
     const transport = recordingInscribeTransport();
     const o = new InscribeMintOrchestrator({
       catUtxoContent: nothingOnCoinPort, getUtxos: async () => [COIN], scan: { classify: async () => 'clean' }, transport, network: Network.Mainnet,
     });
     await o.setWallet(WALLET);
-    o.setContent({ source: { kind: 'file', body: new TextEncoder().encode('hello'), contentType: 'text/plain' } });
+    o.setContent({ source: { kind: 'file', body: new TextEncoder().encode(body), contentType } });
     o.setFeeRate(10);
     await new Promise<void>((resolve) => { o.subscribe((s) => { if (s.previewUpToDate && s.fundingRecommendation.status === 'auto') resolve(); }); });
     expect(await refusalOf(o.mint())).toEqual(DECLINED);
-    expect([o.getSnapshot().state, o.getSnapshot().userMessage, transport.calls]).toEqual(['error', TOLD, []]);
+    expect([o.getSnapshot().state, awaitsClick(o.getSnapshot()), o.getSnapshot().userMessage, transport.calls]).toEqual(['error', true, TOLD, []]);
     await o.mint();
     expect([o.getSnapshot().state, transport.submitted.length, askedToSend]).toEqual(['success', 2, [false, false]]);
-  });
+  };
+
+  it('inscription commit: declined, nothing sent, and the next try inscribes', () => declinedCommit('text/plain', 'hello'));
+  it('cube commit: declined, nothing sent, and the next try inscribes', () => declinedCommit('text/html;charset=utf-8', '<!doctype html><title>cube</title>'));
 });
 
 describe('what counts as declined on the legacy path', () => {

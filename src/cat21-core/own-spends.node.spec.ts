@@ -652,6 +652,25 @@ describe('a wallet whose only coin was spent waits for its change', () => {
     expect([server.asked, server.reads - reads]).toEqual([[txid, txid, txid, txid], 0]);
   });
 
+  it('after a declined signature too: another form takes the only coin, and its block frees the button without a click', async () => {
+    const server = new Server([coin('a', 50_000)]);
+    const [o, other] = [server.mint(), server.mint()];
+    o.subscribe(() => {});
+    await preview(o);
+    mockSign.mockImplementationOnce(() => { throw new Error('User rejected the request.'); });
+    await expect(o.mint()).rejects.toThrow('User rejected');
+    await mintOnce(other);
+    server.coins = [];
+    o.setFeeRate(11);
+    await settle();
+    expect([o.getSnapshot().failureCode, o.getSnapshot().insufficientFunds?.kind]).toEqual(['wallet-declined', 'waiting-for-block']);
+    const txid = txidOf(server.sent[0]);
+    confirm({ server, txid });
+    await jest.advanceTimersByTimeAsync(OWN_SPEND_ASK_MS);
+    const { insufficientFunds, resolvedFundingUtxo, failureCode } = o.getSnapshot();
+    expect([insufficientFunds, resolvedFundingUtxo?.txid, failureCode]).toEqual([null, txid, 'wallet-declined']);
+  });
+
   it('confirmed, but the change is not listed yet: the list is read again at the next question', async () => {
     const w = await waiting('nothing');
     w.server.status.set(w.txid, 'confirmed');
