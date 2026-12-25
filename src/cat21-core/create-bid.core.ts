@@ -10,6 +10,7 @@ import { Network, toScureNetwork } from '../network.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { buildCat21BidPsbt } from '../cat21-bid/cat21-bid.helper.js';
 import { finalizeBidBuyerInputs } from '../cat21-bid/finalize-bid-buyer-inputs.js';
+import { assertBidCanConfirm } from '../cat21-bid/verify-bid-can-confirm.js';
 import { createBidCounterparties } from '../cat21-bid/bid-counterparties.js';
 import { prepareBidBuyerInput } from '../cat21-bid/cat21-bid-input-adapter.js';
 import { changeDustFloor } from '../cat21-script/address-format.js';
@@ -191,7 +192,8 @@ interface BidPlan {
 /**
  * Build the bid PSBT for one buyer funding pick + fee. Exported so the
  * framework-agnostic create-bid orchestrator reuses it instead of
- * duplicating the prepare-inputs + `buildCat21BidPsbt` composition.
+ * duplicating the prepare-inputs + `buildCat21BidPsbt` composition. Throws
+ * instead of handing out a bid for signing whose values do not add up.
  */
 /* jscpd:ignore-start -- per-operation funding-plan and PSBT-build flow, deliberately
    mirrored across mint/transfer/bid. Bid differs load-bearingly: its fee derives
@@ -235,6 +237,7 @@ export function buildBid(
     priceSats: params.priceSats,
     feeSats,
   });
+  if (!isSimulation) assertBidCanConfirm(built.psbt);
   return { psbt: built.psbt, changeSats: built.changeSats };
 }
 

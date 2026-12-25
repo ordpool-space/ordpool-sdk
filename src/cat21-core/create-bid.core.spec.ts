@@ -111,6 +111,24 @@ describe('create-bid.core — createBid', () => {
     expect(artifact.feeSats).toBeGreaterThan(0);
   });
 
+  it.each([
+    ['P2TR', SELLER_CAT_SCRIPT], ['P2WPKH', btc.p2wpkh(SELLER_KEY).script],
+    ['P2SH-P2WPKH', btc.p2sh(btc.p2wpkh(SELLER_KEY)).script], ['P2PKH', btc.p2pkh(SELLER_KEY).script],
+  ])('a cat on a %s coin: the lowest rate nodes relay is enough, half of it is refused before the wallet is asked', async (_, scriptPubKey) => {
+    const targetCat = { txid: 'a'.repeat(64), vout: 0, value: 9_000, scriptPubKey };
+    const at = (feeRatePerVbyte: number) => {
+      const signBid = signBidPort();
+      const ports = { catUtxoContent: oneCatUtxoPort, utxos: utxosPort([coin('c', 100_000)]), scan: scanPort(), signBid: signBid.port };
+      return { done: createBid(params({ targetCat, feeRatePerVbyte }), ports, { assetSpend: 'after-notice' }), calls: signBid.calls };
+    };
+    const lowest = at(0.1);
+    await expect(lowest.done).resolves.toMatchObject({ changeSats: 100_000 - 21_000 - 9_000 - (await lowest.done).feeSats });
+    expect(lowest.calls).toEqual([[1]]);
+    const half = at(0.05);
+    await expect(half.done).rejects.toThrow(/^This bid could not be mined \(fee-below-minimum: \d+ sats for \d+ vB\), so nothing was signed\.$/);
+    expect(half.calls).toEqual([]);
+  });
+
   it('EXPERT-REQUIRED: refuses, does not sign', async () => {
     const asset = coin('d', 100_000);
     const signBid = signBidPort();

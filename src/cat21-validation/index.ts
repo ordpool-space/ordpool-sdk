@@ -33,6 +33,14 @@ export {
   type BidSignatureVerification,
 } from '../cat21-bid/verify-bid-input-signatures.js';
 
+// Whether the values of a bid add up once accepted, by what the caller read from
+// the chain: for the bid as it comes in, and again for a stored one.
+export {
+  verifyBidCanConfirm,
+  type BidCanConfirm,
+  type BidUnconfirmableReason,
+} from '../cat21-bid/verify-bid-can-confirm.js';
+
 // Proof that a message came from the address that claims it. Crypto only.
 export { verifyBip322Signature } from '../wallet/verify-bip322-signature.js';
 

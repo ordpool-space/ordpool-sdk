@@ -98,7 +98,13 @@ export type Cat21BidRejectionReason =
   | 'prevout-amount-mismatch'
   | 'unsupported-input-type'
   | 'signature-missing'
-  | 'signature-invalid';
+  | 'signature-invalid'
+  // The values of the settled transaction do not add up (see
+  // verify-bid-can-confirm.ts), by the values of `prevouts` or, without them,
+  // by those the bid states.
+  | 'duplicate-input'
+  | 'inputs-below-outputs'
+  | 'fee-below-minimum';
 
 export interface Cat21BidValidationResult {
   ok: true;

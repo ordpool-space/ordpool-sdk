@@ -60,7 +60,8 @@ function buildBidBase64(catLandingSats?: number, output1Sats?: number): string {
       buyerChangeAddress: BUYER_PAYMENT,
     },
     priceSats: PRICE,
-    feeSats: 1_000,
+    // Also covers a cat landing on 3,000 sats, which no other output makes up for.
+    feeSats: 4_000,
   });
   const tx = btc.Transaction.fromPSBT(built.psbt);
   if (catLandingSats !== undefined) tx.updateOutput(0, { amount: BigInt(catLandingSats) });

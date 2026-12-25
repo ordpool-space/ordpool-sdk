@@ -21,6 +21,7 @@ import {
   Cat21BidValidationFailure,
 } from './cat21-bid.types.js';
 import { CatOutpoint } from '../cat21-share/cat-outpoint.js';
+import { verifyBidCanConfirm } from './verify-bid-can-confirm.js';
 import {
   BidPrevouts,
   verifyBidInputSignatures,
@@ -350,6 +351,9 @@ export interface ValidateCat21BidArgs {
  *   9. `expectedExactPrice` — tightens the floor gate to exact equality.
  *      Rejects `wrong-price-exact` on any deviation. Use when the DTO
  *      declared a specific price and drift means signature tampering.
+ *
+ * Last, for every caller: no coin twice, inputs that cover the outputs and a
+ * fee nodes relay (`verifyBidCanConfirm`). Without them no sale can settle.
  */
 export function validateCat21BidPsbt(
   args: ValidateCat21BidArgs
@@ -590,6 +594,12 @@ export function validateCat21BidPsbt(
       return fail(sigResult.reason, `input ${sigResult.inputIndex}: ${sigResult.detail}`);
     }
   }
+
+  // 9. No coin twice, inputs that cover the outputs, a fee nodes relay.
+  //    Without `prevouts` this goes by the values the bid states, so it is only a check before
+  //    signing; an orderbook passes the values of the chain.
+  const canConfirm = verifyBidCanConfirm(args.psbt, args.prevouts ?? 'stated');
+  if (!canConfirm.ok) return fail(canConfirm.reason, canConfirm.detail);
 
   const buyerAddresses: string[] = [];
   for (let i = 0; i < tx.outputsLength; i++) {

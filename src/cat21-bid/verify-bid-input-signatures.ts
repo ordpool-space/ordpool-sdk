@@ -58,7 +58,7 @@ export type BidSignatureVerification =
   | { ok: false; reason: BidSignatureRejectionReason; detail: string; inputIndex: number };
 
 /** `"<txid>:<vout>"` from a scure input, txid hex-encoded in display order. */
-function outpointKey(input: ReturnType<btc.Transaction['getInput']>): string {
+export function inputOutpoint(input: ReturnType<btc.Transaction['getInput']>): string {
   const txid = input.txid ? hex.encode(input.txid) : '';
   return `${txid}:${input.index}`;
 }
@@ -121,9 +121,9 @@ export function verifyBidInputSignatures(
   const chainPrevouts: BidPrevout[] = [];
   for (let i = 0; i < n; i++) {
     const input = tx.getInput(i);
-    const prevout = prevouts.get(outpointKey(input));
+    const prevout = prevouts.get(inputOutpoint(input));
     if (!prevout) {
-      return fail('prevout-missing', `no chain prevout for input ${i} (${outpointKey(input)})`, i);
+      return fail('prevout-missing', `no chain prevout for input ${i} (${inputOutpoint(input)})`, i);
     }
     // Pin the PSBT's declared witnessUtxo to the chain, exactly. A buyer who
     // lies here to inflate the seller's apparent contribution (legacy sighash)

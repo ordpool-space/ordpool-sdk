@@ -606,10 +606,11 @@ export const ORD_WALLET_PARITY_MAPPING: readonly MappingRow[] = [
   {
     id: 'OFA-10',
     source: 'accept never checks lockTime or the size of output 0 (offer/accept.rs, whole file)',
-    code: 'the validator skips lockTime and gates output 0 only at its address dust floor (cat21-bid/cat21-bid.helper.ts:355-368, :453-473)',
+    code: 'the validator takes every lock time and every sequence, and gates output 0 only at its address dust floor (cat21-bid/cat21-bid.helper.ts, step 4)',
     variants: 'bid-accept; every cat size',
     status: 'match',
     tests: [
+      { file: 'src/cat21-bid/verify-bid-can-confirm.spec.ts', title: 'takes a bid with any lock time or sequence: %j' },
       { file: 'src/cat21-bid/cat21-bid.helper.spec.ts', title: 'accepts a stock-ord bid whose cat output (output 0) is NOT 546' },
       { file: 'src/cat21-bid/cat21-bid.helper.spec.ts', title: 'rejects a cat output (output 0) below its address dust floor' },
     ],

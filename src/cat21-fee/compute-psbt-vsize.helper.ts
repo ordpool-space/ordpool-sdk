@@ -20,18 +20,19 @@ const DUMMY_TAPROOT_KEYPATH_WITNESS = new Uint8Array(64);
 const DUMMY_P2WPKH_WITNESS = [new Uint8Array(72), new Uint8Array(33)];
 
 /**
- * Size the dummy witness for a non-signable input by its scriptPubKey.
+ * Final scripts of the right size for an input nobody has signed yet, by its scriptPubKey.
  * A cat can be held on a taproot (Xverse/Leather) OR a native-segwit
  * (Unisat/Wizz) ordinals address; faking a taproot 64-byte witness on a
  * real P2WPKH input under-counts ~11 vB and underpays the fee. Read the
  * input's own scriptPubKey (from its witnessUtxo) and match the witness
  * shape. Unknown/absent script falls back to the larger P2WPKH shape.
  */
-function dummyWitnessForNonSignable(script: Uint8Array | undefined): Uint8Array[] {
-  if (script && isP2trScript(script)) {
-    return [DUMMY_TAPROOT_KEYPATH_WITNESS];
-  }
-  return DUMMY_P2WPKH_WITNESS;
+export function standInFinalScripts(script: Uint8Array | undefined): { finalScriptSig?: Uint8Array; finalScriptWitness?: Uint8Array[] } {
+  if (script && isP2trScript(script)) return { finalScriptWitness: [DUMMY_TAPROOT_KEYPATH_WITNESS] };
+  if (script?.length === 25 && script[0] === btc.OP.DUP) return { finalScriptSig: btc.Script.encode(DUMMY_P2WPKH_WITNESS) };
+  // A P2SH address of a wallet wraps P2WPKH: its scriptSig pushes the 22-byte witness program.
+  if (script?.length === 23 && script[0] === btc.OP.HASH160) return { finalScriptSig: btc.Script.encode([new Uint8Array(22)]), finalScriptWitness: DUMMY_P2WPKH_WITNESS };
+  return { finalScriptWitness: DUMMY_P2WPKH_WITNESS };
 }
 
 export interface ComputePsbtVsizeArgs {
@@ -108,7 +109,7 @@ export function computePsbtVsize(args: ComputePsbtVsizeArgs): number {
   for (let i = 0; i < tx.inputsLength; i++) {
     if (nonSignable?.has(i)) {
       const script = tx.getInput(i).witnessUtxo?.script;
-      tx.updateInput(i, { finalScriptWitness: dummyWitnessForNonSignable(script) });
+      tx.updateInput(i, standInFinalScripts(script));
     } else {
       tx.signIdx(dummyPrivateKey, i, [btc.SigHash.DEFAULT, btc.SigHash.ALL]);
       tx.finalizeIdx(i);
