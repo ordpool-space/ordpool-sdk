@@ -96,7 +96,7 @@ exports.ESPLORA_SERVER_ENV = 'ESPLORA_SERVER';
 /** The host port of that server, for whatever asks it without caring which one it is. */
 exports.ESPLORA_PORT_ENV = 'E2E_ESPLORA_HOST_PORT';
 /**
- * The server `env` chooses: rbitcoin, the one behind the live pages, unless it
+ * The server `env` chooses: rbitcoin, unless it
  * says electrs, which stands by as its fallback. Any other value throws, so a
  * misspelt name never runs a lane against the wrong server.
  */

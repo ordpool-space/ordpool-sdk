@@ -116,8 +116,8 @@ the ports and container names above.
 `harnessUrl()`, all from `ordpool-sdk/e2e`.
 
 **Which Esplora server.** `ESPLORA_SERVER` names the server everything asks: the
-helpers (`esploraUrl()`), the fees stub, the wallets. It is `rbitcoin`, the server
-behind the live pages, when unset; `electrs` is its fallback; any other value
+helpers (`esploraUrl()`), the fees stub, the wallets. It is `rbitcoin`
+when unset; `electrs` is its fallback; any other value
 throws. Both bootstraps print the chosen server and prove it, and end with an
 error when another one answers. rbitcoin is the pinned release, fetched and
 compared with its checksums by `e2e/fetch-rbitcoin.sh`, which the bootstraps run

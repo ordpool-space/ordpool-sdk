@@ -123,9 +123,10 @@ services:
       # electrs opens RocksDB + runs the initial index before binding :3000.
       start_period: 90s
 
-  # rbitcoin: the Esplora API the SDK asks. The build context is RBITCOIN_DIR="$(e2e/fetch-rbitcoin.sh)", which
-  # the bootstrap script fetches when it is not set. The program is the pinned
-  # release (build-pins.env), nothing is compiled.
+  # rbitcoin: the Esplora API the SDK asks. The build context is
+  # RBITCOIN_DIR="$(e2e/fetch-rbitcoin.sh)", which the bootstrap script fetches
+  # when it is not set. The program is the pinned release (build-pins.env),
+  # nothing is compiled.
   #
   # It follows bitcoind over p2p and answers over HTTP. /healthz says that it
   # runs, not that it has caught up: a spec waits for the block it needs.
