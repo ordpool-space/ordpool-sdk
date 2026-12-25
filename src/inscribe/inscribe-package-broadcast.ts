@@ -210,7 +210,7 @@ export async function broadcastCommitAndReveal(
     throw new InscribeInputError(
       'commit-outcome-unknown',
       `testmempoolaccept: ${checks.flatMap((c) => c['reject-reason'] ?? []).join('; ')}, and the node does not say whether it has ${pair.commitTxId}${kept ? '' : '; the pair could not be stored'}`,
-      'The coin that pays for this is already spent. '
+      (checks[0]?.['reject-reason'] ? 'The coin that pays for this is already spent. ' : 'A coin the second transaction needs is missing or already spent. ')
         + (kept ? IF_SENT_YOURSELF : 'If you sent the first transaction from your wallet, do not close this page before you have copied the second one: your browser could not keep it.')
         + ' If you did not, refresh your wallet and start again.',
       { checks, kept },
