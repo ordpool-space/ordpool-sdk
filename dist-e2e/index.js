@@ -35,6 +35,8 @@ __exportStar(require("./playwright/okx-offline-routes"), exports);
 __exportStar(require("./playwright/unisat-offline-routes"), exports);
 __exportStar(require("./playwright/xverse-offline-routes"), exports);
 __exportStar(require("./playwright/xverse-popup"), exports);
+__exportStar(require("./playwright/xverse-app-wallet"), exports);
+__exportStar(require("./playwright/xverse-app-link"), exports);
 __exportStar(require("./playwright/leather-offline-routes"), exports);
 __exportStar(require("./playwright/phantom-offline-routes"), exports);
 __exportStar(require("./playwright/cat21wallet-ord-routes"), exports);

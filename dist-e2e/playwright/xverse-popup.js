@@ -1,11 +1,12 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.XVERSE_SIGN_BUTTON = exports.XVERSE_CONNECT_BUTTON = void 0;
+exports.XVERSE_CANCEL_BUTTON = exports.XVERSE_SIGN_BUTTON = exports.XVERSE_CONNECT_BUTTON = void 0;
 exports.unlockXverseControls = unlockXverseControls;
 exports.unlockXverse = unlockXverse;
 exports.unlockXversePage = unlockXversePage;
 exports.approveXverseConnect = approveXverseConnect;
 exports.approveXverseSignPopup = approveXverseSignPopup;
+exports.declineXversePopup = declineXversePopup;
 const approval_popup_1 = require("./approval-popup");
 const wallet_test_vectors_1 = require("./wallet-test-vectors");
 /** The consent button of Xverse 2.3.2's connect popup (sats-connect `getAddress`). */
@@ -126,6 +127,24 @@ async function approveXverseSignPopup(opts) {
     const button = confirm(popup);
     await (0, approval_popup_1.waitForStyleClickable)(button, { label: `${label}: the Confirm button` });
     await (0, approval_popup_1.clickApprovalPastWarning)(button, popup.getByText('Not now', { exact: true }).first(), popup, { label });
+    return popup;
+}
+/** The refusing button of Xverse's connect, transaction and message windows. */
+exports.XVERSE_CANCEL_BUTTON = /^cancel$/i;
+/**
+ * Decline the next window Xverse opens and require it to close: the person
+ * clicks Cancel. Goes past the feature promo like `approveXverseSignPopup`.
+ */
+async function declineXversePopup(opts) {
+    const cancel = (p) => p.getByRole('button', { name: exports.XVERSE_CANCEL_BUTTON }).first();
+    const popup = await (0, approval_popup_1.waitForApprovalPopup)({
+        context: opts.context,
+        knownPages: opts.knownPages,
+        isApproval: (0, approval_popup_1.approvalGate)({ url: /^chrome-extension:\/\//, control: cancel }),
+    });
+    const button = cancel(popup);
+    await (0, approval_popup_1.waitForStyleClickable)(button, { label: `${opts.label}: the Cancel button` });
+    await (0, approval_popup_1.clickApprovalPastWarning)(button, popup.getByText('Not now', { exact: true }).first(), popup, { label: opts.label });
     return popup;
 }
 //# sourceMappingURL=xverse-popup.js.map

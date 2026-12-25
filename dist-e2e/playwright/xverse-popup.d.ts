@@ -85,4 +85,15 @@ export declare function approveXverseSignPopup(opts: {
     label?: string;
     onScreenshot?: (page: Page) => Promise<void>;
 }): Promise<Page>;
+/** The refusing button of Xverse's connect, transaction and message windows. */
+export declare const XVERSE_CANCEL_BUTTON: RegExp;
+/**
+ * Decline the next window Xverse opens and require it to close: the person
+ * clicks Cancel. Goes past the feature promo like `approveXverseSignPopup`.
+ */
+export declare function declineXversePopup(opts: {
+    context: BrowserContext;
+    knownPages: Set<Page>;
+    label: string;
+}): Promise<Page>;
 //# sourceMappingURL=xverse-popup.d.ts.map

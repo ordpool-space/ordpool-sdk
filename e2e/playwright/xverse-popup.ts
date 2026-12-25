@@ -152,3 +152,23 @@ export async function approveXverseSignPopup(opts: {
   await clickApprovalPastWarning(button, popup.getByText('Not now', { exact: true }).first(), popup, { label });
   return popup;
 }
+
+/** The refusing button of Xverse's connect, transaction and message windows. */
+export const XVERSE_CANCEL_BUTTON = /^cancel$/i;
+
+/**
+ * Decline the next window Xverse opens and require it to close: the person
+ * clicks Cancel. Goes past the feature promo like `approveXverseSignPopup`.
+ */
+export async function declineXversePopup(opts: { context: BrowserContext; knownPages: Set<Page>; label: string }): Promise<Page> {
+  const cancel = (p: Page) => p.getByRole('button', { name: XVERSE_CANCEL_BUTTON }).first();
+  const popup = await waitForApprovalPopup({
+    context: opts.context,
+    knownPages: opts.knownPages,
+    isApproval: approvalGate({ url: /^chrome-extension:\/\//, control: cancel }),
+  });
+  const button = cancel(popup);
+  await waitForStyleClickable(button, { label: `${opts.label}: the Cancel button` });
+  await clickApprovalPastWarning(button, popup.getByText('Not now', { exact: true }).first(), popup, { label: opts.label });
+  return popup;
+}

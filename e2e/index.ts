@@ -19,6 +19,8 @@ export * from './playwright/okx-offline-routes';
 export * from './playwright/unisat-offline-routes';
 export * from './playwright/xverse-offline-routes';
 export * from './playwright/xverse-popup';
+export * from './playwright/xverse-app-wallet';
+export * from './playwright/xverse-app-link';
 export * from './playwright/leather-offline-routes';
 export * from './playwright/phantom-offline-routes';
 export * from './playwright/cat21wallet-ord-routes';
