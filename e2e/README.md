@@ -21,6 +21,12 @@ COMPOSE_PROFILES=cat21-ord,ord-stock node scripts/e2e-slots.mjs run -- bash -c '
   npm run test:e2e:regtest'
 ```
 
+The whole suite needs a fresh chain. Some specs spend 50-BTC coinbases, and
+regtest halves the subsidy every 150 blocks, so a chain has only so many of them.
+On a chain that ran the suite before, those specs end with `need >=3 mature
+50-BTC coinbases, got 0`: that is the chain, not the code. The command above
+starts a new one each time.
+
 `waitForOrdReady` polls cat21-ord's `/status` before the specs run;
 `waitForOrdSync` and `waitForOrdStockSync` wait for each ord to reach a height.
 
