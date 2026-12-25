@@ -75,8 +75,8 @@ jobs:
     runs-on: ubuntu-latest
     # Per-shard cap. On a WARM cache the cat21-ord image build is an
     # ~8s import, so a shard is npm ci + stack + one wallet's specs. The
-    # heaviest shard is xverse (its specs run ~17 min: it seeds the shared
-    # vault and carries the widest matrix). Only the cat21wallet shard
+    # heaviest shard is xverse (it seeds the shared vault and carries the
+    # widest matrix). Only the cat21wallet shard
     # compiles on a COLD cache (cat21-ord). 40 covers that with margin for
     # runner variance.
     timeout-minutes: 40
@@ -277,6 +277,10 @@ jobs:
           exit 1
 
       - name: Run ${{ matrix.wallet }} Playwright specs under xvfb
+        # Well below the shard's cap: when a spec hangs, the steps after this one
+        # still upload its traces and stop the stack. The longest green step
+        # took 372 s (xverse, run 51807504250).
+        timeout-minutes: 20
         env:
           # global-setup.ts skips the ~25s Xverse seed onboarding in every
           # non-xverse shard (only xverse-*.spec.ts clone the seed).
