@@ -300,9 +300,9 @@ jobs:
           dir="$(./e2e/fetch-rbitcoin.sh)"
           echo "RBITCOIN_DIR=$dir" >> "$GITHUB_ENV"
 
-      # Compile electrs and the cat21-ord image through buildx bake, each from
-      # its own cache scope. This job is the only one that builds electrs, so
-      # it writes that scope. The regtest job writes the cat21-ord scope; here
+      # Build the rbitcoin image from the fetched release, and compile electrs and
+      # the cat21-ord image through buildx bake, each from its own cache scope.
+      # This job is the only one that builds electrs, so it writes that scope. The regtest job writes the cat21-ord scope; here
       # it is only read. COMPOSE_BAKE routes `compose build` through bake,
       # which loads each image (they all have an `image:` name) into the local
       # store for the up step.
@@ -311,7 +311,7 @@ jobs:
         env:
           COMPOSE_BAKE: "true"
         run: |
-          docker compose -f e2e/docker-compose.regtest.yml -f e2e/docker-compose.gha-cache.yml --profile electrs build electrs
+          docker compose -f e2e/docker-compose.regtest.yml -f e2e/docker-compose.gha-cache.yml --profile electrs build electrs rbitcoin
           docker compose -f e2e/docker-compose.regtest.yml -f e2e/docker-compose.gha-cache-ro.yml --profile cat21-ord --profile ord-stock build ord ord-stock
 
       - name: Start bitcoind + rbitcoin + electrs + cat21-ord + ord-stock (regtest)

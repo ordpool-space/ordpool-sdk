@@ -6,7 +6,8 @@
  *         made here; its sha256 and its id in a copy of the script
  * Proves: every package of the registry is locked with its checksum, every workflow only reads the repository and
  *         leaves no token behind, and a wallet file is unpacked only when it is the pinned one and signed by the key of
- *         its extension, into a folder that holds nobody else's files
+ *         its extension, into a folder that holds nobody else's files; a job that starts the stack without building has built
+ *         every image it starts
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
@@ -45,6 +46,38 @@ describe('the workflows', () => {
     const checkouts = text.split(/^(?= *- )/m).filter((step) => /uses: actions\/checkout@/.test(step));
     expect(checkouts.length).toBeGreaterThan(0);
     expect(checkouts.filter((step) => !/^ +persist-credentials: false$/m.test(step))).toEqual([]);
+  });
+});
+
+describe('the images of the stack', () => {
+  /** Every service that is built here, with its profiles. */
+  const built = [...read('e2e/docker-compose.regtest.yml').matchAll(/^ {2}([a-z0-9-]+):\n((?: {4}.*\n|\s*\n| *#.*\n)+)/gm)]
+    .filter(([, , body]) => /^ {4}build:/m.test(body))
+    .map(([, name, body]) => ({ name, profiles: [.../^ {4}profiles:\n((?: {6}- .*\n)+)/m.exec(body)?.[1].matchAll(/- (\S+)/g) ?? []].map(([, p]) => p) }));
+  const started = (command: string) => {
+    const on = [...command.matchAll(/--profile (\S+)/g)].map(([, p]) => p);
+    return built.filter(({ profiles }) => profiles.length === 0 || profiles.some((p) => on.includes(p))).map(({ name }) => name);
+  };
+  const jobs = fs.readdirSync(path.join(ROOT, '.github/workflows')).flatMap((file) =>
+    read(`.github/workflows/${file}`).split(/^(?= {2}[a-z0-9-]+:$)/m).map((text) => ({
+      job: `${file} ${/^ {2}([a-z0-9-]+):$/m.exec(text)?.[1]}`,
+      commands: text.replace(/^ *#.*\n/gm, '').replace(/run: >\n((?: {10}.*\n)+)/g, (_, lines: string) => lines.trim().replace(/\n +/g, ' ') + '\n')
+        .split('\n').filter((line) => /docker compose .*-f e2e\/docker-compose\.regtest\.yml/.test(line)),
+    })).filter(({ commands }) => commands.some((c) => / up .*--no-build/.test(c))));
+
+  it('are named as this test reads them', () => {
+    expect(built.map(({ name }) => name)).toEqual(expect.arrayContaining(['rbitcoin', 'electrs', 'ord', 'ord-stock']));
+    expect(jobs.map(({ job }) => job)).toEqual(['e2e-playwright.yml playwright', 'e2e-regtest.yml regtest', 'e2e-regtest.yml electrs']);
+  });
+
+  it.each(jobs)('$job builds every image it starts', ({ commands }) => {
+    const made = commands.flatMap((c) => {
+      const named = / build((?: [a-z0-9-]+)*)$/.exec(c.trimEnd());
+      return named === null ? [] : named[1] === '' ? started(c) : named[1].trim().split(' ');
+    });
+    const up = commands.filter((c) => / up /.test(c)).flatMap(started);
+    expect(up).toContain('rbitcoin');
+    expect(up.filter((name) => !made.includes(name))).toEqual([]);
   });
 });
 
