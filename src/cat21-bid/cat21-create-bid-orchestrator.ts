@@ -43,7 +43,7 @@ import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, failureOutlivesWallet, previewFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { PreviewSnapshotFields, refuseStalePreview, sameInput } from '../cat21-core/orchestrator-support.js';
-import { fundingBlockedBy } from '../cat21-core/coin-details.js';
+import { unfundedError } from '../cat21-core/coin-details.js';
 
 /**
  * FRAMEWORK-AGNOSTIC high-level create-bid (buyer bid) API. Plain class.
@@ -431,10 +431,7 @@ export class Cat21CreateBidOrchestrator {
     const names = namedCoinContentOf(params);
     if (!names) throw new Error('No cats or inscriptions named for the seller UTXO');
     if (!sim) {
-      if (this.snap.fundingRecommendation.status === 'expert-required') {
-        throw fundingBlockedBy(this.snap.fundingRecommendation);
-      }
-      throw new Error('Insufficient funds for bid at the current price + fee rate');
+      throw unfundedError(this.snap.resolvedFundingStatus, this.snap.fundingRecommendation, 'Insufficient funds for bid at the current price + fee rate');
     }
     assertPinnedFundingResolved(
       this.snap.selectedFundingUtxo, sim.buyerFundingUtxo, this.snap.fundingRecommendation, this.snap.fundingRequirementSats,

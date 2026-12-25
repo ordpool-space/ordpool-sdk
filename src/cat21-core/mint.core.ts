@@ -33,7 +33,7 @@ import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
 import type { CatUtxoContentPort } from './cat-utxo-content.js';
 import { assertInscribeConsented, consentedLanding, consentRequestsOf, inscribeConsentContext, inscribeLandingCovered, landingInfoOf, landingRefusalOf, nothingLands, type ConsentedLanding, readFundingLanding, singleTxFlowOf } from '../inscribe/inscribe-asset-consent.js';
 import { InscribeInputError, isConsentRefusalCode } from '../inscribe/inscribe-errors.js';
-import { fundingBlockedBy, readPayingCoins } from './coin-details.js';
+import { unfundedError, readPayingCoins } from './coin-details.js';
 
 
 /**
@@ -470,14 +470,7 @@ export async function executeMint(
   // refused the separate-payment-address auto-pick.
   const proceeds = plan.status === 'ready' || plan.status === 'asset-notice';
   if (!proceeds || !plan.pick || plan.buildFeeSats == null) {
-    if (plan.status === 'expert-required') {
-      throw fundingBlockedBy(plan.recommendation);
-    }
-    throw new Error(
-      plan.status === 'scanning'
-        ? 'Still checking what the funding coins hold. Try again in a moment.'
-        : 'Insufficient funds for mint at the current fee rate',
-    );
+    throw unfundedError(plan.status, plan.recommendation, 'Insufficient funds for mint at the current fee rate');
   }
   assertAssetSpendPermitted(options, plan.pick, plan.recommendation);
   const built = buildMint(params, plan.pick, plan.buildFeeSats, false);

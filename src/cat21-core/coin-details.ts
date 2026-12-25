@@ -2,12 +2,13 @@ import * as btc from '@scure/btc-signer';
 
 import { UNCHECKED_LINE } from '../cat21-fee/coin-card.js';
 import { FundingBlockedError } from '../cat21-fee/funding-blocked-error.js';
+import { FundingNotReadyError } from '../cat21-fee/funding-not-ready-error.js';
 import { COIN_DETAILS_DIFFER_CODE, COIN_DETAILS_UNREAD_CODE, type AnnotatedFundingUtxo, type FundingRecommendation, type LandingRefusal } from '../cat21-fee/funding-safety.js';
 import { isSegWit } from '../cat21-script/address-format.js';
 import { CoinDetailsDifferError, previousTransactionOf } from '../cat21-script/prepare-cat21-input.js';
 import { type Network, toScureNetwork } from '../network.js';
 import type { CoreFundingUtxo, UtxosPort } from './ports.js';
-import { withoutActionInputs } from './select-funding.js';
+import { withoutActionInputs, type FundingStatus } from './select-funding.js';
 
 /** A coin of the payment address, with the refusal when its details do not hold or could not be read. */
 export type PayingCoin = CoreFundingUtxo & { landingRefusal?: LandingRefusal };
@@ -48,9 +49,25 @@ function refusalOf(coin: CoreFundingUtxo, script: Uint8Array): LandingRefusal | 
 }
 
 /** The error of an action no coin pays for without the person: which coin is in the way, and why. */
-export function fundingBlockedBy(recommendation: FundingRecommendation<AnnotatedFundingUtxo>): FundingBlockedError | CoinDetailsDifferError {
+function fundingBlockedBy(recommendation: FundingRecommendation<AnnotatedFundingUtxo>): FundingBlockedError | CoinDetailsDifferError {
   const coin = recommendation.recommended;
   return coin?.landingRefusal?.code === COIN_DETAILS_DIFFER_CODE
     ? new CoinDetailsDifferError(`${coin.txid}:${coin.vout}`, 'the previous transaction says otherwise')
     : new FundingBlockedError(recommendation);
+}
+
+/**
+ * Why an action has no coin to pay with, as the error its execute method
+ * throws. `message` is the text when nothing covers. Without a funding answer
+ * (`status` null, as after a failed preview) it is a plain `Error`: no code
+ * claims a reason nobody measured.
+ */
+export function unfundedError(
+  status: FundingStatus | null,
+  recommendation: FundingRecommendation<AnnotatedFundingUtxo>,
+  message: string,
+): Error {
+  if (recommendation.status === 'expert-required') return fundingBlockedBy(recommendation);
+  if (status === 'scanning') return new FundingNotReadyError('funding-scanning', 'Still checking what the funding coins hold. Try again in a moment.');
+  return status === 'insufficient' ? new FundingNotReadyError('insufficient-funds', message) : new Error(message);
 }

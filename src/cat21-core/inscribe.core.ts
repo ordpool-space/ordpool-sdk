@@ -23,7 +23,7 @@ import { InscribeInputError } from '../inscribe/inscribe-errors.js';
 import { consentedLanding, consentRequestsOf, type ChosenRareSat, inscribeConsentContext, inscribeFlowOf, landingInfoOf, landingRefusalOf, readActionInputs, readFundingLanding, type InscribeLeaving } from '../inscribe/inscribe-asset-consent.js';
 import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
 import type { CatUtxoContentPort } from './cat-utxo-content.js';
-import { fundingBlockedBy, type PayingCoin, readPayingCoins } from './coin-details.js';
+import { unfundedError, type PayingCoin, readPayingCoins } from './coin-details.js';
 import { refusedCoinRow } from '../cat21-fee/candidate-fees.js';
 
 /**
@@ -568,14 +568,7 @@ export async function executeInscribe(
   // refused the separate-payment-address auto-pick.
   const proceeds = plan.status === 'ready' || plan.status === 'asset-notice';
   if (!proceeds || !plan.pick) {
-    if (plan.status === 'expert-required') {
-      throw fundingBlockedBy(plan.recommendation);
-    }
-    throw new Error(
-      plan.status === 'scanning'
-        ? 'Still checking what the funding coins hold. Try again in a moment.'
-        : 'Insufficient funds for inscribe at the current fee rate',
-    );
+    throw unfundedError(plan.status, plan.recommendation, 'Insufficient funds for inscribe at the current fee rate');
   }
   assertAssetSpendPermitted(options, plan.pick, plan.recommendation);
   // A refusal no confirmation lifts is not a leaving the engine checks:
