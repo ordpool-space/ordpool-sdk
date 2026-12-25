@@ -106,7 +106,7 @@ import { ActionInputExpectation, ActionInputRefusal, actionInputRefusalOf, asser
 import { assertInscribeConsented, consentedLanding, consentRequestsOf, type ChosenRareSat, type ConsentedLanding, inscribeConsentContext, inscribeFlowOf, inscribeLandingCovered, landingInfoOf, landingRefusalOf, nothingLands, readActionInputs, readFundingLanding, type ActionInputsRead, type InscribeConsentContext, type InscribeFlow, type InscribeLeaving } from './inscribe-asset-consent.js';
 import { consentsStillAsked, type AssetConsent, type AssetConsentRequest } from '../cat21-core/asset-consent.js';
 import type { CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
-import { fundingBlockedBy } from '../cat21-core/coin-details.js';
+import { unfundedError } from '../cat21-core/coin-details.js';
 
 /**
  * What is being inscribed: a file, or a delegate that points at another
@@ -997,10 +997,8 @@ export class InscribeMintOrchestrator {
       this.refuseSatWithoutSelection();
     }
     if (!selected) {
-      if (rec.status === 'expert-required') {
-        throw fundingBlockedBy(rec);
-      }
-      throw new Error('No UTXO selected');
+      // Without content nothing is priced and no coin is checked, so there is no funding answer to wait for.
+      throw unfundedError(content || batch ? this.snap.resolvedFundingStatus : null, rec, 'No UTXO selected');
     }
     if (!content && !batch) throw new Error('No inscription content set');
     if (batch) return this.mintBatch(seq, wallet, feeRate, batch, selected, promptForSignedPsbt);

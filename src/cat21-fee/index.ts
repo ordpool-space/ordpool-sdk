@@ -13,6 +13,7 @@ export * from './funding-safety.js';
 export * from './multi-input-funding.js';
 export { insufficientFunds, type FundedAction, type InsufficientFunds, type InsufficientFundsKind } from './insufficient-funds.js';
 export * from './funding-blocked-error.js';
+export * from './funding-not-ready-error.js';
 export * from './funding-selection-changed-error.js';
 export * from './asset-spend-not-permitted-error.js';
 export * from './fee-sats.js';

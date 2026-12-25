@@ -68,8 +68,7 @@ export interface FundingBlockedErrorJson {
  * ES2022 reserves for an underlying error: this error wraps none.
  *
  * Insufficient funds and an unfinished scan are not this error: both throw a
- * plain `Error` (`Insufficient funds for ...`, `Still checking what the
- * funding coins hold ...`), because neither has a coin for anyone to decide
+ * `FundingNotReadyError`, because neither has a coin for anyone to decide
  * about.
  */
 export class FundingBlockedError extends Error {

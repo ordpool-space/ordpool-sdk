@@ -31,7 +31,7 @@ import {
 import type { InscriptionId } from './inscription-id.js';
 import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, selectFunding, unpickedFundingStatus, type FundingStatus } from './select-funding.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
-import { fundingBlockedBy, readPayingCoins } from './coin-details.js';
+import { unfundedError, readPayingCoins } from './coin-details.js';
 
 
 /**
@@ -427,14 +427,7 @@ export async function createBid(
   // refused the separate-payment-address auto-pick.
   const proceeds = plan.status === 'ready' || plan.status === 'asset-notice';
   if (!proceeds || !plan.pick || plan.feeSats == null || plan.changeSats == null) {
-    if (plan.status === 'expert-required') {
-      throw fundingBlockedBy(plan.recommendation);
-    }
-    throw new Error(
-      plan.status === 'scanning'
-        ? 'Still checking what the funding coins hold. Try again in a moment.'
-        : 'Insufficient funds for bid at the current price + fee rate',
-    );
+    throw unfundedError(plan.status, plan.recommendation, 'Insufficient funds for bid at the current price + fee rate');
   }
   assertAssetSpendPermitted(options, plan.pick, plan.recommendation);
   const { psbt } = buildBid(params, plan.pick, plan.feeSats, false);
