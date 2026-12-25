@@ -583,16 +583,16 @@ export function assertInscribeConsented(
     const stale = consentStaleOf(requests, consents);
     const fundingRequest = firstUnconfirmed.role === 'funding' && !firstUnconfirmed.unchecked ? unconfirmedRequest : null;
     const told = fundingRequest ? fundingRefusalTexts(firstUnconfirmed, fundingRequest, ctx) : { message: r.message, sentence: sentenceOf(r) };
+    // Nothing on the landing sat is asked about: what leaves sits elsewhere on the coin.
+    const code = fundingRequest && !landingAsked(fundingRequest) ? 'funding-assets-leave' : r.code;
     if (stale) {
       throw new InscribeInputError(
         stale.code,
         `${told.message}; a confirmation given matches no current request`,
         stale.userMessage,
-        { ...r.details, ...carried, refusedCode: r.code },
+        { ...r.details, ...carried, refusedCode: code },
       );
     }
-    // Nothing on the landing sat is asked about: what leaves sits elsewhere on the coin.
-    const code = fundingRequest && !landingAsked(fundingRequest) ? 'funding-assets-leave' : r.code;
     throw new InscribeInputError(code, told.message, told.sentence, { ...r.details, ...carried });
   }
   return requests;
