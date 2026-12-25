@@ -21,10 +21,10 @@ jest.mock('node:child_process', () => ({
   execSync: (command: string) => mockRun(command),
 }));
 
-import { mineBlocks as mineInConsumerStack, type ConsumerEnvironmentUrls } from '../playwright/consumer-environment';
-import { slotEnv } from '../stack-ports';
-import { waitForNodeMempool } from './node-mempool';
-import { mineBlocks, postTx } from './regtest-helpers';
+import { mineBlocks as mineInConsumerStack, type ConsumerEnvironmentUrls } from './playwright/consumer-environment';
+import { slotEnv } from './stack-ports';
+import { waitForNodeMempool } from './regtest/node-mempool';
+import { mineBlocks, postTx } from './regtest/regtest-helpers';
 
 /** Answers in turn, the last one from then on. */
 const inTurn = (answers: string[][]) => {
