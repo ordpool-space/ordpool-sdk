@@ -1,5 +1,6 @@
 import { devices, type Browser, type BrowserContext, type BrowserContextOptions, type Locator, type Page } from '@playwright/test';
 
+import { installContextErrorGuard, type BrowserErrorGuard } from './browser-error-guard';
 import type { XverseAppWallet } from './xverse-app-wallet';
 
 /** The address Xverse's docs name for its in-app browser, on Android and iOS alike. */
@@ -41,7 +42,8 @@ export function xverseAppLinkTarget(href: string, expectedUrl: string): string {
  * checks its target against `expectedUrl` and opens exactly that page in a new,
  * empty phone context that has the wallet's provider. `connect.xverse.app` is
  * never asked, so this does not show whether the real app accepts the link.
- * The caller closes the context.
+ * `errors` watches that page from before it opens; end the test with
+ * `errors.assertClean()`. The caller closes the context.
  */
 export async function openInXverseApp(link: Locator, opts: {
   browser: Browser;
@@ -50,13 +52,14 @@ export async function openInXverseApp(link: Locator, opts: {
   expectedUrl: string;
   /** Default `android`. */
   device?: Phone;
-}): Promise<{ context: BrowserContext; page: Page }> {
+}): Promise<{ context: BrowserContext; page: Page; errors: BrowserErrorGuard }> {
   const href = await link.getAttribute('href');
   if (href === null) throw new Error('the "Open in Xverse" element carries no href');
   const target = xverseAppLinkTarget(href, opts.expectedUrl);
   const context = await opts.browser.newContext(phoneContextOptions(opts.device ?? 'android'));
+  const errors = installContextErrorGuard(context);
   await opts.wallet.install(context);
   const page = await context.newPage();
   await page.goto(target);
-  return { context, page };
+  return { context, page, errors };
 }

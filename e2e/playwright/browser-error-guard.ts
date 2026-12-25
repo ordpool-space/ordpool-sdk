@@ -69,7 +69,8 @@ interface Expectation {
  * browser errors fail the test, and none of them are suppressed).
  *
  * The guard hooks `context.on('page', …)` so tests need nothing at
- * page-creation sites. Wallet-extension pages (`chrome-extension://…`) and
+ * page-creation sites. A page that is open already is watched from now on; what
+ * it reported before is lost, so install the guard before the page opens. Wallet-extension pages (`chrome-extension://…`) and
  * `about:` pages are outside it: an extension bundle's own console output is
  * the vendor's, and a page that never navigated has no app on it. A vendor
  * website a wallet opens in a tab IS inside it; shield that through the
@@ -91,7 +92,7 @@ export function installContextErrorGuard(context: BrowserContext): BrowserErrorG
     url !== '' && !url.startsWith('chrome-extension://') && !url.startsWith('about:');
   const isAppPage = (page: Page): boolean => isAppUrl(page.url());
 
-  context.on('page', (page) => {
+  const watch = (page: Page): void => {
     page.on('pageerror', (err) => {
       if (!isAppPage(page)) return;
       errors.push(`[pageerror] ${err.message}${err.stack ? '\n' + err.stack : ''}`);
@@ -112,7 +113,9 @@ export function installContextErrorGuard(context: BrowserContext): BrowserErrorG
       if (!isAppPage(page) || response.status() < 400) return;
       failedRequests.push(`HTTP ${response.status()} ${response.request().method()} ${response.url()}`);
     });
-  });
+  };
+  context.pages().forEach(watch);
+  context.on('page', watch);
 
   const reset = (): void => {
     errors = [];

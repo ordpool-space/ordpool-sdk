@@ -75,7 +75,7 @@ for (const device of ['android', 'iphone'] as const) {
     const phone = await onThePhone(device);
     await expect(phone.getByTestId('xverse')).toHaveText('Open in Xverse');
     const wallet = createXverseAppWallet();
-    const { page } = await openInXverseApp(phone.getByTestId('xverse'), { browser, wallet, expectedUrl: site, device });
+    const { page, errors } = await openInXverseApp(phone.getByTestId('xverse'), { browser, wallet, expectedUrl: site, device });
     expect(page.url()).toBe(site);
     await expect(page.getByTestId('xverse')).toHaveText('Connect');
 
@@ -87,8 +87,20 @@ for (const device of ['android', 'iphone'] as const) {
     const tx = btc.Transaction.fromRaw(hex.decode(minted.txHex), { allowUnknownOutputs: true });
     expect([tx.id, tx.lockTime, tx.getInput(0).finalScriptWitness?.length]).toEqual([minted.expectedTxid, 21, 2]);
     expect(wallet.requests.map((r) => r.method)).toEqual(['connect', 'signTransaction']);
+    errors.assertClean();
   });
 }
+
+test('an error while the page opens in the app is seen', async () => {
+  const phone = await onThePhone('android');
+  const wallet = createXverseAppWallet();
+  const install: XverseAppWallet['install'] = async (context) => {
+    await wallet.install(context);
+    await context.addInitScript(() => { console.error('while the page opens'); });
+  };
+  const { errors } = await openInXverseApp(phone.getByTestId('xverse'), { browser, wallet: { ...wallet, install }, expectedUrl: site });
+  expect(() => errors.assertClean()).toThrow('[console.error] while the page opens');
+});
 
 test('several coins: the cat by the ordinals key, both payments by the payment key', async () => {
   const wallet = createXverseAppWallet();

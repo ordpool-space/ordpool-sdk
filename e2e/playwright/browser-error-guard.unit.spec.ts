@@ -27,8 +27,8 @@ class FakePage extends EventEmitter {
   }
 }
 
-function setup(): { guard: ReturnType<typeof installContextErrorGuard>; openPage: (url: string) => FakePage } {
-  const context = new EventEmitter();
+function setup(open: FakePage[] = []): { guard: ReturnType<typeof installContextErrorGuard>; openPage: (url: string) => FakePage } {
+  const context = Object.assign(new EventEmitter(), { pages: () => open });
   const guard = installContextErrorGuard(context as unknown as Parameters<typeof installContextErrorGuard>[0]);
   return {
     guard,
@@ -45,6 +45,13 @@ const BROADCAST_400 = 'Failed to load resource: the server responded with a stat
 const BROADCAST_REASON = 'the spec fulfils POST /api/tx with 400 to prove the broadcast error path';
 
 describe('installContextErrorGuard', () => {
+  it('watches a page that was open before it', () => {
+    const app = new FakePage(APP);
+    const { guard } = setup([app]);
+    app.consoleError('broken');
+    expect(() => guard.assertClean()).toThrow('[console.error] broken');
+  });
+
   it('passes when the expected error is the only one recorded', () => {
     const { guard, openPage } = setup();
     const app = openPage(APP);
