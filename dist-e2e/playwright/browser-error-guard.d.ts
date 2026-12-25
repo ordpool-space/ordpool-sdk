@@ -54,7 +54,8 @@ export interface BrowserErrorGuard {
  * browser errors fail the test, and none of them are suppressed).
  *
  * The guard hooks `context.on('page', …)` so tests need nothing at
- * page-creation sites. Wallet-extension pages (`chrome-extension://…`) and
+ * page-creation sites. A page that is open already is watched from now on; what
+ * it reported before is lost, so install the guard before the page opens. Wallet-extension pages (`chrome-extension://…`) and
  * `about:` pages are outside it: an extension bundle's own console output is
  * the vendor's, and a page that never navigated has no app on it. A vendor
  * website a wallet opens in a tab IS inside it; shield that through the

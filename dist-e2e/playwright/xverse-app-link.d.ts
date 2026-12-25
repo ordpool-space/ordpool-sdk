@@ -1,4 +1,5 @@
 import { type Browser, type BrowserContext, type BrowserContextOptions, type Locator, type Page } from '@playwright/test';
+import { type BrowserErrorGuard } from './browser-error-guard';
 import type { XverseAppWallet } from './xverse-app-wallet';
 /** The phones a page is opened as. Both run in Chromium: Safari's own engine is not part of this. */
 export declare const PHONES: Readonly<Record<Phone, BrowserContextOptions & {
@@ -21,7 +22,8 @@ export declare function xverseAppLinkTarget(href: string, expectedUrl: string): 
  * checks its target against `expectedUrl` and opens exactly that page in a new,
  * empty phone context that has the wallet's provider. `connect.xverse.app` is
  * never asked, so this does not show whether the real app accepts the link.
- * The caller closes the context.
+ * `errors` watches that page from before it opens; end the test with
+ * `errors.assertClean()`. The caller closes the context.
  */
 export declare function openInXverseApp(link: Locator, opts: {
     browser: Browser;
@@ -33,5 +35,6 @@ export declare function openInXverseApp(link: Locator, opts: {
 }): Promise<{
     context: BrowserContext;
     page: Page;
+    errors: BrowserErrorGuard;
 }>;
 //# sourceMappingURL=xverse-app-link.d.ts.map

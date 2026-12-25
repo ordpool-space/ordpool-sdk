@@ -5,6 +5,7 @@ exports.phoneContextOptions = phoneContextOptions;
 exports.xverseAppLinkTarget = xverseAppLinkTarget;
 exports.openInXverseApp = openInXverseApp;
 const test_1 = require("@playwright/test");
+const browser_error_guard_1 = require("./browser-error-guard");
 /** The address Xverse's docs name for its in-app browser, on Android and iOS alike. */
 const XVERSE_BROWSER_LINK = 'https://connect.xverse.app/browser';
 /** The phones a page is opened as. Both run in Chromium: Safari's own engine is not part of this. */
@@ -39,7 +40,8 @@ function xverseAppLinkTarget(href, expectedUrl) {
  * checks its target against `expectedUrl` and opens exactly that page in a new,
  * empty phone context that has the wallet's provider. `connect.xverse.app` is
  * never asked, so this does not show whether the real app accepts the link.
- * The caller closes the context.
+ * `errors` watches that page from before it opens; end the test with
+ * `errors.assertClean()`. The caller closes the context.
  */
 async function openInXverseApp(link, opts) {
     const href = await link.getAttribute('href');
@@ -47,9 +49,10 @@ async function openInXverseApp(link, opts) {
         throw new Error('the "Open in Xverse" element carries no href');
     const target = xverseAppLinkTarget(href, opts.expectedUrl);
     const context = await opts.browser.newContext(phoneContextOptions(opts.device ?? 'android'));
+    const errors = (0, browser_error_guard_1.installContextErrorGuard)(context);
     await opts.wallet.install(context);
     const page = await context.newPage();
     await page.goto(target);
-    return { context, page };
+    return { context, page, errors };
 }
 //# sourceMappingURL=xverse-app-link.js.map
