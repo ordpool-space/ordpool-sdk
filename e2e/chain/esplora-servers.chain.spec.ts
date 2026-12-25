@@ -127,7 +127,6 @@ describe('electrs and rbitcoin answer alike', () => {
     '/tx/{spentLater}/outspend/{spentLaterVout}', '/tx/{passing}/outspend/{passingVout}', '/tx/{passing}/outspend/999',
     '/tx/{leaving}/outspend/0', '/txs/outspends?txids={spentLater},{passing},{arriving}',
     '/address/{active}', '/address/{next}', '/address/{paged}', '/address/{empty}',
-    '/address/{active}/txs', '/address/{next}/txs', '/address/{empty}/txs',
     '/address/{active}/txs/chain', '/address/{next}/txs/chain', '/address/{empty}/txs/chain', '/address/{empty}/txs/mempool',
     '/address/{active}/txs/summary', '/address/{paged}/txs/summary',
   ])('%s', async (path) => {
@@ -145,6 +144,21 @@ describe('electrs and rbitcoin answer alike', () => {
     expect(electrs.status).toBe(200);
     expect(sorted(rbitcoin)).toEqual(sorted(electrs));
   });
+
+  // The waiting ones stand first. electrs takes new ones out of a hash set (`Mempool::update` in
+  // `src/new_index/mempool.rs`), so two it reads at once stand in either order.
+  it.each([['active', 2], ['next', 1], ['empty', 0]] as const)(
+    'every transaction of the address "%s": %i waiting in any order, then the confirmed ones in the same order', async (name, waiting) => {
+      const { electrs, rbitcoin } = await both(`/address/${at[name]}/txs`);
+      const parts = ({ status, body }: Answer) => {
+        const txs = body as Array<{ txid: string; status: { confirmed: boolean } }>;
+        return { status, waiting: txs.slice(0, waiting).sort((a, b) => a.txid.localeCompare(b.txid)), confirmed: txs.slice(waiting) };
+      };
+      expect(electrs.status).toBe(200);
+      expect(parts(electrs).waiting.map((tx) => tx.status.confirmed)).toEqual(Array(waiting).fill(false));
+      expect(parts(electrs).confirmed.filter((tx) => !tx.status.confirmed)).toEqual([]);
+      expect(parts(rbitcoin)).toEqual(parts(electrs));
+    });
 
   it('the transactions waiting at an address, in any order', async () => {
     const { electrs, rbitcoin } = await both(`/address/${at.active}/txs/mempool`);
