@@ -105,6 +105,8 @@
     "dist-e2e",
     "src",
     "e2e",
+    "!e2e/extensions",
+    "!e2e/playwright/.wallet-seed",
     "wasm",
     "scripts/build-stamp.mjs",
     "scripts/check-test-kinds.mjs",

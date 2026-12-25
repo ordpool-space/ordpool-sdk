@@ -123,15 +123,13 @@ jobs:
       # Xverse is bootstrapped in EVERY shard: global-setup.ts pre-seeds
       # the Xverse vault snapshot and runs once per Playwright invocation
       # regardless of which wallet is under test. Cached, ~5s on a hit.
-      - name: Cache unpacked Xverse extension
-        id: xverse-cache
+      - name: Cache the Xverse .crx
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: e2e/extensions/xverse
+          path: e2e/extensions/.crx/xverse
           key: xverse-extension-v2.3.2-${{ hashFiles('e2e/playwright/playwright-bootstrap.sh') }}
 
-      - name: Download + unpack Xverse from internal release mirror
-        if: steps.xverse-cache.outputs.cache-hit != 'true'
+      - name: Check + unpack Xverse from internal release mirror
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash e2e/playwright/playwright-bootstrap.sh xverse
@@ -139,16 +137,15 @@ jobs:
       # The wallet under test, when it is a downloaded .crx other than
       # xverse (already handled above) and not cat21wallet (built from
       # source below).
-      - name: Cache unpacked ${{ matrix.wallet }} extension
-        id: wallet-cache
+      - name: Cache the ${{ matrix.wallet }} .crx
         if: matrix.ext != '' && matrix.wallet != 'xverse'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: e2e/extensions/${{ matrix.wallet }}
+          path: e2e/extensions/.crx/${{ matrix.wallet }}
           key: ${{ matrix.ext }}-${{ hashFiles('e2e/playwright/playwright-bootstrap.sh') }}
 
-      - name: Download + unpack ${{ matrix.wallet }} from internal release mirror
-        if: matrix.ext != '' && matrix.wallet != 'xverse' && steps.wallet-cache.outputs.cache-hit != 'true'
+      - name: Check + unpack ${{ matrix.wallet }} from internal release mirror
+        if: matrix.ext != '' && matrix.wallet != 'xverse'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash e2e/playwright/playwright-bootstrap.sh ${{ matrix.wallet }}
@@ -156,16 +153,15 @@ jobs:
       # The cat21wallet shard also loads Leather next to the CAT-21 wallet
       # (cat21wallet-provider-slots.spec.ts): the two inpage scripts race for
       # window.LeatherProvider. Same cache key as the leather shard.
-      - name: Cache unpacked Leather extension (cat21wallet shard)
-        id: leather-cache
+      - name: Cache the Leather .crx (cat21wallet shard)
         if: matrix.wallet == 'cat21wallet'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: e2e/extensions/leather
+          path: e2e/extensions/.crx/leather
           key: leather-extension-v6.102.0-${{ hashFiles('e2e/playwright/playwright-bootstrap.sh') }}
 
-      - name: Download + unpack Leather from internal release mirror (cat21wallet shard)
-        if: matrix.wallet == 'cat21wallet' && steps.leather-cache.outputs.cache-hit != 'true'
+      - name: Check + unpack Leather from internal release mirror (cat21wallet shard)
+        if: matrix.wallet == 'cat21wallet'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash e2e/playwright/playwright-bootstrap.sh leather
