@@ -54,7 +54,7 @@ async function keep(storage: WalletHistoryStorage, entry: InscribeHistoryEntry):
     throw new InscribeInputError(
       'export-not-saved',
       `the reveal of an exported commit could not be stored: ${err instanceof Error ? err.message : String(err)}`,
-      `Your browser has no room left to keep the second transaction, so there is nothing to sign yet. ${older ? 'Discard an older export below or free' : 'Free'} up storage for this site, then try again.`,
+      `Your browser has no room left to keep the second transaction, so there is nothing to sign yet. ${older ? 'Discard an older export below. ' : ''}If you inscribed a lot in the last hour, wait until that has six confirmations, then try again. Do not clear the data of this site: it may hold transactions you still need.`,
     );
   }
 }

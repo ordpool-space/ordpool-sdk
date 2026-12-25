@@ -87,8 +87,8 @@ describe.each(['single', 'batch'] as const)('%s inscribe with a wallet outside t
   });
 
   it.each([
-    ['nothing else on the list', [], 'Free up'],
-    ['an older export on the list', ['export'], 'Discard an older export below or free up'],
+    ['nothing else on the list', [], ''],
+    ['an older export on the list', ['export'], 'Discard an older export below. '],
   ])('no room, %s: nothing is handed out, and the person is told what helps', async (_, older, advice) => {
     const first = recordingInscribeTransport();
     if (older.length > 0) await FLOWS[flow]({ transport: first, prompt: () => throwError(() => new Error('closed')) }).catch(() => undefined);
@@ -98,7 +98,7 @@ describe.each(['single', 'batch'] as const)('%s inscribe with a wallet outside t
     expect(prompt).not.toHaveBeenCalled();
     expect({ code: err.code, userMessage: err.userMessage }).toEqual({
       code: 'export-not-saved',
-      userMessage: `Your browser has no room left to keep the second transaction, so there is nothing to sign yet. ${advice} storage for this site, then try again.`,
+      userMessage: `Your browser has no room left to keep the second transaction, so there is nothing to sign yet. ${advice}If you inscribed a lot in the last hour, wait until that has six confirmations, then try again. Do not clear the data of this site: it may hold transactions you still need.`,
     });
   });
 

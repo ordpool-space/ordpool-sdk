@@ -417,7 +417,7 @@ describe('a wallet outside the browser may have sent the commit by itself', () =
   it.each<[string, Parameters<typeof scripted>[0], string]>([
     ['package-check-unavailable', { test: async () => { throw new Error('down'); } }, `The network could not be reached to check the transactions. ${IF_SENT}try again.`],
     ['package-rejected', { test: refused }, `The node would not accept these transactions because the fee rate is below what it accepts right now. ${IF_SENT}start again.`],
-    ['pair-not-saved', { save: () => { throw new Error('quota'); } }, `Your browser could not save the signed transactions. ${IF_SENT}free up storage for this site, then try again.`],
+    ['pair-not-saved', { save: () => { throw new Error('quota'); } }, `Your browser could not save the signed transactions. ${IF_SENT}and you inscribed a lot in the last hour, wait until that has six confirmations, then try again. Do not clear the data of this site: it may hold transactions you still need.`],
     ['package-not-accepted', { submit: async () => [NEITHER] }, `The transactions passed the check but were not accepted when sent. ${IF_SENT}try again.`],
   ])('%s: only for it nothing is called unsent', async (code, script, sentence) => {
     const [outside, inside] = await Promise.all([OUTSIDE, PAIR].map((pair) => broadcastCommitAndReveal(scripted(script), pair).catch((e) => e)));
@@ -606,7 +606,7 @@ describe('the signed pair is kept before it is sent', () => {
     expect(err).toMatchObject({
       code: 'pair-not-saved',
       message: 'the signed pair could not be stored: QuotaExceededError',
-      userMessage: 'Your browser could not save the second transaction, so nothing was sent. Free up storage for this site or leave private browsing, then try again.',
+      userMessage: 'Your browser could not save the second transaction, so nothing was sent. If you inscribed a lot in the last hour, wait until that has six confirmations. In a private window, use a normal one. Then try again. Do not clear the data of this site: it may hold transactions you still need.',
       signedPair: { commit: { hex: COMMIT.hex }, reveal: { hex: REVEAL.hex } },
     });
     expect(t.steps).toEqual(['test c0,e7', 'keep pending']);
