@@ -32,7 +32,7 @@ import {
   fundOrdStockWallet,
   ordStockWalletInscribe,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdStockReady,
   waitForOrdStockSync,
   waitForUtxoAt,
@@ -75,7 +75,7 @@ describe('inscribe postage → parity with `ord wallet inscribe --postage`', () 
     fundingPubkey = hex.decode(JSON.parse(bitcoinCliPsbtWallet('getaddressinfo', fundingAddr)).pubkey);
     bitcoinCliPsbtWallet('sendtoaddress', fundingAddr, '1.0');
     const t2 = mineBlocks(1);
-    await waitForElectrsSync(t2);
+    await waitForEsploraSync(t2);
     const u = await waitForUtxoAt(fundingAddr, 100_000_000);
     utxo = { txid: u.txid, vout: u.vout, value: u.value };
   });

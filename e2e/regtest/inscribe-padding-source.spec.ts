@@ -24,7 +24,7 @@ import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import { Network } from '../../src/network';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
-  electrsUrl,
+  esploraUrl,
   ordStockUrl,
   ordUrl,
   fundUninscribed,
@@ -32,7 +32,7 @@ import {
   getStockOrdOutputInscriptions,
   mineBlocks,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdStockReady,
   waitForOrdStockSync,
   waitForOrdStockInscription,
@@ -93,7 +93,7 @@ beforeAll(async () => {
     home = newWalletTaproot();
     rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', home.address, (SAT_COIN_SATS / 1e8).toFixed(8));
     const satTip = mineBlocks(1);
-    await waitForElectrsSync(satTip);
+    await waitForEsploraSync(satTip);
     await waitForOrdStockSync(satTip);
     const found = await waitForUtxoAt(home.address, SAT_COIN_SATS);
     satCoin = { txid: found.txid, vout: found.vout, value: found.value };
@@ -126,7 +126,7 @@ beforeAll(async () => {
 
   rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', payment.fundingAddr, (PADDING_COIN_SATS / 1e8).toFixed(8));
   tip = mineBlocks(1);
-  await waitForElectrsSync(tip);
+  await waitForEsploraSync(tip);
   await waitForOrdStockSync(tip);
   const small = await waitForUtxoAt(payment.fundingAddr, PADDING_COIN_SATS);
   paddingCoin = { txid: small.txid, vout: small.vout, value: small.value };
@@ -158,7 +158,7 @@ describe('a sat below the dust floor of its coin, padded by a coin the SDK sourc
       catUtxoContent: new UtxoContentScanner({
         mempoolApiUrl: mempoolApiUrl(), cat21ApiUrl: '', ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(), contentScan: SCAN_WITHOUT_PALINDROMES,
       }),
-      transport: esploraInscribeTransport([electrsUrl()], { history: memoryWalletHistory() }),
+      transport: esploraInscribeTransport([esploraUrl()], { history: memoryWalletHistory() }),
       network: Network.Regtest,
     };
     const o = new InscribeMintOrchestrator(deps);
@@ -196,7 +196,7 @@ describe('a sat below the dust floor of its coin, padded by a coin the SDK sourc
     expect(o.getSnapshot().state).toBe('success');
 
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdStockSync(tip);
 
     // The padding output: the padding coin's whole value plus the sats in

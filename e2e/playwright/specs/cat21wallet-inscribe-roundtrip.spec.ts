@@ -5,7 +5,7 @@ import * as fs from 'node:fs';
 import { InscriptionParserService } from 'ordpool-parser';
 
 import {
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForUtxoAt,
   waitForTxConfirmed,
   rpc,
@@ -80,7 +80,7 @@ test.afterAll(async () => {
   await context?.close();
 });
 
-test('inscribe an artifact on regtest via Cat21 Wallet: build commit+reveal in SDK, sign commit in popup, broadcast both via local electrs, verify via ordpool-parser', async () => {
+test('inscribe an artifact on regtest via Cat21 Wallet: build commit+reveal in SDK, sign commit in popup, broadcast both via local esplora, verify via ordpool-parser', async () => {
 
   const harness = await context.newPage();
   await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
@@ -99,7 +99,7 @@ test('inscribe an artifact on regtest via Cat21 Wallet: build commit+reveal in S
   expect(wallet.ordinalsAddress).toMatch(/^bcrt1p/);
 
   rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', wallet.paymentAddress, String(FUND_AMOUNT_BTC));
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const utxo = await waitForUtxoAt(wallet.paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
 
   const signKnownPages = new Set(context.pages());
@@ -124,12 +124,12 @@ test('inscribe an artifact on regtest via Cat21 Wallet: build commit+reveal in S
 
   const commitTxid = await postTx(signed.commitHex);
   expect(commitTxid).toBe(signed.commitTxid);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   await waitForTxConfirmed(commitTxid);
 
   const revealTxid = await postTx(signed.revealHex);
   expect(revealTxid).toBe(signed.revealTxid);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const revealTx = await waitForTxConfirmed(revealTxid);
   expect(revealTx.status.block_hash).toBeTruthy();
 

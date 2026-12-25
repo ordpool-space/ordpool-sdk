@@ -1,7 +1,7 @@
 /**
  * A cat coin spent on the regtest stack, read through the real coin read
- * (stock ord, cat21-ord, electrs' outspend): while the spending transaction
- * waits in the mempool and after a block, told apart by electrs, and both
+ * (stock ord, cat21-ord, esplora' outspend): while the spending transaction
+ * waits in the mempool and after a block, told apart by esplora, and both
  * times the coin is refused as 'outpoint-spent' with the action's
  * sentence. Before it is spent the same read lets it through.
  *
@@ -26,7 +26,7 @@ import { Network, toScureNetwork } from '../../src/network';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
-  electrsUrl,
+  esploraUrl,
   ordStockUrl,
   ordUrl,
   fundCommonSats,
@@ -34,7 +34,7 @@ import {
   mineBlocks,
   postTx,
   seedCatCoin,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdReady,
   waitForOrdStockReady,
   waitForOrdStockSync,
@@ -43,13 +43,13 @@ import {
 
 const scure = toScureNetwork(Network.Regtest);
 const port: CatUtxoContentPort = {
-  inspectCatUtxo: (o) => inspectCatUtxoViaOrd(o, { ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(), esploraApiUrl: electrsUrl(), contentScan: SCAN_WITHOUT_PALINDROMES }),
+  inspectCatUtxo: (o) => inspectCatUtxoViaOrd(o, { ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(), esploraApiUrl: esploraUrl(), contentScan: SCAN_WITHOUT_PALINDROMES }),
 };
 
-/** Whether electrs reports `outpoint` spent, in the mempool or a block. */
-async function electrsSaysSpent(outpoint: string): Promise<boolean> {
+/** Whether esplora reports `outpoint` spent, in the mempool or a block. */
+async function esploraSaysSpent(outpoint: string): Promise<boolean> {
   const [txid, vout] = outpoint.split(':');
-  const res = await fetch(`${electrsUrl()}/tx/${txid}/outspend/${vout}`);
+  const res = await fetch(`${esploraUrl()}/tx/${txid}/outspend/${vout}`);
   return res.ok && ((await res.json()) as { spent?: boolean }).spent === true;
 }
 
@@ -76,9 +76,9 @@ describe('a cat coin spent on regtest is refused by the real coin read', () => {
     tx.signIdx(priv, 0);
     tx.finalize();
     await postTx(tx.hex);
-    // electrs has the spender in its mempool before the read below.
-    for (let i = 0; !(await electrsSaysSpent(outpoint)); i++) {
-      if (i > 200) throw new Error(`electrs never reported ${outpoint} spent`);
+    // esplora has the spender in its mempool before the read below.
+    for (let i = 0; !(await esploraSaysSpent(outpoint)); i++) {
+      if (i > 200) throw new Error(`esplora never reported ${outpoint} spent`);
       await new Promise((r) => setTimeout(r, 100));
     }
     const inMempool = {
@@ -88,7 +88,7 @@ describe('a cat coin spent on regtest is refused by the real coin read', () => {
     };
 
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdSync(tip);
     await waitForOrdStockSync(tip);
     const inBlock = {
@@ -140,12 +140,12 @@ describe('a cat coin no server can be asked about', () => {
     earlier.signIdx(keys[1], 0);
     earlier.finalize();
     await postTx(earlier.hex);
-    await waitForElectrsSync(mineBlocks(1));
+    await waitForEsploraSync(mineBlocks(1));
 
     const sent: string[] = [];
-    const post = broadcastVia((body) => fetch(`${electrsUrl()}/tx`, { method: 'POST', body }));
+    const post = broadcastVia((body) => fetch(`${esploraUrl()}/tx`, { method: 'POST', body }));
     const o = new Cat21TransferOrchestrator({
-      getUtxos, scan: { classify: async () => 'clean' }, catUtxoContent: unreachable, network: Network.Regtest, fundingTopology: 'derive', txStatus: esploraTxStatus([electrsUrl()]),
+      getUtxos, scan: { classify: async () => 'clean' }, catUtxoContent: unreachable, network: Network.Regtest, fundingTopology: 'derive', txStatus: esploraTxStatus([esploraUrl()]),
       broadcast: (txHex) => { sent.push(btc.Transaction.fromRaw(hex.decode(txHex)).id); return post(txHex); },
     });
     const settled = (pred: (s: ReturnType<typeof o.getSnapshot>) => boolean) => new Promise<void>((resolve, reject) => {
@@ -184,7 +184,7 @@ describe('a cat coin no server can be asked about', () => {
     });
     // The one transaction handed over is unknown to the node, and the recipient has nothing.
     expect(sent).toHaveLength(1);
-    expect((await fetch(`${electrsUrl()}/tx/${sent[0]}`)).status).toBe(404);
+    expect((await fetch(`${esploraUrl()}/tx/${sent[0]}`)).status).toBe(404);
     expect(await getUtxos(recipient)).toEqual([]);
   }, 600_000);
 });

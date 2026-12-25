@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 
 import { Cat21ParserService, DigitalArtifactType } from 'ordpool-parser';
 
-import { waitForElectrsSync, waitForUtxoAt, waitForTxConfirmed, rpc, mineBlocks, postTx, assertAllInputsSighashAll, assertCatLandsAtRecipient, harnessUrl } from '../../regtest/regtest-helpers';
+import { waitForEsploraSync, waitForUtxoAt, waitForTxConfirmed, rpc, mineBlocks, postTx, assertAllInputsSighashAll, assertCatLandsAtRecipient, harnessUrl } from '../../regtest/regtest-helpers';
 import { closeLeftoverExtensionPages } from '../approval-popup';
 import { installContextErrorGuard } from '../browser-error-guard';
 import { SEED_USER_DATA_DIR } from '../global-setup';
@@ -16,22 +16,22 @@ import { launchWalletContext } from '../launch-wallet-context';
  * Iteration 3c — full cat21 mint roundtrip with the real Xverse
  * extension. Drives the real Xverse .crx via Playwright (the
  * wallet side) against the local regtest stack (bitcoind +
- * electrs on localhost) for the broadcast side.
+ * esplora on localhost) for the broadcast side.
  *
  * Flow:
  *   1. Clone the seeded user-data-dir, launch Chromium, unlock the
  *      wallet (already onboarded on Bitcoin Regtest by globalSetup
- *      with electrsApiUrl pointing at our local electrs).
+ *      with esploraApiUrl pointing at our local esplora).
  *   2. Get the wallet's bcrt1q payment + bcrt1p ordinals addresses
  *      via the SDK harness (xverseConnector.connect on Regtest).
  *   3. Fund the payment address via bitcoind RPC, mine a block,
- *      wait for electrs to index, fetch the resulting UTXO.
+ *      wait for esplora to index, fetch the resulting UTXO.
  *   4. Hand the UTXO + addresses + fee to the harness — it builds
  *      the cat21 mint PSBT via cat21.service.helper.createTransaction
  *      and calls xverseSigner.signAndBroadcast. Xverse asks the
  *      user for sign approval in its popup window; the spec
  *      auto-confirms.
- *   5. Mine 1 block. Wait for electrs to confirm. Verify the
+ *   5. Mine 1 block. Wait for esplora to confirm. Verify the
  *      resulting tx parses as a cat21 via ordpool-parser.
  */
 
@@ -111,7 +111,7 @@ test.afterAll(async () => {
   await context?.close();
 });
 
-test('mint a cat21 on regtest via xverse: build PSBT in SDK, sign in Xverse popup, broadcast via local electrs, verify via parser', async () => {
+test('mint a cat21 on regtest via xverse: build PSBT in SDK, sign in Xverse popup, broadcast via local esplora, verify via parser', async () => {
   // ─── Unlock + dashboard ready ───────────────────────────────────
   const primer = await unlockXverse(context, extensionId);
   await shot(primer, '01-dashboard-ready');
@@ -134,9 +134,9 @@ test('mint a cat21 on regtest via xverse: build PSBT in SDK, sign in Xverse popu
   // eslint-disable-next-line no-console
   console.log(`[mint] funded ${wallet.paymentAddress} with ${FUND_AMOUNT_BTC} BTC in tx ${fundTxid}`);
   const newTip = mineBlocks(1);
-  await waitForElectrsSync(newTip);
+  await waitForEsploraSync(newTip);
 
-  // waitForElectrsSync only proves the block tip moved; electrs
+  // waitForEsploraSync only proves the block tip moved; esplora
   // still needs time to index the tx into per-address UTXO sets.
   // Use the explicit poll so we don't intermittently miss it.
   const utxo = await waitForUtxoAt(wallet.paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
@@ -144,7 +144,7 @@ test('mint a cat21 on regtest via xverse: build PSBT in SDK, sign in Xverse popu
   console.log(`[mint] using UTXO ${utxo.txid}:${utxo.vout} value=${utxo.value}`);
 
   // ─── Build + sign mint PSBT via SDK + Xverse popup, then ──────
-  //     broadcast via local electrs from this Node side. We avoid
+  //     broadcast via local esplora from this Node side. We avoid
   //     Xverse's own broadcast because the mempool/electrs HTTP
   //     server rejects axios's JSON content-type with HTTP 400.
   const knownPagesAtStart = new Set(context.pages());
@@ -167,7 +167,7 @@ test('mint a cat21 on regtest via xverse: build PSBT in SDK, sign in Xverse popu
   });
   const signed = await signedHexPromise;
   // eslint-disable-next-line no-console
-  console.log(`[mint] signed tx hex (${signed.txHex.length} chars), broadcasting via local electrs…`);
+  console.log(`[mint] signed tx hex (${signed.txHex.length} chars), broadcasting via local esplora…`);
 
   const broadcastTxid = await postTx(signed.txHex);
   // eslint-disable-next-line no-console
@@ -176,7 +176,7 @@ test('mint a cat21 on regtest via xverse: build PSBT in SDK, sign in Xverse popu
 
   // ─── Confirm the tx, fetch via Esplora, parse as cat21 ──────────
   const confirmedTip = mineBlocks(1);
-  await waitForElectrsSync(confirmedTip);
+  await waitForEsploraSync(confirmedTip);
   const esploraTx = await waitForTxConfirmed(broadcastTxid);
   // eslint-disable-next-line no-console
   console.log(`[mint] locktime=${esploraTx.locktime}  block_hash=${esploraTx.status.block_hash}`);

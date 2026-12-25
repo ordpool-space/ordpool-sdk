@@ -3,7 +3,7 @@ import { Server } from 'node:http';
 import { AddressInfo } from 'node:net';
 import * as path from 'node:path';
 
-export const FEES_STUB = path.resolve(__dirname, 'fees-electrs-stub.mjs');
+export const FEES_STUB = path.resolve(__dirname, 'fees-esplora-stub.mjs');
 
 /** An address nothing answers at: port 9 (discard) of this machine. */
 export const UNREACHABLE_URL = 'http://127.0.0.1:9';
@@ -18,7 +18,7 @@ export const UNREACHABLE_URL = 'http://127.0.0.1:9';
  */
 export function startFeesStub(env: Record<string, string> = {}): Promise<{ stub: ChildProcess; base: string }> {
   const stub = spawn(process.execPath, [FEES_STUB], {
-    env: { ...process.env, PORT: '0', HOST: '127.0.0.1', ELECTRS_URL: UNREACHABLE_URL, ...env },
+    env: { ...process.env, PORT: '0', HOST: '127.0.0.1', ESPLORA_URL: UNREACHABLE_URL, ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let out = '';

@@ -124,7 +124,7 @@ async function main() {
       }
       for (const s of all) {
         const r = s.record;
-        const ports = r ? `electrs :${r.ports.electrs}, bitcoind :${r.ports.bitcoindRpc}, ord :${r.ports.ord}` : '';
+        const ports = r ? `rbitcoin :${r.ports.rbitcoin}, bitcoind :${r.ports.bitcoindRpc}, ord :${r.ports.ord}` : '';
         console.log(`slot ${s.slot}  ${s.state.padEnd(5)}  ${r ? r.prefix : '-'}  pid ${r ? r.ownerPid : '-'}  ${slots.formatAge(s.ageMs)} old  ${ports}${r && r.label ? `  (${r.label})` : ''}`);
         console.log(`        ${s.reason}`);
       }
@@ -138,12 +138,12 @@ async function main() {
         wait(),
       );
       log(`acquired slot ${record.slot} (${record.prefix}) for pid ${ownerPid}`);
-      printEnv(ports.slotEnv(record.slot, kind), opts.format ?? 'sh', false);
+      printEnv(ports.slotEnv(record.slot, kind, ports.esploraServer()), opts.format ?? 'sh', false);
       break;
     }
     case 'env': {
       const slot = intArg(opts.slot, '--slot');
-      printEnv(ports.slotEnv(slot, kindArg(opts.kind)), opts.format ?? 'sh', true);
+      printEnv(ports.slotEnv(slot, kindArg(opts.kind), ports.esploraServer()), opts.format ?? 'sh', true);
       break;
     }
     case 'release': {

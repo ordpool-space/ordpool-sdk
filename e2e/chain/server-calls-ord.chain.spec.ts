@@ -1,6 +1,6 @@
 /**
  * @test-kind chain
- * Real:   bitcoind 30, ordpool-electrs, stock ord, cat21-ord, assets made on regtest
+ * Real:   bitcoind 30, the chosen Esplora server, stock ord, cat21-ord, assets made on regtest
  * Faked:  nothing
  * Proves: what each ord and cat21-ord answer (known, unknown, not indexed yet, malformed) becomes in the SDK function that asks
  */
@@ -20,9 +20,9 @@ import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import { addressHoldsCat, catsAtAddress } from '../../src/wallet/xpub/cats-at-address';
 import { classifyOutpoint } from '../../src/wallet/xpub/classify-outpoint';
 import {
-  electrsUrl, mempoolApiUrl, ordStockUrl, ordUrl,
+  esploraUrl, mempoolApiUrl, ordStockUrl, ordUrl,
   makeWatchOnlyTestAccount, mineBlocks, postTx, rpc, seedInscribedCoin, seedListedCat, seedRuneCoin, seedUnindexedCoin,
-  waitForElectrsSync, waitForOrdReady, waitForOrdStockReady, waitForOrdStockSync, waitForOrdSync,
+  waitForEsploraSync, waitForOrdReady, waitForOrdStockReady, waitForOrdStockSync, waitForOrdSync,
 } from '../regtest/regtest-helpers';
 
 const UNKNOWN_TXID = '11'.repeat(32);
@@ -46,7 +46,7 @@ const spend = async (from: { txid: string; vout: number; value: number }, to: st
 /** Mines one block and waits until every index has it. */
 const mineAndSync = async () => {
   const tip = mineBlocks(1);
-  await waitForElectrsSync(tip);
+  await waitForEsploraSync(tip);
   await waitForOrdStockSync(tip);
   await waitForOrdSync(tip);
 };
@@ -112,7 +112,7 @@ describe('an output the ords do not know', () => {
   it('an output in the mempool is never clean, and the sat picker does not call it scanned', async () => {
     const coin = await seedUnindexedCoin({ address: newAddress(), valueSats: 20_000 });
     const read = await readAll(`${coin.txid}:${coin.vout}`);
-    await waitForElectrsSync(mineBlocks(1));
+    await waitForEsploraSync(mineBlocks(1));
     expect(read).toEqual({ classify: { clean: false, indexed: false }, scanner: 'throws', cats: { rejected: 'error' }, sat: { status: 'unknown', lines: [] } });
   });
 
@@ -124,7 +124,7 @@ describe('an output the ords do not know', () => {
       return { value, indexed };
     };
     const read = { ord: await valueAt(ordStockUrl()), cat21Ord: await valueAt(ordUrl()), sdk: (await classifyOutpoint(outpoint, urls)).valueSats };
-    await waitForElectrsSync(mineBlocks(1));
+    await waitForEsploraSync(mineBlocks(1));
     expect(read).toEqual({ ord: { value: 20_000, indexed: false }, cat21Ord: { value: 20_000, indexed: false }, sdk: 20_000 });
   });
 
@@ -159,7 +159,7 @@ describe('batchParentFromInscriptionId against stock ord', () => {
     });
 
     // On the coin, `inspectCatUtxoViaOrd` names the inscription and where it sits.
-    const seen = await inspectCatUtxoViaOrd(`${coin.txid}:${coin.vout}`, { ...urls, esploraApiUrl: electrsUrl() });
+    const seen = await inspectCatUtxoViaOrd(`${coin.txid}:${coin.vout}`, { ...urls, esploraApiUrl: esploraUrl() });
     expect(seen.assets.map((a) => [a.kind, a.kind === 'inscription' ? a.inscriptionId : '', a.satpoint, a.sat])).toEqual([['inscription', coin.inscriptionId, coin.satpoint, coin.sat]]);
 
     const mine2 = await spend(coin, account.addressAt(0));

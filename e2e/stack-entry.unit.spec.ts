@@ -27,7 +27,7 @@ describe('regtestWallet', () => {
  * Requires `specifier` from the package root in a fresh node process, recording every module request, and
  * prints what a consumer reads from it.
  */
-function loadInFreshProcess(specifier: string): { loadedPlaywright: string[]; wallet: string; electrsUrl: string; bound: number; exported: string[]; boundedHelpers: string[] } {
+function loadInFreshProcess(specifier: string): { loadedPlaywright: string[]; wallet: string; esploraUrl: string; bound: number; exported: string[]; boundedHelpers: string[] } {
   const script = `
     const Module = require('node:module');
     const requested = [];
@@ -37,7 +37,7 @@ function loadInFreshProcess(specifier: string): { loadedPlaywright: string[]; wa
     process.stdout.write(JSON.stringify({
       loadedPlaywright: [...new Set(requested.filter((r) => /^@?playwright(-core)?(\\/|$)/.test(r)))],
       wallet: m.regtestWallet(),
-      electrsUrl: m.stackUrl('electrs'),
+      esploraUrl: m.stackUrl('rbitcoin'),
       bound: m.e2eTimeoutMs(),
       exported: ['regtestWallet', 'DEFAULT_REGTEST_WALLET', 'REGTEST_WALLET_ENV', 'stackPort', 'stackUrl', 'slotEnv', 'e2eTimeoutMs']
         .filter((k) => k in m),
@@ -47,7 +47,7 @@ function loadInFreshProcess(specifier: string): { loadedPlaywright: string[]; wa
   const r = spawnSync(process.execPath, ['-e', script], {
     cwd: path.resolve(__dirname, '..'),
     encoding: 'utf8',
-    env: { PATH: process.env.PATH, REGTEST_WALLET: 'consumer-wallet', E2E_ELECTRS_HOST_PORT: '3020', ORDPOOL_E2E_TIMEOUT_MS: '1234' },
+    env: { PATH: process.env.PATH, REGTEST_WALLET: 'consumer-wallet', E2E_RBITCOIN_HOST_PORT: '3020', ORDPOOL_E2E_TIMEOUT_MS: '1234' },
   });
   if (r.status !== 0) throw new Error(`node exited ${r.status}: ${r.stderr}`);
   return JSON.parse(r.stdout);
@@ -60,7 +60,7 @@ describe('the ordpool-sdk/e2e/stack subpath', () => {
     expect(loadInFreshProcess('ordpool-sdk/e2e/stack')).toEqual({
       loadedPlaywright: [],
       wallet: 'consumer-wallet',
-      electrsUrl: 'http://localhost:3020',
+      esploraUrl: 'http://localhost:3020',
       bound: 1234,
       exported: all,
       boundedHelpers: [],
@@ -69,7 +69,7 @@ describe('the ordpool-sdk/e2e/stack subpath', () => {
 
   it('serves the same bindings as ordpool-sdk/e2e, which does load Playwright', () => {
     const e2e = loadInFreshProcess('ordpool-sdk/e2e');
-    expect([e2e.wallet, e2e.electrsUrl, e2e.bound, e2e.exported]).toEqual(['consumer-wallet', 'http://localhost:3020', 1234, all]);
+    expect([e2e.wallet, e2e.esploraUrl, e2e.bound, e2e.exported]).toEqual(['consumer-wallet', 'http://localhost:3020', 1234, all]);
     expect(e2e.loadedPlaywright).toContain('@playwright/test');
   });
 

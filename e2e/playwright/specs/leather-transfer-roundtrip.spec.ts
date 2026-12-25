@@ -9,7 +9,7 @@ import { Cat21ParserService, DigitalArtifactType } from 'ordpool-parser';
 
 import { Network, toScureNetwork } from '../../../src/network';
 import {
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForUtxoAt,
   waitForTxConfirmed,
   rpc,
@@ -29,8 +29,8 @@ import { launchWalletContext } from '../launch-wallet-context';
  * signs a CAT-21 transfer end-to-end. Turns the SDK capability matrix's
  * `leather / transfer` adapter cell into `proven`.
  *
- * The Leather CI shard runs ONLY bitcoind + electrs (no cat21-ord), so
- * every "did the cat move" claim is made against electrs + the parser,
+ * The Leather CI shard runs ONLY bitcoind + esplora (no cat21-ord), so
+ * every "did the cat move" claim is made against esplora + the parser,
  * never ord: a 546-sat output-0 UTXO landing at the destination address
  * IS the cat (ordinal theory — the cat rides the first sat of output 0),
  * plus lockTime=21, SIGHASH_ALL on every input, and Cat21ParserService.
@@ -56,7 +56,7 @@ import { launchWalletContext } from '../launch-wallet-context';
  *  6. Synthesise a destination P2WPKH keypair (raw, regtest).
  *  7. Transfer via Leather — input 0 (Taproot cat) then input 1 (P2WPKH
  *     funding), each signed in its OWN sequential Leather popup.
- *  8. Broadcast via local electrs; mine. Assert the cat's 546-sat
+ *  8. Broadcast via local esplora; mine. Assert the cat's 546-sat
  *     output-0 UTXO is now at the destination, lockTime=21, SIGHASH_ALL,
  *     and the tx re-parses as a CAT-21.
  */
@@ -168,7 +168,7 @@ test.afterAll(async () => {
   await context?.close();
 });
 
-test('transfer a cat21 on regtest via Leather: mint via popup, transfer via two sequential popups, broadcast via local electrs', async () => {
+test('transfer a cat21 on regtest via Leather: mint via popup, transfer via two sequential popups, broadcast via local esplora', async () => {
   const regtestNetwork = toScureNetwork(Network.Regtest);
 
   const harness = await context.newPage();
@@ -197,7 +197,7 @@ test('transfer a cat21 on regtest via Leather: mint via popup, transfer via two 
 
   // ── Fund the wallet's bcrt1q with a single 0.001 BTC UTXO ──
   const fundTxid = rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', paymentAddress, String(FUND_AMOUNT_BTC)).trim();
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const fundUtxo = await waitForUtxoAt(paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
   // eslint-disable-next-line no-console
   console.log(`[leather-transfer] funded via ${fundTxid}, using ${fundUtxo.txid}:${fundUtxo.vout} (${fundUtxo.value} sats)`);
@@ -222,7 +222,7 @@ test('transfer a cat21 on regtest via Leather: mint via popup, transfer via two 
   const mintTxid = await postTx(minted.txHex);
   // eslint-disable-next-line no-console
   console.log(`[leather-transfer] mint broadcast txid = ${mintTxid}`);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const mintTx = await waitForTxConfirmed(mintTxid);
   expect(mintTx.locktime).toBe(21);
   assertAllInputsSighashAll(mintTx);
@@ -301,7 +301,7 @@ test('transfer a cat21 on regtest via Leather: mint via popup, transfer via two 
   const transferTxid = await postTx(transferred.txHex);
   // eslint-disable-next-line no-console
   console.log(`[leather-transfer] transfer broadcast txid = ${transferTxid}`);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
 
   const transferTx = await waitForTxConfirmed(transferTxid);
   expect(transferTx.locktime).toBe(21);
@@ -309,7 +309,7 @@ test('transfer a cat21 on regtest via Leather: mint via popup, transfer via two 
   assertAllInputsSighashAll(transferTx);
   expect(transferTxid, 'wallet must not modify non-witness bytes (transfer)').toBe(transferred.expectedTxid);
 
-  // ── Step 6: electrs is the authority — the cat's 546-sat output-0
+  // ── Step 6: esplora is the authority, the cat's 546-sat output-0
   // UTXO now lives at the destination address (ordinal theory: the cat
   // rides the first sat of output 0). No ord anywhere in this shard. ──
   const movedCat = await waitForUtxoAt(destinationAddress, CAT21_POSTAGE_SATS);

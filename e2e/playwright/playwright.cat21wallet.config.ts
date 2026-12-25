@@ -6,7 +6,7 @@ import { stackPort } from '../stack-ports';
 /**
  * The per-wait bound (TESTING.md): every assertion, `expect.poll`, action,
  * navigation and page event, and, through ORDPOOL_E2E_TIMEOUT_MS, every SDK
- * polling helper (electrs, ord, bitcoind, a wallet's service worker). A state
+ * polling helper (esplora, ord, bitcoind, a wallet's service worker). A state
  * that needs longer to arrive is a defect in the app, the harness or the
  * helper, fixed there, never by raising this bound.
  */

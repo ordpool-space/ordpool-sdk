@@ -1,10 +1,10 @@
-# CI-ONLY overlay for the CONSUMER environment: routes the cold electrs
-# Rust build through the GitHub Actions cache backend. The consumer stack
-# (docker-compose.consumer-environment.yml) builds electrs and, when the
-# cat21-ord profile is enabled, the cat21-ord image.
+# CI-ONLY overlay for the CONSUMER environment: routes the cold
+# Rust builds through the GitHub Actions cache backend. The consumer stack
+# (docker-compose.consumer-environment.yml) builds the cat21-ord image
+# and electrs when their profiles are enabled.
 #
 # Consumers are WRITERS: each consumer repo has its own gha cache namespace
-# (gha cache is repo-scoped), so every repo must populate scope=electrs
+# (gha cache is repo-scoped), so every repo must populate its scopes
 # itself. Unlike e2e-playwright's read-only matrix overlay, this one both
 # imports and exports.
 #

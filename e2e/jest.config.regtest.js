@@ -1,12 +1,12 @@
 // Regtest E2E test config. Runs Jest in Node, expects a regtest
-// bitcoind + electrs already up via `e2e/regtest-bootstrap.sh`.
+// bitcoind + rbitcoin already up via `e2e/regtest-bootstrap.sh`.
 //
 // REGTEST_FUNDED_ADDR + REGTEST_FUNDED_WIF env vars need to be set
 // (the bootstrap script emits them as JSON).
 
 /**
  * The per-wait bound (TESTING.md): through ORDPOOL_E2E_TIMEOUT_MS, every poll
- * the SDK's regtest helpers run against bitcoind, electrs and ord. A state that
+ * the SDK's regtest helpers run against bitcoind, the Esplora server and ord. A state that
  * needs longer to arrive is a defect in the stack or the helper, fixed there,
  * never by raising this bound.
  */
@@ -26,6 +26,8 @@ module.exports = {
   rootDir: '..',
   testMatch: ['<rootDir>/e2e/regtest/**/*.spec.ts', '<rootDir>/e2e/chain/**/*.chain.spec.ts'],
   modulePathIgnorePatterns: ['<rootDir>/dist/'],
+  // Compares electrs with rbitcoin, so it needs both: jest.config.electrs.js runs it.
+  testPathIgnorePatterns: ['/node_modules/', '/e2e/chain/esplora-servers\\.chain\\.spec\\.ts$'],
 
   // Same sats-connect-v4 ESM workaround as jest.config.node.js. The
   // regtest specs transitively import from src/network.ts, which

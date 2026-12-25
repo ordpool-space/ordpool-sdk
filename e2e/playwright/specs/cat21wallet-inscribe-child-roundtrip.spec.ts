@@ -8,7 +8,7 @@ import { InscriptionParserService } from 'ordpool-parser';
 
 import { Network, toScureNetwork } from '../../../src/network';
 import {
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForUtxoAt,
   waitForTxConfirmed,
   rpc,
@@ -48,7 +48,7 @@ import { launchWalletContext } from '../launch-wallet-context';
  *    nothing lost) and the child landed at `childReveal:1`.
  *
  * The reveal confirming AT ALL is the load-bearing proof: if the wallet
- * signed input 0 wrong, electrs rejects the reveal with a
+ * signed input 0 wrong, esplora rejects the reveal with a
  * mandatory-script-verify-flag-failed and the test fails at broadcast.
  *
  * The stock-ord side (ord actually indexing the parent→child link) is
@@ -94,7 +94,7 @@ function bytesHex(b: Uint8Array): string {
 /** Fund the wallet's payment address with a fresh UTXO and return it. */
 async function fundPaymentAddress(paymentAddress: string): Promise<{ txid: string; vout: number; value: number }> {
   const fundTxid = rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', paymentAddress, String(FUND_AMOUNT_BTC)).trim();
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   await waitForUtxoAt(paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
   const utxos = await getUtxos(paymentAddress);
   const u = utxos.find(x => x.txid === fundTxid);
@@ -186,12 +186,12 @@ test('inscribe a parent then a child via Cat21 Wallet: wallet signs the reveal p
 
   const parentCommitTxid = await postTx(parent.commitHex);
   expect(parentCommitTxid).toBe(parent.commitTxid);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   await waitForTxConfirmed(parentCommitTxid);
 
   const parentRevealTxid = await postTx(parent.revealHex);
   expect(parentRevealTxid).toBe(parent.revealTxid);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   await waitForTxConfirmed(parentRevealTxid);
   const parentInscriptionId = `${parentRevealTxid}i0`;
 
@@ -246,7 +246,7 @@ test('inscribe a parent then a child via Cat21 Wallet: wallet signs the reveal p
 
   const childCommitTxid = await postTx(child.commitHex);
   expect(childCommitTxid).toBe(child.commitTxid);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   await waitForTxConfirmed(childCommitTxid);
 
   // The reveal confirming proves the wallet signed input 0 (the parent
@@ -254,7 +254,7 @@ test('inscribe a parent then a child via Cat21 Wallet: wallet signs the reveal p
   // mandatory-script-verify-flag-failed.
   const childRevealTxid = await postTx(child.revealHex);
   expect(childRevealTxid).toBe(child.revealTxid);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const childRevealTx = await waitForTxConfirmed(childRevealTxid);
   expect(childRevealTx.status.block_hash).toBeTruthy();
   // SDK builder invariant (`buildChildInscribeRevealTx` throws if !== 21):

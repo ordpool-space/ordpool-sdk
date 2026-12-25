@@ -40,7 +40,7 @@ import {
   mineBlocks,
   postTx,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdStockReady,
   waitForOrdStockSync,
   waitForOrdStockInscription,
@@ -82,7 +82,7 @@ describe('inscribe → delegate + metadata roundtrip on regtest (stock ord)', ()
     const fundingPaymentPublicKey = hex.decode(addrInfo.pubkey);
 
     bitcoinCliPsbtWallet('sendtoaddress', fundingPaymentAddress, '1.0');
-    await waitForElectrsSync(mineBlocks(1));
+    await waitForEsploraSync(mineBlocks(1));
     const utxo = await waitForUtxoAt(fundingPaymentAddress, FUND_AMOUNT_SATS);
 
     const inscribed = createInscribeTransactions({
@@ -112,7 +112,7 @@ describe('inscribe → delegate + metadata roundtrip on regtest (stock ord)', ()
     const revealTxid = await postTx(inscribed.revealHex);
     expect(revealTxid).toBe(inscribed.revealTxid);
     const revealTip = mineBlocks(1);
-    await waitForElectrsSync(revealTip);
+    await waitForEsploraSync(revealTip);
     const revealTx: EsploraTx = await waitForTxConfirmed(revealTxid);
 
     return { revealTxid, revealTx, revealTip, id: inscriptionId(revealTxid, 0) };

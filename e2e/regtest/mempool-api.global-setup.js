@@ -1,5 +1,5 @@
-// Starts the fees stubs for the regtest run: the `mempoolApiUrl` the specs give
-// the SDK's readers (mempoolApiUrl), and the same stub in front of rbitcoin. It
+// Starts the fees stub for the regtest run: the `mempoolApiUrl` the specs give
+// the SDK's readers (mempoolApiUrl). It
 // answers esplora under /api like api.ordpool.space, so a reader that builds a
 // URL against another form fails here as it would in production. Ready means
 // /healthz answers; a stub that never answers fails the run.
@@ -7,10 +7,10 @@ const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { chainStack, stackPort, stackUrl } = require('../../dist-e2e/stack-ports.js');
 
-async function start(service, electrsUrl) {
+async function start(service, esploraUrl) {
   const url = stackUrl(service);
-  const env = { ...process.env, PORT: String(stackPort(service)), ELECTRS_URL: electrsUrl };
-  const child = spawn(process.execPath, [path.join(__dirname, 'fees-electrs-stub.mjs')], { stdio: 'inherit', env });
+  const env = { ...process.env, PORT: String(stackPort(service)), ESPLORA_URL: esploraUrl };
+  const child = spawn(process.execPath, [path.join(__dirname, 'fees-esplora-stub.mjs')], { stdio: 'inherit', env });
   globalThis.__MEMPOOL_API_STUBS__.push(child);
   const deadline = Date.now() + 30_000;
   for (;;) {
@@ -28,6 +28,5 @@ async function start(service, electrsUrl) {
 module.exports = async function startMempoolApi() {
   const { urls } = chainStack(); // a run without a stack of its own ends here, before anything starts
   globalThis.__MEMPOOL_API_STUBS__ = [];
-  await start('feesStub', urls.electrs);
-  await start('rbitcoinStub', stackUrl('rbitcoin'));
+  await start('feesStub', urls.esplora);
 };

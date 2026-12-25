@@ -31,13 +31,13 @@ import * as btc from '@scure/btc-signer';
 import { createInscribeTransactions, createChildInscribeTransactions } from '../../src/inscribe/inscription.service.helper';
 import { Network, toScureNetwork } from '../../src/network';
 import {
-  ElectrsUtxo,
+  EsploraUtxo,
   inscriptionId,
   mineBlocks,
   postTx,
   rpc,
   getStockOrdInscription,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdStockReady,
   waitForOrdStockSync,
   waitForOrdStockInscription,
@@ -56,11 +56,11 @@ function bitcoinCliPsbtWallet(...args: string[]): string {
 const scureRegtest = toScureNetwork(Network.Regtest);
 
 /** Fund a fresh SegWit UTXO from the regtest wallet; returns its context. */
-async function freshFunding(): Promise<{ address: string; pubkey: Uint8Array; utxo: ElectrsUtxo }> {
+async function freshFunding(): Promise<{ address: string; pubkey: Uint8Array; utxo: EsploraUtxo }> {
   const address = bitcoinCliPsbtWallet('getnewaddress', '', 'bech32');
   const pubkey = hex.decode(JSON.parse(bitcoinCliPsbtWallet('getaddressinfo', address)).pubkey);
   bitcoinCliPsbtWallet('sendtoaddress', address, '1.0');
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const utxo = await waitForUtxoAt(address, FUND_AMOUNT_SATS);
   return { address, pubkey, utxo };
 }
@@ -89,7 +89,7 @@ describe('inscribe child (ord provenance) roundtrip on regtest', () => {
     // are post-jubilee, matching mainnet (always post-jubilee). SDK
     // envelopes use OP_N pushnum tags → ord marks them `vindicated`
     // post-jubilee (positive number) rather than `cursed` (negative).
-    await waitForElectrsSync(mineBlocks(20));
+    await waitForEsploraSync(mineBlocks(20));
 
     // The "wallet" that owns the parent: a key we control. It signs the
     // parent input on the child reveal AND receives the parent back.
@@ -115,7 +115,7 @@ describe('inscribe child (ord provenance) roundtrip on regtest', () => {
     const parentRevealTxid = await postTx(parent.revealHex);
     expect(parentRevealTxid).toBe(parent.revealTxid);
     const parentTip = mineBlocks(1);
-    await waitForElectrsSync(parentTip);
+    await waitForEsploraSync(parentTip);
     await waitForTxConfirmed(parentRevealTxid);
 
     const parentId = inscriptionId(parentRevealTxid, 0);
@@ -169,7 +169,7 @@ describe('inscribe child (ord provenance) roundtrip on regtest', () => {
     const childRevealTxid = await postTx(revealTx.hex);
     expect(childRevealTxid).toBe(child.revealTxid);
     const childTip = mineBlocks(1);
-    await waitForElectrsSync(childTip);
+    await waitForEsploraSync(childTip);
     await waitForTxConfirmed(childRevealTxid);
 
     // ---- Phase C: prove via stock ord ----
@@ -194,7 +194,7 @@ describe('inscribe child (ord provenance) roundtrip on regtest', () => {
     expect(parentAfter.value).toBe(546);
 
     // (e) that parent-return UTXO is genuinely on-chain at the wallet
-    //     address (electrs), i.e. spendable by the wallet key.
+    //     address (esplora), i.e. spendable by the wallet key.
     const parentReturnUtxo = await waitForUtxoAt(walletAddress, 546);
     expect(parentReturnUtxo.txid).toBe(childRevealTxid);
     expect(parentReturnUtxo.vout).toBe(0);

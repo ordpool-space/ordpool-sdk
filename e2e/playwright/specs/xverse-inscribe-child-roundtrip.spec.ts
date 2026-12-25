@@ -8,7 +8,7 @@ import { InscriptionParserService } from 'ordpool-parser';
 
 import { Network, toScureNetwork } from '../../../src/network';
 import {
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForUtxoAt,
   waitForTxConfirmed,
   rpc,
@@ -68,7 +68,7 @@ function xOnlyHex(pubHex: string): string {
 
 async function fundPaymentAddress(paymentAddress: string): Promise<{ txid: string; vout: number; value: number }> {
   const fundTxid = rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', paymentAddress, String(FUND_AMOUNT_BTC)).trim();
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   await waitForUtxoAt(paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
   const utxos = await getUtxos(paymentAddress);
   const u = utxos.find(x => x.txid === fundTxid);
@@ -163,11 +163,11 @@ test('inscribe a parent then a child via Xverse: wallet signs the Taproot reveal
 
   const parentCommitTxid = await postTx(parent.commitHex);
   expect(parentCommitTxid).toBe(parent.commitTxid);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   await waitForTxConfirmed(parentCommitTxid);
   const parentRevealTxid = await postTx(parent.revealHex);
   expect(parentRevealTxid).toBe(parent.revealTxid);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   await waitForTxConfirmed(parentRevealTxid);
   const parentInscriptionId = `${parentRevealTxid}i0`;
 
@@ -210,12 +210,12 @@ test('inscribe a parent then a child via Xverse: wallet signs the Taproot reveal
 
   const childCommitTxid = await postTx(child.commitHex);
   expect(childCommitTxid).toBe(child.commitTxid);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   await waitForTxConfirmed(childCommitTxid);
 
   const childRevealTxid = await postTx(child.revealHex);
   expect(childRevealTxid).toBe(child.revealTxid);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const childRevealTx = await waitForTxConfirmed(childRevealTxid);
   expect(childRevealTx.status.block_hash).toBeTruthy();
   expect(childRevealTx.locktime).toBe(21);

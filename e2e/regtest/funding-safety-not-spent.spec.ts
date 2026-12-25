@@ -46,7 +46,7 @@ import {
   mineBlocks,
   postTx,
   seedDirtyCoin,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdReady,
   waitForOrdStockReady,
   waitForOrdSync,
@@ -96,7 +96,7 @@ describe('funding safety end to end: an asset-bearing coin is never auto-spent',
 
       const dirty = await seedDirtyCoin({ asset, address: paymentAddress, valueSats: DIRTY_SATS });
       const tip = mineBlocks(1);
-      await waitForElectrsSync(tip);
+      await waitForEsploraSync(tip);
       await waitForOrdSync(tip);
 
       // The premise the whole case rests on: the dirty coin really is the

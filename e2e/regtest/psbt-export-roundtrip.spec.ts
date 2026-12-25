@@ -20,7 +20,7 @@
  *      wallet).
  *   2. Get a P2WPKH address from it.
  *   3. Fund the address from the ordpool-e2e wallet (1 BTC),
- *      mine + wait for electrs.
+ *      mine + wait for esplora.
  *   4. Build a CAT-21 mint PSBT via the SDK
  *      (`createTransaction(KnownOrdinalWalletType.xpub, ...)`).
  *   5. Sign via `bitcoin-cli walletprocesspsbt` — the external
@@ -30,7 +30,7 @@
  *      `promptForSignedPsbt` that emits the signed payload
  *      directly (no UI in the test loop).
  *   7. The signer finalizes via scure and broadcasts via
- *      `input.broadcast` → electrs POST /tx.
+ *      `input.broadcast` → esplora POST /tx.
  *   8. Mine + assert the on-chain tx: nLockTime=21, output 0 is
  *      the recipient at 546 sats, ordpool-parser identifies it
  *      as a CAT-21 mint.
@@ -48,13 +48,13 @@ import { Network, toScureNetwork } from '../../src/network';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import { psbtExportSigner } from '../../src/wallet/signers/psbt-export.signer';
 import {
-  ElectrsUtxo,
+  EsploraUtxo,
   getTxHex,
   waitForTxConfirmed,
   mineBlocks,
   postTx,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForUtxoAt,
 } from './regtest-helpers';
 
@@ -95,7 +95,7 @@ describe('psbt-export signer roundtrip on regtest (external offline wallet via b
   let paymentPublicKey: Uint8Array;
   let recipientTaprootAddress: string;
   let expectedRecipientScript: Uint8Array;
-  let utxo: ElectrsUtxo;
+  let utxo: EsploraUtxo;
 
   beforeAll(async () => {
     // The external wallet's payment address. P2WPKH (Native SegWit)
@@ -126,7 +126,7 @@ describe('psbt-export signer roundtrip on regtest (external offline wallet via b
     // wallet picks one of its own mature coinbase outputs as input.
     bitcoinCliPsbtWallet('sendtoaddress', paymentAddress, '1.0');
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     utxo = await waitForUtxoAt(paymentAddress, FUND_AMOUNT_SATS);
   });
 
@@ -180,7 +180,7 @@ describe('psbt-export signer roundtrip on regtest (external offline wallet via b
 
     // Phase 3: feed the externally-signed PSBT into psbtExportSigner.
     // broadcast() is the production callback the SDK relies on —
-    // here we wire it directly to regtest electrs via postTx, AND
+    // here we wire it directly to regtest esplora via postTx, AND
     // capture the finalized hex on the side for independent decoding.
     let capturedTxHex: string | undefined;
     const signerResult = await firstValueFrom(psbtExportSigner.signSingleFundingInput({
@@ -205,7 +205,7 @@ describe('psbt-export signer roundtrip on regtest (external offline wallet via b
     const broadcastedTxid = signerResult.txId;
 
     // Phase 4: scure's finalized hex must be a structurally valid
-    // tx; its computed txid must match what electrs accepted.
+    // tx; its computed txid must match what esplora accepted.
     const finalized = btc.Transaction.fromRaw(hex.decode(capturedTxHex!));
     expect(finalized.lockTime).toBe(CAT21_LOCKTIME);
     expect(finalized.outputsLength).toBe(2);
@@ -213,13 +213,13 @@ describe('psbt-export signer roundtrip on regtest (external offline wallet via b
     expect(finalized.getOutput(0).script).toEqual(expectedRecipientScript);
     expect(broadcastedTxid).toBe(finalized.id);
 
-    // Phase 5: mine + wait for electrs.
+    // Phase 5: mine + wait for esplora.
     const tipAfterMine = mineBlocks(1);
-    await waitForElectrsSync(tipAfterMine);
+    await waitForEsploraSync(tipAfterMine);
 
     // Phase 6: tx confirmed, bytes match.
     // Poll until confirmed: getTxStatus is a single fetch and races
-    // electrs's block-mapping pass after waitForElectrsSync.
+    // esplora's block-mapping pass after waitForEsploraSync.
     const status = (await waitForTxConfirmed(broadcastedTxid)).status;
     expect(status.confirmed).toBe(true);
     expect(status.block_height).toBe(tipAfterMine);

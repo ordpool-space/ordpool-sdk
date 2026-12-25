@@ -1,8 +1,8 @@
 /**
  * The Esplora routes `api.ordpool.space` opens under `/api`. The ordpool
  * backend answers every other one with an empty 404, although the server behind
- * it knows it, so a route missing here works against electrs and fails in
- * production. The regtest stand-in for that backend (`fees-electrs-stub.mjs`)
+ * it knows it, so a route missing here works against esplora and fails in
+ * production. The regtest stand-in for that backend (`fees-esplora-stub.mjs`)
  * opens exactly these, and passes on exactly the query parameters below.
  *
  * Mirrors `PUBLIC_ESPLORA_ROUTES`, `publicQuery` and `electrsQuery` of
@@ -40,7 +40,7 @@ const QUERY_KEYS = new Set(['after_txid', 'txids', 'maxfeerate', 'limit', 'order
 
 /**
  * The parameters of the paged address history, with the shape of their value.
- * One that occurs twice or has another shape is dropped. electrs does not know
+ * One that occurs twice or has another shape is dropped. esplora does not know
  * them.
  */
 const PAGING_SHAPES: ReadonlyMap<string, RegExp> = new Map([
@@ -52,13 +52,13 @@ const PAGING_SHAPES: ReadonlyMap<string, RegExp> = new Map([
 const MAX_SUMMARY_LIMIT = 5000;
 const MAX_OUTSPENDS_TXIDS = 50;
 
-/** What the ordpool backend does with a query: hand `url` to electrs, or answer by itself. */
+/** What the ordpool backend does with a query: hand `url` to esplora, or answer by itself. */
 export type OrdpoolPublicQuery = { url: string } | { status: 400 | 501; body: string };
 
 /**
- * What the ordpool backend does with the query of an open route when electrs
+ * What the ordpool backend does with the query of an open route when esplora
  * is behind it. `url` is path and query without `/api`. A request that needs a
- * paged history is refused with 501: electrs would ignore the parameters and
+ * paged history is refused with 501: esplora would ignore the parameters and
  * answer another page.
  */
 export function ordpoolPublicQuery(url: string): OrdpoolPublicQuery {
@@ -77,7 +77,7 @@ export function ordpoolPublicQuery(url: string): OrdpoolPublicQuery {
   }
   // On /txs/chain the cursor is a part of the path.
   if (params.has('after_txid') && /\/txs\/chain(\/|$)/.test(path)) drop('after_txid');
-  // electrs answers a summary at its full length anyway, so asking for that much, or more, is no paging.
+  // esplora answers a summary at its full length anyway, so asking for that much, or more, is no paging.
   if (summary && Number(params.get('limit') ?? 0) >= MAX_SUMMARY_LIMIT) drop('limit');
 
   if ([...PAGING_SHAPES.keys()].some((key) => params.has(key))) return { status: 501, body: 'paging needs the rbitcoin upstream' };

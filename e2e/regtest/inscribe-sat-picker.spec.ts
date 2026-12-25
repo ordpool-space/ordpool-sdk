@@ -26,7 +26,7 @@ import {
   mineBlocks,
   rpc,
   seedUnindexedCoin,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdStockReady,
   waitForOrdStockSync,
   waitForOrdSync,
@@ -77,7 +77,7 @@ beforeAll(async () => {
   ) as { hex: string };
   const txid = rpc('sendrawtransaction', signed.hex).trim();
   const height = mineBlocks(1);
-  await waitForElectrsSync(height);
+  await waitForEsploraSync(height);
   await waitForOrdStockSync(height);
 
   boundaryCoin = { txid, vout: 0 };
@@ -106,7 +106,7 @@ beforeAll(async () => {
   ) as { hex: string };
   const txid2 = rpc('sendrawtransaction', signed2.hex).trim();
   const tip2 = mineBlocks(1);
-  await waitForElectrsSync(tip2);
+  await waitForEsploraSync(tip2);
   await waitForOrdStockSync(tip2);
   // The scan reads cat21-ord too; a lagging one would leave every row unchecked.
   await waitForOrdSync(tip2);
@@ -195,7 +195,7 @@ describe('findRareSatsInOutputs → live ord with a sat index', () => {
     const coin = await seedUnindexedCoin({ address, valueSats: 20_000 });
     const [waiting] = await findRareSatsInOutputs([coin], { ordBaseUrl: ordStockUrl(), scan });
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdStockSync(tip);
     await waitForOrdSync(tip);
     const [mined] = await findRareSatsInOutputs([coin], { ordBaseUrl: ordStockUrl(), scan });

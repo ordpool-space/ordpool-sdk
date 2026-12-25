@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import * as fs from 'node:fs';
 
 import { waitForChromeStorageKey, waitForSingletonLockGone } from './wait-helpers';
-import { onboardXverse, primeAndSwitchToRegtest, overrideRegtestElectrsUrl } from './onboard-xverse';
+import { onboardXverse, primeAndSwitchToRegtest, overrideRegtestEsploraUrl } from './onboard-xverse';
 import { installXverseOfflineRoutes } from './xverse-offline-routes';
 import { launchWalletContext } from './launch-wallet-context';
 import { regtestServiceUrls } from '../regtest/regtest-helpers';
@@ -139,17 +139,17 @@ export default async function globalSetup(): Promise<void> {
   try {
     await onboardXverse(context, extensionId);
     await primeAndSwitchToRegtest(context, extensionId);
-    // Point Xverse's Regtest network at the local electrs the
+    // Point Xverse's Regtest network at the local esplora the
     // mint-roundtrip spec hits. Without this override Xverse would
     // try to broadcast against sBTC mempool. The override is
     // ignored by the address-handshake spec (it only does
     // getAddress, no API calls) but matters for signTransaction.
-    const electrsUrl =
-      process.env.XVERSE_REGTEST_ELECTRS_URL ??
-      regtestServiceUrls().electrs;
-    await overrideRegtestElectrsUrl(context, extensionId, electrsUrl);
+    const esploraUrl =
+      process.env.XVERSE_REGTEST_ESPLORA_URL ??
+      regtestServiceUrls().esplora;
+    await overrideRegtestEsploraUrl(context, extensionId, esploraUrl);
     // eslint-disable-next-line no-console
-    console.log(`[globalSetup] overrode bitcoin-regtest.electrsApiUrl = ${electrsUrl}`);
+    console.log(`[globalSetup] overrode bitcoin-regtest.esploraApiUrl = ${esploraUrl}`);
     // Gate the close on the onboarded state having actually materialised
     // in chrome.storage.local — confirms LevelDB flushed the final
     // writes from primeAndSwitchToRegtest. Without this gate, the

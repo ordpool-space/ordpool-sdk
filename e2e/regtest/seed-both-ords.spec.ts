@@ -1,6 +1,6 @@
 /**
  * @test-kind chain
- * Real:   every helper that hands out a coin, bitcoind, electrs, cat21-ord, stock ord
+ * Real:   every helper that hands out a coin, bitcoind, esplora, cat21-ord, stock ord
  * Faked:  nothing; fetch is listened to, its answers are passed on unchanged
  * Proves: a helper returns only after both ords have reported the tip, so a content scan right after it never
  *         meets an index that does not know the coin

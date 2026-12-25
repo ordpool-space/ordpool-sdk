@@ -8,7 +8,7 @@ import * as btc from '@scure/btc-signer';
 import { Cat21ParserService, DigitalArtifactType } from 'ordpool-parser';
 
 import {
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForUtxoAt,
   waitForUtxoMatching,
   waitForTxConfirmed,
@@ -30,8 +30,8 @@ import { launchWalletContext } from '../launch-wallet-context';
 /**
  * Xverse ACCEPT-BID roundtrip on regtest — Xverse is the SELLER.
  *
- * The Xverse CI shard runs ONLY bitcoind + electrs (NOT cat21-ord), so
- * "did the cat move" is asserted via electrs + the parser, never ord.
+ * The Xverse CI shard runs ONLY bitcoind + esplora (NOT cat21-ord), so
+ * "did the cat move" is asserted via esplora + the parser, never ord.
  *
  * Flow:
  *   1. Unlock the seeded (regtest) Xverse wallet, connect → native
@@ -46,8 +46,8 @@ import { launchWalletContext } from '../launch-wallet-context';
  *   5. Hand the buyer-pre-signed PSBT to
  *      `runOperation({kind:'acceptBid'})`. Xverse signs input 0 (its
  *      Taproot cat) via 1 legacy `signTransaction` popup. The harness
- *      captures the finalized wire tx; the spec broadcasts via electrs.
- *   6. Assert via electrs + parser: the cat's 546-sat output-0 UTXO now
+ *      captures the finalized wire tx; the spec broadcasts via esplora.
+ *   6. Assert via esplora + parser: the cat's 546-sat output-0 UTXO now
  *      sits at the buyer's address, lockTime=21, SIGHASH_ALL on every
  *      input, and the parser recognises the acceptance tx as a CAT-21.
  *
@@ -99,7 +99,7 @@ function assertEveryInputSequence(tx: { vin: unknown[] }, expected: number, labe
     const v = raw as { sequence?: number; is_coinbase?: boolean };
     if (v.is_coinbase) return;
     if (typeof v.sequence !== 'number') {
-      throw new Error(`${label}: vin[${i}] missing sequence in electrs response`);
+      throw new Error(`${label}: vin[${i}] missing sequence in esplora response`);
     }
     expect(v.sequence, `${label}: vin[${i}].sequence`).toBe(expected);
   });
@@ -145,7 +145,7 @@ test.afterAll(async () => {
 // onto the full buyer-signed PSBT so both inputs finalize. The strip+merge
 // mechanics are pinned by src/cat21-bid/xverse-bid-accept-prepare.spec.ts;
 // this spec proves the real Xverse binary signs input 0 on the bare copy.
-test('accept a CAT-21 bid on regtest via Xverse (seller): mint, buyer builds PSBT, Xverse signs input 0, verify via electrs/parser', async () => {
+test('accept a CAT-21 bid on regtest via Xverse (seller): mint, buyer builds PSBT, Xverse signs input 0, verify via esplora/parser', async () => {
   const regtestNetwork = toScureNetwork(Network.Regtest);
 
   // ── Unlock ──
@@ -164,7 +164,7 @@ test('accept a CAT-21 bid on regtest via Xverse (seller): mint, buyer builds PSB
 
   // ── Fund the seller (Xverse) wallet ──
   rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', wallet.paymentAddress, String(FUND_AMOUNT_BTC));
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const fundUtxo = await waitForUtxoAt(wallet.paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
 
   // ── Step 1: MINT via Xverse (1 sign popup) ──
@@ -182,7 +182,7 @@ test('accept a CAT-21 bid on regtest via Xverse (seller): mint, buyer builds PSB
   const minted = await mintPromise;
   if (minted.kind !== 'mint') throw new Error('expected mint result');
   const mintTxid = await postTx(minted.txHex);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const mintTx = await waitForTxConfirmed(mintTxid);
   expect(mintTx.locktime).toBe(21);
   assertAllInputsSighashAll(mintTx);
@@ -195,7 +195,7 @@ test('accept a CAT-21 bid on regtest via Xverse (seller): mint, buyer builds PSB
     expect(v.sequence, `mint vin[${i}].sequence`).toBeGreaterThanOrEqual(MINT_SEQUENCE);
   });
   // Cat lives on the wallet's bcrt1p ordinals UTXO (vout 0, 546 sats).
-  // Poll electrs (the per-address history pass lags the confirmed tip).
+  // Poll esplora (the per-address history pass lags the confirmed tip).
   const sellerCatUtxo = await waitForUtxoMatching(
     wallet.ordinalsAddress,
     u => u.txid === mintTxid && u.vout === 0,
@@ -215,7 +215,7 @@ test('accept a CAT-21 bid on regtest via Xverse (seller): mint, buyer builds PSB
   console.log(`[xverse-accept-bid] buyer address = ${buyerAddress}`);
 
   rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', buyerAddress, String(BUYER_FUND_AMOUNT_BTC));
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const buyerFundUtxo = await waitForUtxoAt(buyerAddress, Math.round(BUYER_FUND_AMOUNT_BTC * 1e8));
   // eslint-disable-next-line no-console
   console.log(`[xverse-accept-bid] buyer funded utxo ${buyerFundUtxo.txid}:${buyerFundUtxo.vout} (${buyerFundUtxo.value} sats)`);
@@ -289,7 +289,7 @@ test('accept a CAT-21 bid on regtest via Xverse (seller): mint, buyer builds PSB
   const acceptTxid = await postTx(accepted.txHex);
   // eslint-disable-next-line no-console
   console.log(`[xverse-accept-bid] accept broadcast txid = ${acceptTxid}`);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
 
   const acceptTx = await waitForTxConfirmed(acceptTxid);
   expect(acceptTx.locktime).toBe(21);
@@ -301,7 +301,7 @@ test('accept a CAT-21 bid on regtest via Xverse (seller): mint, buyer builds PSB
   expect(acceptTx.fee, `accept fee = ${BID_FEE_SATS} sats`).toBe(BID_FEE_SATS);
   assertEveryInputSequence(acceptTx, BID_SEQUENCE, 'acceptBid');
 
-  // ── electrs is the authority — the cat's 546-sat output-0 UTXO now
+  // ── esplora is the authority, the cat's 546-sat output-0 UTXO now
   //     sits at the buyer's address ──
   const buyerCatUtxo = await waitForUtxoMatching(
     buyerAddress,

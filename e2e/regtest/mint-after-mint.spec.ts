@@ -1,6 +1,6 @@
 /**
  * @test-kind chain
- * Real:   the mint orchestrator, the content scan against stock ord and cat21-ord, the watch-only signer, bitcoind, electrs
+ * Real:   the mint orchestrator, the content scan against stock ord and cat21-ord, the watch-only signer, bitcoind, esplora
  * Faked:  the person at the wallet, who signs with a throwaway key; in the first case the coin list is the one from before the first mint
  * Proves: two mints in a row from one page are two transactions beside each other, and both cats exist; a wallet
  *         with one coin is told to wait, and the block that brings its change frees the second mint without a click
@@ -20,7 +20,7 @@ import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import { memoryWalletHistory } from '../../src/testing/inscribe-transport';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
-  cat21OrdKeyOfMint, electrsUrl, mempoolApiUrl, ordStockUrl, ordUrl, fundCommonSats, getUtxos, mineBlocks, waitForCatAtAddress, waitForElectrsSync,
+  cat21OrdKeyOfMint, esploraUrl, mempoolApiUrl, ordStockUrl, ordUrl, fundCommonSats, getUtxos, mineBlocks, waitForCatAtAddress, waitForEsploraSync,
   waitForOrdReady, waitForOrdStockReady, waitForOrdStockSync, waitForOrdSync,
 } from './regtest-helpers';
 
@@ -50,7 +50,7 @@ const scanner = new UtxoContentScanner({
 });
 const pageWith = (coinsOf: (address: string) => Promise<TxnOutput[]>) => new Cat21MintOrchestrator({
   getUtxos: coinsOf, scan: scanner, catUtxoContent: scanner, network: Network.Regtest, fundingTopology: 'derive',
-  broadcast: broadcastVia((body) => fetch(`${electrsUrl()}/tx`, { method: 'POST', body })), txStatus: esploraTxStatus([electrsUrl()]), history: memoryWalletHistory(),
+  broadcast: broadcastVia((body) => fetch(`${esploraUrl()}/tx`, { method: 'POST', body })), txStatus: esploraTxStatus([esploraUrl()]), history: memoryWalletHistory(),
 });
 
 /** Resolves with the first snapshot that fits; fails with the last one seen. */
@@ -65,7 +65,7 @@ const canMint = (s: MintSnapshot) => s.state === 'ready' && s.previewUpToDate &&
 
 async function mineAndIndex(): Promise<void> {
   const tip = mineBlocks(1);
-  await waitForElectrsSync(tip);
+  await waitForEsploraSync(tip);
   await waitForOrdSync(tip);
   await waitForOrdStockSync(tip);
 }

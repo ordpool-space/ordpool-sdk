@@ -12,13 +12,13 @@ import { Network, toScureNetwork } from '../../src/network';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import { toPaymentAddress } from '../../src/wallet/address-types';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
-import { electrsUrl, ordStockUrl, ordUrl, fundCommonSats, postTx, seedListedCat, waitForUtxoAt } from './regtest-helpers';
+import { esploraUrl, ordStockUrl, ordUrl, fundCommonSats, postTx, seedListedCat, waitForUtxoAt } from './regtest-helpers';
 
 const net = toScureNetwork(Network.Regtest);
 export const VALUE_SATS = 100_000;
 export const PRICE_SATS = 50_000;
 export const catUtxoContent = {
-  inspectCatUtxo: (o: string) => inspectCatUtxoViaOrd(o, { ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(), esploraApiUrl: electrsUrl(), contentScan: SCAN_WITHOUT_PALINDROMES }),
+  inspectCatUtxo: (o: string) => inspectCatUtxoViaOrd(o, { ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(), esploraApiUrl: esploraUrl(), contentScan: SCAN_WITHOUT_PALINDROMES }),
 };
 
 type SellerCoin = (pub: Uint8Array) => { address?: string; script: Uint8Array };
@@ -39,7 +39,7 @@ interface BidTerms {
   buyerSequence?: number;
 }
 
-/** The server the page sends to and asks about its transactions. Default: electrs. */
+/** The server the page sends to and asks about its transactions. Default: esplora. */
 interface SendsTo { url: string; send(txHex: string): Promise<string> }
 
 /** A cat on a coin of VALUE_SATS, a funded buyer, the seller's page for a bid between them, and the seller's signature. */
@@ -73,7 +73,7 @@ export async function sellerAndBuyer(coinAt: SellerCoin) {
   };
 
   /** The seller's page with this bid pasted, once it has read the coin or refused the bid. */
-  const pageWith = async (bid: string, { url, send }: SendsTo = { url: electrsUrl(), send: postTx }) => {
+  const pageWith = async (bid: string, { url, send }: SendsTo = { url: esploraUrl(), send: postTx }) => {
     const o = new Cat21AcceptBidOrchestrator({
       catUtxoContent, network: Network.Regtest, txStatus: esploraTxStatus([url]),
       broadcast: async (h) => ({ txid: await send(h), channel: 'mempool' }),

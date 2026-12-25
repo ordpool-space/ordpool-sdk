@@ -1,6 +1,6 @@
 /**
  * @test-kind chain
- * Real:   makeWatchOnlyProbe, scanWatchOnly, selectFunding, classifyOutpoint, UtxoContentScanner, electrs, ord, cat21-ord
+ * Real:   makeWatchOnlyProbe, scanWatchOnly, selectFunding, classifyOutpoint, UtxoContentScanner, esplora, ord, cat21-ord
  * Faked:  nothing
  * Proves: a wallet with 100 coins gets an answer for every one of them, from the watch-only search, the coin
  *         selection and the scanner alike: the same answers as when each coin is asked about on its own
@@ -18,7 +18,7 @@ import { deriveWatchOnlyAddresses } from '../../src/wallet/xpub/derive-watch-onl
 import { makeWatchOnlyProbe } from '../../src/wallet/xpub/make-watch-only-probe';
 import { scanWatchOnly } from '../../src/wallet/xpub/scan-watch-only';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
-import { ElectrsUtxo, electrsUrl, getUtxos, mineIndexed, ordStockUrl, ordUrl, rpc } from './regtest-helpers';
+import { EsploraUtxo, esploraUrl, getUtxos, mineIndexed, ordStockUrl, ordUrl, rpc } from './regtest-helpers';
 
 const urls = { ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(), contentScan: SCAN_WITHOUT_PALINDROMES };
 const COIN_SATS = 10_000;
@@ -29,7 +29,7 @@ describe('a wallet with 100 coins', () => {
     network: Network.Regtest, scriptType: 'p2tr' as const,
   };
   const addresses = deriveWatchOnlyAddresses({ ...scan, count: 20 }).map((a) => a.address);
-  let coins: ElectrsUtxo[];
+  let coins: EsploraUtxo[];
   /** What each coin is, asked one after the other. */
   let alone: Array<'clean' | 'assets'>;
 
@@ -46,7 +46,7 @@ describe('a wallet with 100 coins', () => {
   });
 
   it('the watch-only search counts every clean coin', async () => {
-    const { scanned } = await scanWatchOnly({ ...scan, gapLimit: 20, probe: makeWatchOnlyProbe({ ...urls, esploraApiUrl: electrsUrl() }) });
+    const { scanned } = await scanWatchOnly({ ...scan, gapLimit: 20, probe: makeWatchOnlyProbe({ ...urls, esploraApiUrl: esploraUrl() }) });
     expect(scanned.reduce((sum, a) => sum + (a.probe.fundedSats ?? 0), 0)).toBe(COIN_SATS * alone.filter((a) => a === 'clean').length);
   });
 

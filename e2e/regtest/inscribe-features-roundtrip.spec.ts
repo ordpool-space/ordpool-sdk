@@ -42,7 +42,7 @@ import {
   postTx,
   rpc,
   waitForCatAtAddress,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdReady,
   waitForOrdSync,
   waitForTxConfirmed,
@@ -75,7 +75,7 @@ describe('inscribe day-one features roundtrip on regtest (cat + note + gzip)', (
     const fundingPaymentPublicKey = hex.decode(addrInfo.pubkey);
 
     bitcoinCliPsbtWallet('sendtoaddress', fundingPaymentAddress, '1.0');
-    await waitForElectrsSync(mineBlocks(1));
+    await waitForEsploraSync(mineBlocks(1));
     const utxo = await waitForUtxoAt(fundingPaymentAddress, FUND_AMOUNT_SATS);
 
     const bodyText = `inscribe-features: nLockTime21 + note @ ${new Date().toISOString()}`;
@@ -123,7 +123,7 @@ describe('inscribe day-one features roundtrip on regtest (cat + note + gzip)', (
 
     const commitTxid = await postTx(signedCommit.hex);
     expect(commitTxid).toBe(inscribed.commitTxid);
-    // waitForElectrsSync + getTxStatus is racy (block header ingested
+    // waitForEsploraSync + getTxStatus is racy (block header ingested
     // before per-tx status catches up). waitForTxConfirmed polls
     // per-tx directly.
     mineBlocks(1);
@@ -132,7 +132,7 @@ describe('inscribe day-one features roundtrip on regtest (cat + note + gzip)', (
     // Phase 3: broadcast reveal + confirm.
     const revealTxid = await postTx(inscribed.revealHex);
     const revealTip = mineBlocks(1);
-    await waitForElectrsSync(revealTip);
+    await waitForEsploraSync(revealTip);
     const revealTx: EsploraTx = await waitForTxConfirmed(revealTxid);
     expect(revealTx.status.block_hash).toBeTruthy();
 
@@ -239,7 +239,7 @@ describe('inscribe day-one features roundtrip on regtest (cat + note + gzip)', (
     const fundingPaymentPublicKey = hex.decode(addrInfo.pubkey);
 
     bitcoinCliPsbtWallet('sendtoaddress', fundingPaymentAddress, '1.0');
-    await waitForElectrsSync(mineBlocks(1));
+    await waitForEsploraSync(mineBlocks(1));
     const utxo = await waitForUtxoAt(fundingPaymentAddress, FUND_AMOUNT_SATS);
 
     // Phase 1: build with the COMPRESSED body + contentEncoding tag.
@@ -264,12 +264,12 @@ describe('inscribe day-one features roundtrip on regtest (cat + note + gzip)', (
     const signedCommit = btc.Transaction.fromRaw(hex.decode(walletprocessed.hex));
     const commitTxid = await postTx(signedCommit.hex);
     expect(commitTxid).toBe(inscribed.commitTxid);
-    await waitForElectrsSync(mineBlocks(1));
+    await waitForEsploraSync(mineBlocks(1));
 
     // Phase 3: broadcast reveal + confirm.
     const revealTxid = await postTx(inscribed.revealHex);
     const revealTip = mineBlocks(1);
-    await waitForElectrsSync(revealTip);
+    await waitForEsploraSync(revealTip);
     const revealTx: EsploraTx = await waitForTxConfirmed(revealTxid);
 
     // Phase 4: the on-chain body is the COMPRESSED bytes we built with.

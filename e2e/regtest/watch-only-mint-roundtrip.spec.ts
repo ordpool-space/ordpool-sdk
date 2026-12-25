@@ -13,7 +13,7 @@
  *      SDK path, which sees only the public key).
  *   2. `deriveWatchOnlyAddresses` → the receive identity (index 0).
  *   3. Fund that address on-chain from ordpool-e2e.
- *   4. `scanWatchOnly` with a real electrs probe auto-picks it as the
+ *   4. `scanWatchOnly` with a real esplora probe auto-picks it as the
  *      payment identity.
  *   5. `createTransaction(xpub, …)` builds the mint with that identity
  *      — a P2TR funding input (tapInternalKey wired by
@@ -41,14 +41,14 @@ import { psbtExportSigner } from '../../src/wallet/signers/psbt-export.signer';
 import { deriveWatchOnlyAddresses } from '../../src/wallet/xpub/derive-watch-only';
 import { scanWatchOnly, AddressProbe } from '../../src/wallet/xpub/scan-watch-only';
 import {
-  ElectrsUtxo,
+  EsploraUtxo,
   getTxHex,
   getUtxos,
   waitForTxConfirmed,
   mineBlocks,
   postTx,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForUtxoAt,
 } from './regtest-helpers';
 
@@ -59,8 +59,8 @@ const FEE = BigInt(2_000);
 const FUND_BTC = '0.0020';
 const FUND_SATS = 200_000;
 
-/** Real electrs probe: funded iff the address holds any UTXO. */
-async function electrsProbe(address: string): Promise<AddressProbe> {
+/** Real esplora probe: funded iff the address holds any UTXO. */
+async function esploraProbe(address: string): Promise<AddressProbe> {
   const utxos = await getUtxos(address);
   if (utxos.length === 0) return { funded: false };
   return { funded: true, fundedSats: utxos.reduce((s, u) => s + u.value, 0) };
@@ -72,7 +72,7 @@ describe('watch-only mint capstone: pasted xpub -> scan -> mint -> broadcast (re
   let offlineKey: HDKey;      // the user's offline wallet (private half)
   let paymentAddress: string;
   let recipientAddress: string;
-  let fundingUtxo: ElectrsUtxo;
+  let fundingUtxo: EsploraUtxo;
 
   beforeAll(async () => {
     // Fresh taproot account; the private half is the user's offline wallet.
@@ -88,7 +88,7 @@ describe('watch-only mint capstone: pasted xpub -> scan -> mint -> broadcast (re
     recipientAddress = recv1.address; // where the cat lands
 
     rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', paymentAddress, FUND_BTC);
-    await waitForElectrsSync(mineBlocks(1));
+    await waitForEsploraSync(mineBlocks(1));
     fundingUtxo = await waitForUtxoAt(paymentAddress, FUND_SATS);
   });
 
@@ -99,7 +99,7 @@ describe('watch-only mint capstone: pasted xpub -> scan -> mint -> broadcast (re
       network: Network.Regtest,
       scriptType: 'p2tr',
       gapLimit: 4,
-      probe: electrsProbe,
+      probe: esploraProbe,
     });
     expect(scan.payment.address).toBe(paymentAddress);
     expect(scan.paymentReason).toBe('funds');
@@ -150,7 +150,7 @@ describe('watch-only mint capstone: pasted xpub -> scan -> mint -> broadcast (re
 
     // On-chain assertions.
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     const esploraTx = await waitForTxConfirmed(mintTxid);
     expect(esploraTx.locktime).toBe(CAT21_LOCKTIME);
 

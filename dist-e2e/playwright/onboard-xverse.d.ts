@@ -40,9 +40,9 @@ export declare function xversePopupSettled(): boolean;
 /** Switch a just-onboarded Xverse to Bitcoin Regtest (Testnet mode + Regtest). */
 export declare function primeAndSwitchToRegtest(context: BrowserContext, extensionId: string): Promise<void>;
 /**
- * Override the built-in Regtest network's electrsApiUrl so Xverse broadcasts to
- * our local electrs instead of the default sBTC mempool. Xverse stores networks
+ * Override the built-in Regtest network's esploraApiUrl so Xverse broadcasts to
+ * our local esplora instead of the default sBTC mempool. Xverse stores networks
  * in chrome.storage.local under `persistentStore::networks` as JSON.
  */
-export declare function overrideRegtestElectrsUrl(context: BrowserContext, extensionId: string, electrsUrl: string): Promise<void>;
+export declare function overrideRegtestEsploraUrl(context: BrowserContext, extensionId: string, esploraUrl: string): Promise<void>;
 //# sourceMappingURL=onboard-xverse.d.ts.map

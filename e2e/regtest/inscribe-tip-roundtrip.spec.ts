@@ -35,7 +35,7 @@ import {
   mineBlocks,
   postTx,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdStockReady,
   waitForOrdStockSync,
   waitForOrdStockInscription,
@@ -95,7 +95,7 @@ describe('inscribe → tip output → ord-indexing roundtrip on regtest', () => 
     const fundingPaymentPublicKey = hex.decode(addrInfo.pubkey);
 
     bitcoinCliPsbtWallet('sendtoaddress', fundingPaymentAddress, '1.0');
-    await waitForElectrsSync(mineBlocks(1));
+    await waitForEsploraSync(mineBlocks(1));
     const utxo = await waitForUtxoAt(fundingPaymentAddress, FUND_AMOUNT_SATS);
 
     // Per-case body so the inscription content is unique across runs
@@ -143,7 +143,7 @@ describe('inscribe → tip output → ord-indexing roundtrip on regtest', () => 
     const commitTxid = await postTx(signedCommit.hex);
     expect(commitTxid).toBe(inscribed.commitTxid);
 
-    // `waitForElectrsSync` + `getTxStatus` is racy: the block-tip
+    // `waitForEsploraSync` + `getTxStatus` is racy: the block-tip
     // header can be ingested before per-tx status catches up. Same
     // race the wallet session generalised waitForUtxoAt for; this
     // call site was missed. Use `waitForTxConfirmed` which polls
@@ -155,7 +155,7 @@ describe('inscribe → tip output → ord-indexing roundtrip on regtest', () => 
     const revealTxid = await postTx(inscribed.revealHex);
     expect(revealTxid).toBe(inscribed.revealTxid);
     const revealTip = mineBlocks(1);
-    await waitForElectrsSync(revealTip);
+    await waitForEsploraSync(revealTip);
     const revealTx: EsploraTx = await waitForTxConfirmed(revealTxid);
     expect(revealTx.status.block_hash).toBeTruthy();
 

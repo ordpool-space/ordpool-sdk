@@ -40,7 +40,7 @@ import { CAT21_WALLET_INPUT_SEQUENCE } from '../../src/cat21-protocol/cat21-sequ
 import { Network, toScureNetwork } from '../../src/network';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
-  ElectrsUtxo,
+  EsploraUtxo,
   cat21OrdKeyOfMint,
   mineBlocks,
   mineBlockWithRawTxs,
@@ -49,7 +49,7 @@ import {
   postTx,
   rpc,
   waitForCatAtAddress,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdReady,
   waitForOrdSync,
   waitForTxConfirmed,
@@ -78,7 +78,7 @@ describe('cat UTXO size preservation at non-546 sizes (bid ord-parity + transfer
 
   beforeAll(async () => {
     let tip = mineBlocks(3);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdReady();
     await waitForOrdSync(tip);
 
@@ -95,7 +95,7 @@ describe('cat UTXO size preservation at non-546 sizes (bid ord-parity + transfer
     rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', ordWalletAddress, '1.0');
 
     tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdSync(tip);
   });
 
@@ -113,7 +113,7 @@ describe('cat UTXO size preservation at non-546 sizes (bid ord-parity + transfer
     // Fresh funding UTXO for A (avoids coin-selection races between sizes).
     rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', aAddress, '0.5');
     let tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdSync(tip);
     const funding = await waitForUtxoAt(aAddress, 50_000_000);
 
@@ -137,7 +137,7 @@ describe('cat UTXO size preservation at non-546 sizes (bid ord-parity + transfer
 
     const txid = await postTx(tx.hex);
     tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForTxConfirmed(txid);
     await waitForOrdSync(tip);
 
@@ -251,7 +251,7 @@ describe('cat UTXO size preservation at non-546 sizes (bid ord-parity + transfer
     // Separate funding for the fee (the cat is never touched for it).
     rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', aAddress, '0.01');
     let tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdSync(tip);
     const funding = await waitForUtxoAt(aAddress, 1_000_000);
 
@@ -281,7 +281,7 @@ describe('cat UTXO size preservation at non-546 sizes (bid ord-parity + transfer
     tx.finalize();
     const txid = await postTx(tx.hex);
     tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForTxConfirmed(txid);
     await waitForOrdSync(tip);
 
@@ -298,7 +298,7 @@ describe('cat UTXO size preservation at non-546 sizes (bid ord-parity + transfer
     //    (direct-to-miner / MARA) that bypasses relay's dust rule.
     rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', aAddress, '0.5');
     let tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdSync(tip);
     const funding = await waitForUtxoAt(aAddress, 50_000_000);
 
@@ -320,7 +320,7 @@ describe('cat UTXO size preservation at non-546 sizes (bid ord-parity + transfer
     const accept = JSON.parse(rpc('testmempoolaccept', JSON.stringify([subDustHex])));
     expect(accept[0].allowed).toBe(false); // relay won't take a sub-dust output
     tip = mineBlockWithRawTxs([subDustHex]);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForTxConfirmed(subDustTxid);
     await waitForOrdSync(tip);
 
@@ -333,7 +333,7 @@ describe('cat UTXO size preservation at non-546 sizes (bid ord-parity + transfer
     //    targetPostageSats = 546 so output 0 clears the dust floor.
     rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', aAddress, '0.01');
     tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdSync(tip);
     const rescueFunding = await waitForUtxoAt(aAddress, 1_000_000);
 
@@ -362,7 +362,7 @@ describe('cat UTXO size preservation at non-546 sizes (bid ord-parity + transfer
     // 4) Broadcast via NORMAL relay (no out-of-band) — proves it's now standard.
     const grownTxid = await postTx(gtx.hex);
     tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForTxConfirmed(grownTxid);
     await waitForOrdSync(tip);
 

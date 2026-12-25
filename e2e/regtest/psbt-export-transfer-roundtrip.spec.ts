@@ -28,7 +28,7 @@
  *   5. Drive `psbtExportSigner.signTransfer` with a stubbed
  *      `promptForSignedPsbt` that returns the walletprocesspsbt
  *      output; the signer finalizes (already final) and broadcasts.
- *   6. Assert via electrs: the 546-sat output 0 sits at the
+ *   6. Assert via esplora: the 546-sat output 0 sits at the
  *      destination, lockTime=21, every input signs SIGHASH_ALL, and
  *      ordpool-parser reads the transfer tx as a CAT-21 (every
  *      cat-touching tx we build re-mints).
@@ -48,7 +48,7 @@ import { Network, toScureNetwork } from '../../src/network';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import { psbtExportSigner } from '../../src/wallet/signers/psbt-export.signer';
 import {
-  ElectrsUtxo,
+  EsploraUtxo,
   assertAllInputsSighashAll,
   getUtxos,
   waitForTxConfirmed,
@@ -56,7 +56,7 @@ import {
   mineBlocks,
   postTx,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForUtxoAt,
 } from './regtest-helpers';
 
@@ -104,7 +104,7 @@ describe('psbt-export signer TRANSFER roundtrip on regtest (external offline wal
   let paymentPublicKey: Uint8Array;
   let catHomeAddress: string;
   let catHomeScript: Uint8Array;
-  let fundingUtxo: ElectrsUtxo;
+  let fundingUtxo: EsploraUtxo;
 
   beforeAll(async () => {
     // The external wallet's P2WPKH payment address (funds mint + fees).
@@ -123,7 +123,7 @@ describe('psbt-export signer TRANSFER roundtrip on regtest (external offline wal
 
     bitcoinCliPsbtWallet('sendtoaddress', paymentAddress, '1.0');
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     fundingUtxo = await waitForUtxoAt(paymentAddress, FUND_AMOUNT_SATS);
   });
 
@@ -163,7 +163,7 @@ describe('psbt-export signer TRANSFER roundtrip on regtest (external offline wal
     expect(mintTxid).toMatch(/^[0-9a-f]{64}$/);
 
     const tipAfterMint = mineBlocks(1);
-    await waitForElectrsSync(tipAfterMint);
+    await waitForEsploraSync(tipAfterMint);
     // Cat at the wallet's Taproot address, change back at the payment address.
     const catUtxo = await waitForUtxoMatching(
       catHomeAddress,
@@ -231,7 +231,7 @@ describe('psbt-export signer TRANSFER roundtrip on regtest (external offline wal
 
     // ── Phase 4: on-chain assertions ──
     const tipAfterTransfer = mineBlocks(1);
-    await waitForElectrsSync(tipAfterTransfer);
+    await waitForEsploraSync(tipAfterTransfer);
 
     const transferTx = await waitForTxConfirmed(transferTxid);
     expect(transferTx.status.confirmed).toBe(true);

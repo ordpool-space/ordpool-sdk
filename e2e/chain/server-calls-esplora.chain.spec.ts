@@ -1,7 +1,7 @@
 /**
  * @test-kind chain
- * Real:   bitcoind 30, ordpool-electrs, rbitcoin, both ords, transactions made on regtest
- * Faked:  the ordpool backend in front of each server in its second run: the stub opens the routes that backend opens
+ * Real:   bitcoind 30, the chosen Esplora server (rbitcoin or ordpool-electrs), both ords, transactions made on regtest
+ * Faked:  the ordpool backend in front of the server in its second run: the stub opens the routes that backend opens
  * Proves: what each esplora answer (known, unknown, malformed; mempool and block) becomes in the SDK function that asks
  */
 import { randomBytes } from 'node:crypto';
@@ -23,12 +23,12 @@ import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import { makeWatchOnlyProbe } from '../../src/wallet/xpub/make-watch-only-probe';
 import { e2eTimeoutMs } from '../e2e-timeout';
 import {
-  electrsUrl, ordStockUrl, ordUrl,
-  fundCommonSats, makeWatchOnlyTestAccount, mineBlocks, rpc, seedListedCat, waitForOrdReady, waitForOrdStockReady, type ElectrsUtxo,
+  esploraUrl, ordStockUrl, ordUrl,
+  fundCommonSats, makeWatchOnlyTestAccount, mineBlocks, rpc, seedListedCat, waitForOrdReady, waitForOrdStockReady, type EsploraUtxo,
 } from '../regtest/regtest-helpers';
-import { waitForElectrsBlock } from '../regtest/electrs-synced';
+import { waitForEsploraBlock } from '../regtest/esplora-synced';
 import { inNode } from '../regtest/in-node';
-import { stackUrl } from '../stack-ports';
+import { esploraServer, stackUrl } from '../stack-ports';
 import { SPENT_ON_REFUSAL } from './esplora-differences';
 
 /** A server that answers the esplora paths. Status and shape are the contract, an error text never is. */
@@ -44,13 +44,11 @@ interface EsploraServer {
   spentOn: { tested: string; sent: string };
 }
 
+const server = { mempoolApiUrl: stackUrl('feesStub'), own: esploraUrl(), spentOn: SPENT_ON_REFUSAL[esploraServer()] };
 const SERVERS: EsploraServer[] = [
-  { name: 'electrs', own: electrsUrl(), stub: stackUrl('feesStub'), spentOn: SPENT_ON_REFUSAL.electrs },
-  { name: 'rbitcoin', own: stackUrl('rbitcoin'), stub: stackUrl('rbitcoinStub'), spentOn: SPENT_ON_REFUSAL.rbitcoin },
-].flatMap(({ name, own, stub, spentOn }) => [
-  { name, url: own, mempoolApiUrl: stub, own, spentOn },
-  { name: `${name} behind the routes ordpool.space opens`, url: `${stub}/api`, mempoolApiUrl: stub, own, spentOn },
-]);
+  { ...server, name: esploraServer(), url: server.own },
+  { ...server, name: `${esploraServer()} behind the routes ordpool.space opens`, url: `${server.mempoolApiUrl}/api` },
+];
 
 const UNKNOWN_TXID = '11'.repeat(32);
 const wallet = (...args: string[]) => rpc('-rpcwallet=ordpool-e2e', ...args).trim();
@@ -96,7 +94,7 @@ function rivalOf(tx: SignedTx): SignedTx {
 describe.each(SERVERS)('esplora answers of $name', ({ url, mempoolApiUrl, own, spentOn }) => {
   /** Resolves once this server has read the block at `height`, its address history included. */
   const synced = (height: number) =>
-    waitForElectrsBlock({ electrsUrl: own, height, blockHash: rpc('getblockhash', String(height)).trim(), timeoutMs: e2eTimeoutMs() });
+    waitForEsploraBlock({ esploraUrl: own, height, blockHash: rpc('getblockhash', String(height)).trim(), timeoutMs: e2eTimeoutMs() });
   /** Asks this server for `path` until `done` accepts the answer, and returns what it made of it. */
   async function answered<T, R>(path: string, done: (body: T) => R | undefined, what: string): Promise<R> {
     const deadline = Date.now() + e2eTimeoutMs();
@@ -109,8 +107,8 @@ describe.each(SERVERS)('esplora answers of $name', ({ url, mempoolApiUrl, own, s
       await new Promise((r) => setTimeout(r, 200));
     }
   }
-  const coinAt = (address: string, fits: (u: ElectrsUtxo) => boolean, what: string) =>
-    answered<ElectrsUtxo[], ElectrsUtxo>(`/address/${address}/utxo`, (coins) => coins.find(fits), what);
+  const coinAt = (address: string, fits: (u: EsploraUtxo) => boolean, what: string) =>
+    answered<EsploraUtxo[], EsploraUtxo>(`/address/${address}/utxo`, (coins) => coins.find(fits), what);
   const leftMempool = (address: string, txid: string) =>
     answered<Array<{ txid: string }>, true>(`/address/${address}/txs/mempool`, (txs) => (txs.some((t) => t.txid === txid) ? undefined : true), `${txid} leaves the mempool`);
   const service = () => new Cat21Service(

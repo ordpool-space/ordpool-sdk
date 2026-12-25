@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bring up the consumer-environment compose stack — bitcoind, electrs,
+# Bring up the consumer-environment compose stack: bitcoind, rbitcoin,
 # THE SUPERSET. Do NOT also run regtest-bootstrap.sh: that brings up a SECOND
 # stack with its own bitcoind (in the same slot it collides on every host port,
 # in another it takes a second slot of the machine's few). This script
@@ -18,11 +18,13 @@
 #   ./e2e/consumer-environment-bootstrap.sh --extra-file ord.yml --extra-file cat21.yml
 #       (consumer-specific compose files layered on top of the base)
 #   ./e2e/consumer-environment-bootstrap.sh --buildx-cache
-#       (CI-only: build electrs through buildx bake with a type=gha cache
-#        so an unchanged ordpool-electrs source reuses the compiled image
-#        instead of recompiling Rust ~10 min every run — see
+#       (CI-only: build the images through buildx bake with a type=gha cache,
+#        so an unchanged source reuses the compiled image, see
 #        docker-compose.consumer-gha-cache.yml. Requires a buildx builder
 #        + the Actions runtime env, which the caller sets up.)
+#
+# ESPLORA_SERVER=electrs starts electrs too and asks it instead of rbitcoin; it
+# needs an ordpool-electrs checkout (ELECTRS_SRC).
 #
 # Consumer CI workflows call this once before invoking Playwright,
 # capturing the JSON to an env var or a file the test can read via
@@ -41,13 +43,13 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/stack-slot.sh"
 use_stack_slot consumer
 
-# Host port electrs is published on. Container side stays 3000; only the host
-# mapping moves.
-ELECTRS_HTTP_URL="http://localhost:${E2E_ELECTRS_HOST_PORT}"
+# The host port of the chosen Esplora server (ESPLORA_SERVER).
+ESPLORA_HTTP_URL="http://localhost:${E2E_ESPLORA_HOST_PORT}"
 MARIADB_CONTAINER="${E2E_PREFIX}-consumer-mariadb"
 REDIS_CONTAINER="${E2E_PREFIX}-consumer-redis"
 COMPOSE_BASE=( -f "$HERE/docker-compose.consumer-environment.yml" )
 PROFILES=()
+if [ "$ESPLORA_SERVER" = electrs ]; then PROFILES+=( --profile electrs ); fi
 EXTRA_FILES=()
 BUILDX_CACHE=0
 WITH_REDIS=0
@@ -110,7 +112,9 @@ COMPOSE=( docker compose "${COMPOSE_BASE[@]}" ${EXTRA_FILES[@]+"${EXTRA_FILES[@]
 # build-pins.env. Paths as the compose resolves them: relative to e2e/.
 # shellcheck source=build-pins.sh
 . "$HERE/build-pins.sh"
-check_build_pin ordpool-electrs "${ELECTRS_SRC:-$HERE/../../ordpool-electrs}" "$ORDPOOL_ELECTRS_SHA"
+if [ "$ESPLORA_SERVER" = electrs ]; then
+  check_build_pin ordpool-electrs "${ELECTRS_SRC:-$HERE/../../ordpool-electrs}" "$ORDPOOL_ELECTRS_SHA"
+fi
 check_build_pin cat21-ord "${CAT21_ORD_SRC:-$HERE/../../cat21-ord}" "$CAT21_ORD_SHA"
 BITCOIND_CONTAINER="$REGTEST_BITCOIND_CONTAINER"
 RPC="docker exec $BITCOIND_CONTAINER bitcoin-cli -regtest -rpcuser=ordpool -rpcpassword=ordpool"
@@ -121,10 +125,14 @@ WALLET="${REGTEST_WALLET:-ordpool-e2e}"
 
 # --- bring containers up if not already running ---
 if ! docker ps --format '{{.Names}}' | grep -qx "$BITCOIND_CONTAINER"; then
+  if [ -z "${RBITCOIN_DIR:-}" ]; then
+    RBITCOIN_DIR="$("$HERE/fetch-rbitcoin.sh")"
+    export RBITCOIN_DIR
+  fi
   if [ "$BUILDX_CACHE" = 1 ]; then
     # Build every buildable service of the ACTIVE profile set through
-    # buildx bake so the gha overlay's cache_from/to take effect (electrs
-    # always; cat21-ord when --with-cat21-ord is on); bake loads the
+    # buildx bake so the gha overlay's cache_from/to take effect (cat21-ord
+    # when --with-cat21-ord is on); bake loads the
     # images (they have `image:` names) for the following --no-build up.
     COMPOSE_BAKE=true "${COMPOSE[@]}" build >&2
     "${COMPOSE[@]}" up -d --no-build >&2
@@ -182,10 +190,10 @@ if [ "$($RPC -rpcwallet="$WALLET" getbalance | tr -d '.0')" = "" ]; then
   exit 1
 fi
 
-# --- wait for electrs to serve bitcoind's tip block, header and transactions ---
+# --- wait for the Esplora server to serve bitcoind's tip block, header and transactions ---
 TIP=$($RPC getblockcount)
-. "$HERE/electrs-tip.sh"
-wait_for_electrs_tip "${ELECTRS_HTTP_URL}" "$TIP" "$($RPC getblockhash "$TIP")"
+. "$HERE/esplora-tip.sh"
+wait_for_esplora_tip "${ESPLORA_HTTP_URL}" "$TIP" "$($RPC getblockhash "$TIP")"
 
 ORDPOOL_BACKEND_BLOCK='null'
 if [ "$WITH_ORDPOOL_BACKEND" = 1 ]; then
@@ -258,9 +266,9 @@ cat <<EOF
     "zmqRawTx": "tcp://localhost:${E2E_ZMQ_RAWTX_HOST_PORT}",
     "container": "${BITCOIND_CONTAINER}"
   },
-  "electrs": {
-    "httpUrl": "${ELECTRS_HTTP_URL}",
-    "electrumRpcUrl": "tcp://localhost:${E2E_ELECTRUM_HOST_PORT}"
+  "esplora": {
+    "httpUrl": "${ESPLORA_HTTP_URL}",
+    "server": "${ESPLORA_SERVER}"
   },
   "mariadb": {
     "host": "localhost",

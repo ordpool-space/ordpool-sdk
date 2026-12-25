@@ -49,7 +49,7 @@ import {
   ordStockWalletBatch,
   ordStockWalletInscribe,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdStockReady,
   waitForOrdStockSync,
   waitForUtxoAt,
@@ -111,7 +111,7 @@ describe('batch inscribe → parity with `ord wallet batch`', () => {
     fundingPubkey = hex.decode(JSON.parse(rpc('-rpcwallet=' + PSBT_WALLET, 'getaddressinfo', fundingAddr)).pubkey);
     rpc('-rpcwallet=' + PSBT_WALLET, 'sendtoaddress', fundingAddr, '1.0');
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     const u = await waitForUtxoAt(fundingAddr, 100_000_000);
     utxo = { txid: u.txid, vout: u.vout, value: u.value };
   });
@@ -272,7 +272,7 @@ describe('batch inscribe → parity with `ord wallet batch`', () => {
       expect(await postTx(processed.hex)).toBe(built.commitTxid);
       expect(await postTx(built.revealHex)).toBe(built.revealTxid);
       const tip = mineBlocks(1);
-      await waitForElectrsSync(tip);
+      await waitForEsploraSync(tip);
       await waitForOrdStockSync(tip);
 
       for (const location of built.inscriptions) {
@@ -382,7 +382,7 @@ describe('batch inscribe → parity with `ord wallet batch`', () => {
       await signCommitAndBroadcast(parent.commitPsbt, parent.commitTxid);
       expect(await postTx(parent.revealHex)).toBe(parent.revealTxid);
       const tip = mineBlocks(1);
-      await waitForElectrsSync(tip);
+      await waitForEsploraSync(tip);
       await waitForOrdStockSync(tip);
       parents.push({
         id: `${parent.revealTxid}i0`,
@@ -426,7 +426,7 @@ describe('batch inscribe → parity with `ord wallet batch`', () => {
     full.finalize();
     expect(await postTx(full.hex)).toBe(built.revealTxid);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdStockSync(tip);
 
     for (const location of built.inscriptions) {
@@ -543,7 +543,7 @@ describe('batch inscribe → parity with `ord wallet batch`', () => {
     full.finalize();
     expect(await postTx(full.hex)).toBe(built.revealTxid);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdStockSync(tip);
 
     for (const location of built.inscriptions) {

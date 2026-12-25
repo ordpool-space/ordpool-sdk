@@ -11,7 +11,7 @@
  *   1. Use Bitcoin Core's `ordpool-e2e` descriptor wallet as the
  *      "external offline wallet" stand-in (same as the mint variant).
  *   2. Get a P2WPKH address from it.
- *   3. Fund the address (1 BTC), mine + wait for electrs.
+ *   3. Fund the address (1 BTC), mine + wait for esplora.
  *   4. Call `createInscribeTransactions` to build the commit PSBT
  *      and the ephemeral-signed reveal hex.
  *   5. Sign the commit PSBT via `bitcoin-cli walletprocesspsbt`
@@ -40,12 +40,12 @@ import { createInscribeTransactions } from '../../src/inscribe/inscription.servi
 import { Network, toScureNetwork } from '../../src/network';
 import { psbtExportSigner } from '../../src/wallet/signers/psbt-export.signer';
 import {
-  ElectrsUtxo,
+  EsploraUtxo,
   getTx,
   mineBlocks,
   postTx,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForTxConfirmed,
   waitForUtxoAt,
 } from './regtest-helpers';
@@ -65,7 +65,7 @@ describe('psbt-export signer inscribe-roundtrip on regtest (external offline wal
   let paymentAddress: string;
   let paymentPublicKey: Uint8Array;
   let recipientTaprootAddress: string;
-  let utxo: ElectrsUtxo;
+  let utxo: EsploraUtxo;
 
   beforeAll(async () => {
     paymentAddress = bitcoinCliPsbtWallet('getnewaddress', '', 'bech32');
@@ -81,7 +81,7 @@ describe('psbt-export signer inscribe-roundtrip on regtest (external offline wal
 
     bitcoinCliPsbtWallet('sendtoaddress', paymentAddress, '1.0');
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     utxo = await waitForUtxoAt(paymentAddress, FUND_AMOUNT_SATS);
   });
 
@@ -127,7 +127,7 @@ describe('psbt-export signer inscribe-roundtrip on regtest (external offline wal
     const signedCommitBase64: string = walletprocessed.psbt;
 
     // Phase 3: feed through psbtExportSigner. broadcast() goes to
-    // local electrs.
+    // local esplora.
     let capturedCommitHex: string | undefined;
     const signerResult = await firstValueFrom(psbtExportSigner.signSingleFundingInput({
       psbtBytes: inscribed.commitPsbt,
@@ -148,7 +148,7 @@ describe('psbt-export signer inscribe-roundtrip on regtest (external offline wal
     expect(signerResult.txId).toBe(inscribed.commitTxid);
 
     // Phase 4: commit confirmation.
-    // waitForElectrsSync + getTxStatus is racy (block header ingested
+    // waitForEsploraSync + getTxStatus is racy (block header ingested
     // before per-tx status catches up). waitForTxConfirmed polls
     // per-tx directly.
     mineBlocks(1);
@@ -159,7 +159,7 @@ describe('psbt-export signer inscribe-roundtrip on regtest (external offline wal
     const revealTxid = await postTx(inscribed.revealHex);
     expect(revealTxid).toBe(inscribed.revealTxid);
     const revealTip = mineBlocks(1);
-    await waitForElectrsSync(revealTip);
+    await waitForEsploraSync(revealTip);
     const revealTx = await waitForTxConfirmed(revealTxid);
     expect(revealTx.status.block_hash).toBeTruthy();
 

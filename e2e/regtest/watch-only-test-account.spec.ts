@@ -24,7 +24,7 @@ import {
   mineBlocks,
   postTx,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForTxConfirmed,
   waitForUtxoAt,
 } from './regtest-helpers';
@@ -66,7 +66,7 @@ describe('makeWatchOnlyTestAccount', () => {
 
     beforeAll(async () => {
       rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', account.addressAt(0), '0.02');
-      await waitForElectrsSync(mineBlocks(1));
+      await waitForEsploraSync(mineBlocks(1));
       funded = await waitForUtxoAt(account.addressAt(0), FUND_SATS);
     });
 
@@ -97,7 +97,7 @@ describe('makeWatchOnlyTestAccount', () => {
 
       // bitcoind accepted it, so the private half really owns the address the
       // public half derived. A wrong child key fails here, not earlier.
-      await waitForElectrsSync(mineBlocks(1));
+      await waitForEsploraSync(mineBlocks(1));
       await waitForTxConfirmed(txid);
       const landed = await waitForUtxoAt(account.addressAt(1), funded.value - FEE_SATS);
       expect(landed.txid).toBe(txid);

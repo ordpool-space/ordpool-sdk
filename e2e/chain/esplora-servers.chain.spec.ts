@@ -11,12 +11,12 @@ import { beforeAll, describe, expect, it } from '@jest/globals';
 
 import { describeTxFailure } from '../../src/cat21-broadcast/tx-failure-message';
 import { e2eTimeoutMs } from '../e2e-timeout';
-import { waitForElectrsBlock } from '../regtest/electrs-synced';
-import { electrsUrl, mineBlocks, rpc } from '../regtest/regtest-helpers';
+import { waitForEsploraBlock } from '../regtest/esplora-synced';
+import { mineBlocks, rpc } from '../regtest/regtest-helpers';
 import { stackUrl } from '../stack-ports';
 import { GET_DIFFERENCES } from './esplora-differences';
 
-const SERVERS = { electrs: electrsUrl(), rbitcoin: stackUrl('rbitcoin') };
+const SERVERS = { electrs: stackUrl('electrs'), rbitcoin: stackUrl('rbitcoin') };
 const UNKNOWN_HASH = '11'.repeat(32);
 /** How many transactions a page of `/txs/chain` holds. */
 const PAGE = 25;
@@ -61,7 +61,7 @@ const both = async (path: string) => ({ electrs: await ask(SERVERS.electrs, path
 async function mineForBoth(): Promise<string> {
   const height = mineBlocks(1);
   const blockHash = rpc('getblockhash', String(height));
-  await Promise.all(Object.values(SERVERS).map((url) => waitForElectrsBlock({ electrsUrl: url, height, blockHash, timeoutMs: e2eTimeoutMs() })));
+  await Promise.all(Object.values(SERVERS).map((url) => waitForEsploraBlock({ esploraUrl: url, height, blockHash, timeoutMs: e2eTimeoutMs() })));
   return blockHash;
 }
 

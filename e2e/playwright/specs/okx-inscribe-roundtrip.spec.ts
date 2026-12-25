@@ -5,7 +5,7 @@ import * as fs from 'node:fs';
 import { InscriptionParserService } from 'ordpool-parser';
 
 import {
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForUtxoAt,
   waitForTxConfirmed,
   rpc,
@@ -95,7 +95,7 @@ test.afterAll(async () => {
 // regtest input to OKX's mainnet address); it resolves without an interactive
 // Confirm on this version. The reveal is ephemeral-key-signed, so this is a
 // single OKX sign. The old "Confirm never enables for regtest" note was wrong.
-test('inscribe an artifact on regtest via OKX: build commit+reveal in SDK, sign commit in popup (BIP-86 Taproot, regtest PSBT), broadcast both via local electrs', async () => {
+test('inscribe an artifact on regtest via OKX: build commit+reveal in SDK, sign commit in popup (BIP-86 Taproot, regtest PSBT), broadcast both via local esplora', async () => {
 
   const harness = await context.newPage();
   await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
@@ -119,7 +119,7 @@ test('inscribe an artifact on regtest via OKX: build commit+reveal in SDK, sign 
   expect(paymentBcrt1p).toMatch(/^bcrt1p/);
 
   rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', paymentBcrt1p, String(FUND_AMOUNT_BTC));
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const utxo = await waitForUtxoAt(paymentBcrt1p, Math.round(FUND_AMOUNT_BTC * 1e8));
 
   const signedPromise = harness.evaluate(
@@ -152,12 +152,12 @@ test('inscribe an artifact on regtest via OKX: build commit+reveal in SDK, sign 
 
   const commitTxid = await postTx(signed.commitHex);
   expect(commitTxid).toBe(signed.commitTxid);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   await waitForTxConfirmed(commitTxid);
 
   const revealTxid = await postTx(signed.revealHex);
   expect(revealTxid).toBe(signed.revealTxid);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const revealTx = await waitForTxConfirmed(revealTxid);
   expect(revealTx.status.block_hash).toBeTruthy();
 

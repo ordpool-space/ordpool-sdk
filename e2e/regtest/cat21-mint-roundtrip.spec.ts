@@ -20,7 +20,7 @@ import {
   mineBlocks,
   postTx,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForUtxoAt,
   waitForUtxoMatching,
 } from './regtest-helpers';
@@ -189,7 +189,7 @@ describe('cat21 mint roundtrip on regtest', () => {
     // coinbase is mature. We need two separate mature 50-BTC inputs
     // (one for dust, one for the main funding tx). Mine 2 more.
     let tip = mineBlocks(2);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
 
     // Pin inputs explicitly so each `send` spends a specific mature
     // coinbase. The bitcoind wallet holds only its own coinbases (the
@@ -246,8 +246,8 @@ describe('cat21 mint roundtrip on regtest', () => {
     }
 
     tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
-    // Tip height alone does not mean electrs has indexed the block's
+    await waitForEsploraSync(tip);
+    // Tip height alone does not mean esplora has indexed the block's
     // transactions; getTxHex below needs the funding tx itself.
     await waitForTxConfirmed(sendResult.txid);
 
@@ -271,7 +271,7 @@ describe('cat21 mint roundtrip on regtest', () => {
       const FEE = BigInt(2_000);
       const { paymentAddress, paymentScript: expectedChangeScript, transactionHex, fundingTxid } = funding[testCase.label];
 
-      // ─── Phase 1: real UTXO via electrs ───
+      // ─── Phase 1: real UTXO via esplora ───
       // Pick by source-tx (txid we sent in beforeAll). Picking by
       // value alone goes wrong if the address has other UTXOs of the
       // same value, Unisat-Legacy reuses the bootstrap coinbase
@@ -364,13 +364,13 @@ describe('cat21 mint roundtrip on regtest', () => {
       const broadcastedTxid = await postTx(tx.hex);
       expect(broadcastedTxid).toBe(tx.id);
 
-      // ─── Phase 8: mine + wait for electrs ───
+      // ─── Phase 8: mine + wait for esplora ───
       const tipAfterMine = mineBlocks(1);
-      await waitForElectrsSync(tipAfterMine);
+      await waitForEsploraSync(tipAfterMine);
 
       // ─── Phase 9: confirmation + bytes round-trip ───
       // Poll until confirmed: getTxStatus is a single fetch and races
-      // electrs's block-mapping pass after waitForElectrsSync (which only
+      // esplora's block-mapping pass after waitForEsploraSync (which only
       // tracks tip height). waitForTxConfirmed polls status.confirmed +
       // block_hash.
       const status = (await waitForTxConfirmed(broadcastedTxid)).status;
@@ -479,9 +479,9 @@ describe('cat21 mint roundtrip on regtest', () => {
       const broadcastedTxid = await postTx(tx.hex);
       expect(broadcastedTxid).toBe(tx.id);
       const tipAfterMine = mineBlocks(1);
-      await waitForElectrsSync(tipAfterMine);
+      await waitForEsploraSync(tipAfterMine);
 
-      // ─── electrs sees one output worth 546, fee 454 ───
+      // ─── esplora sees one output worth 546, fee 454 ───
       const esploraTx = await waitForTxConfirmed(broadcastedTxid);
       // eslint-disable-next-line no-console
       console.log(`[e2e:dust-absorb] txid       = ${esploraTx.txid}`);

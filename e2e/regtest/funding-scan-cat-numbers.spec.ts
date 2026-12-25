@@ -8,7 +8,7 @@
  * `catIds` order with the numbers cat21-ord gives them, B one above A, and
  * the sat they share as `catSat`.
  *
- * Real: bitcoind, electrs, cat21-ord (`--index-cat21`), stock ord, all regtest.
+ * Real: bitcoind, esplora, cat21-ord (`--index-cat21`), stock ord, all regtest.
  */
 import { describe, expect, it, beforeAll } from '@jest/globals';
 import { secp256k1 } from '@noble/curves/secp256k1';
@@ -25,7 +25,7 @@ import {
   ordUrl,
   postTx,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdReady,
   waitForOrdStockSync,
   waitForOrdSync,
@@ -54,7 +54,7 @@ describe('funding scan: cat numbers from cat21-ord', () => {
   async function confirm(txHex: string): Promise<string> {
     const txid = await postTx(txHex);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForTxConfirmed(txid);
     await waitForOrdSync(tip);
     await waitForOrdStockSync(tip);
@@ -63,14 +63,14 @@ describe('funding scan: cat numbers from cat21-ord', () => {
 
   beforeAll(async () => {
     let tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdReady();
     await waitForOrdSync(tip);
 
     rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', minter.address!, '0.1');
     rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', minter.address!, '0.1');
     tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdSync(tip);
 
     // Mint 1: cat A on output 0 at the holder.

@@ -79,12 +79,12 @@ describe('reachableHosts', () => {
     expect(reachableHosts({ E2E_ELECTRS_HOST_PORT: '13010' })).toEqual(['localhost', '127.0.0.1', '[::1]']);
   });
 
-  it('adds the host of every regtest service URL and of the Xverse electrs override, then the extra hosts', () => {
+  it('adds the host of every regtest service URL and of the Xverse esplora override, then the extra hosts', () => {
     expect(reachableHosts({
-      REGTEST_ELECTRS_URL: 'http://172.17.0.1:3010',
+      REGTEST_ESPLORA_URL: 'http://172.17.0.1:3010',
       REGTEST_ORD_URL: 'http://ord.regtest.test:8080',
       REGTEST_ORD_STOCK_URL: 'http://ord-stock.regtest.test:8081',
-      XVERSE_REGTEST_ELECTRS_URL: 'http://[fd00::5]:3010',
+      XVERSE_REGTEST_ESPLORA_URL: 'http://[fd00::5]:3010',
     }, ['app.local'])).toEqual([
       'localhost', '127.0.0.1', '[::1]', '172.17.0.1', 'ord.regtest.test', 'ord-stock.regtest.test', '[fd00::5]', 'app.local',
     ]);

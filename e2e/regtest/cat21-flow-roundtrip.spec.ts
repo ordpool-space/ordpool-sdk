@@ -43,7 +43,7 @@ import { Network, toScureNetwork } from '../../src/network';
 import { toPaymentAddress } from '../../src/wallet/address-types';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
-  ElectrsUtxo,
+  EsploraUtxo,
   FundedAccount,
   cat21OrdKeyOfMint,
   getFundedAccount,
@@ -54,7 +54,7 @@ import {
   postTx,
   rpc,
   waitForCatAtAddress,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdReady,
   waitForOrdSync,
   waitForTxConfirmed,
@@ -87,7 +87,7 @@ describe('cat21 full ownership flow on regtest: mint → transfer → bid → ac
   let aPub: Uint8Array;
   let aAddress: string;
   let aScript: Uint8Array;
-  let aFundingUtxo: ElectrsUtxo;
+  let aFundingUtxo: EsploraUtxo;
 
   // Wallet B — receives the cat in step 2, sells it back in step 4.
   let bPriv: Uint8Array;
@@ -110,7 +110,7 @@ describe('cat21 full ownership flow on regtest: mint → transfer → bid → ac
   let mintedCatSat: number;
   let transferTxid: string;
   let catUtxoAfterTransfer: { txid: string; vout: number };
-  let aChangeUtxoAfterTransfer: ElectrsUtxo;
+  let aChangeUtxoAfterTransfer: EsploraUtxo;
   let sdkBidPsbtBytes: Uint8Array;
 
   beforeAll(async () => {
@@ -120,7 +120,7 @@ describe('cat21 full ownership flow on regtest: mint → transfer → bid → ac
     // to top up A's change between steps. The bootstrap mines 101; mine
     // 3 more so we have headroom.
     let tip = mineBlocks(3);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
 
     // Bring up ord's HTTP server + sync to the current tip.
     await waitForOrdReady();
@@ -187,7 +187,7 @@ describe('cat21 full ownership flow on regtest: mint → transfer → bid → ac
     );
 
     tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdSync(tip);
 
     // Snapshot A's funding UTXO for the mint step.
@@ -217,7 +217,7 @@ describe('cat21 full ownership flow on regtest: mint → transfer → bid → ac
 
     mintTxid = await postTx(tx.hex);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForTxConfirmed(mintTxid);
     await waitForOrdSync(tip);
 
@@ -285,7 +285,7 @@ describe('cat21 full ownership flow on regtest: mint → transfer → bid → ac
 
     transferTxid = await postTx(tx.hex);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForTxConfirmed(transferTxid);
     await waitForOrdSync(tip);
 
@@ -568,7 +568,7 @@ describe('cat21 full ownership flow on regtest: mint → transfer → bid → ac
 
     const acceptTxid = await postTx(tx.hex);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForTxConfirmed(acceptTxid);
     await waitForOrdSync(tip);
 

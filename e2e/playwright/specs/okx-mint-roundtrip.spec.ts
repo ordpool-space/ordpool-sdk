@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 
 import { Cat21ParserService, DigitalArtifactType } from 'ordpool-parser';
 
-import { waitForElectrsSync, waitForUtxoAt, waitForTxConfirmed, rpc, mineBlocks, postTx, assertAllInputsSighashAll, assertCatLandsAtRecipient, harnessUrl } from '../../regtest/regtest-helpers';
+import { waitForEsploraSync, waitForUtxoAt, waitForTxConfirmed, rpc, mineBlocks, postTx, assertAllInputsSighashAll, assertCatLandsAtRecipient, harnessUrl } from '../../regtest/regtest-helpers';
 import { dismissOkxAssetTransferPromo } from '../okx-sign-popup';
 import { extensionOnboardingPage } from '../wallet-onboarders';
 import { closeLeftoverExtensionPages, waitForApprovalByConfirmButton, clickApprovalAndRequireClose } from '../approval-popup';
@@ -25,7 +25,7 @@ import { approveOkxConnectPopup } from '../okx-connect-popup';
  * the same x-only pubkey, build a Network.Regtest PSBT, and let
  * OKX sign it — the P2TR script hash is HRP-independent so OKX's
  * "is this my address?" check matches against its own mainnet
- * bc1p address. We broadcast via local electrs.
+ * bc1p address. We broadcast via local esplora.
  */
 
 const EXT_PATH = path.resolve(__dirname, '../../extensions/okx');
@@ -114,7 +114,7 @@ test.afterAll(async () => {
 // connect on some runs, not at all on others), so approveSignPopup below
 // polls every extension page and playwright.config retries=2 covers residual
 // bridge-timing flake; a real regression still fails all attempts.
-test('mint a cat21 on regtest via OKX: build PSBT in SDK, sign in popup (BIP-86 Taproot, regtest PSBT), broadcast via local electrs', async () => {
+test('mint a cat21 on regtest via OKX: build PSBT in SDK, sign in popup (BIP-86 Taproot, regtest PSBT), broadcast via local esplora', async () => {
 
   const harness = await context.newPage();
   await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
@@ -151,7 +151,7 @@ test('mint a cat21 on regtest via OKX: build PSBT in SDK, sign in popup (BIP-86 
   const fundTxid = rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', paymentBcrt1p, String(FUND_AMOUNT_BTC)).trim();
   console.log(`[okx-mint] funded ${paymentBcrt1p} with ${FUND_AMOUNT_BTC} BTC in tx ${fundTxid}`);
   const newTip = mineBlocks(1);
-  await waitForElectrsSync(newTip);
+  await waitForEsploraSync(newTip);
 
   const utxo = await waitForUtxoAt(paymentBcrt1p, Math.round(FUND_AMOUNT_BTC * 1e8));
   console.log(`[okx-mint] using UTXO ${utxo.txid}:${utxo.vout} value=${utxo.value}`);
@@ -191,14 +191,14 @@ test('mint a cat21 on regtest via OKX: build PSBT in SDK, sign in popup (BIP-86 
     throw popupErr;
   }
   const signed = await signedHexPromise;
-  console.log(`[okx-mint] signed tx hex (${signed.txHex.length} chars), broadcasting via local electrs…`);
+  console.log(`[okx-mint] signed tx hex (${signed.txHex.length} chars), broadcasting via local esplora…`);
 
   const broadcastTxid = await postTx(signed.txHex);
   console.log(`[okx-mint] broadcast txid = ${broadcastTxid}`);
   expect(broadcastTxid).toMatch(/^[0-9a-f]{64}$/);
 
   const confirmedTip = mineBlocks(1);
-  await waitForElectrsSync(confirmedTip);
+  await waitForEsploraSync(confirmedTip);
   // waitForTxConfirmed polls per-tx status until status.block_hash
   // materialises (replaces the bespoke retry loop that lived here
   // through iter 78 — same shape, now shared across all mint specs).

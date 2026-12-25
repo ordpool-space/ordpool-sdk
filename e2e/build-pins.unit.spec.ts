@@ -52,7 +52,7 @@ describe('build-pins.env', () => {
 
   it('regtest-bootstrap.sh compares the electrs, cat21-ord and ordpool checkouts with their pins', () => {
     const bootstrap = fs.readFileSync(path.join(__dirname, 'regtest-bootstrap.sh'), 'utf8');
-    const checked = [...bootstrap.matchAll(/^check_build_pin \S+ "\$\{([A-Z0-9_]+):-.*\}" "\$([A-Z0-9_]+)"$/gm)].map((m) => `${m[1]} ${m[2]}`);
+    const checked = [...bootstrap.matchAll(/^ *check_build_pin \S+ "\$\{([A-Z0-9_]+):-.*\}" "\$([A-Z0-9_]+)"$/gm)].map((m) => `${m[1]} ${m[2]}`);
     expect(checked).toEqual(['ELECTRS_SRC ORDPOOL_ELECTRS_SHA', 'CAT21_ORD_SRC CAT21_ORD_SHA', 'ORDPOOL_SRC ORDPOOL_SHA']);
   });
 });

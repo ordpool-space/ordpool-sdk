@@ -8,7 +8,7 @@ import * as btc from '@scure/btc-signer';
 import { Cat21ParserService, DigitalArtifactType } from 'ordpool-parser';
 
 import {
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForUtxoAt,
   waitForUtxoMatching,
   waitForTxConfirmed,
@@ -30,13 +30,13 @@ import { watchPageHosts } from '../page-hosts';
  * Xverse TRANSFER roundtrip on regtest — proof the real Xverse binary
  * signs a CAT-21 transfer end-to-end.
  *
- * The Xverse CI shard runs ONLY bitcoind + electrs (NOT cat21-ord), so
- * every "did the cat move" assertion goes through electrs + the parser,
+ * The Xverse CI shard runs ONLY bitcoind + esplora (NOT cat21-ord), so
+ * every "did the cat move" assertion goes through esplora + the parser,
  * never ord:
  *   - the cat's 546-sat output-0 UTXO now sits at the destination
- *     address (electrs `getUtxos`),
- *   - the wire tx carries `lockTime=21` (electrs),
- *   - every input commits SIGHASH_ALL (electrs witness bytes),
+ *     address (esplora `getUtxos`),
+ *   - the wire tx carries `lockTime=21` (esplora),
+ *   - every input commits SIGHASH_ALL (esplora witness bytes),
  *   - `Cat21ParserService.parse` recognises the tx as a CAT-21 (every
  *     cat-touching tx we build re-mints; a transfer is structurally a
  *     mint with `lockTime=21`).
@@ -44,7 +44,7 @@ import { watchPageHosts } from '../page-hosts';
  * Flow:
  *   1. Unlock the seeded (regtest) Xverse wallet, connect via the SDK
  *      harness → native bcrt1q payment + bcrt1p ordinals addresses.
- *   2. Fund the payment address via bitcoind, mine, wait for electrs.
+ *   2. Fund the payment address via bitcoind, mine, wait for esplora.
  *   3. Mint a cat via Xverse (1 sign popup). Cat lands at the wallet's
  *      bcrt1p ordinals address; change at the bcrt1q payment address.
  *   4. Identify the cat UTXO (vout 0) + the mint change UTXO.
@@ -52,7 +52,7 @@ import { watchPageHosts } from '../page-hosts';
  *   6. Build the transfer PSBT via the SDK; Xverse signs input 0 (the
  *      Taproot cat) + input 1 (the P2WPKH funding) in ONE legacy
  *      `signTransaction` popup. The harness captures the finalized wire
- *      tx; the spec broadcasts via local electrs.
+ *      tx; the spec broadcasts via local esplora.
  *   7. Assert the cat's 546-sat output now sits at the destination
  *      address + lockTime=21 + SIGHASH_ALL + parse.
  *
@@ -106,7 +106,7 @@ function xOnlyHex(pubHex: string): string {
 /**
  * Assert every non-coinbase input's nSequence equals `expected`. The
  * Esplora vin shape doesn't declare `sequence` in the regtest-helpers
- * TypeScript interface, but electrs always includes it in the JSON —
+ * TypeScript interface, but esplora always includes it in the JSON,
  * narrow via cast. A drift here would silently break the RBF policy the
  * cat-flow depends on.
  */
@@ -115,7 +115,7 @@ function assertEveryInputSequence(tx: { vin: unknown[] }, expected: number, labe
     const v = raw as { sequence?: number; is_coinbase?: boolean };
     if (v.is_coinbase) return;
     if (typeof v.sequence !== 'number') {
-      throw new Error(`${label}: vin[${i}] missing sequence in electrs response`);
+      throw new Error(`${label}: vin[${i}] missing sequence in esplora response`);
     }
     expect(v.sequence, `${label}: vin[${i}].sequence`).toBe(expected);
   });
@@ -153,7 +153,7 @@ test.afterAll(async () => {
   await context?.close();
 });
 
-test('transfer a cat21 on regtest via Xverse: mint via popup, transfer via popup, broadcast + verify via electrs/parser', async () => {
+test('transfer a cat21 on regtest via Xverse: mint via popup, transfer via popup, broadcast + verify via esplora/parser', async () => {
   const regtestNetwork = toScureNetwork(Network.Regtest);
 
   // ── Unlock ──
@@ -173,7 +173,7 @@ test('transfer a cat21 on regtest via Xverse: mint via popup, transfer via popup
 
   // ── Fund the payment address ──
   const fundTxid = rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', wallet.paymentAddress, String(FUND_AMOUNT_BTC)).trim();
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const fundUtxo = await waitForUtxoAt(wallet.paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
   // eslint-disable-next-line no-console
   console.log(`[xverse-transfer] funded via ${fundTxid}, using ${fundUtxo.txid}:${fundUtxo.vout} (${fundUtxo.value} sats)`);
@@ -193,7 +193,7 @@ test('transfer a cat21 on regtest via Xverse: mint via popup, transfer via popup
   const minted = await mintPromise;
   if (minted.kind !== 'mint') throw new Error('expected mint result');
   const mintTxid = await postTx(minted.txHex);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const mintTx = await waitForTxConfirmed(mintTxid);
   expect(mintTx.locktime).toBe(21);
   assertAllInputsSighashAll(mintTx);
@@ -210,9 +210,9 @@ test('transfer a cat21 on regtest via Xverse: mint via popup, transfer via popup
   });
 
   // ── Step 2: identify the cat UTXO (vout 0) + change UTXO ──
-  // Poll electrs for the cat UTXO (the address-history pass lags the tip
+  // Poll esplora for the cat UTXO (the address-history pass lags the tip
   // even after waitForTxConfirmed). Once it's indexed, the change UTXO on
-  // the sibling address is reliably visible in the same electrs.
+  // the sibling address is reliably visible in the same esplora.
   const catUtxo = await waitForUtxoMatching(
     wallet.ordinalsAddress,
     u => u.txid === mintTxid && u.vout === 0,
@@ -273,7 +273,7 @@ test('transfer a cat21 on regtest via Xverse: mint via popup, transfer via popup
   const transferTxid = await postTx(transferred.txHex);
   // eslint-disable-next-line no-console
   console.log(`[xverse-transfer] transfer broadcast txid = ${transferTxid}`);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
 
   const transferTx = await waitForTxConfirmed(transferTxid);
   expect(transferTx.locktime).toBe(21);
@@ -283,7 +283,7 @@ test('transfer a cat21 on regtest via Xverse: mint via popup, transfer via popup
   expect(transferTx.fee, `transfer fee = ${TRANSFER_FEE_SATS} sats`).toBe(TRANSFER_FEE_SATS);
   assertEveryInputSequence(transferTx, TRANSFER_SEQUENCE, 'transfer');
 
-  // ── Step 6: electrs is the authority — the cat's 546-sat output-0
+  // ── Step 6: esplora is the authority, the cat's 546-sat output-0
   //     UTXO now sits at the destination address (ord not available in
   //     the Xverse CI shard). Output 0 is the cat per FIFO. ──
   const movedCat = await waitForUtxoMatching(

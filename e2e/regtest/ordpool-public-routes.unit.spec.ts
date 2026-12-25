@@ -2,7 +2,7 @@
  * @test-kind unit
  * Real:   ordpoolPublicQuery
  * Faked:  nothing
- * Proves: a query reaches electrs as the ordpool backend passes it on (the answers below are those of its own
+ * Proves: a query reaches esplora as the ordpool backend passes it on (the answers below are those of its own
  *         publicQuery and electrsQuery at ORDPOOL_PUBLIC_ROUTES_COMMIT): known parameters stay byte for byte,
  *         unknown, repeated and malformed ones are dropped, a paged history is refused with 501, more than 50
  *         outspends with 400
@@ -33,7 +33,7 @@ describe('ordpoolPublicQuery', () => {
     ['a limit given twice', `${TXS}?limit=10&limit=20`, TXS],
     ['an order in capitals', `${TXS}?order=ASC`, TXS],
     ['an offset of ten digits', `${TXS}?offset=1234567890`, TXS],
-    ['the full length of a summary, which electrs answers anyway', `${TXS}/summary?limit=5000`, `${TXS}/summary`],
+    ['the full length of a summary, which esplora answers anyway', `${TXS}/summary?limit=5000`, `${TXS}/summary`],
     ['a length above it', `${TXS}/summary/${TXID}?limit=9999`, `${TXS}/summary/${TXID}`],
   ])('drops %s', (_, asked, url) => {
     expect(ordpoolPublicQuery(asked)).toEqual({ url });

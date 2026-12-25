@@ -22,7 +22,7 @@ import * as btc from '@scure/btc-signer';
 
 import { minReplacementFeeSats } from '../../src/cat21-fee/replacement-fee';
 import { Network, toScureNetwork } from '../../src/network';
-import { mineBlocks, postTx, rpc, waitForElectrsSync, waitForUtxoAt } from './regtest-helpers';
+import { mineBlocks, postTx, rpc, waitForEsploraSync, waitForUtxoAt } from './regtest-helpers';
 
 const scure = toScureNetwork(Network.Regtest);
 const RBF_SEQUENCE = 0xfffffffd;
@@ -61,7 +61,7 @@ describe('replacement fee vs bitcoind v30.2 (regtest)', () => {
   beforeAll(async () => {
     rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', payment.address!, '0.001');
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     coin = await waitForUtxoAt(payment.address!, 100_000);
   });
 
@@ -101,14 +101,14 @@ describe('replacement fee vs bitcoind v30.2 (regtest)', () => {
     const mempool = JSON.parse(rpc('getrawmempool')) as string[];
     expect([mempool.includes(replacementTxid), mempool.includes(originalTxid)]).toEqual([true, false]);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
   });
 
   it('with a descendant: rule 3 + 4 count its fee, the rate rule does not, and the SDK minimum is accepted', async () => {
     // The previous test confirmed its replacement; take a fresh coin.
     rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', payment.address!, '0.001');
     const funded = mineBlocks(1);
-    await waitForElectrsSync(funded);
+    await waitForEsploraSync(funded);
     coin = await waitForUtxoAt(payment.address!, 100_000);
 
     const ORIGINAL_FEE = 1_000;
@@ -149,6 +149,6 @@ describe('replacement fee vs bitcoind v30.2 (regtest)', () => {
     const mempool = JSON.parse(rpc('getrawmempool')) as string[];
     expect([mempool.includes(replacementTxid), mempool.includes(originalTxid), mempool.includes(childTxid)]).toEqual([true, false, false]);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
   });
 });

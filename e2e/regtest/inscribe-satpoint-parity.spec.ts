@@ -32,7 +32,7 @@ import {
   ordStockWalletOutputs,
   postTx,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdStockInscription,
   waitForOrdStockReady,
   waitForOrdStockSync,
@@ -128,7 +128,7 @@ describe('inscribe onto a chosen sat → parity with `ord wallet inscribe --satp
     expect(await postTx(processed.hex)).toBe(built.commitTxid);
     expect(await postTx(built.revealHex)).toBe(built.revealTxid);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdStockSync(tip);
 
     const insc = await waitForOrdStockInscription(`${built.revealTxid}i0`);
@@ -172,7 +172,7 @@ describe('inscribe onto a chosen sat → parity with `ord wallet inscribe --satp
     expect(await postTx(processed.hex)).toBe(built.commitTxid);
     expect(await postTx(built.revealHex)).toBe(built.revealTxid);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdStockSync(tip);
     expect((await waitForOrdStockInscription(`${built.revealTxid}i0`)).sat).toBe(wanted);
   });
@@ -201,7 +201,7 @@ describe('inscribe onto a sat in a separate UTXO (satSource)', () => {
     expect(await postTx(commit.hex)).toBe(built.commitTxid);
     expect(await postTx(built.revealHex)).toBe(built.revealTxid);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdStockSync(tip);
   }
 
@@ -361,7 +361,7 @@ describe('inscribe onto a sat less than a dust limit into its UTXO (paddingUtxo)
     expect(await postTx(processed.hex)).toBe(built.commitTxid);
     expect(await postTx(built.revealHex)).toBe(built.revealTxid);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdStockSync(tip);
     expect((await waitForOrdStockInscription(`${built.revealTxid}i0`)).sat).toBe(wantedSat);
   });
@@ -402,7 +402,7 @@ describe('inscribe onto a sat less than a dust limit into its UTXO (paddingUtxo)
     expect(await postTx(signed.hex)).toBe(built.commitTxid);
     expect(await postTx(built.revealHex)).toBe(built.revealTxid);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdStockSync(tip);
     expect((await waitForOrdStockInscription(`${built.revealTxid}i0`)).sat).toBe(wantedSat);
   });

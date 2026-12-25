@@ -8,7 +8,7 @@ import * as btc from '@scure/btc-signer';
 import { Cat21ParserService, DigitalArtifactType } from 'ordpool-parser';
 
 import {
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForUtxoAt,
   waitForUtxoMatching,
   waitForTxConfirmed,
@@ -30,8 +30,8 @@ import { approveOkxConnectPopup } from '../okx-connect-popup';
 
 /**
  * OKX cat21 TRANSFER roundtrip on regtest — full popup-driven path,
- * asserted through electrs + the parser (this CI shard runs bitcoind +
- * electrs only, NOT cat21-ord).
+ * asserted through esplora + the parser (this CI shard runs bitcoind +
+ * esplora only, NOT cat21-ord).
  *
  * 1. Onboard OKX (`onboardOkx`), connect, derive the regtest bcrt1p
  *    from the wallet's compressed pubkey (same cross-network-keys trick
@@ -39,12 +39,12 @@ import { approveOkxConnectPopup } from '../okx-connect-popup';
  * 2. Fund the bcrt1p, mint a cat via OKX (1 sign popup). Cat lands at
  *    output 0 (546 sats); the mint change lands at output 1. Both live
  *    at OKX's single BIP-86 Taproot address (payment === ordinals).
- * 3. Identify the cat UTXO (vout 0) + the mint change UTXO via electrs.
+ * 3. Identify the cat UTXO (vout 0) + the mint change UTXO via esplora.
  * 4. Synthesise a raw P2WPKH destination keypair.
  * 5. Build a transfer PSBT via the SDK; OKX signs input 0 (Taproot cat)
  *    and input 1 (Taproot funding) in one signPsbt call (`toSignInputs`
- *    [0, 1] → one popup). Broadcast via local electrs.
- * 6. Assert via electrs: the cat's 546-sat output-0 UTXO now sits at
+ *    [0, 1] → one popup). Broadcast via local esplora.
+ * 6. Assert via esplora: the cat's 546-sat output-0 UTXO now sits at
  *    the destination address; the wire tx carries lockTime=21 across
  *    all inputs under SIGHASH_ALL; the parser still reads it as a
  *    CAT-21 (every cat-touching tx we build re-mints).
@@ -132,7 +132,7 @@ test.afterAll(async () => {
 // dApp (both inputs OKX-owned; the SDK shims to OKX's mainnet address).
 // Signing resolves without an interactive Confirm on this version. The old
 // "Confirm never enables for regtest" note was wrong.
-test('transfer a cat21 on regtest via OKX: mint via popup, transfer via popup (toSignInputs [0,1]), broadcast, assert via electrs', async () => {
+test('transfer a cat21 on regtest via OKX: mint via popup, transfer via popup (toSignInputs [0,1]), broadcast, assert via esplora', async () => {
   const regtestNetwork = toScureNetwork(Network.Regtest);
 
   const harness = await context.newPage();
@@ -175,7 +175,7 @@ test('transfer a cat21 on regtest via OKX: mint via popup, transfer via popup (t
 
   // ── Fund + mint a cat via OKX (1 sign popup) ──
   rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', okxBcrt1p, String(FUND_AMOUNT_BTC));
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const fundUtxo = await waitForUtxoAt(okxBcrt1p, Math.round(FUND_AMOUNT_BTC * 1e8));
 
   const mintSignedPromise = harness.evaluate(
@@ -205,7 +205,7 @@ test('transfer a cat21 on regtest via OKX: mint via popup, transfer via popup (t
 
   const mintTxid = await postTx(minted.txHex);
   console.log(`[okx-transfer] mint broadcast txid = ${mintTxid}`);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const mintTx = await waitForTxConfirmed(mintTxid);
   expect(mintTx.locktime).toBe(21);
   assertAllInputsSighashAll(mintTx);
@@ -280,7 +280,7 @@ test('transfer a cat21 on regtest via OKX: mint via popup, transfer via popup (t
 
   const transferTxid = await postTx(transferred.txHex);
   console.log(`[okx-transfer] transfer broadcast txid = ${transferTxid}`);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
 
   const transferTx = await waitForTxConfirmed(transferTxid);
   expect(transferTx.locktime).toBe(21);

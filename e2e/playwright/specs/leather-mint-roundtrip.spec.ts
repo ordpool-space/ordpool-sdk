@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 
 import { Cat21ParserService, DigitalArtifactType } from 'ordpool-parser';
 
-import { waitForElectrsSync, waitForUtxoAt, waitForTxConfirmed, rpc, mineBlocks, postTx, assertAllInputsSighashAll, assertCatLandsAtRecipient, harnessUrl } from '../../regtest/regtest-helpers';
+import { waitForEsploraSync, waitForUtxoAt, waitForTxConfirmed, rpc, mineBlocks, postTx, assertAllInputsSighashAll, assertCatLandsAtRecipient, harnessUrl } from '../../regtest/regtest-helpers';
 import { clickApprovalAndRequireClose, waitForApprovalPopup, closeLeftoverExtensionPages } from '../approval-popup';
 import { onboardLeather } from '../onboard-leather';
 import { installLeatherOfflineRoutes } from '../leather-offline-routes';
@@ -13,7 +13,7 @@ import { launchWalletContext } from '../launch-wallet-context';
 /**
  * Full CAT-21 mint roundtrip with the real Leather extension.
  * Combines the wallet (Playwright + Leather) with the regtest stack
- * (bitcoind + electrs on localhost).
+ * (bitcoind + esplora on localhost).
  *
  * Leather ignores its `network` arg in `getAddresses` and returns
  * mainnet `bc1q…` / `bc1p…` regardless of what the dapp requests. We
@@ -39,7 +39,7 @@ import { launchWalletContext } from '../launch-wallet-context';
  *     via the shared extractWireTxFromPsbt helper.
  *  6. Approve the sign popup (matched by role-name /^(confirm|sign|
  *     approve)$/i; Leather has no stable sign-testid).
- *  7. Broadcast via local electrs; mine; parse the result.
+ *  7. Broadcast via local esplora; mine; parse the result.
  */
 
 const EXT_PATH = path.resolve(__dirname, '../../extensions/leather');
@@ -126,7 +126,7 @@ test.afterAll(async () => {
   await context?.close();
 });
 
-test('mint a cat21 on regtest via Leather: build PSBT in SDK, sign in popup (mainnet wallet, regtest PSBT), broadcast via local electrs', async () => {
+test('mint a cat21 on regtest via Leather: build PSBT in SDK, sign in popup (mainnet wallet, regtest PSBT), broadcast via local esplora', async () => {
 
   const harness = await context.newPage();
   await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
@@ -168,7 +168,7 @@ test('mint a cat21 on regtest via Leather: build PSBT in SDK, sign in popup (mai
   // eslint-disable-next-line no-console
   console.log(`[leather-mint] funded ${regtest.paymentAddress} with ${FUND_AMOUNT_BTC} BTC in tx ${fundTxid}`);
   const newTip = mineBlocks(1);
-  await waitForElectrsSync(newTip);
+  await waitForEsploraSync(newTip);
 
   const utxo = await waitForUtxoAt(regtest.paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
   // eslint-disable-next-line no-console
@@ -190,7 +190,7 @@ test('mint a cat21 on regtest via Leather: build PSBT in SDK, sign in popup (mai
   await approveSignPopup(context, signKnownPages);
   const signed = await signedHexPromise;
   // eslint-disable-next-line no-console
-  console.log(`[leather-mint] signed tx hex (${signed.txHex.length} chars), broadcasting via local electrs…`);
+  console.log(`[leather-mint] signed tx hex (${signed.txHex.length} chars), broadcasting via local esplora…`);
 
   const broadcastTxid = await postTx(signed.txHex);
   // eslint-disable-next-line no-console
@@ -198,7 +198,7 @@ test('mint a cat21 on regtest via Leather: build PSBT in SDK, sign in popup (mai
   expect(broadcastTxid).toMatch(/^[0-9a-f]{64}$/);
 
   const confirmedTip = mineBlocks(1);
-  await waitForElectrsSync(confirmedTip);
+  await waitForEsploraSync(confirmedTip);
   const esploraTx = await waitForTxConfirmed(broadcastTxid);
   // eslint-disable-next-line no-console
   console.log(`[leather-mint] locktime=${esploraTx.locktime}  block_hash=${esploraTx.status.block_hash}`);

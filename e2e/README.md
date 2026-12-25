@@ -1,13 +1,14 @@
 # ordpool-sdk E2E (regtest)
 
 `docker-compose.regtest.yml` brings up a real Bitcoin regtest backend:
-bitcoind + electrs by default, plus three profile-gated services. Every stack
+bitcoind + rbitcoin by default, plus four profile-gated services. Every stack
 runs in a machine-wide slot (below), which decides its host ports; the table
 gives slot 0's.
 
 | Profile | Service | Host port, slot 0 | What it is |
 |---|---|---|---|
-| (none) | `bitcoind`, `electrs` | 18443, 3010 | regtest node and our ordpool-electrs (Esplora API) |
+| (none) | `bitcoind`, `rbitcoin` | 18443, 3011 | regtest node and the Esplora API |
+| `electrs` | `electrs` | 3010 | our ordpool-electrs, the same API as the fallback |
 | `cat21-ord` | `ord` | 8080 | cat21-ord with `--index-cat21 --index-sats --index-addresses`: answers cats |
 | `ord-stock` | `ord-stock` | 8081 | the same binary without `--index-cat21`, with `--index-sats --index-runes --index-addresses`: answers inscriptions, runes and sat ranges |
 | `ordpool-backend` | `ordpool-backend` | 8999 | the real ordpool backend (`/content`, `/preview` decoded from bitcoind) |
@@ -51,7 +52,7 @@ Slot N gives the stack everything it publishes:
 
 | | Slot N | Slot 0 |
 |---|---|---|
-| host port of a service | base + 10 N (`SLOT_PORT_BASES`, `stack-ports.ts`) | 3010 electrs, 8080 cat21-ord, 8081 ord-stock, 18443 bitcoind, ... |
+| host port of a service | base + 10 N (`SLOT_PORT_BASES`, `stack-ports.ts`) | 3011 rbitcoin, 8080 cat21-ord, 8081 ord-stock, 18443 bitcoind, ... |
 | `E2E_PREFIX` (compose project, container and image names) | `ordpool-e2e-s<N>` | `ordpool-e2e` |
 
 Up to 30 slots fit before two services would share a port. Container ports are
@@ -63,8 +64,9 @@ fixed; only the host side of each mapping moves.
 | `ORDPOOL_E2E_SLOT_DIR` | rarely | slot directory, default `~/.ordpool-e2e/slots` |
 | `ORDPOOL_E2E_SLOT_WAIT_MS` | rarely | how long to wait in line; default 40 min, the longest lane's job cap |
 | `E2E_SLOT`, `E2E_PREFIX` | the slot | slot number and prefix |
-| `E2E_BITCOIND_RPC_HOST_PORT`, `E2E_BITCOIND_P2P_HOST_PORT`, `E2E_ZMQ_RAWBLOCK_HOST_PORT`, `E2E_ZMQ_RAWTX_HOST_PORT`, `E2E_ELECTRS_HOST_PORT`, `E2E_ELECTRUM_HOST_PORT`, `E2E_RBITCOIN_HOST_PORT`, `E2E_RBITCOIN_HEALTH_HOST_PORT`, `E2E_ORD_HOST_PORT`, `E2E_ORD_STOCK_HOST_PORT`, `E2E_ORDPOOL_BACKEND_HOST_PORT`, `E2E_MARIADB_HOST_PORT`, `E2E_REDIS_HOST_PORT` | the slot | the compose files' host ports |
-| `E2E_FEES_STUB_PORT`, `E2E_RBITCOIN_STUB_PORT`, `E2E_HARNESS_PORT`, `E2E_APP_PORT`, `E2E_APP_BACKEND_PORT` | the slot | ports of what runs beside the stack: the fees stub, the same stub in front of rbitcoin, the SDK harness page, a consumer's static app server and its own backend |
+| `E2E_BITCOIND_RPC_HOST_PORT`, `E2E_BITCOIND_P2P_HOST_PORT`, `E2E_ZMQ_RAWBLOCK_HOST_PORT`, `E2E_ZMQ_RAWTX_HOST_PORT`, `E2E_ELECTRS_HOST_PORT`, `E2E_RBITCOIN_HOST_PORT`, `E2E_RBITCOIN_HEALTH_HOST_PORT`, `E2E_ORD_HOST_PORT`, `E2E_ORD_STOCK_HOST_PORT`, `E2E_ORDPOOL_BACKEND_HOST_PORT`, `E2E_MARIADB_HOST_PORT`, `E2E_REDIS_HOST_PORT` | the slot | the compose files' host ports |
+| `ESPLORA_SERVER`, `E2E_ESPLORA_HOST_PORT` | you, or the slot (`rbitcoin`) | which Esplora server the stack asks, and its host port |
+| `E2E_FEES_STUB_PORT`, `E2E_HARNESS_PORT`, `E2E_APP_PORT`, `E2E_APP_BACKEND_PORT` | the slot | ports of what runs beside the stack: the fees stub, the SDK harness page, a consumer's static app server and its own backend |
 | `REGTEST_BITCOIND_CONTAINER`, `REGTEST_ORD_CONTAINER`, `REGTEST_ORD_STOCK_CONTAINER` | the slot (`--kind consumer` names the consumer compose's containers) | what the helpers `docker exec` into |
 
 `scripts/e2e-slots.mjs` (`npm run e2e:slots -- <command>`):
@@ -108,32 +110,40 @@ stack down and releases it. Both print the slot and its environment (`slot`,
 the ports and container names above.
 
 **A consumer** gets its ports from the slot environment, never from a literal:
-`regtestServiceUrls()` (`electrs`, `ord`, `ordStock`, `ordpoolBackend`,
+`regtestServiceUrls()` (`esplora`, `ord`, `ordStock`, `ordpoolBackend`,
 `feesStub`, `harness`, `app`, `appBackend`), `stackPort(service)`,
-`stackUrl(service)`, `electrsUrl()`, `ordUrl()`, `ordStockUrl()`, `mempoolApiUrl()`,
+`stackUrl(service)`, `esploraUrl()`, `ordUrl()`, `ordStockUrl()`, `mempoolApiUrl()`,
 `harnessUrl()`, all from `ordpool-sdk/e2e`.
 
-**rbitcoin** answers the same Esplora routes as electrs over the same bitcoind,
-so a spec can ask both. It is off by default and only in the regtest compose:
+**Which Esplora server.** `ESPLORA_SERVER` names the server everything asks: the
+helpers (`esploraUrl()`), the fees stub, the wallets. It is `rbitcoin`, the server
+behind the live pages, when unset; `electrs` is its fallback; any other value
+throws. Both bootstraps print the chosen server and prove it, and end with an
+error when another one answers. rbitcoin is the pinned release, fetched and
+compared with its checksums by `e2e/fetch-rbitcoin.sh`, which the bootstraps run
+when `RBITCOIN_DIR` is not set.
+
+The electrs lane needs a checkout of ordpool-electrs (`ELECTRS_SRC`):
 
 ```bash
-export RBITCOIN_DIR="$(e2e/fetch-rbitcoin.sh)"   # the pinned release, its checksums compared
-COMPOSE_PROFILES=cat21-ord,ord-stock,rbitcoin ./e2e/regtest-bootstrap.sh
+COMPOSE_PROFILES=cat21-ord,ord-stock ESPLORA_SERVER=electrs node scripts/e2e-slots.mjs run -- bash -c '
+  ./e2e/regtest-bootstrap.sh && npm run test:e2e:regtest:electrs'
 ```
 
-`e2e/chain/server-calls-esplora.chain.spec.ts` puts the same questions to both,
-`e2e/chain/esplora-servers.chain.spec.ts` compares their address answers. Both
-need the profile. Where the two answer differently on purpose is one table,
-`e2e/chain/esplora-differences.ts`; any other difference fails.
+It asks electrs what `server-calls-esplora` asks, mints, transfers and inscribes
+over it, and compares its address answers with rbitcoin's, which runs beside it
+(`e2e/chain/esplora-servers.chain.spec.ts`). Where the two answer differently on
+purpose is one table, `e2e/chain/esplora-differences.ts`; any other difference
+fails.
 
 **There is no default stack.** A port, URL or container name that is not set
 throws at the first use, before a process starts or a connection opens, and the
 message names the variable and the command that starts a stack. The chain is
-whole or it is refused: the three `REGTEST_*_CONTAINER` names, and for electrs,
-cat21-ord and the stock ord each a port (`E2E_*_HOST_PORT`) or a URL
-(`REGTEST_ELECTRS_URL`, `REGTEST_ORD_URL`, `REGTEST_ORD_STOCK_URL`). Importing
+whole or it is refused: the three `REGTEST_*_CONTAINER` names, and for the
+Esplora server, cat21-ord and the stock ord each a port (`E2E_*_HOST_PORT`) or a URL
+(`REGTEST_ESPLORA_URL`, `REGTEST_ORD_URL`, `REGTEST_ORD_STOCK_URL`). Importing
 the helpers needs no stack. `e2e-slots.mjs acquire` and `run` set everything. A workflow step reads
-`$E2E_ELECTRS_HOST_PORT` and its siblings. Its app is served on `E2E_APP_PORT`
+`$E2E_ESPLORA_HOST_PORT` and its siblings. Its app is served on `E2E_APP_PORT`
 and its own backend on `E2E_APP_BACKEND_PORT`, so two consumers' lanes in two
 slots never meet.
 
@@ -221,7 +231,7 @@ it fails only when it cannot read the container's logs. It reads the container
 passed as its argument, else `$E2E_PREFIX-ordpool-backend`, and stops when
 neither names one.
 
-### `regtest/fees-electrs-stub.mjs` is not an ord
+### `regtest/fees-esplora-stub.mjs` is not an ord
 
 The stub on `E2E_FEES_STUB_PORT` (slot 0: 8998) serves fees (`/api/v1/fees/precise` and `/api/v1/fees/recommended`, `/admin/fees`,
 `/admin/fees/reset`, and the mempool WebSocket on `/api/v1/ws` with
@@ -231,9 +241,9 @@ with `time` set to the moment of the request;
 `/admin/prices` merges a partial body over it, `/admin/prices/reset` restores
 it), empty cat21-indexer bodies (`/api/status`,
 `/api/cats/numbers/:ipp/:p`, `/api/cats/:ipp/:p`), and proxies the esplora
-routes the ordpool backend opens under `/api` to electrs
+routes the ordpool backend opens under `/api` to the Esplora server
 (`isOrdpoolPublicRoute`); every other one is an empty 404, as in production.
-A query is treated as that backend treats it with electrs behind it
+A query is treated as that backend treats it with an Esplora server behind it
 (`ordpoolPublicQuery`): an unknown or malformed parameter is dropped, a paged
 history (`limit`, `order`, `offset`) answers 501. It also answers `GET /output/<txid>:<vout>`:
 

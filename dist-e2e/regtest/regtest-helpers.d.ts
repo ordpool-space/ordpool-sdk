@@ -2,8 +2,8 @@ import type { RpcAddressInfo, RpcRawTransaction, RpcUnspent } from './rpc-types'
 import * as btc from '@scure/btc-signer';
 /** The base URLs of the regtest stack's HTTP services. */
 export interface RegtestServiceUrls {
-    /** electrs (Esplora REST). */
-    electrs: string;
+    /** The Esplora server the stack asks (`esploraServer`, `stack-ports.ts`). */
+    esplora: string;
     /** cat21-ord (`--index-cat21`). */
     ord: string;
     /**
@@ -14,7 +14,7 @@ export interface RegtestServiceUrls {
     ordStock: string;
     /** The real ordpool backend (compose profile `ordpool-backend`). */
     ordpoolBackend: string;
-    /** `regtest/fees-electrs-stub.mjs`. */
+    /** `regtest/fees-esplora-stub.mjs`. */
     feesStub: string;
     /** The SDK harness page (`playwright/fixtures-server.js`), no trailing slash. */
     harness: string;
@@ -30,12 +30,12 @@ export interface RegtestServiceUrls {
  * loading this file needs no stack, and reading one that is not set throws.
  */
 export declare function regtestServiceUrls(env?: NodeJS.ProcessEnv): RegtestServiceUrls;
-/** Base URL of the regtest electrs (Esplora REST), as the specs and helpers reach it. */
-export declare const electrsUrl: () => string;
+/** Base URL of the stack's Esplora server, as the specs and helpers reach it. */
+export declare const esploraUrl: () => string;
 /**
  * The `mempoolApiUrl` an SDK reader takes on regtest: the fees stub, which
  * answers esplora under /api like api.ordpool.space (it hands /api/* to
- * electrs), so a reader that builds its URL against the production form is
+ * esplora), so a reader that builds its URL against the production form is
  * tested in it. The regtest jest config starts the stub (`mempool-api.global-setup`).
  */
 export declare const mempoolApiUrl: () => string;
@@ -81,7 +81,7 @@ export declare function mineBlocks(n: number): number;
  * hold, and on a chain indexed with `--index-cat21` that coin's sats may have
  * passed through an `nLockTime=21` transaction. ord then reports the output as
  * inscribed, the wallet has no cardinal to spend, and `ord wallet send` refuses
- * with "wallet does not contain enough cardinal UTXOs" for a coin that electrs
+ * with "wallet does not contain enough cardinal UTXOs" for a coin that esplora
  * shows as perfectly ordinary. Which UTXO the shared wallet picks varies per
  * run, so the failure is intermittent.
  *
@@ -101,13 +101,13 @@ export declare function fundWithFreshCoinbase(address: string): number;
  */
 export declare function mineBlockWithRawTxs(rawTxHexes: string[]): number;
 /**
- * Wait until electrs serves the block at `targetHeight`: the height, that
- * block's transactions, and what they spend and pay (`waitForElectrsBlock` says
+ * Wait until esplora serves the block at `targetHeight`: the height, that
+ * block's transactions, and what they spend and pay (`waitForEsploraBlock` says
  * why the height alone is not enough).
  */
-export declare function waitForElectrsSync(targetHeight: number): Promise<void>;
+export declare function waitForEsploraSync(targetHeight: number): Promise<void>;
 /**
- * Mines `n` blocks and returns their tip once electrs and both ords have
+ * Mines `n` blocks and returns their tip once esplora and both ords have
  * indexed it. A content scan asks stock ord and cat21-ord about the same coin,
  * and one that is behind makes the coin count as not checked, so every helper
  * that hands out a coin mines its last block here. The stack must run both ords
@@ -115,16 +115,16 @@ export declare function waitForElectrsSync(targetHeight: number): Promise<void>;
  *
  * The height is enough for an ord: its updater writes a block's header, outputs,
  * inscriptions, sat ranges and runes in one database transaction, so `/status`
- * never reports a height whose outputs `/output` does not know. electrs has its
+ * never reports a height whose outputs `/output` does not know. esplora has its
  * own wait for the block's transactions.
  */
 export declare function mineIndexed(n?: number): Promise<number>;
 /**
  * Wait for a UTXO matching `predicate` to appear at `address`.
- * `waitForElectrsSync` guarantees the block and its transactions;
- * electrs indexes them into per-address UTXO sets only after that. Any
+ * `waitForEsploraSync` guarantees the block and its transactions;
+ * esplora indexes them into per-address UTXO sets only after that. Any
  * spec that calls `getUtxos(addr)` immediately after
- * `mineBlocks(1)` + `waitForElectrsSync(tip)` is racing the
+ * `mineBlocks(1)` + `waitForEsploraSync(tip)` is racing the
  * address-history pass.
  *
  * `description` is a short human-readable label of what the
@@ -132,34 +132,34 @@ export declare function mineIndexed(n?: number): Promise<number>;
  * `txid=abc… value=100_000_000`). It surfaces in the timeout
  * error so the failure tells you which UTXO didn't show up.
  */
-export declare function waitForUtxoMatching(address: string, predicate: (u: ElectrsUtxo) => boolean, description: string): Promise<ElectrsUtxo>;
+export declare function waitForUtxoMatching(address: string, predicate: (u: EsploraUtxo) => boolean, description: string): Promise<EsploraUtxo>;
 /** Common case: poll for a UTXO of exactly `expectedSats`. */
-export declare function waitForUtxoAt(address: string, expectedSats: number): Promise<ElectrsUtxo>;
+export declare function waitForUtxoAt(address: string, expectedSats: number): Promise<EsploraUtxo>;
 /**
- * Wait until electrs lists the output of `txid` worth `expectedSats` at
+ * Wait until esplora lists the output of `txid` worth `expectedSats` at
  * `address`: the coin a funding transaction just made, not any coin of that
  * value already there (a seeded coin of the same value would be taken for
  * it and spent twice).
  */
-export declare function waitForUtxoOf(address: string, txid: string, expectedSats: number): Promise<ElectrsUtxo>;
+export declare function waitForUtxoOf(address: string, txid: string, expectedSats: number): Promise<EsploraUtxo>;
 /**
- * Wait until electrs's address-history index lists `expectedTxid`
+ * Wait until esplora's address-history index lists `expectedTxid`
  * against `address` (in either the spending or receiving slot).
  * Use this when you need to assert on the SAME tx from multiple
  * addresses' perspectives (e.g. confirm a redirect inscription
  * landed at B and NOT at A) — once the recipient sees the txid,
  * the sender's view is reliably up-to-date from the same
- * electrs.
+ * esplora.
  */
 export declare function waitForAddressTxIndexed(address: string, expectedTxid: string): Promise<void>;
 /**
- * Wait until electrs no longer lists `txid` in the mempool of `address`.
- * After a block electrs answers with the new tip first and refreshes its
+ * Wait until esplora no longer lists `txid` in the mempool of `address`.
+ * After a block esplora answers with the new tip first and refreshes its
  * mempool next; in between it still lists the block's transactions there, so
- * `waitForElectrsSync` alone says nothing about this list.
+ * `waitForEsploraSync` alone says nothing about this list.
  */
 export declare function waitForLeftMempool(address: string, txid: string): Promise<void>;
-export interface ElectrsUtxo {
+export interface EsploraUtxo {
     txid: string;
     vout: number;
     value: number;
@@ -170,7 +170,7 @@ export interface ElectrsUtxo {
         block_time?: number;
     };
 }
-export declare function getUtxos(address: string): Promise<ElectrsUtxo[]>;
+export declare function getUtxos(address: string): Promise<EsploraUtxo[]>;
 export declare function getTxHex(txid: string): Promise<string>;
 /**
  * Pay `amountBtc` from the shared wallet to `paymentAddress` with the change at
@@ -188,7 +188,7 @@ export declare function sendFromWalletChangeFirst(paymentAddress: string, amount
 export declare function getCat21OrdOutputCats(outpoint: string): Promise<string[]>;
 /**
  * Fund `paymentAddress` with `amountBtc` on COMMON (mid-block) sats, then wait
- * until electrs and BOTH ord instances have indexed the coin so the mint-time
+ * until esplora and BOTH ord instances have indexed the coin so the mint-time
  * funding-safety scan classifies it `clean` and the orchestrator auto-picks it.
  *
  * ord assigns a tx's input sats to its outputs FIFO by output order, and a
@@ -210,11 +210,11 @@ export declare function postTx(hexPayload: string): Promise<string>;
  * `fee`, and `status.block_hash`.
  */
 /**
- * One input of an electrs (esplora) transaction. NOT the `bitcoin-cli` shape:
+ * One input of an esplora (esplora) transaction. NOT the `bitcoin-cli` shape:
  * esplora carries `prevout` / `scriptsig` / `witness` where the CLI carries
  * `scriptSig`, and the two are easy to confuse because both are called a vin.
  *
- * Captured from the live regtest electrs rather than transcribed. Partial by
+ * Captured from the live regtest esplora rather than transcribed. Partial by
  * design: an unread field is absent from the type rather than guessed at.
  */
 export interface EsploraVin {
@@ -229,7 +229,7 @@ export interface EsploraVin {
     prevout: EsploraVout | null;
 }
 /**
- * One output of an electrs transaction.
+ * One output of an esplora transaction.
  *
  * `value` is in SATS here, where `bitcoin-cli` reports BTC as a decimal on the
  * same-named field. And the script fields are LOWERCASE `scriptpubkey*`, not
@@ -242,7 +242,7 @@ export interface EsploraVout {
     scriptpubkey: string;
     scriptpubkey_asm: string;
     scriptpubkey_type: string;
-    /** Absent for a script type electrs cannot render as an address. */
+    /** Absent for a script type esplora cannot render as an address. */
     scriptpubkey_address?: string;
 }
 export interface EsploraTx {
@@ -262,11 +262,11 @@ export interface EsploraTx {
     };
 }
 /**
- * Wait until electrs has CONFIRMED `txid` — i.e. the per-tx status
+ * Wait until esplora has CONFIRMED `txid`, i.e. the per-tx status
  * endpoint returns `confirmed: true` AND a non-empty `block_hash`.
  *
  * It waits for one transaction by id, without the caller knowing
- * which block it landed in. `waitForElectrsSync` waits for a block
+ * which block it landed in. `waitForEsploraSync` waits for a block
  * by height; a spec that has the txid rather than the height uses
  * this. Without such a wait a mint roundtrip's `getTx(txid)` call
  * intermittently returned `block_hash: undefined` (observed on
@@ -307,7 +307,7 @@ export declare function cat21OrdKeyOfMint(mintTxid: string): string;
 export declare function waitForOrdReady(): Promise<void>;
 /**
  * Block until ord has indexed up to (at least) `targetHeight`. ord's
- * indexer is one step behind electrs/bitcoind — it sees the new block
+ * indexer is one step behind esplora/bitcoind, it sees the new block
  * via ZMQ or polling and runs its CAT-21 filter on every tx. Without
  * this gate the cat-state assertions race the indexer.
  */
@@ -406,7 +406,7 @@ export declare function ordWalletSend(recipientAddress: string, inscriptionId: s
  * `minSats`.
  *
  * `ordWalletCli` passes `--no-sync`, so every wallet subcommand reads whatever
- * ord has already indexed rather than asking the node. Waiting for electrs, or
+ * ord has already indexed rather than asking the node. Waiting for esplora, or
  * even for ord's index tip, therefore does NOT establish that ord's WALLET can
  * see a freshly mined funding output: those are three different views and a
  * spec depends on the third. Waiting on the wrong one produces "wallet does not
@@ -466,7 +466,7 @@ export declare function ordWalletInscribe(walletName: string, containerFilePath:
  * assigns the cat to the first sat of the first output, so a builder or
  * signer regression that swaps output order (change at vout 0) or routes
  * vout 0 to the payment address mints the cat onto the WRONG sat while
- * locktime/parser checks stay green. Chain-truth from electrs, not from
+ * locktime/parser checks stay green. Chain-truth from esplora, not from
  * locally decoded bytes.
  */
 export declare function assertCatLandsAtRecipient(tx: EsploraTx, recipientAddress: string, expectedPostageSats?: number): void;
@@ -637,7 +637,7 @@ export interface SeededInscribedCoin {
  * ord and why pointing it at cat21-ord is the mutation that proves the guard
  * depends on it.
  *
- * Mines and waits for electrs and both ords ({@link mineIndexed}), so the coin
+ * Mines and waits for esplora and both ords ({@link mineIndexed}), so the coin
  * is scannable on return.
  *
  * **The coin usually carries a notable sat too, so never assert on a generic
@@ -695,7 +695,7 @@ export interface SeededRareSatCoin {
  *
  * The rarity is read back from ord rather than asserted here, so a caller
  * checks a rendered row against ord's own verdict. Blocks are mined and
- * electrs and both ords are waited on ({@link mineIndexed}), so the coin is
+ * esplora and both ords are waited on ({@link mineIndexed}), so the coin is
  * scannable when this returns.
  *
  * @param address Where to seed it. Defaults to a fresh address of the regtest
@@ -753,7 +753,7 @@ export interface SeededPalindromeCoin {
  * hold none (block 259 of a fresh chain), and which coinbases are unspent
  * depends on what ran before, so those are passed over. The seed throws when
  * no coinbase holds one, rather than handing a spec a coin without one.
- * Electrs and stock ord are waited on, so the coin is scannable when this
+ * Esplora and stock ord are waited on, so the coin is scannable when this
  * returns.
  */
 export declare function seedPalindromeCoin(options: {
@@ -929,7 +929,7 @@ export declare function fundOrdStockWallet(walletName: string, btc?: string): Pr
 /**
  * Pay `outputs` (address -> BTC amount string) from ONE `ordpool-e2e` coin
  * that stock ord reports as carrying no inscription, then mine a block and
- * wait for electrs and both ords. The funder wallet also receives
+ * wait for esplora and both ords. The funder wallet also receives
  * inscriptions from other specs, and if Core's coin selection spent one of
  * those, the recipients would get an inscribed sat: an ord wallet then sees
  * its funding as ordinal and refuses it with "no cardinal utxos". Returns
@@ -1101,7 +1101,7 @@ export interface SeededUnindexedCoin {
 }
 /**
  * A coin whose content no index can know, deterministically: it is sent but
- * not mined, and ord indexes only blocks. electrs lists it (unconfirmed), so
+ * not mined, and ord indexes only blocks. esplora lists it (unconfirmed), so
  * a wallet sees it; stock ord answers it as not indexed. It stays that way
  * until the next block is mined, so a spec uses it before mining anything
  * else (the regtest specs run one at a time).

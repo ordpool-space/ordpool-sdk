@@ -21,14 +21,14 @@ const onPage = (fn) => async (context, extensionId) => {
 };
 exports.walletOnboarders = {
     xverse: {
-        // Onboard AND switch to regtest + point its electrs at ours — a regtest-
+        // Onboard AND switch to regtest + point its esplora at ours, a regtest-
         // ready wallet in one call (global-setup layers a seed-dir cache on top).
         onboard: async (ctx, id) => {
             await (0, onboard_xverse_1.onboardXverse)(ctx, id);
             await (0, onboard_xverse_1.primeAndSwitchToRegtest)(ctx, id);
-            const electrsUrl = process.env.XVERSE_REGTEST_ELECTRS_URL ??
-                (0, regtest_helpers_1.regtestServiceUrls)().electrs;
-            await (0, onboard_xverse_1.overrideRegtestElectrsUrl)(ctx, id, electrsUrl);
+            const esploraUrl = process.env.XVERSE_REGTEST_ESPLORA_URL ??
+                (0, regtest_helpers_1.regtestServiceUrls)().esplora;
+            await (0, onboard_xverse_1.overrideRegtestEsploraUrl)(ctx, id, esploraUrl);
         },
         password: wallet_test_vectors_1.PASSWORD_BY_WALLET.xverse,
     },

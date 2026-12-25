@@ -32,7 +32,7 @@ import { createInscribeTransactions } from '../../src/inscribe/inscription.servi
 import { Network, toScureNetwork } from '../../src/network';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
-  electrsUrl,
+  esploraUrl,
   ordStockUrl,
   ordUrl,
   fundCommonSats,
@@ -42,7 +42,7 @@ import {
   mineBlocks,
   postTx,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
   mempoolApiUrl,
 } from './regtest-helpers';
 
@@ -68,7 +68,7 @@ function wifToPrivateKey(wif: string): Uint8Array {
 describe('fractional fee rates on regtest (bitcoind v30.2)', () => {
   beforeAll(async () => {
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
   });
 
   describe.each([1.5, 0.1])('mint at %s sat/vB', (rate) => {
@@ -113,7 +113,7 @@ describe('fractional fee rates on regtest (bitcoind v30.2)', () => {
       const entry = mempoolEntry(out.txid);
       expect({ txid: out.txid, covers: coversRate(entry, rate) }).toEqual({ txid: out.txid, covers: true });
       const tip = mineBlocks(1);
-      await waitForElectrsSync(tip);
+      await waitForEsploraSync(tip);
     });
   });
 
@@ -159,7 +159,7 @@ describe('fractional fee rates on regtest (bitcoind v30.2)', () => {
     const entry = mempoolEntry(await postTx(signed.hex));
     expect({ measured, ...entry, covers: coversRate(entry, rate) }).toEqual({ measured: 291, vsize: 291, feeSats: 30, covers: true });
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
   });
 
   describe.each([1.5, 0.1])('inscribe at %s sat/vB', (rate) => {
@@ -181,7 +181,7 @@ describe('fractional fee rates on regtest (bitcoind v30.2)', () => {
       )) as { complete: boolean; hex: string };
       expect(processed.complete).toBe(true);
 
-      await broadcastCommitAndReveal(esploraInscribeTransport([electrsUrl()], { history: memoryWalletHistory() }), {
+      await broadcastCommitAndReveal(esploraInscribeTransport([esploraUrl()], { history: memoryWalletHistory() }), {
         commitHex: processed.hex,
         revealHex: built.revealHex,
         commitTxId: built.commitTxid,
@@ -198,7 +198,7 @@ describe('fractional fee rates on regtest (bitcoind v30.2)', () => {
       const reveal = mempoolEntry(built.revealTxid);
       expect({ commit: coversRate(commit, rate), reveal: coversRate(reveal, rate) }).toEqual({ commit: true, reveal: true });
       const tip = mineBlocks(1);
-      await waitForElectrsSync(tip);
+      await waitForEsploraSync(tip);
     });
   });
 });

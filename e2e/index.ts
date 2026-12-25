@@ -9,8 +9,8 @@
 // consumer's own copy). Non-testing consumers of ordpool-sdk/core never load
 // this file and need nothing.
 //
-// The regtest HTTP stub (e2e/regtest/fees-electrs-stub.mjs) is NOT part of this
-// surface: it is run as a script (`node .../fees-electrs-stub.mjs`), never
+// The regtest HTTP stub (e2e/regtest/fees-esplora-stub.mjs) is NOT part of this
+// surface: it is run as a script (`node .../fees-esplora-stub.mjs`), never
 // imported, so it stays a plain .mjs shipped in the tarball.
 export * from './playwright/onboard-unisat';
 export * from './playwright/onboard-wizz';
@@ -46,7 +46,7 @@ export * from './playwright/radix-checkbox';
 export * from './playwright/cat21wallet-sign-popup';
 export * from './regtest/dirty-coin-placement';
 export * from './regtest/regtest-helpers';
-export * from './regtest/electrs-synced';
+export * from './regtest/esplora-synced';
 export * from './regtest/ordpool-prices-fixture';
 export * from './regtest/ordpool-public-routes';
 export * from './regtest/ordpool-backend-captures';

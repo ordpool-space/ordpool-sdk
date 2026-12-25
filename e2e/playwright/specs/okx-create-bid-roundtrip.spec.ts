@@ -8,7 +8,7 @@ import * as btc from '@scure/btc-signer';
 import { Cat21ParserService, DigitalArtifactType } from 'ordpool-parser';
 
 import {
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForUtxoAt,
   waitForUtxoMatching,
   waitForTxConfirmed,
@@ -33,8 +33,8 @@ import { approveOkxConnectPopup } from '../okx-connect-popup';
 
 /**
  * OKX cat21 CREATE-BID roundtrip on regtest — OKX is the BUYER.
- * Asserted through electrs + the parser (this CI shard runs bitcoind +
- * electrs only, NOT cat21-ord).
+ * Asserted through esplora + the parser (this CI shard runs bitcoind +
+ * esplora only, NOT cat21-ord).
  *
  * 1. Onboard OKX (`onboardOkx`), connect, derive the regtest bcrt1p.
  * 2. Fund OKX's bcrt1p (the buyer's funding UTXO).
@@ -45,8 +45,8 @@ import { approveOkxConnectPopup } from '../okx-connect-popup';
  *    funding at input 1, and signs input 1 via runOperation(createBid)
  *    (1 popup). Input 0 (the seller's cat) stays UNSIGNED on emit.
  * 5. Seller-side validator gates the buyer-signed PSBT, then the seller
- *    raw-key signs input 0, finalizes, broadcasts via local electrs.
- * 6. Assert via electrs: the cat's 546-sat output-0 UTXO now sits at
+ *    raw-key signs input 0, finalizes, broadcasts via local esplora.
+ * 6. Assert via esplora: the cat's 546-sat output-0 UTXO now sits at
  *    OKX's buyer-receive address; the seller was paid; the acceptance tx
  *    carries lockTime=21 across all inputs under SIGHASH_ALL; the parser
  *    reads it as a CAT-21.
@@ -130,7 +130,7 @@ test.afterAll(async () => {
 // OKX handles the foreign input fine: the SDK shims the regtest input to OKX's
 // mainnet address and scopes signPsbt to the wallet's own input via
 // toSignInputs. The "OKX cannot render a not-owned input" note was wrong.
-test('build + sign a CAT-21 bid on regtest via OKX (buyer): seller raw-key mints, OKX signs input 1, seller signs input 0, assert via electrs', async () => {
+test('build + sign a CAT-21 bid on regtest via OKX (buyer): seller raw-key mints, OKX signs input 1, seller signs input 0, assert via esplora', async () => {
   const regtestNetwork = toScureNetwork(Network.Regtest);
 
   const harness = await context.newPage();
@@ -164,7 +164,7 @@ test('build + sign a CAT-21 bid on regtest via OKX (buyer): seller raw-key mints
 
   // ── Fund OKX (the buyer funding UTXO) ──
   rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', okxBcrt1p, String(FUND_AMOUNT_BTC));
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const buyerFundUtxo = await waitForUtxoAt(okxBcrt1p, Math.round(FUND_AMOUNT_BTC * 1e8));
 
   // ── Synthesise seller, fund, pure-SDK raw-key mint ──
@@ -175,7 +175,7 @@ test('build + sign a CAT-21 bid on regtest via OKX (buyer): seller raw-key mints
   const sellerScript = sellerP2.script;
 
   rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', sellerAddress, String(SELLER_FUND_AMOUNT_BTC));
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const sellerFundUtxo = await waitForUtxoAt(sellerAddress, Math.round(SELLER_FUND_AMOUNT_BTC * 1e8));
 
   // Seller mints with a non-cat21wallet walletType so sequence=0xfffffffe
@@ -199,7 +199,7 @@ test('build + sign a CAT-21 bid on regtest via OKX (buyer): seller raw-key mints
   sellerMintTx.signIdx(sellerPriv, 0, [btc.SigHash.ALL]);
   sellerMintTx.finalize();
   const mintTxid = await postTx(sellerMintTx.hex);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const mintTx = await waitForTxConfirmed(mintTxid);
   expect(mintTx.locktime).toBe(21);
   assertAllInputsSighashAll(mintTx);
@@ -276,7 +276,7 @@ test('build + sign a CAT-21 bid on regtest via OKX (buyer): seller raw-key mints
   finalTx.finalize();
   const acceptTxid = await postTx(finalTx.hex);
   console.log(`[okx-create-bid] bid-acceptance broadcast txid = ${acceptTxid}`);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
 
   const acceptTx = await waitForTxConfirmed(acceptTxid);
   expect(acceptTx.locktime).toBe(21);
@@ -288,7 +288,7 @@ test('build + sign a CAT-21 bid on regtest via OKX (buyer): seller raw-key mints
   // No sequence assertion: the bid builder pins 0xfffffffd (RBF-on for
   // every wallet on bids) — not the mint RBF-off policy.
 
-  // ── Assert via electrs: cat at OKX's buyer-receive address ──
+  // ── Assert via esplora: cat at OKX's buyer-receive address ──
   const catAtBuyer = await waitForUtxoMatching(
     okxBcrt1p,
     u => u.txid === acceptTxid && u.vout === 0,

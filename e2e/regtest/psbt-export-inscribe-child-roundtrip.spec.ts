@@ -34,13 +34,13 @@ import { createInscribeTransactions, createChildInscribeTransactions } from '../
 import { Network, toScureNetwork } from '../../src/network';
 import { psbtExportSigner } from '../../src/wallet/signers/psbt-export.signer';
 import {
-  ElectrsUtxo,
+  EsploraUtxo,
   inscriptionId,
   getStockOrdInscription,
   mineBlocks,
   postTx,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdStockReady,
   waitForOrdStockSync,
   waitForOrdStockInscription,
@@ -60,11 +60,11 @@ function bitcoinCliPsbtWallet(...args: string[]): string {
 const scureRegtest = toScureNetwork(Network.Regtest);
 
 /** Fund a fresh SegWit UTXO from the regtest wallet; returns its context. */
-async function freshFunding(): Promise<{ address: string; pubkey: Uint8Array; utxo: ElectrsUtxo }> {
+async function freshFunding(): Promise<{ address: string; pubkey: Uint8Array; utxo: EsploraUtxo }> {
   const address = bitcoinCliPsbtWallet('getnewaddress', '', 'bech32');
   const pubkey = hex.decode(JSON.parse(bitcoinCliPsbtWallet('getaddressinfo', address)).pubkey);
   bitcoinCliPsbtWallet('sendtoaddress', address, '1.0');
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const utxo = await waitForUtxoAt(address, FUND_AMOUNT_SATS);
   return { address, pubkey, utxo };
 }
@@ -107,7 +107,7 @@ describe('psbt-export signer CHILD-INSCRIBE roundtrip on regtest (external offli
   it('external wallet signs the reveal parent input on the bare PSBT; signChildRevealParentInputs merges + broadcasts; ord links the child, parent returns home', async () => {
     await waitForOrdStockReady();
     // Post-jubilee (regtest jubilee height 110), matching mainnet.
-    await waitForElectrsSync(mineBlocks(20));
+    await waitForEsploraSync(mineBlocks(20));
 
     // The parent's home: the Core wallet's own tr() descriptor address.
     const home = newWalletTaproot();
@@ -128,7 +128,7 @@ describe('psbt-export signer CHILD-INSCRIBE roundtrip on regtest (external offli
     const parentRevealTxid = await postTx(parent.revealHex);
     expect(parentRevealTxid).toBe(parent.revealTxid);
     const parentTip = mineBlocks(1);
-    await waitForElectrsSync(parentTip);
+    await waitForEsploraSync(parentTip);
     await waitForTxConfirmed(parentRevealTxid);
 
     const parentId = inscriptionId(parentRevealTxid, 0);
@@ -203,7 +203,7 @@ describe('psbt-export signer CHILD-INSCRIBE roundtrip on regtest (external offli
     expect(capturedTxHex).toBeDefined();
     expect(childRevealTxid).toBe(child.revealTxid);
     const childTip = mineBlocks(1);
-    await waitForElectrsSync(childTip);
+    await waitForEsploraSync(childTip);
     await waitForTxConfirmed(childRevealTxid);
 
     // ---- Phase D: prove via stock ord ----

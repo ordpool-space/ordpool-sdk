@@ -25,8 +25,8 @@ Object.defineProperty(exports, "__esModule", { value: true });
 // consumer's own copy). Non-testing consumers of ordpool-sdk/core never load
 // this file and need nothing.
 //
-// The regtest HTTP stub (e2e/regtest/fees-electrs-stub.mjs) is NOT part of this
-// surface: it is run as a script (`node .../fees-electrs-stub.mjs`), never
+// The regtest HTTP stub (e2e/regtest/fees-esplora-stub.mjs) is NOT part of this
+// surface: it is run as a script (`node .../fees-esplora-stub.mjs`), never
 // imported, so it stays a plain .mjs shipped in the tarball.
 __exportStar(require("./playwright/onboard-unisat"), exports);
 __exportStar(require("./playwright/onboard-wizz"), exports);
@@ -62,7 +62,7 @@ __exportStar(require("./playwright/radix-checkbox"), exports);
 __exportStar(require("./playwright/cat21wallet-sign-popup"), exports);
 __exportStar(require("./regtest/dirty-coin-placement"), exports);
 __exportStar(require("./regtest/regtest-helpers"), exports);
-__exportStar(require("./regtest/electrs-synced"), exports);
+__exportStar(require("./regtest/esplora-synced"), exports);
 __exportStar(require("./regtest/ordpool-prices-fixture"), exports);
 __exportStar(require("./regtest/ordpool-public-routes"), exports);
 __exportStar(require("./regtest/ordpool-backend-captures"), exports);

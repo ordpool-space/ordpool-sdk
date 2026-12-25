@@ -5,7 +5,7 @@
  * (TESTING.md, "Patterns no spec may contain"). Playwright-side waits (locators,
  * popups, page events) need nothing from here: they run under the config's own
  * `expect.timeout`, `actionTimeout` and `navigationTimeout`, which carry the same
- * value. The helpers that poll OUTSIDE Playwright (bitcoind RPC, electrs, ord,
+ * value. The helpers that poll OUTSIDE Playwright (bitcoind RPC, esplora, ord,
  * the filesystem, a wallet's service worker) are not Playwright waits, so they
  * stop at this bound. No helper takes a per-call timeout.
  *

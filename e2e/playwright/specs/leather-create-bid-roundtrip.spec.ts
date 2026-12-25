@@ -9,7 +9,7 @@ import { Cat21ParserService, DigitalArtifactType } from 'ordpool-parser';
 
 import { Network, toScureNetwork } from '../../../src/network';
 import {
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForUtxoAt,
   waitForTxConfirmed,
   rpc,
@@ -33,8 +33,8 @@ import { launchWalletContext } from '../launch-wallet-context';
  * bid end-to-end. Turns the SDK matrix's `leather / createBid`
  * adapter cell into `proven`.
  *
- * The Leather CI shard runs ONLY bitcoind + electrs (no cat21-ord), so
- * ownership is asserted against electrs + the parser, never ord.
+ * The Leather CI shard runs ONLY bitcoind + esplora (no cat21-ord), so
+ * ownership is asserted against esplora + the parser, never ord.
  *
  * Flow:
  *  1. Onboard Leather, connect on mainnet, derive regtest addresses
@@ -48,7 +48,7 @@ import { launchWalletContext } from '../launch-wallet-context';
  *     signBidCreatePsbt (1 popup). Input 0 (the seller's cat) stays
  *     UNSIGNED per the buyer-initiated PSBT contract.
  *  5. Seller (raw key) signs input 0 SIGHASH_ALL, finalizes, broadcasts.
- *  6. Assert via electrs: the cat's 546-sat output-0 UTXO lands at
+ *  6. Assert via esplora: the cat's 546-sat output-0 UTXO lands at
  *     Leather's buyer-receive (ordinals) address, the seller is paid
  *     priceSats + postage, lockTime=21, SIGHASH_ALL on every input, and
  *     the acceptance tx parses as a CAT-21.
@@ -191,7 +191,7 @@ test('build + sign a CAT-21 bid on regtest via Leather (buyer): seller raw-key m
 
   // ── Fund the Leather (buyer) payment address ──
   rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', paymentAddress, String(FUND_AMOUNT_BTC));
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const walletFundUtxo = await waitForUtxoAt(paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
   // eslint-disable-next-line no-console
   console.log(`[leather-create-bid] buyer funded utxo ${walletFundUtxo.txid}:${walletFundUtxo.vout} (${walletFundUtxo.value} sats)`);
@@ -204,7 +204,7 @@ test('build + sign a CAT-21 bid on regtest via Leather (buyer): seller raw-key m
   const sellerScript = sellerP2.script;
 
   rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', sellerAddress, String(SELLER_FUND_AMOUNT_BTC));
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const sellerFundUtxo = await waitForUtxoAt(sellerAddress, Math.round(SELLER_FUND_AMOUNT_BTC * 1e8));
 
   // Seller mints with a non-cat21wallet walletType so the mint input's
@@ -228,7 +228,7 @@ test('build + sign a CAT-21 bid on regtest via Leather (buyer): seller raw-key m
   mintTx.signIdx(sellerPriv, 0, [btc.SigHash.ALL]);
   mintTx.finalize();
   const mintTxid = await postTx(mintTx.hex);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   await waitForTxConfirmed(mintTxid);
   const sellerCat = (await getUtxos(sellerAddress)).find(u => u.txid === mintTxid && u.vout === 0);
   if (!sellerCat) throw new Error('seller cat UTXO not found after mint');
@@ -289,7 +289,7 @@ test('build + sign a CAT-21 bid on regtest via Leather (buyer): seller raw-key m
   const acceptTxid = await postTx(finalTx.hex);
   // eslint-disable-next-line no-console
   console.log(`[leather-create-bid] bid-acceptance broadcast txid = ${acceptTxid}`);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
 
   const acceptTx = await waitForTxConfirmed(acceptTxid);
   expect(acceptTx.locktime).toBe(21);
@@ -301,7 +301,7 @@ test('build + sign a CAT-21 bid on regtest via Leather (buyer): seller raw-key m
   expect(acceptTxid, 'non-witness bytes must survive both signing steps (createBid flow)')
     .toBe(created.expectedTxid);
 
-  // ── electrs is the authority: the cat's 546-sat output-0 UTXO landed
+  // ── esplora is the authority: the cat's 546-sat output-0 UTXO landed
   // at Leather's buyer-receive (ordinals) address. ──
   const catAtBuyer = await waitForUtxoAt(ordinalsAddress, CAT21_POSTAGE_SATS);
   expect(catAtBuyer.txid).toBe(acceptTxid);

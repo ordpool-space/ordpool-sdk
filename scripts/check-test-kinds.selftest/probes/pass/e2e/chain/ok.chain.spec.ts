@@ -4,9 +4,9 @@
  * Faked:  nothing
  * Proves: a mined block reaches electrs
  */
-import { mineBlocks, waitForElectrsSync } from 'ordpool-sdk/e2e';
+import { mineBlocks, waitForEsploraSync } from 'ordpool-sdk/e2e';
 
 it('mines', async () => {
   await mineBlocks(1);
-  expect(await waitForElectrsSync()).toBe(true);
+  expect(await waitForEsploraSync()).toBe(true);
 });

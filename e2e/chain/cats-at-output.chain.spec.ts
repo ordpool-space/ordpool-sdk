@@ -1,6 +1,6 @@
 /**
  * @test-kind chain
- * Real:   bitcoind 30, ordpool-electrs, cat21-ord (--index-cat21 --index-addresses), a cat minted on regtest
+ * Real:   bitcoind 30, the chosen Esplora server, cat21-ord (--index-cat21 --index-addresses), a cat minted on regtest
  * Faked:  nothing
  * Proves: getCatsAtOutput reads a seeded cat's output as that cat's number, the number cat21-ord's own
  *         address index gives it; the mint's change output as no cats; an output cat21-ord never saw as null

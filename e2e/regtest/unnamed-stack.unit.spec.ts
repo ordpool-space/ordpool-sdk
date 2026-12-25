@@ -12,13 +12,13 @@ import * as helpers from './regtest-helpers';
 jest.mock('node:child_process', () => ({ execFile: jest.fn(), execFileSync: jest.fn(), spawn: jest.fn(), spawnSync: jest.fn() }));
 
 const STACK = Object.keys(slotEnv(0));
-const URLS = ['REGTEST_ELECTRS_URL', 'REGTEST_ORD_URL', 'REGTEST_ORD_STOCK_URL'];
+const URLS = ['REGTEST_ESPLORA_URL', 'REGTEST_ORD_URL', 'REGTEST_ORD_STOCK_URL'];
 const TXID = 'a'.repeat(64);
 const ADDRESS = 'bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080';
 
 /** Arguments for the helpers whose first ones are not a string; every other one gets strings. */
 const ARGS: Record<string, unknown[]> = {
-  fundWithFreshCoinbase: [ADDRESS], mineBlocks: [1], mineBlockWithRawTxs: [['00']], waitForElectrsSync: [1], mineIndexed: [1], waitForOrdSync: [1], waitForOrdStockSync: [1],
+  fundWithFreshCoinbase: [ADDRESS], mineBlocks: [1], mineBlockWithRawTxs: [['00']], waitForEsploraSync: [1], mineIndexed: [1], waitForOrdSync: [1], waitForOrdStockSync: [1],
   waitForUtxoMatching: [ADDRESS, () => true, 'x'], sendFromCleanFunderCoin: [{ [ADDRESS]: '1' }],
   getStockOrdSat: [1], isFewDigitPalindrome: [1], firstFewDigitPalindrome: [1, 9], getStockOrdSatPlace: [1], writeCat21OrdFile: ['/x', new Uint8Array(1)], writeOrdStockFile: ['/x', new Uint8Array(1)],
   seedDirtyCoin: [{ address: ADDRESS, valueSats: 10_000, asset: 'inscription' }], regtestServiceUrls: [], getFundedAccount: [], ordCreateBid: [{}], ordAcceptBid: [{}], ordWalletSend: [{}],
@@ -32,7 +32,7 @@ const functions = Object.entries(helpers as unknown as Record<string, unknown>).
 describe.each([
   ['no stack named', {}],
   ['only the containers', { REGTEST_BITCOIND_CONTAINER: 'x', REGTEST_ORD_CONTAINER: 'x', REGTEST_ORD_STOCK_CONTAINER: 'x' }],
-  ['only the ports', { E2E_ELECTRS_HOST_PORT: '1', E2E_ORD_HOST_PORT: '1', E2E_ORD_STOCK_HOST_PORT: '1' }],
+  ['only the ports', { E2E_ESPLORA_HOST_PORT: '1', E2E_ORD_HOST_PORT: '1', E2E_ORD_STOCK_HOST_PORT: '1' }],
 ])('%s', (_what, given) => {
   const before = { ...process.env };
   const connect = jest.fn(async () => { throw new Error('a connection was opened'); });

@@ -27,7 +27,7 @@ import {
   fundUninscribed,
   postTx,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdReady,
   waitForOrdStockInscription,
   waitForOrdStockReady,
@@ -84,7 +84,7 @@ describe('inscribe → byte-parity + blessing-parity with stock ord', () => {
     const ordAddr = ordCreateWallet(ORD_WALLET);
     rpc('generatetoaddress', '101', ordAddr);
     const tip = Number(rpc('getblockcount'));
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdSync(tip);
   });
 
@@ -153,7 +153,7 @@ describe('inscribe → byte-parity + blessing-parity with stock ord', () => {
 
     const revealTxid = await postTx(inscribed.revealHex);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForTxConfirmed(revealTxid);
     await waitForOrdStockSync(tip);
 
@@ -199,7 +199,7 @@ describe('inscribe → byte-parity + blessing-parity with stock ord', () => {
 
     const revealTxid = await postTx(inscribed.revealHex);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForTxConfirmed(revealTxid);
     await waitForOrdStockSync(tip);
 

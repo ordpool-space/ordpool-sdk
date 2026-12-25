@@ -47,7 +47,7 @@ import {
   mineBlocks,
   postTx,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForUtxoAt,
 } from './regtest-helpers';
 
@@ -88,7 +88,7 @@ async function newFundedWalletPayment(): Promise<{ address: string; publicKey: U
   const address = bitcoinCliPsbtWallet('getnewaddress', '', 'bech32');
   const info = JSON.parse(bitcoinCliPsbtWallet('getaddressinfo', address));
   bitcoinCliPsbtWallet('sendtoaddress', address, '1.0');
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const utxo = await waitForUtxoAt(address, FUND_AMOUNT_SATS);
   return { address, publicKey: hex.decode(info.pubkey), utxo };
 }
@@ -113,8 +113,8 @@ describe('psbt-export signer BID roundtrips on regtest (external offline wallet 
   const regtestNetwork = toScureNetwork(Network.Regtest);
 
   beforeAll(async () => {
-    // Warm the electrs tip once; each test funds its own identities.
-    await waitForElectrsSync(mineBlocks(1));
+    // Warm the esplora tip once; each test funds its own identities.
+    await waitForEsploraSync(mineBlocks(1));
   });
 
 
@@ -126,7 +126,7 @@ describe('psbt-export signer BID roundtrips on regtest (external offline wallet 
     const sellerP2wpkh = btc.p2wpkh(sellerPub, regtestNetwork);
     const sellerAddress = sellerP2wpkh.address!;
     rpc('-rpcwallet=' + PSBT_WALLET, 'sendtoaddress', sellerAddress, '0.01');
-    await waitForElectrsSync(mineBlocks(1));
+    await waitForEsploraSync(mineBlocks(1));
     const sellerFunding = await waitForUtxoAt(sellerAddress, 1_000_000);
 
     const sellerMint = createTransaction(
@@ -142,7 +142,7 @@ describe('psbt-export signer BID roundtrips on regtest (external offline wallet 
     sellerMint.tx.signIdx(sellerPriv, 0, [btc.SigHash.ALL]);
     sellerMint.tx.finalize();
     const sellerMintTxid = await postTx(sellerMint.tx.hex);
-    await waitForElectrsSync(mineBlocks(1));
+    await waitForEsploraSync(mineBlocks(1));
     const catUtxo = await waitForUtxoMatching(
       sellerAddress,
       u => u.txid === sellerMintTxid && u.value === CAT21_POSTAGE_SATS,
@@ -215,7 +215,7 @@ describe('psbt-export signer BID roundtrips on regtest (external offline wallet 
     settle.signIdx(sellerPriv, 0, [btc.SigHash.ALL]);
     settle.finalize();
     const settleTxid = await postTx(settle.hex);
-    await waitForElectrsSync(mineBlocks(1));
+    await waitForEsploraSync(mineBlocks(1));
 
     const settleTx = await waitForTxConfirmed(settleTxid);
     expect(settleTx.locktime).toBe(CAT21_LOCKTIME);
@@ -264,7 +264,7 @@ describe('psbt-export signer BID roundtrips on regtest (external offline wallet 
       }),
       promptForSignedPsbt: () => of(mintSigned.psbt),
     }));
-    await waitForElectrsSync(mineBlocks(1));
+    await waitForEsploraSync(mineBlocks(1));
     const catUtxo = await waitForUtxoMatching(
       catHome.address,
       u => u.txid === mintTxid && u.value === CAT21_POSTAGE_SATS,
@@ -288,7 +288,7 @@ describe('psbt-export signer BID roundtrips on regtest (external offline wallet 
     } finally {
       rpc('-rpcwallet=' + PSBT_WALLET, 'lockunspent', 'true', catOutpoint);
     }
-    await waitForElectrsSync(mineBlocks(1));
+    await waitForEsploraSync(mineBlocks(1));
     const buyerFunding = await waitForUtxoAt(buyerAddress, 1_000_000);
 
     const bid = buildCat21BidPsbt({
@@ -356,7 +356,7 @@ describe('psbt-export signer BID roundtrips on regtest (external offline wallet 
     const acceptTxid = signerResult.txId;
     expect(capturedTxHex).toBeDefined();
 
-    await waitForElectrsSync(mineBlocks(1));
+    await waitForEsploraSync(mineBlocks(1));
     const acceptTx = await waitForTxConfirmed(acceptTxid);
     expect(acceptTx.locktime).toBe(CAT21_LOCKTIME);
     assertAllInputsSighashAll(acceptTx);

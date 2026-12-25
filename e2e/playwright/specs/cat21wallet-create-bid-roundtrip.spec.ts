@@ -6,7 +6,7 @@ import { secp256k1 } from '@noble/curves/secp256k1';
 import * as btc from '@scure/btc-signer';
 
 import {
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForUtxoAt,
   waitForTxConfirmed,
   rpc,
@@ -141,7 +141,7 @@ test('build + sign a CAT-21 bid on regtest via Cat21 Wallet: seller raw-key mint
   // ── Fund wallet ──
   rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', wallet.paymentAddress, String(FUND_AMOUNT_BTC));
   let tip = mineBlocks(1);
-  await waitForElectrsSync(tip);
+  await waitForEsploraSync(tip);
   await waitForOrdReady();
   await waitForOrdSync(tip);
   const walletFundUtxo = await waitForUtxoAt(wallet.paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
@@ -157,7 +157,7 @@ test('build + sign a CAT-21 bid on regtest via Cat21 Wallet: seller raw-key mint
 
   rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', sellerAddress, String(SELLER_FUND_AMOUNT_BTC));
   tip = mineBlocks(1);
-  await waitForElectrsSync(tip);
+  await waitForEsploraSync(tip);
   await waitForOrdSync(tip);
   const sellerFundUtxo = await waitForUtxoAt(sellerAddress, Math.round(SELLER_FUND_AMOUNT_BTC * 1e8));
 
@@ -183,7 +183,7 @@ test('build + sign a CAT-21 bid on regtest via Cat21 Wallet: seller raw-key mint
   mintTx.finalize();
   const mintTxid = await postTx(mintTx.hex);
   tip = mineBlocks(1);
-  await waitForElectrsSync(tip);
+  await waitForEsploraSync(tip);
   await waitForOrdSync(tip);
   await waitForTxConfirmed(mintTxid);
   const inscriptionId = cat21OrdKeyOfMint(mintTxid);
@@ -247,7 +247,7 @@ test('build + sign a CAT-21 bid on regtest via Cat21 Wallet: seller raw-key mint
   console.log(`[cat21wallet-create-bid] bid-acceptance broadcast txid = ${acceptTxid}`);
 
   tip = mineBlocks(1);
-  await waitForElectrsSync(tip);
+  await waitForEsploraSync(tip);
   await waitForOrdSync(tip);
 
   const acceptTx = await waitForTxConfirmed(acceptTxid);
@@ -311,7 +311,7 @@ function assertEveryInputSequence(
     const v = raw as { sequence?: number; is_coinbase?: boolean };
     if (v.is_coinbase) return;
     if (typeof v.sequence !== 'number') {
-      throw new Error(`${label}: vin[${i}] missing sequence in electrs response`);
+      throw new Error(`${label}: vin[${i}] missing sequence in esplora response`);
     }
     expect(v.sequence, `${label}: vin[${i}].sequence`).toBe(expectedSequence);
   });

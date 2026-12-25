@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bring up bitcoind + electrs (regtest) and mine 101 blocks so the
+# Bring up bitcoind + rbitcoin (regtest) and mine 101 blocks so the
 # coinbase rewards mature. Prints a regtest funder keypair (address +
 # WIF) on stdout (as JSON) so the E2E suite can pick them up.
 #
@@ -16,7 +16,9 @@
 #        `node scripts/e2e-slots.mjs down <slot> --force`)
 #   eval $(./e2e/regtest-bootstrap.sh | jq -r '"export REGTEST_FUNDED_ADDR=" + .address + " REGTEST_FUNDED_WIF=" + .wif')
 #
-# Profiles beyond bitcoind + electrs come from compose's own COMPOSE_PROFILES,
+# ESPLORA_SERVER=electrs starts electrs too and asks it instead of rbitcoin.
+#
+# Profiles beyond bitcoind + rbitcoin come from compose's own COMPOSE_PROFILES,
 # e.g. COMPOSE_PROFILES=cat21-ord,ord-stock,ordpool-backend.
 
 set -euo pipefail
@@ -31,7 +33,10 @@ COMPOSE="docker compose -f $(dirname "$0")/docker-compose.regtest.yml"
 # build-pins.env. Paths as the compose resolves them: relative to e2e/.
 # shellcheck source=build-pins.sh
 . "$(dirname "$0")/build-pins.sh"
-check_build_pin ordpool-electrs "${ELECTRS_SRC:-$(dirname "$0")/../../ordpool-electrs}" "$ORDPOOL_ELECTRS_SHA"
+if [ "$ESPLORA_SERVER" = electrs ]; then
+  check_build_pin ordpool-electrs "${ELECTRS_SRC:-$(dirname "$0")/../../ordpool-electrs}" "$ORDPOOL_ELECTRS_SHA"
+  export COMPOSE_PROFILES="${COMPOSE_PROFILES:+$COMPOSE_PROFILES,}electrs"
+fi
 check_build_pin cat21-ord "${CAT21_ORD_SRC:-$(dirname "$0")/../../cat21-ord}" "$CAT21_ORD_SHA"
 check_build_pin ordpool "${ORDPOOL_SRC:-$(dirname "$0")/../../ordpool}" "$ORDPOOL_SHA"
 BITCOIND_CONTAINER="$REGTEST_BITCOIND_CONTAINER"
@@ -43,6 +48,10 @@ WALLET="${REGTEST_WALLET:-ordpool-e2e}"
 
 # --- bring containers up if not already running ---
 if ! docker ps --format '{{.Names}}' | grep -qx "$BITCOIND_CONTAINER"; then
+  if [ -z "${RBITCOIN_DIR:-}" ]; then
+    RBITCOIN_DIR="$("$(dirname "$0")/fetch-rbitcoin.sh")"
+    export RBITCOIN_DIR
+  fi
   $COMPOSE up -d >&2
 fi
 
@@ -93,10 +102,10 @@ if [ "$($RPC -rpcwallet="$WALLET" getbalance | tr -d '.0')" = "" ]; then
   exit 1
 fi
 
-# --- wait for electrs to serve bitcoind's tip block, header and transactions ---
+# --- wait for the Esplora server to serve bitcoind's tip block, header and transactions ---
 TIP=$($RPC getblockcount)
-. "$(dirname "$0")/electrs-tip.sh"
-wait_for_electrs_tip "http://localhost:${E2E_ELECTRS_HOST_PORT}" "$TIP" "$($RPC getblockhash "$TIP")"
+. "$(dirname "$0")/esplora-tip.sh"
+wait_for_esplora_tip "http://localhost:${E2E_ESPLORA_HOST_PORT}" "$TIP" "$($RPC getblockhash "$TIP")"
 
 # --- emit the credentials and the slot as JSON ---
 BALANCE=$($RPC -rpcwallet="$WALLET" getbalance)

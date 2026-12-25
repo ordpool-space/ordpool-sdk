@@ -9,11 +9,11 @@
  *     host port = SLOT_PORT_BASES[service] + N * SLOT_PORT_STRIDE
  *     E2E_PREFIX = N === 0 ? 'ordpool-e2e' : `ordpool-e2e-s${N}`
  *
- * Slot 0 publishes the ports and names a single CI runner uses (electrs 3010,
+ * Slot 0 publishes the ports and names a single CI runner uses (rbitcoin 3011,
  * cat21-ord 8080, `ordpool-e2e-bitcoind`, ...), so a runner, which only ever
  * holds slot 0, keeps them.
  *
- * Container-internal ports stay fixed (bitcoind 18443, electrs 3000, ord 8080
+ * Container-internal ports stay fixed (bitcoind 18443, rbitcoin 3000, ord 8080
  * inside its container): only the host side of a `ports:` mapping moves, and
  * nothing outside the stack ever reaches a container port directly.
  *
@@ -21,7 +21,8 @@
  * all read the same answer.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.CHAIN_URL_ENV = exports.MAX_SLOTS_SUPPORTED = exports.PREFIX_ENV = exports.SLOT_ENV = exports.SLOT_PORT_ENV = exports.SLOT_PORT_STRIDE = exports.SLOT_PORT_BASES = void 0;
+exports.CHAIN_URL_ENV = exports.MAX_SLOTS_SUPPORTED = exports.PREFIX_ENV = exports.SLOT_ENV = exports.ESPLORA_PORT_ENV = exports.ESPLORA_SERVER_ENV = exports.ESPLORA_SERVERS = exports.SLOT_PORT_ENV = exports.SLOT_PORT_STRIDE = exports.SLOT_PORT_BASES = void 0;
+exports.esploraServer = esploraServer;
 exports.assertSlotNumber = assertSlotNumber;
 exports.slotPorts = slotPorts;
 exports.slotPrefix = slotPrefix;
@@ -41,7 +42,6 @@ exports.stackUrl = stackUrl;
  *   `ordpool-backend`) keeps 8999, the port cubes' regtest build compiles in;
  *   the fees stub, which every consumer lane starts with an explicit `PORT`,
  *   takes 8998. Both can then run in one stack.
- * - `rbitcoinStub` is a second fees stub, which hands /api/* to rbitcoin.
  * - `app` is a consumer's static app server, `appBackend` its own backend
  *   process (cat21-indexer's NestJS). One value for every consumer, so two
  *   consumers' lanes in two slots never meet.
@@ -52,10 +52,8 @@ exports.SLOT_PORT_BASES = {
     zmqRawBlock: 28332,
     zmqRawTx: 28333,
     electrs: 3010,
-    electrum: 50001,
     rbitcoin: 3011,
     rbitcoinHealth: 9332,
-    rbitcoinStub: 8997,
     ord: 8080,
     ordStock: 8081,
     ordpoolBackend: 8999,
@@ -79,10 +77,8 @@ exports.SLOT_PORT_ENV = {
     zmqRawBlock: 'E2E_ZMQ_RAWBLOCK_HOST_PORT',
     zmqRawTx: 'E2E_ZMQ_RAWTX_HOST_PORT',
     electrs: 'E2E_ELECTRS_HOST_PORT',
-    electrum: 'E2E_ELECTRUM_HOST_PORT',
     rbitcoin: 'E2E_RBITCOIN_HOST_PORT',
     rbitcoinHealth: 'E2E_RBITCOIN_HEALTH_HOST_PORT',
-    rbitcoinStub: 'E2E_RBITCOIN_STUB_PORT',
     ord: 'E2E_ORD_HOST_PORT',
     ordStock: 'E2E_ORD_STOCK_HOST_PORT',
     ordpoolBackend: 'E2E_ORDPOOL_BACKEND_HOST_PORT',
@@ -93,6 +89,24 @@ exports.SLOT_PORT_ENV = {
     app: 'E2E_APP_PORT',
     appBackend: 'E2E_APP_BACKEND_PORT',
 };
+/** The servers that can answer the Esplora routes of a stack. */
+exports.ESPLORA_SERVERS = ['rbitcoin', 'electrs'];
+/** Names the server the stack's helpers, stubs and wallets ask. */
+exports.ESPLORA_SERVER_ENV = 'ESPLORA_SERVER';
+/** The host port of that server, for whatever asks it without caring which one it is. */
+exports.ESPLORA_PORT_ENV = 'E2E_ESPLORA_HOST_PORT';
+/**
+ * The server `env` chooses: rbitcoin, the one behind the live pages, unless it
+ * says electrs, which stands by as its fallback. Any other value throws, so a
+ * misspelt name never runs a lane against the wrong server.
+ */
+function esploraServer(env = process.env) {
+    const chosen = env[exports.ESPLORA_SERVER_ENV] || 'rbitcoin';
+    const known = exports.ESPLORA_SERVERS.find((server) => server === chosen);
+    if (!known)
+        throw new Error(`${exports.ESPLORA_SERVER_ENV}=${chosen} is no Esplora server of the stack, use ${exports.ESPLORA_SERVERS.join(' or ')}`);
+    return known;
+}
 /** The slot number of the stack, as the allocator exports it. */
 exports.SLOT_ENV = 'E2E_SLOT';
 /** The compose project / container name prefix of the stack. */
@@ -150,7 +164,7 @@ function stackServices(kind) {
     const all = Object.keys(exports.SLOT_PORT_BASES);
     const notPublished = kind === 'regtest'
         ? ['zmqRawBlock', 'zmqRawTx', 'mariadb', 'redis']
-        : ['rbitcoin', 'rbitcoinHealth', 'rbitcoinStub'];
+        : [];
     return all.filter((s) => !notPublished.includes(s));
 }
 /**
@@ -176,9 +190,10 @@ function stackProjects(prefix) {
 /**
  * The environment of a stack in slot `slot`: `E2E_SLOT`, `E2E_PREFIX`, one
  * variable per host port, and the container names the regtest helpers
- * `docker exec` into (`REGTEST_BITCOIND_CONTAINER` and its siblings).
+ * `docker exec` into (`REGTEST_BITCOIND_CONTAINER` and its siblings), and the
+ * chosen Esplora server with its port.
  */
-function slotEnv(slot, kind = 'regtest') {
+function slotEnv(slot, kind = 'regtest', server = 'rbitcoin') {
     const ports = slotPorts(slot);
     const prefix = slotPrefix(slot);
     const containers = stackContainers(prefix, kind);
@@ -192,6 +207,8 @@ function slotEnv(slot, kind = 'regtest') {
     for (const service of Object.keys(ports)) {
         env[exports.SLOT_PORT_ENV[service]] = String(ports[service]);
     }
+    env[exports.ESPLORA_SERVER_ENV] = server;
+    env[exports.ESPLORA_PORT_ENV] = String(ports[server]);
     return env;
 }
 /**
@@ -206,7 +223,9 @@ function unnamedStack(missing) {
 }
 /** The host port of `service` as `env` sets it. Unset throws (`unnamedStack`), and so does a value that is no TCP port. */
 function stackPort(service, env = process.env) {
-    const name = exports.SLOT_PORT_ENV[service];
+    return portFrom(exports.SLOT_PORT_ENV[service], env);
+}
+function portFrom(name, env) {
     const raw = env[name];
     if (raw === undefined || raw === '')
         throw unnamedStack([name]);
@@ -219,7 +238,9 @@ function stackPort(service, env = process.env) {
 /** The container names the helpers `docker exec` into. */
 const CONTAINER_ENV = { bitcoind: 'REGTEST_BITCOIND_CONTAINER', ord: 'REGTEST_ORD_CONTAINER', ordStock: 'REGTEST_ORD_STOCK_CONTAINER' };
 /** The chain services with the variable that names their whole URL, for one that is not on localhost. */
-exports.CHAIN_URL_ENV = { electrs: 'REGTEST_ELECTRS_URL', ord: 'REGTEST_ORD_URL', ordStock: 'REGTEST_ORD_STOCK_URL' };
+exports.CHAIN_URL_ENV = { esplora: 'REGTEST_ESPLORA_URL', ord: 'REGTEST_ORD_URL', ordStock: 'REGTEST_ORD_STOCK_URL' };
+/** Where each of them finds its host port. */
+const CHAIN_PORT_ENV = { esplora: exports.ESPLORA_PORT_ENV, ord: exports.SLOT_PORT_ENV.ord, ordStock: exports.SLOT_PORT_ENV.ordStock };
 /**
  * The chain of the stack `env` names, all six parts of it or none: with one
  * missing, a coin created in one stack would be looked up in another. Every
@@ -230,16 +251,19 @@ function chainStack(env = process.env) {
     const chain = Object.entries(exports.CHAIN_URL_ENV);
     const missing = [
         ...Object.values(CONTAINER_ENV).filter((name) => !env[name]),
-        ...chain.filter(([service, url]) => !env[url] && !env[exports.SLOT_PORT_ENV[service]]).map(([service, url]) => `${exports.SLOT_PORT_ENV[service]} (or ${url})`),
+        ...chain.filter(([service, url]) => !env[url] && !env[CHAIN_PORT_ENV[service]]).map(([service, url]) => `${CHAIN_PORT_ENV[service]} (or ${url})`),
     ];
     if (missing.length > 0)
         throw unnamedStack(missing);
-    const urls = Object.fromEntries(chain.map(([service, url]) => [service, env[url] || stackUrl(service, env)]));
+    const urls = Object.fromEntries(chain.map(([service, url]) => [service, env[url] || localUrl(CHAIN_PORT_ENV[service], env)]));
     const containers = Object.fromEntries(Object.entries(CONTAINER_ENV).map(([service, name]) => [service, env[name]]));
     return { containers, urls };
 }
 /** `http://localhost:<port>` of `service`, from `env`. */
 function stackUrl(service, env = process.env) {
-    return `http://localhost:${stackPort(service, env)}`;
+    return localUrl(exports.SLOT_PORT_ENV[service], env);
+}
+function localUrl(portName, env) {
+    return `http://localhost:${portFrom(portName, env)}`;
 }
 //# sourceMappingURL=stack-ports.js.map

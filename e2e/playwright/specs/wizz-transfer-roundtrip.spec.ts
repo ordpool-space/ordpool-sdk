@@ -9,7 +9,7 @@ import { Cat21ParserService, DigitalArtifactType } from 'ordpool-parser';
 
 import { Network, toScureNetwork } from '../../../src/network';
 import {
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForUtxoAt,
   waitForUtxoMatching,
   waitForTxConfirmed,
@@ -27,8 +27,8 @@ import { launchWalletContext } from '../launch-wallet-context';
 
 /**
  * Wizz CAT-21 TRANSFER roundtrip on regtest — full popup-driven path,
- * asserted through electrs + ordpool-parser (NO ord: the Wizz CI shard
- * runs bitcoind + electrs only).
+ * asserted through esplora + ordpool-parser (NO ord: the Wizz CI shard
+ * runs bitcoind + esplora only).
  *
  * Wizz is a Unisat fork that signs ONLY with its ACTIVE account key and
  * matches inputs by address (Unisat-compatible `toSignInputs`). The
@@ -52,7 +52,7 @@ import { launchWalletContext } from '../launch-wallet-context';
  *
  * signTransfer is one of the four operations the wallet's popup / MCP
  * surface dispatches. This pins the contract end-to-end: real bitcoind,
- * real electrs, real Wizz binary, real popup approvals.
+ * real esplora, real Wizz binary, real popup approvals.
  */
 
 const EXT_PATH = path.resolve(__dirname, '../../extensions/wizz');
@@ -158,7 +158,7 @@ test.afterAll(async () => {
   await context?.close();
 });
 
-test('transfer a cat21 on regtest via Wizz (Taproot mode): mint via popup, transfer via popup, assert via electrs + parser', async () => {
+test('transfer a cat21 on regtest via Wizz (Taproot mode): mint via popup, transfer via popup, assert via esplora + parser', async () => {
   const regtestNetwork = toScureNetwork(Network.Regtest);
 
   const harness = await context.newPage();
@@ -205,7 +205,7 @@ test('transfer a cat21 on regtest via Wizz (Taproot mode): mint via popup, trans
 
   // ── Fund the wallet's bcrt1p with a single 0.001 BTC UTXO ──
   const fundTxid = rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', walletTaproot, String(FUND_AMOUNT_BTC)).trim();
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const fundUtxo = await waitForUtxoAt(walletTaproot, Math.round(FUND_AMOUNT_BTC * 1e8));
   // eslint-disable-next-line no-console
   console.log(`[wizz-transfer] funded via ${fundTxid}, using ${fundUtxo.txid}:${fundUtxo.vout} (${fundUtxo.value} sats)`);
@@ -231,7 +231,7 @@ test('transfer a cat21 on regtest via Wizz (Taproot mode): mint via popup, trans
   const mintTxid = await postTx(minted.txHex);
   // eslint-disable-next-line no-console
   console.log(`[wizz-transfer] mint broadcast txid = ${mintTxid}`);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const mintTx = await waitForTxConfirmed(mintTxid);
   expect(mintTx.locktime).toBe(21);
   expect(mintTx.status.block_hash).toBeTruthy();
@@ -306,7 +306,7 @@ test('transfer a cat21 on regtest via Wizz (Taproot mode): mint via popup, trans
   const transferTxid = await postTx(transferred.txHex);
   // eslint-disable-next-line no-console
   console.log(`[wizz-transfer] transfer broadcast txid = ${transferTxid}`);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
 
   const transferTx = await waitForTxConfirmed(transferTxid);
   expect(transferTx.locktime).toBe(21);
@@ -323,7 +323,7 @@ test('transfer a cat21 on regtest via Wizz (Taproot mode): mint via popup, trans
   // No sequence assertion here: the transfer builder pins 0xfffffffd
   // (RBF-on for every wallet on transfers), NOT the mint RBF-off policy.
 
-  // ── Assert via ELECTRS: the cat's 546-sat UTXO now sits at output 0 of
+  // ── Assert via ESPLORA: the cat's 546-sat UTXO now sits at output 0 of
   // ── the transfer, at the fresh destination address ──
   const movedCat = await waitForUtxoMatching(
     destinationAddress,

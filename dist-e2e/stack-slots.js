@@ -658,11 +658,11 @@ function composeDown(record) {
 async function runInSlot(opts, io = exports.defaultSlotIo) {
     const record = await acquireSlot(opts, opts.wait, io);
     opts.onAcquired?.(record);
-    opts.wait.log(`slot ${record.slot}: ${record.prefix}, electrs :${record.ports.electrs}, bitcoind :${record.ports.bitcoindRpc}`);
+    opts.wait.log(`slot ${record.slot}: ${record.prefix}, ${(0, stack_ports_1.esploraServer)(opts.env)} :${record.ports[(0, stack_ports_1.esploraServer)(opts.env)]}, bitcoind :${record.ports.bitcoindRpc}`);
     const teardown = opts.teardown ?? composeDown;
     const child = (0, node_child_process_1.spawn)(opts.command, [...opts.args], {
         stdio: 'inherit',
-        env: { ...(opts.env ?? process.env), ...(0, stack_ports_1.slotEnv)(record.slot, record.kind) },
+        env: { ...(opts.env ?? process.env), ...(0, stack_ports_1.slotEnv)(record.slot, record.kind, (0, stack_ports_1.esploraServer)(opts.env)) },
     });
     const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
     const forward = (sig) => {

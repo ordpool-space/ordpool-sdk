@@ -159,10 +159,10 @@ describe('closeCat21WalletPage', () => {
 
 describe('Cat21 Wallet on api.ordpool.space: answered from the regtest stack', () => {
   type Handler = (route: unknown) => Promise<void>;
-  const ELECTRS = 'http://localhost:3002';
+  const ESPLORA = 'http://localhost:3002';
   const STUB = 'http://localhost:4010';
   const TXID = 'a'.repeat(64);
-  const at = (path: string, targets: { electrsUrl: string; backendUrl?: string } = { electrsUrl: ELECTRS, backendUrl: STUB }) =>
+  const at = (path: string, targets: { esploraUrl: string; backendUrl?: string } = { esploraUrl: ESPLORA, backendUrl: STUB }) =>
     walletApiRegtestUrl(new URL(`https://api.ordpool.space${path}`), targets);
 
   it('each request from the wallet\'s list goes where the stack answers it; the rest has no answer', () => {
@@ -175,18 +175,18 @@ describe('Cat21 Wallet on api.ordpool.space: answered from the regtest stack', (
       outspends: at(`/api/txs/outspends?txids=${TXID},${'b'.repeat(64)}`),
       fees: at('/api/v1/fees/precise'),
       prices: at('/api/v1/prices'),
-      feesWithoutStub: at('/api/v1/fees/precise', { electrsUrl: ELECTRS }),
+      feesWithoutStub: at('/api/v1/fees/precise', { esploraUrl: ESPLORA }),
       historicalPrice: at('/api/v1/historical-price?currency=USD&timestamp=1'),
       notAnAddress: at('/api/address/not-an-address/utxo'),
       other: at('/api/mempool/recent'),
       hostMatches: [CAT21_WALLET_API_HOST.test('https://api.ordpool.space/api/tx'), CAT21_WALLET_API_HOST.test('https://ord.ordpool.space/api/tx')],
     }).toEqual({
-      utxo: `${ELECTRS}/address/${PAYMENT_REGTEST}/utxo`,
-      txsPaged: `${ELECTRS}/address/${ORDINALS_REGTEST}/txs?after_txid=${TXID}`,
-      summary: `${ELECTRS}/address/${PAYMENT_REGTEST}`,
-      broadcast: `${ELECTRS}/tx`,
-      tx: `${ELECTRS}/tx/${TXID}`,
-      outspends: `${ELECTRS}/txs/outspends?txids=${TXID},${'b'.repeat(64)}`,
+      utxo: `${ESPLORA}/address/${PAYMENT_REGTEST}/utxo`,
+      txsPaged: `${ESPLORA}/address/${ORDINALS_REGTEST}/txs?after_txid=${TXID}`,
+      summary: `${ESPLORA}/address/${PAYMENT_REGTEST}`,
+      broadcast: `${ESPLORA}/tx`,
+      tx: `${ESPLORA}/tx/${TXID}`,
+      outspends: `${ESPLORA}/txs/outspends?txids=${TXID},${'b'.repeat(64)}`,
       fees: `${STUB}/api/v1/fees/precise`,
       prices: `${STUB}/api/v1/prices`,
       feesWithoutStub: null,
@@ -197,7 +197,7 @@ describe('Cat21 Wallet on api.ordpool.space: answered from the regtest stack', (
     });
   });
 
-  it('an electrs answer names the wallet\'s mainnet addresses again: the address summary, inputs and outputs', () => {
+  it('an esplora answer names the wallet\'s mainnet addresses again: the address summary, inputs and outputs', () => {
     expect([
       electrsAnswerOnMainnet({ address: PAYMENT_REGTEST, chain_stats: { tx_count: 1 } }),
       electrsAnswerOnMainnet([{ vin: [{ prevout: { scriptpubkey_address: PAYMENT_REGTEST } }], vout: [{ scriptpubkey_address: ORDINALS_REGTEST }, { scriptpubkey_type: 'op_return' }] }]),
@@ -211,7 +211,7 @@ describe('Cat21 Wallet on api.ordpool.space: answered from the regtest stack', (
 
   async function handler(): Promise<Handler> {
     const routes: Handler[] = [];
-    await installCat21WalletApiRoutes({ route: async (_p: RegExp, h: Handler) => { routes.push(h); } } as never, { electrsUrl: ELECTRS, backendUrl: STUB });
+    await installCat21WalletApiRoutes({ route: async (_p: RegExp, h: Handler) => { routes.push(h); } } as never, { esploraUrl: ESPLORA, backendUrl: STUB });
     return routes[0];
   }
   const answer = (body: unknown, contentType: string) => ({ ok: () => true, headers: () => ({ 'content-type': contentType }), json: async () => body });
@@ -221,7 +221,7 @@ describe('Cat21 Wallet on api.ordpool.space: answered from the regtest stack', (
     return c;
   }
 
-  it('an electrs read is fetched by the test process and rewritten to mainnet; the broadcast and the stub\'s prices pass through the browser as they came', async () => {
+  it('an esplora read is fetched by the test process and rewritten to mainnet; the broadcast and the stub\'s prices pass through the browser as they came', async () => {
     const original = globalThis.fetch;
     const nodeFetched: string[] = [];
     globalThis.fetch = (async (input: string | URL | Request) => {
@@ -240,8 +240,8 @@ describe('Cat21 Wallet on api.ordpool.space: answered from the regtest stack', (
         broadcast: [broadcast.fetched, broadcast.fulfilled?.response === broadcastAnswer, broadcast.fulfilled?.body],
         prices: [prices.fetched, prices.fulfilled?.response === pricesAnswer, prices.fulfilled?.body],
       }).toEqual({
-        txs: [[`${ELECTRS}/address/${PAYMENT_REGTEST}/txs`], undefined, 200, [{ vout: [{ scriptpubkey_address: PAYMENT }] }], '*'],
-        broadcast: [`${ELECTRS}/tx`, true, undefined],
+        txs: [[`${ESPLORA}/address/${PAYMENT_REGTEST}/txs`], undefined, 200, [{ vout: [{ scriptpubkey_address: PAYMENT }] }], '*'],
+        broadcast: [`${ESPLORA}/tx`, true, undefined],
         prices: [`${STUB}/api/v1/prices`, true, undefined],
       });
     } finally {

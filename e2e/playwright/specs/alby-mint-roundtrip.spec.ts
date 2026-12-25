@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 
 import { Cat21ParserService, DigitalArtifactType } from 'ordpool-parser';
 
-import { waitForElectrsSync, waitForUtxoAt, waitForTxConfirmed, rpc, mineBlocks, postTx, assertAllInputsSighashAll, assertCatLandsAtRecipient, harnessUrl } from '../../regtest/regtest-helpers';
+import { waitForEsploraSync, waitForUtxoAt, waitForTxConfirmed, rpc, mineBlocks, postTx, assertAllInputsSighashAll, assertCatLandsAtRecipient, harnessUrl } from '../../regtest/regtest-helpers';
 
 import { clickApprovalAndRequireClose } from '../approval-popup';
 import { seedAlbyAccount } from '../onboard-alby';
@@ -137,7 +137,7 @@ test.afterAll(async () => {
   await context?.close();
 });
 
-test('mint a cat21 on regtest via Alby: seed mnemonic via SW messages, sign Taproot PSBT, broadcast via local electrs', async () => {
+test('mint a cat21 on regtest via Alby: seed mnemonic via SW messages, sign Taproot PSBT, broadcast via local esplora', async () => {
 
   // alby.enable() opens a permission popup that a real user clicks.
   // In CI, install a page listener that auto-confirms any newly
@@ -254,7 +254,7 @@ test('mint a cat21 on regtest via Alby: seed mnemonic via SW messages, sign Tapr
   const fundTxid = rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', connectInfo.address, String(FUND_AMOUNT_BTC)).trim();
   console.log(`[alby-mint] funded ${connectInfo.address} with ${FUND_AMOUNT_BTC} BTC in tx ${fundTxid}`);
   const newTip = mineBlocks(1);
-  await waitForElectrsSync(newTip);
+  await waitForEsploraSync(newTip);
 
   const utxo = await waitForUtxoAt(connectInfo.address, Math.round(FUND_AMOUNT_BTC * 1e8));
   console.log(`[alby-mint] using UTXO ${utxo.txid}:${utxo.vout} value=${utxo.value}`);
@@ -288,7 +288,7 @@ test('mint a cat21 on regtest via Alby: seed mnemonic via SW messages, sign Tapr
   expect(broadcastTxid).toMatch(/^[0-9a-f]{64}$/);
 
   const confirmedTip = mineBlocks(1);
-  await waitForElectrsSync(confirmedTip);
+  await waitForEsploraSync(confirmedTip);
   const esploraTx = await waitForTxConfirmed(broadcastTxid);
   console.log(`[alby-mint] locktime=${esploraTx.locktime}`);
   expect(esploraTx.locktime).toBe(21);

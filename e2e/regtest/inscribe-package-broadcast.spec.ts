@@ -1,5 +1,5 @@
 /**
- * The inscribe broadcast against a real bitcoind behind electrs.
+ * The inscribe broadcast against a real bitcoind behind esplora.
  *
  * The unit spec pins every branch of `broadcastCommitAndReveal` with the
  * answers it expects; this pins that the node really answers that way. The
@@ -28,16 +28,18 @@ import {
   type SignedCommitAndReveal,
 } from '../../src/inscribe/inscribe-package-broadcast';
 import { Network, toScureNetwork } from '../../src/network';
+import { IN_A_BLOCK_REFUSAL } from '../chain/esplora-differences';
+import { esploraServer } from '../stack-ports';
 import {
-  electrsUrl,
+  esploraUrl,
   fundUninscribed,
   mineBlocks,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
 } from './regtest-helpers';
 
 const scureRegtest = toScureNetwork(Network.Regtest);
-const transport = esploraInscribeTransport([electrsUrl()], { history: memoryWalletHistory() });
+const transport = esploraInscribeTransport([esploraUrl()], { history: memoryWalletHistory() });
 
 /** A funded inscribe whose commit is signed by the regtest wallet; nothing sent. */
 async function signedInscribe(label: string, coin?: Awaited<ReturnType<typeof fundUninscribed>>) {
@@ -108,22 +110,22 @@ function pendingEntry(pair: { commitTxId: string; commitHex: string; revealTxId:
   };
 }
 
-describe('inscribe package broadcast on regtest (bitcoind behind electrs)', () => {
+describe('inscribe package broadcast on regtest (bitcoind behind esplora)', () => {
   beforeAll(async () => {
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
   });
 
   it('sends a valid commit and reveal together', async () => {
     const { pair } = await signedInscribe('valid');
     await broadcastCommitAndReveal(transport, pair);
     expect([inMempool(pair.commitTxId), inMempool(pair.revealTxId)]).toEqual([true, true]);
-    // electrs serves both at once, not only after its next mempool sync: a page
+    // esplora serves both at once, not only after its next mempool sync: a page
     // links to the reveal the moment the package is in.
-    const lookups = await Promise.all([pair.commitTxId, pair.revealTxId].map(async (txid) => (await fetch(`${electrsUrl()}/tx/${txid}`)).status));
+    const lookups = await Promise.all([pair.commitTxId, pair.revealTxId].map(async (txid) => (await fetch(`${esploraUrl()}/tx/${txid}`)).status));
     expect(lookups).toEqual([200, 200]);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
   });
 
   it('keeps the commit off the network and the funding coin unspent when the node refuses the reveal', async () => {
@@ -157,7 +159,7 @@ describe('inscribe package broadcast on regtest (bitcoind behind electrs)', () =
     await broadcastCommitAndReveal(transport, pair);
     expect(inMempool(pair.revealTxId)).toBe(true);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
   });
 
   const refusalOf = async (pair: SignedCommitAndReveal) => (await transport.testPackage([pair.commitHex, pair.revealHex]))[0]['reject-reason'];
@@ -170,22 +172,22 @@ describe('inscribe package broadcast on regtest (bitcoind behind electrs)', () =
     expect(await refusalOf(pair)).toBe('txn-same-nonwitness-data-in-mempool');
     await broadcastCommitAndReveal(transport, pair);
     expect(inMempool(pair.revealTxId)).toBe(true);
-    await waitForElectrsSync(mineBlocks(1));
+    await waitForEsploraSync(mineBlocks(1));
   });
 
   it.each([
     ['its outputs are in the coin cache', 'txn-already-known', false],
-    ['the coin cache was written out', 'missing-inputs', true],
+    ['the coin cache was written out', IN_A_BLOCK_REFUSAL[esploraServer()], true],
   ])('a commit that is in a block already, %s: %s, and the reveal follows', async (_, reason, flush) => {
-    const { pair } = await signedInscribe(`in a block, ${reason}`);
+    const { pair } = await signedInscribe(`in a block, ${flush}`);
     await transport.sendTransaction(pair.commitHex);
-    await waitForElectrsSync(mineBlocks(1));
+    await waitForEsploraSync(mineBlocks(1));
     // Writes the coin cache to disk and empties it.
     if (flush) rpc('gettxoutsetinfo', 'none');
     expect(await refusalOf(pair)).toBe(reason);
     await broadcastCommitAndReveal(transport, pair);
     expect(inMempool(pair.revealTxId)).toBe(true);
-    await waitForElectrsSync(mineBlocks(1));
+    await waitForEsploraSync(mineBlocks(1));
   });
 
   it('a coin spent by another transaction: refused while that one is pending, kept and not claimed as unsent once it is in a block', async () => {
@@ -197,24 +199,24 @@ describe('inscribe package broadcast on regtest (bitcoind behind electrs)', () =
     expect(await refusalOf(pair)).toBe('bip125-replacement-disallowed');
     expect(await broadcastCommitAndReveal(transport, pair).catch((e) => e.code)).toBe('package-rejected');
 
-    await waitForElectrsSync(mineBlocks(1));
+    await waitForEsploraSync(mineBlocks(1));
     expect(await refusalOf(pair)).toBe('missing-inputs');
     const history = memoryWalletHistory();
-    expect(await broadcastCommitAndReveal(esploraInscribeTransport([electrsUrl()], { history }), pair).catch((e) => e.code)).toBe('commit-outcome-unknown');
-    const { checked } = await refreshWalletHistory(history, esploraHistoryNode([electrsUrl()]));
+    expect(await broadcastCommitAndReveal(esploraInscribeTransport([esploraUrl()], { history }), pair).catch((e) => e.code)).toBe('commit-outcome-unknown');
+    const { checked } = await refreshWalletHistory(history, esploraHistoryNode([esploraUrl()]));
     expect(checked).toEqual({ [pair.commitTxId]: { finding: 'replaced-confirmed' } });
   });
 
   it('an inscribe whose first transaction is in a block alone: only the second is sent', async () => {
     const { pair } = await signedInscribe('first one mined');
     await transport.sendTransaction(pair.commitHex);
-    await waitForElectrsSync(mineBlocks(1));
-    const { entry: kept, finding } = await checkHistoryEntry(pendingEntry(pair), esploraHistoryNode([electrsUrl()]));
+    await waitForEsploraSync(mineBlocks(1));
+    const { entry: kept, finding } = await checkHistoryEntry(pendingEntry(pair), esploraHistoryNode([esploraUrl()]));
     expect([finding, kept?.status, inMempool(pair.revealTxId)]).toEqual(['waiting', 'pending', true]);
   });
 
   it('an inscribe in a block the index does not show yet stays as it is, and nothing is sent', async () => {
-    const node = esploraHistoryNode([electrsUrl()]);
+    const node = esploraHistoryNode([esploraUrl()]);
     const { pair } = await signedInscribe('index behind');
     const entry = pendingEntry(pair);
     const sent: string[] = [];
@@ -226,14 +228,14 @@ describe('inscribe package broadcast on regtest (bitcoind behind electrs)', () =
     const before = (await checkHistoryEntry(entry, behind)).finding;
     await transport.sendTransaction(pair.commitHex);
     await transport.sendTransaction(pair.revealHex);
-    await waitForElectrsSync(mineBlocks(1));
+    await waitForEsploraSync(mineBlocks(1));
     const { entry: kept, finding } = await checkHistoryEntry(entry, behind);
     expect({ before, finding, kept, sent }).toEqual({ before: 'missing', finding: 'unavailable', kept: entry, sent: [] });
   });
 
   it('a reveal that was held back is seen as missing and sent by the next refresh', async () => {
-    const txStatus = esploraTxStatus([electrsUrl()]);
-    const node = esploraHistoryNode([electrsUrl()]);
+    const txStatus = esploraTxStatus([esploraUrl()]);
+    const node = esploraHistoryNode([esploraUrl()]);
     const { pair } = await signedInscribe('held back');
     const history = memoryWalletHistory();
     const entry = pendingEntry(pair);
@@ -256,18 +258,18 @@ describe('inscribe package broadcast on regtest (bitcoind behind electrs)', () =
     expect(await refresh()).toEqual(['pending', 'waiting']);
 
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     expect(await states()).toEqual(['confirmed', 'confirmed']);
     expect(await refresh()).toEqual(['confirmed', 'confirmed']);
     // The signed pair stays until its block is deep enough, from then on only the ids.
     expect(history.entries).toEqual([{ ...entry, status: 'confirmed' }]);
-    await waitForElectrsSync(mineBlocks(EXPORT_OBSOLETE_CONFIRMATIONS - 1));
+    await waitForEsploraSync(mineBlocks(EXPORT_OBSOLETE_CONFIRMATIONS - 1));
     expect(await refresh()).toEqual(['confirmed', 'confirmed']);
     expect(history.entries).toEqual([{ ...entry, status: 'confirmed', commit: { ...commit, hex: null }, reveal: { ...reveal, hex: null } }]);
   });
 
   it('the same from a record in the earlier list', async () => {
-    const txStatus = esploraTxStatus([electrsUrl()]);
+    const txStatus = esploraTxStatus([esploraUrl()]);
     const { pair } = await signedInscribe('held back');
     let stored: unknown = null;
     const history: InscribeHistoryStorage = { load: () => stored, save: (list) => { stored = list; }, exclusive: pageQueue() };
@@ -292,7 +294,7 @@ describe('inscribe package broadcast on regtest (bitcoind behind electrs)', () =
     expect(await refresh()).toEqual(['pending', 'wait']);
 
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     expect(await states()).toEqual(['confirmed', 'confirmed']);
     expect(await refresh()).toEqual(['confirmed', 'done']);
   });

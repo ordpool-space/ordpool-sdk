@@ -33,12 +33,12 @@ import * as btc from '@scure/btc-signer';
 import { createInscribeTransactions } from '../../src/inscribe/inscription.service.helper';
 import { Network, toScureNetwork } from '../../src/network';
 import {
-  ElectrsUtxo,
+  EsploraUtxo,
   inscriptionId,
   mineBlocks,
   postTx,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdStockReady,
   waitForOrdStockSync,
   waitForOrdStockInscription,
@@ -64,7 +64,7 @@ describe('inscribe → real-ord indexing roundtrip on regtest', () => {
   let recipientAddress: string;
   let fundingPaymentAddress: string;
   let fundingPaymentPublicKey: Uint8Array;
-  let utxo: ElectrsUtxo;
+  let utxo: EsploraUtxo;
 
   beforeAll(async () => {
     // Bail early with a useful message if the `ord-stock` profile isn't
@@ -80,7 +80,7 @@ describe('inscribe → real-ord indexing roundtrip on regtest', () => {
 
     bitcoinCliPsbtWallet('sendtoaddress', fundingPaymentAddress, '1.0');
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     utxo = await waitForUtxoAt(fundingPaymentAddress, FUND_AMOUNT_SATS);
   });
 
@@ -119,7 +119,7 @@ describe('inscribe → real-ord indexing roundtrip on regtest', () => {
     const commitTxid = await postTx(signedCommit.hex);
     expect(commitTxid).toBe(inscribed.commitTxid);
 
-    // waitForElectrsSync + getTxStatus is racy (block header ingested
+    // waitForEsploraSync + getTxStatus is racy (block header ingested
     // before per-tx status catches up). waitForTxConfirmed polls
     // per-tx directly.
     mineBlocks(1);
@@ -129,7 +129,7 @@ describe('inscribe → real-ord indexing roundtrip on regtest', () => {
     const revealTxid = await postTx(inscribed.revealHex);
     expect(revealTxid).toBe(inscribed.revealTxid);
     const revealTip = mineBlocks(1);
-    await waitForElectrsSync(revealTip);
+    await waitForEsploraSync(revealTip);
     const revealTx = await waitForTxConfirmed(revealTxid);
     expect(revealTx.status.block_hash).toBeTruthy();
 

@@ -30,6 +30,7 @@ import * as path from 'node:path';
 
 import {
   MAX_SLOTS_SUPPORTED,
+  esploraServer,
   slotEnv,
   slotPorts,
   slotPrefix,
@@ -703,11 +704,11 @@ export interface RunInSlotOptions extends AcquireOptions {
 export async function runInSlot(opts: RunInSlotOptions, io: SlotIo = defaultSlotIo): Promise<number> {
   const record = await acquireSlot(opts, opts.wait, io);
   opts.onAcquired?.(record);
-  opts.wait.log(`slot ${record.slot}: ${record.prefix}, electrs :${record.ports.electrs}, bitcoind :${record.ports.bitcoindRpc}`);
+  opts.wait.log(`slot ${record.slot}: ${record.prefix}, ${esploraServer(opts.env)} :${record.ports[esploraServer(opts.env)]}, bitcoind :${record.ports.bitcoindRpc}`);
   const teardown = opts.teardown ?? composeDown;
   const child = spawn(opts.command, [...opts.args], {
     stdio: 'inherit',
-    env: { ...(opts.env ?? process.env), ...slotEnv(record.slot, record.kind) },
+    env: { ...(opts.env ?? process.env), ...slotEnv(record.slot, record.kind, esploraServer(opts.env)) },
   });
   const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
   const forward = (sig: NodeJS.Signals): void => {

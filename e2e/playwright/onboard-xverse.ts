@@ -327,11 +327,11 @@ export async function primeAndSwitchToRegtest(context: BrowserContext, extension
 }
 
 /**
- * Override the built-in Regtest network's electrsApiUrl so Xverse broadcasts to
- * our local electrs instead of the default sBTC mempool. Xverse stores networks
+ * Override the built-in Regtest network's esploraApiUrl so Xverse broadcasts to
+ * our local esplora instead of the default sBTC mempool. Xverse stores networks
  * in chrome.storage.local under `persistentStore::networks` as JSON.
  */
-export async function overrideRegtestElectrsUrl(context: BrowserContext, extensionId: string, electrsUrl: string): Promise<void> {
+export async function overrideRegtestEsploraUrl(context: BrowserContext, extensionId: string, esploraUrl: string): Promise<void> {
   boundByE2eTimeout(context);
   const page = await context.newPage();
   await page.goto(`chrome-extension://${extensionId}/popup.html`, { waitUntil: 'domcontentloaded' });
@@ -343,11 +343,11 @@ export async function overrideRegtestElectrsUrl(context: BrowserContext, extensi
     const current = await new Promise<Record<string, unknown>>(r => c.storage.local.get(key, r));
     const raw = current[key] as string | undefined;
     if (!raw) throw new Error(`${key} not in chrome.storage.local`);
-    const parsed = JSON.parse(raw) as { value: { configurations: { id: string; electrsApiUrl?: string }[] }; version: number };
+    const parsed = JSON.parse(raw) as { value: { configurations: { id: string; esploraApiUrl?: string }[] }; version: number };
     const target = parsed.value.configurations.find(cfg => cfg.id === 'bitcoin-regtest');
     if (!target) throw new Error('bitcoin-regtest not in configurations');
-    target.electrsApiUrl = url;
+    target.esploraApiUrl = url;
     await new Promise<void>(r => c.storage.local.set({ [key]: JSON.stringify(parsed) }, r));
-  }, ['persistentStore::networks', electrsUrl]);
+  }, ['persistentStore::networks', esploraUrl]);
   await page.close();
 }

@@ -26,7 +26,7 @@ import {
   fundOrdStockWallet,
   ordStockWalletInscribe,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdStockReady,
   waitForOrdStockSync,
   writeOrdStockFile,

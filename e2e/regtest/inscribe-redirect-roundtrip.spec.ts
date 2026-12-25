@@ -46,14 +46,14 @@ import {
 } from '../../src/inscribe/inscription-reveal.helper';
 import { Network, toScureNetwork } from '../../src/network';
 import {
-  ElectrsUtxo,
+  EsploraUtxo,
   getTx,
   getUtxos,
   mineBlocks,
   postTx,
   rpc,
   waitForAddressTxIndexed,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForTxConfirmed,
   waitForUtxoAt,
 } from './regtest-helpers';
@@ -76,7 +76,7 @@ describe('inscribe redirect-via-ephemeral-key roundtrip on regtest', () => {
   let redirectRecipientAddress: string;
   let fundingPaymentAddress: string;
   let fundingPaymentPublicKey: Uint8Array;
-  let utxo: ElectrsUtxo;
+  let utxo: EsploraUtxo;
 
   beforeAll(async () => {
     // Two distinct recipients: the address we tell the orchestrator
@@ -95,7 +95,7 @@ describe('inscribe redirect-via-ephemeral-key roundtrip on regtest', () => {
 
     bitcoinCliPsbtWallet('sendtoaddress', fundingPaymentAddress, '1.0');
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     utxo = await waitForUtxoAt(fundingPaymentAddress, FUND_AMOUNT_SATS);
   });
 
@@ -138,7 +138,7 @@ describe('inscribe redirect-via-ephemeral-key roundtrip on regtest', () => {
     const commitTxid = await postTx(signedCommit.hex);
     expect(commitTxid).toBe(inscribed.commitTxid);
 
-    // waitForElectrsSync + getTxStatus is racy (block header ingested
+    // waitForEsploraSync + getTxStatus is racy (block header ingested
     // before per-tx status catches up). waitForTxConfirmed polls
     // per-tx directly.
     mineBlocks(1);
@@ -183,13 +183,13 @@ describe('inscribe redirect-via-ephemeral-key roundtrip on regtest', () => {
     // Phase 4: broadcast the redirected reveal + confirm.
     const revealTxid = await postTx(redirected.revealHex);
     expect(revealTxid).toBe(redirected.revealTxid);
-    await waitForElectrsSync(mineBlocks(1));
+    await waitForEsploraSync(mineBlocks(1));
     const revealTx = await waitForTxConfirmed(revealTxid);
     expect(revealTx.status.block_hash).toBeTruthy();
 
     // Phase 5: confirm the inscription landed at B (not A).
     // Poll for B's address-history pass to surface the reveal txid;
-    // once it does, A's view from the same electrs instance is
+    // once it does, A's view from the same esplora instance is
     // reliably up-to-date for the absence assertion.
     await waitForAddressTxIndexed(redirectRecipientAddress, revealTxid);
     const aUtxos = await getUtxos(originalRecipientAddress);

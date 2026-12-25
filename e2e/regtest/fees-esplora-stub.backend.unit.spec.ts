@@ -1,6 +1,6 @@
 /**
  * @test-kind unit
- * Real:   e2e/regtest/fees-electrs-stub.mjs, started as a consumer starts it (node, PORT set, WS_ENABLED=1);
+ * Real:   e2e/regtest/fees-esplora-stub.mjs, started as a consumer starts it (node, PORT set, WS_ENABLED=1);
  *         the captures of our own backend (ordpool-backend-captures) and sameJsonShape
  * Faked:  the ordpool backend, as a local HTTP and WebSocket server answering the captured block list and
  *         the captured WebSocket blocks
@@ -59,10 +59,10 @@ afterAll(() => {
   backend.close();
 });
 
-describe('fees-electrs-stub and the ordpool backend', () => {
+describe('fees-esplora-stub and the ordpool backend', () => {
   it('stops at start when ORDPOOL_BACKEND_URL is not a local address', async () => {
     const stub = spawn(process.execPath, [FEES_STUB], {
-      env: { ...process.env, PORT: '0', ELECTRS_URL: UNREACHABLE_URL, ORDPOOL_BACKEND_URL: 'https://api.ordpool.space' },
+      env: { ...process.env, PORT: '0', ESPLORA_URL: UNREACHABLE_URL, ORDPOOL_BACKEND_URL: 'https://api.ordpool.space' },
       stdio: ['ignore', 'ignore', 'pipe'],
     });
     let stderr = '';

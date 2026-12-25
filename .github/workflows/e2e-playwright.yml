@@ -29,7 +29,8 @@ on:
       - 'e2e/regtest/**'
       - 'e2e/docker-compose.*.yml'
       - 'e2e/regtest-bootstrap.sh'
-      - 'e2e/electrs-tip.sh'
+      - 'e2e/esplora-tip.sh'
+      - 'e2e/fetch-rbitcoin.sh'
       - 'e2e/stack-*'
       - 'dist-e2e/**'
       - 'scripts/e2e-slots.mjs'
@@ -45,7 +46,8 @@ on:
       - 'e2e/regtest/**'
       - 'e2e/docker-compose.*.yml'
       - 'e2e/regtest-bootstrap.sh'
-      - 'e2e/electrs-tip.sh'
+      - 'e2e/esplora-tip.sh'
+      - 'e2e/fetch-rbitcoin.sh'
       - 'e2e/stack-*'
       - 'dist-e2e/**'
       - 'scripts/e2e-slots.mjs'
@@ -71,13 +73,12 @@ env:
 jobs:
   playwright:
     runs-on: ubuntu-latest
-    # Per-shard cap. On a WARM cache the electrs/cat21-ord image build is an
+    # Per-shard cap. On a WARM cache the cat21-ord image build is an
     # ~8s import, so a shard is npm ci + stack + one wallet's specs. The
     # heaviest shard is xverse (its specs run ~17 min: it seeds the shared
-    # vault and carries the widest matrix). On a COLD cache the shard also
-    # recompiles electrs (~10 min), so cold xverse ≈ 29 min — which the old
-    # 30-min cap could not absorb. 40 covers the cold case with margin for
-    # runner variance; warm shards finish in ~13-21 min well under it.
+    # vault and carries the widest matrix). Only the cat21wallet shard
+    # compiles on a COLD cache (cat21-ord). 40 covers that with margin for
+    # runner variance.
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -88,7 +89,7 @@ jobs:
           # sha256, is the rest of the key. Only the cat21wallet
           # shard also brings up cat21-ord — its transfer/bid/accept
           # specs poll `/status` on it; every other wallet needs only
-          # bitcoind + electrs. Gated by wallet name below (a boolean
+          # bitcoind + rbitcoin. Gated by wallet name below (a boolean
           # matrix flag can coerce to the string "false", which is
           # truthy — the name comparison is unambiguous).
           - { wallet: xverse,      ext: "xverse-extension-v2.3.2" }
@@ -112,7 +113,7 @@ jobs:
 
       - run: npm ci
 
-      # The electrs, cat21-ord and cat21-wallet revisions this SDK commit
+      # The cat21-ord, rbitcoin and cat21-wallet revisions this SDK commit
       # builds, one KEY=sha per line (e2e/build-pins.env).
       - name: Read the build pins
         run: grep -E '^[A-Z0-9_]+=' e2e/build-pins.env >> "$GITHUB_ENV"
@@ -186,30 +187,15 @@ jobs:
       - name: Build SDK harness bundle for the fixtures server
         run: npm run e2e:harness:build
 
-      # OUR electrs source — EVERY shard needs it: docker-compose.regtest.yml
-      # builds the electrs service from ../../ordpool-electrs (the fork), so
-      # even the default `up` (bitcoind + electrs) compiles our code now.
-      #
-      # actions/checkout v5 rejects paths outside $GITHUB_WORKSPACE, but the
-      # compose build context `../../ordpool-electrs` (relative to
-      # e2e/docker-compose.regtest.yml) resolves to the workspace's PARENT.
-      # So we check out under the workspace, then symlink at the parent.
-      - name: Checkout ordpool-electrs source (for the electrs container)
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          persist-credentials: false
-          repository: ordpool-space/ordpool-electrs
-          ref: ${{ env.ORDPOOL_ELECTRS_SHA }}
-          path: _ordpool-electrs-src
-      - name: Symlink ordpool-electrs at compose's expected location
-        run: ln -s "$GITHUB_WORKSPACE/_ordpool-electrs-src" "$(dirname "$GITHUB_WORKSPACE")/ordpool-electrs"
-
       # cat21-ord source — `docker compose --profile cat21-ord up`
       # below builds the ord image from this checkout. Only the ord
       # shard (cat21wallet) needs it; its transfer/bid/accept specs
       # poll `/status` on ord.
       #
-      # Same PARENT-directory symlink dance as ordpool-electrs above.
+      # actions/checkout v5 rejects paths outside $GITHUB_WORKSPACE, but the
+      # compose build context `../../cat21-ord` (relative to
+      # e2e/docker-compose.regtest.yml) resolves to the workspace's PARENT.
+      # So we check out under the workspace, then symlink at the parent.
       - name: Checkout cat21-ord source (for the cat21-ord container)
         if: matrix.wallet == 'cat21wallet'
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -225,10 +211,9 @@ jobs:
       # A docker-container builder + the Actions runtime env are what make
       # the type=gha cache in docker-compose.gha-cache.yml usable (the
       # default `docker` driver can't export a cache, and type=gha needs
-      # the runtime token). Every matrix shard rebuilds electrs on its own
-      # runner from the same pinned source, and this repo's e2e-regtest
-      # workflow builds the same electrs + cat21-ord under the same cache
-      # scopes — so a shard reads a warm cache instead of recompiling Rust.
+      # the runtime token). This repo's e2e-regtest workflow builds the same
+      # cat21-ord under the same cache scope, so the shard reads a warm
+      # cache instead of recompiling Rust.
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
@@ -240,63 +225,42 @@ jobs:
       # beneath it) is stable across runs and the compile cache-hits.
       # Same reasoning as e2e-regtest.yml. Written into the checkout dirs
       # (symlinked at the parent as the compose build context) so the
-      # electrs / cat21-ord forks stay untouched.
-      - name: Stabilise the electrs build context for layer caching
-        run: printf '.git\ntarget\n' > _ordpool-electrs-src/.dockerignore
-
+      # cat21-ord fork stays untouched.
       - name: Stabilise the cat21-ord build context for layer caching
         if: matrix.wallet == 'cat21wallet'
         run: printf '.git\ntarget\n' > _cat21-ord-src/.dockerignore
 
-      # Regtest stack. Every shard needs bitcoind + electrs to fund,
+      # The rbitcoin release build-pins.env names: downloaded without a login,
+      # its checksums compared before and after unpacking.
+      - name: Fetch rbitcoin
+        run: |
+          dir="$(./e2e/fetch-rbitcoin.sh)"
+          echo "RBITCOIN_DIR=$dir" >> "$GITHUB_ENV"
+
+      # Regtest stack. Every shard needs bitcoind + rbitcoin to fund,
       # broadcast and mine. The ord shard additionally brings up
-      # cat21-ord (profile-gated; default `up` is bitcoind + electrs only).
-      # Build through buildx bake (COMPOSE_BAKE) so the gha overlay's
-      # cache_from/to take effect; bake loads each image (they have an
-      # `image:` name) so the following `up --no-build` finds them.
-      - name: Build electrs image (buildx, gha-cached)
-        if: matrix.wallet != 'cat21wallet'
+      # cat21-ord (profile-gated). Built through buildx bake (COMPOSE_BAKE) so
+      # the gha overlay's cache_from takes effect; bake loads each image (they
+      # have an `image:` name) so `up --no-build` finds them. The overlay is
+      # read-only: a shard imports the cache e2e-regtest writes and never
+      # exports it.
+      - name: Build the images (buildx, gha-cached)
         env:
           COMPOSE_BAKE: "true"
-        # Read-only overlay: the matrix imports the cache e2e-regtest writes,
-        # but each shard must NOT export it (redundant + tips the heaviest
-        # shard over its timeout on cold runs). Scope to `electrs`: these
-        # shards don't check out cat21-ord, so never touch the ord context.
-        run: docker compose -f e2e/docker-compose.regtest.yml -f e2e/docker-compose.gha-cache-ro.yml build electrs
+          COMPOSE_PROFILES: ${{ matrix.wallet == 'cat21wallet' && 'cat21-ord' || '' }}
+        run: docker compose -f e2e/docker-compose.regtest.yml -f e2e/docker-compose.gha-cache-ro.yml build
 
-      - name: Start regtest stack (bitcoind + electrs)
-        if: matrix.wallet != 'cat21wallet'
+      # regtest-bootstrap.sh + the curl poll below handle readiness, so no --wait.
+      - name: Start the regtest stack
+        env:
+          COMPOSE_PROFILES: ${{ matrix.wallet == 'cat21wallet' && 'cat21-ord' || '' }}
         run: docker compose -f e2e/docker-compose.regtest.yml up -d --no-build
 
-      - name: Build electrs + cat21-ord images (buildx, gha-cached)
-        if: matrix.wallet == 'cat21wallet'
-        env:
-          COMPOSE_BAKE: "true"
-        # Read-only (see above): import e2e-regtest's cache, don't export.
-        run: docker compose -f e2e/docker-compose.regtest.yml -f e2e/docker-compose.gha-cache-ro.yml --profile cat21-ord build
-
-      - name: Start regtest stack (bitcoind + electrs + cat21-ord)
-        if: matrix.wallet == 'cat21wallet'
-        # regtest-bootstrap.sh + the curl polls below handle readiness, so
-        # no --wait.
-        run: docker compose -f e2e/docker-compose.regtest.yml --profile cat21-ord up -d --no-build
-
-      - name: Mine 101 blocks (coinbase maturity) + verify electrs is indexing
+      # Ends once rbitcoin serves the tip, and says in the log which server answers.
+      - name: Mine 101 blocks (coinbase maturity) and wait for the Esplora server
         run: |
           bash e2e/regtest-bootstrap.sh > /tmp/regtest-bootstrap.json
           cat /tmp/regtest-bootstrap.json
-          for i in {1..60}; do
-            if curl -fsS "http://localhost:${E2E_ELECTRS_HOST_PORT}/blocks/tip/height" >/dev/null; then
-              echo "electrs ready"
-              break
-            fi
-            sleep 1
-            if [ "$i" = "60" ]; then
-              echo "electrs never came up"
-              docker compose -f e2e/docker-compose.regtest.yml logs --tail 80
-              exit 1
-            fi
-          done
 
       - name: Wait for cat21-ord to be ready on its /status
         if: matrix.wallet == 'cat21wallet'

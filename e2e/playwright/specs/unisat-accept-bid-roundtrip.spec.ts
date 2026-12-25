@@ -9,7 +9,7 @@ import { Cat21ParserService, DigitalArtifactType } from 'ordpool-parser';
 
 import { Network, toScureNetwork } from '../../../src/network';
 import {
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForUtxoAt,
   waitForUtxoMatching,
   waitForTxConfirmed,
@@ -29,8 +29,8 @@ import { launchWalletContext } from '../launch-wallet-context';
 
 /**
  * Unisat CAT-21 ACCEPT-BID roundtrip on regtest — Unisat is the SELLER.
- * Asserted through electrs + ordpool-parser (NO ord: the Unisat CI shard
- * runs bitcoind + electrs only).
+ * Asserted through esplora + ordpool-parser (NO ord: the Unisat CI shard
+ * runs bitcoind + esplora only).
  *
  * 1. Onboard Unisat in BIP-86 Taproot (P2TR) mode, connect.
  * 2. Fund Unisat's bcrt1p, mint a cat via Unisat (1 popup). Cat lands at
@@ -41,8 +41,8 @@ import { launchWalletContext } from '../launch-wallet-context';
  *    SIGHASH_ALL). Input 0 (cat) stays unsigned — the seller's job.
  * 5. Seller-side validator gate accepts the buyer-pre-signed PSBT.
  * 6. Hand the PSBT to runOperation({kind:'acceptBid'}). Unisat signs input
- *    0 (the Taproot cat) via 1 sign popup. Broadcast via electrs.
- * 7. Assert via electrs: cat's 546-sat UTXO now at the buyer's bcrt1q
+ *    0 (the Taproot cat) via 1 sign popup. Broadcast via esplora.
+ * 7. Assert via esplora: cat's 546-sat UTXO now at the buyer's bcrt1q
  *    output 0; seller got paid priceSats+postage; lockTime=21; SIGHASH_ALL
  *    on every input; Cat21ParserService parses the tx.
  *
@@ -205,7 +205,7 @@ test('accept a CAT-21 bid on regtest via Unisat (Taproot mode, SELLER): mint, bu
 
   // ── Fund Unisat ──
   rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', walletTaproot, String(FUND_AMOUNT_BTC));
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const fundUtxo = await waitForUtxoAt(walletTaproot, Math.round(FUND_AMOUNT_BTC * 1e8));
 
   // ── Unisat mints its own cat (1 popup). The mint path threads the pubkey
@@ -227,7 +227,7 @@ test('accept a CAT-21 bid on regtest via Unisat (Taproot mode, SELLER): mint, bu
   const minted = await mintPromise;
   if (minted.kind !== 'mint') throw new Error('expected mint result');
   const mintTxid = await postTx(minted.txHex);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const mintTx = await waitForTxConfirmed(mintTxid);
   expect(mintTx.locktime).toBe(21);
   assertAllInputsSighashAll(mintTx);
@@ -258,7 +258,7 @@ test('accept a CAT-21 bid on regtest via Unisat (Taproot mode, SELLER): mint, bu
   console.log(`[unisat-accept] buyer address = ${buyerAddress}`);
 
   rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', buyerAddress, String(BUYER_FUND_AMOUNT_BTC));
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const buyerFundUtxo = await waitForUtxoAt(buyerAddress, Math.round(BUYER_FUND_AMOUNT_BTC * 1e8));
 
   // ── Seller's (Unisat's) cat is a Taproot key-path UTXO; its scriptPubKey
@@ -325,7 +325,7 @@ test('accept a CAT-21 bid on regtest via Unisat (Taproot mode, SELLER): mint, bu
   const acceptTxid = await postTx(accepted.txHex);
   // eslint-disable-next-line no-console
   console.log(`[unisat-accept] accept broadcast txid = ${acceptTxid}`);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
 
   const acceptTx = await waitForTxConfirmed(acceptTxid);
   expect(acceptTx.locktime).toBe(21);
@@ -339,7 +339,7 @@ test('accept a CAT-21 bid on regtest via Unisat (Taproot mode, SELLER): mint, bu
   // No sequence assertion: the bid builder pins 0xfffffffd (RBF-on for
   // every wallet on bids), NOT the mint RBF-off policy.
 
-  // ── Assert via ELECTRS: cat's 546-sat UTXO now at the buyer's bcrt1q
+  // ── Assert via ESPLORA: cat's 546-sat UTXO now at the buyer's bcrt1q
   // ── output 0 ──
   const movedCat = await waitForUtxoMatching(
     buyerAddress,

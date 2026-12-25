@@ -9,7 +9,7 @@ import { Cat21ParserService, DigitalArtifactType } from 'ordpool-parser';
 
 import { Network, toScureNetwork } from '../../../src/network';
 import {
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForUtxoAt,
   waitForTxConfirmed,
   rpc,
@@ -32,8 +32,8 @@ import { launchWalletContext } from '../launch-wallet-context';
  * bid end-to-end (the Taproot cat input, input 0). Turns the SDK
  * matrix's `leather / acceptBid` adapter cell into `proven`.
  *
- * The Leather CI shard runs ONLY bitcoind + electrs (no cat21-ord), so
- * ownership is asserted against electrs + the parser, never ord.
+ * The Leather CI shard runs ONLY bitcoind + esplora (no cat21-ord), so
+ * ownership is asserted against esplora + the parser, never ord.
  *
  * Flow:
  *  1. Onboard Leather, connect on mainnet, derive regtest addresses
@@ -47,7 +47,7 @@ import { launchWalletContext } from '../launch-wallet-context';
  *     1 (P2WPKH, SIGHASH_ALL). Input 0 (the cat) stays unsigned.
  *  6. Hand the buyer-pre-signed PSBT to runOperation({kind:'acceptBid'}).
  *     Leather signs input 0 (Taproot, BIP-86 ordinals key) via 1 popup.
- *  7. Broadcast via local electrs; mine. Assert via electrs: the cat's
+ *  7. Broadcast via local esplora; mine. Assert via esplora: the cat's
  *     546-sat output-0 UTXO lands at the buyer's address, the seller
  *     (Leather) is paid priceSats + postage, lockTime=21, SIGHASH_ALL on
  *     every input, and the acceptance tx parses as a CAT-21.
@@ -195,7 +195,7 @@ test('accept a CAT-21 bid on regtest via Leather (seller): mint, buyer builds PS
 
   // ── Fund the Leather (seller) payment address ──
   rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', paymentAddress, String(FUND_AMOUNT_BTC));
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const fundUtxo = await waitForUtxoAt(paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
 
   // ── Step 1: MINT via Leather (1 popup). Cat lands at ordinalsAddress ──
@@ -218,7 +218,7 @@ test('accept a CAT-21 bid on regtest via Leather (seller): mint, buyer builds PS
   const mintTxid = await postTx(minted.txHex);
   // eslint-disable-next-line no-console
   console.log(`[leather-accept] mint broadcast txid = ${mintTxid}`);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const mintTx = await waitForTxConfirmed(mintTxid);
   expect(mintTx.locktime).toBe(21);
   assertAllInputsSighashAll(mintTx);
@@ -244,7 +244,7 @@ test('accept a CAT-21 bid on regtest via Leather (seller): mint, buyer builds PS
   console.log(`[leather-accept] buyer address = ${buyerAddress}`);
 
   rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', buyerAddress, String(BUYER_FUND_AMOUNT_BTC));
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const buyerFundUtxo = await waitForUtxoAt(buyerAddress, Math.round(BUYER_FUND_AMOUNT_BTC * 1e8));
   // eslint-disable-next-line no-console
   console.log(`[leather-accept] buyer funded utxo ${buyerFundUtxo.txid}:${buyerFundUtxo.vout} (${buyerFundUtxo.value} sats)`);
@@ -313,7 +313,7 @@ test('accept a CAT-21 bid on regtest via Leather (seller): mint, buyer builds PS
   const acceptTxid = await postTx(accepted.txHex);
   // eslint-disable-next-line no-console
   console.log(`[leather-accept] accept broadcast txid = ${acceptTxid}`);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
 
   const acceptTx = await waitForTxConfirmed(acceptTxid);
   expect(acceptTx.locktime).toBe(21);
@@ -323,7 +323,7 @@ test('accept a CAT-21 bid on regtest via Leather (seller): mint, buyer builds PS
   // PSBT and the broadcast tx (SegWit txid is witness-independent).
   expect(acceptTxid, 'wallet must not modify non-witness bytes (acceptBid)').toBe(accepted.expectedTxid);
 
-  // ── electrs is the authority: the cat's 546-sat output-0 UTXO landed
+  // ── esplora is the authority: the cat's 546-sat output-0 UTXO landed
   // at the buyer's address (the buyer's change also lands there, but 546
   // is unique to the cat). ──
   const catAtBuyer = await waitForUtxoAt(buyerAddress, CAT21_POSTAGE_SATS);

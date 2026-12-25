@@ -313,7 +313,7 @@ export interface RunOperationInscribeChildInput extends RunOperationFundingInput
  * builder needs (scriptPubKey, tapInternalKey for the Taproot cat).
  * The harness assembles the PSBT via `buildCat21TransferPsbt`,
  * dispatches `signer.signTransfer`, captures the finalized wire-tx
- * hex via the broadcast callback (the spec broadcasts via electrs).
+ * hex via the broadcast callback (the spec broadcasts via esplora).
  */
 export interface RunOperationTransferInput {
   kind: 'transfer';
@@ -808,7 +808,7 @@ function bytesToHex(b: Uint8Array): string {
  * Compute the real txid from a finalized wire-tx hex. Used by the
  * broadcast-callback shim so any signer code that branches on the
  * returned txid sees the actual value instead of a stub. The spec's
- * later `postTx` against electrs broadcasts the same bytes and gets
+ * later `postTx` against esplora broadcasts the same bytes and gets
  * the same txid back, so the harness and the chain agree.
  *
  * Scure's `Transaction.fromRaw(bytes, opts)` strips witness data for
@@ -867,7 +867,7 @@ function expectedTxidFromUnsignedPsbt(psbtBytes: Uint8Array): string {
  * wallet's `formatOptionsToSignInputs` matches the script-derived
  * address against `this.address` AS DECODED WITH ITS OWN
  * networkType (mainnet) — and they match, because the hash is
- * the same. Wallet signs. We broadcast via local electrs.
+ * the same. Wallet signs. We broadcast via local esplora.
  */
 /**
  * SCOPE: `ordinalsAddress` here is SYNTHETIC. Both addresses come from the ONE
@@ -901,9 +901,9 @@ function deriveRegtestAddresses(paymentPublicKeyHex: string) {
 /**
  * Build a CAT-21 mint PSBT via the SDK and have Unisat sign it
  * with `autoFinalized: true` so we get a broadcast-ready raw tx
- * hex back. The spec broadcasts via local electrs (same reason as
+ * hex back. The spec broadcasts via local esplora (same reason as
  * Xverse: Unisat's pushPsbt hits the wallet's vendor backend, not
- * our regtest electrs).
+ * our regtest esplora).
  *
  * Unisat itself runs on mainnet; the cross-network trick works
  * because P2WPKH script bytes are HRP-independent. See
@@ -915,7 +915,7 @@ function deriveRegtestAddresses(paymentPublicKeyHex: string) {
  * Build a CAT-21 mint PSBT via the SDK and have Leather sign it
  * with `broadcast: false` (Leather's only sign-only option — it
  * returns the signed PSBT hex). The spec broadcasts via local
- * electrs from the postTx call (per the "WE broadcast" convention).
+ * esplora from the postTx call (per the "WE broadcast" convention).
  *
  * Leather's getAddresses returns the BIP-84 / BIP-86 derivations
  * directly on mainnet — no cross-network trick needed; we just
@@ -1185,7 +1185,7 @@ async function runOperation(input: RunOperationInput): Promise<RunOperationResul
         // Compute the REAL txid from the finalized wire-tx bytes — any
         // signer code that branches on the returned txid sees the
         // actual value, not a stub. The spec's subsequent `postTx`
-        // against electrs broadcasts the same bytes and gets the same
+        // against esplora broadcasts the same bytes and gets the same
         // txid back, so the harness and the chain agree.
         return of(computeTxidFromHex(txHex));
       },
@@ -1481,7 +1481,7 @@ async function runCreateBidOperation(
  * `signBidAccept` signs ONLY input 0 (the seller's cat UTXO at
  * ordinalsAddress) and finalizes the now-complete PSBT. Captures
  * the wire-tx via the broadcast callback; the spec broadcasts via
- * local electrs.
+ * local esplora.
  */
 async function runAcceptBidOperation(
   input: RunOperationAcceptBidInput,

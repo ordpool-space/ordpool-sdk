@@ -30,7 +30,7 @@ import { Network, toScureNetwork } from '../../src/network';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
-  electrsUrl,
+  esploraUrl,
   ordStockUrl,
   ordUrl,
   getCat21OrdOutputCats,
@@ -46,7 +46,7 @@ import {
   seedListedCat,
   seedCatCoin,
   seedRareSatCoin,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdReady,
   waitForOrdStockReady,
   waitForOrdStockSync,
@@ -93,7 +93,7 @@ async function landingRareOf(outpoint: string): Promise<string | null> {
 
 async function settle(): Promise<void> {
   const tip = mineBlocks(1);
-  await waitForElectrsSync(tip);
+  await waitForEsploraSync(tip);
   await waitForOrdSync(tip);
   await waitForOrdStockSync(tip);
 }
@@ -138,7 +138,7 @@ describe('the funding coin\'s first sat already carries something', () => {
 
     const result = await executeInscribe(params({ assetConsents: [{ token: request.token }] }), {
       ...ports,
-      transport: esploraInscribeTransport([electrsUrl()], { history: memoryWalletHistory() }),
+      transport: esploraInscribeTransport([esploraUrl()], { history: memoryWalletHistory() }),
       promptForSignedPsbt: async (unsigned) => {
         const psbt = btc.Transaction.fromPSBT(base64.decode(unsigned.base64));
         psbt.signIdx(p.priv, 0);
@@ -328,7 +328,7 @@ describe('the funding coin\'s first sat already carries something', () => {
 
     const result = await executeInscribe(params, {
       ...ports,
-      transport: esploraInscribeTransport([electrsUrl()], { history: memoryWalletHistory() }),
+      transport: esploraInscribeTransport([esploraUrl()], { history: memoryWalletHistory() }),
       promptForSignedPsbt: async (unsigned) => {
         const psbt = btc.Transaction.fromPSBT(base64.decode(unsigned.base64));
         psbt.signIdx(p.priv, 0);

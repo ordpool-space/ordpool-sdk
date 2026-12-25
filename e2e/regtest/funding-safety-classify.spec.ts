@@ -39,7 +39,7 @@ import {
   seedRareSatCoin,
   seedRuneCoin,
   waitForCatAtAddress,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdReady,
   waitForOrdStockReady,
   waitForOrdStockSync,
@@ -83,7 +83,7 @@ describe('funding-safety classification vs real ord (regtest)', () => {
   async function fundOwn(btcAmount: string, expectSats: number) {
     rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', address, btcAmount);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdSync(tip);
     await waitForOrdStockSync(tip);
     return waitForUtxoAt(address, expectSats);
@@ -115,7 +115,7 @@ describe('funding-safety classification vs real ord (regtest)', () => {
 
     const txid = await postTx(split.hex);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForTxConfirmed(txid);
     await waitForOrdSync(tip);
     await waitForOrdStockSync(tip);
@@ -156,7 +156,7 @@ describe('funding-safety classification vs real ord (regtest)', () => {
     files.forEach((path, i) => writeOrdStockFile(path, new TextEncoder().encode(`one of twelve on a coin: ${i}`)));
     const batch = ordStockWalletBatch(wallet, ['mode: shared-output', 'postage: 10000', 'inscriptions:', ...files.map((f) => `  - file: ${f}`)].join('\n'), 2);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdSync(tip);
     await waitForOrdStockSync(tip);
 
@@ -221,7 +221,7 @@ describe('funding-safety classification vs real ord (regtest)', () => {
 
     const txid = await postTx(tx.hex);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForTxConfirmed(txid);
     await waitForOrdSync(tip);
     await waitForOrdStockSync(tip);

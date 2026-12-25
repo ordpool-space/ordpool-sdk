@@ -25,7 +25,7 @@ import {
   mineBlocks,
   rpc,
   seedListedCat,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdReady,
   waitForOrdSync,
 } from './regtest-helpers';
@@ -113,7 +113,7 @@ describe('seedListedCat', () => {
     // The funding takes only coins with 100 confirmations (listunspent 100),
     // as a coin a spec sent back has after a long lane; give it those.
     const tip = mineBlocks(100);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdSync(tip);
     const pollutingCat = cat21OrdKeyOfMint(pollutingMint);
     expect((await getCat21OrdOutputCats(`${pollutingMint}:0`))).toEqual([pollutingCat]);

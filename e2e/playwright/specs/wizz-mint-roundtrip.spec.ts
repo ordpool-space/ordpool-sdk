@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 
 import { Cat21ParserService, DigitalArtifactType } from 'ordpool-parser';
 
-import { waitForElectrsSync, waitForUtxoAt, waitForTxConfirmed, rpc, mineBlocks, postTx, assertAllInputsSighashAll, assertCatLandsAtRecipient, harnessUrl } from '../../regtest/regtest-helpers';
+import { waitForEsploraSync, waitForUtxoAt, waitForTxConfirmed, rpc, mineBlocks, postTx, assertAllInputsSighashAll, assertCatLandsAtRecipient, harnessUrl } from '../../regtest/regtest-helpers';
 import { approvalGate, approveWizzSignPopup, clickApprovalAndRequireClose, closeLeftoverExtensionPages, waitForApprovalPopup } from '../approval-popup';
 import { onboardWizz } from '../onboard-wizz';
 import { installWizzOfflineRoutes } from '../wizz-offline-routes';
@@ -113,7 +113,7 @@ test.afterAll(async () => {
 // notification.html#/approval/SignPsbt. The iter 35-36 failures were
 // likely matcher misses, not silent wallet rejects. Anchor on the URL
 // (same pattern as wizz-sdk-handshake) and click "Sign".
-test('mint a cat21 on regtest via Wizz: build PSBT in SDK, sign in popup (mainnet wallet, regtest PSBT), broadcast via local electrs', async () => {
+test('mint a cat21 on regtest via Wizz: build PSBT in SDK, sign in popup (mainnet wallet, regtest PSBT), broadcast via local esplora', async () => {
 
   const harness = await context.newPage();
   await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
@@ -143,7 +143,7 @@ test('mint a cat21 on regtest via Wizz: build PSBT in SDK, sign in popup (mainne
   const fundTxid = rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', regtest.paymentAddress, String(FUND_AMOUNT_BTC)).trim();
   console.log(`[wizz-mint] funded ${regtest.paymentAddress} with ${FUND_AMOUNT_BTC} BTC in tx ${fundTxid}`);
   const newTip = mineBlocks(1);
-  await waitForElectrsSync(newTip);
+  await waitForEsploraSync(newTip);
 
   const utxo = await waitForUtxoAt(regtest.paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
   console.log(`[wizz-mint] using UTXO ${utxo.txid}:${utxo.vout} value=${utxo.value}`);
@@ -163,14 +163,14 @@ test('mint a cat21 on regtest via Wizz: build PSBT in SDK, sign in popup (mainne
   );
   await approveSignPopup(context, signKnownPages);
   const signed = await signedHexPromise;
-  console.log(`[wizz-mint] signed tx hex (${signed.txHex.length} chars), broadcasting via local electrs…`);
+  console.log(`[wizz-mint] signed tx hex (${signed.txHex.length} chars), broadcasting via local esplora…`);
 
   const broadcastTxid = await postTx(signed.txHex);
   console.log(`[wizz-mint] broadcast txid = ${broadcastTxid}`);
   expect(broadcastTxid).toMatch(/^[0-9a-f]{64}$/);
 
   const confirmedTip = mineBlocks(1);
-  await waitForElectrsSync(confirmedTip);
+  await waitForEsploraSync(confirmedTip);
   const esploraTx = await waitForTxConfirmed(broadcastTxid);
   console.log(`[wizz-mint] locktime=${esploraTx.locktime}  block_hash=${esploraTx.status.block_hash}`);
   expect(esploraTx.locktime).toBe(21);

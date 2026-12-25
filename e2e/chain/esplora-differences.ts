@@ -21,3 +21,10 @@ export const SPENT_ON_REFUSAL = {
   electrs: { tested: 'missing-inputs', sent: 'bad-txns-inputs-missingorspent' },
   rbitcoin: { tested: 'txn-already-known', sent: 'txn-already-known' },
 } as const;
+
+/**
+ * A transaction of a block, tested again after bitcoind wrote its coin cache
+ * out. bitcoind recognises the transaction by outputs in that cache only, so
+ * electrs hands on that its inputs are missing.
+ */
+export const IN_A_BLOCK_REFUSAL = { electrs: 'missing-inputs', rbitcoin: 'txn-already-known' } as const;

@@ -25,7 +25,7 @@ import {
   type InscribeSigningStep,
   type InscribeSnapshot,
 } from '../../src/inscribe/inscribe-mint-orchestrator';
-import { electrsUrl, ordStockUrl, ordUrl, waitForOrdSync, mempoolApiUrl } from './regtest-helpers';
+import { esploraUrl, ordStockUrl, ordUrl, waitForOrdSync, mempoolApiUrl } from './regtest-helpers';
 import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.service';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 
@@ -51,7 +51,7 @@ import {
   mineBlocks,
   postTx,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdStockReady,
   waitForOrdStockSync,
   waitForOrdStockInscription,
@@ -115,7 +115,7 @@ async function orchestratorFor(batch: Parameters<InscribeMintOrchestrator['setBa
     getUtxos: async () => [{ ...f.utxo, status: { confirmed: true } }],
     scan: { classify: (outpoint) => (outpoint === fundingOutpoint ? Promise.resolve('clean' as const) : realScan.classify(outpoint)) },
     catUtxoContent: realScan,
-    transport: esploraInscribeTransport([electrsUrl()], { history: memoryWalletHistory() }),
+    transport: esploraInscribeTransport([esploraUrl()], { history: memoryWalletHistory() }),
     network: Network.Regtest,
     ordBaseUrl: extra.ordBaseUrl,
   };
@@ -170,7 +170,7 @@ async function runBatchWith(
   const result = await o.mint(walletSign);
 
   const tip = mineBlocks(1);
-  await waitForElectrsSync(tip);
+  await waitForEsploraSync(tip);
   await waitForOrdStockSync(tip);
   return { o, result, preview, signingSteps, states };
 }
@@ -198,7 +198,7 @@ async function inscribeParentAt(home: { address: string }, label: string) {
   await waitForTxConfirmed(parent.commitTxid);
   const parentRevealTxid = await postTx(parent.revealHex);
   const parentTip = mineBlocks(1);
-  await waitForElectrsSync(parentTip);
+  await waitForEsploraSync(parentTip);
   await waitForOrdStockSync(parentTip);
   const parentId = `${parentRevealTxid}i0`;
   const parentBefore = await waitForOrdStockInscription(parentId);
@@ -362,7 +362,7 @@ describe('InscribeMintOrchestrator.setBatch → live commit + reveal', () => {
     const signed = JSON.parse(rpc('-rpcwallet=ordpool-e2e', '-named', 'walletprocesspsbt', `psbt=${psbt}`, 'sign=true', 'finalize=true')) as { hex: string };
     const joined = await postTx(signed.hex);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdStockSync(tip);
     await waitForOrdSync(tip);
 
@@ -420,7 +420,7 @@ describe('InscribeMintOrchestrator.setBatch → live commit + reveal', () => {
     expect(view(await reread())).toMatchObject({ refused: 'outpoint-spent', priced: false });
 
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdStockSync(tip);
     await waitForOrdSync(tip);
     expect(view(await reread())).toEqual({ refused: null, outpoint: `${moved}:0`, priced: true });

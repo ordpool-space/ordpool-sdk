@@ -1,11 +1,11 @@
 name: E2E (regtest)
 
-# Real chain end-to-end: bitcoind + electrs in Docker, our
+# Real chain end-to-end: bitcoind + rbitcoin in Docker, our
 # createTransaction / signIdx / postTx round-trip against the actual
 # Esplora API a user would hit.
 #
 # Without this we have no way of knowing that our signed bytes mine,
-# that electrs accepts them, or that an scure version bump silently
+# that the Esplora server accepts them, or that an scure version bump silently
 # broke the wire format. Mock-based specs cover the call shape; this
 # covers the call landing.
 
@@ -43,7 +43,169 @@ jobs:
           persist-credentials: false
           path: ordpool-sdk
 
-      # The electrs and cat21-ord revisions this SDK commit builds, one
+      # The revisions this SDK commit builds, one
+      # KEY=sha per line (e2e/build-pins.env).
+      - name: Read the build pins
+        run: grep -E '^[A-Z0-9_]+=' ordpool-sdk/e2e/build-pins.env >> "$GITHUB_ENV"
+
+      # cat21-mint-roundtrip + cat21-flow-roundtrip specs need the cat21-ord
+      # service in the regtest stack (it's the reference PSBT producer and
+      # the authoritative view of cat ownership). docker-compose.regtest.yml
+      # builds it from ../../cat21-ord/; we co-locate the two repos here to
+      # match the workspace convention.
+      - name: Checkout cat21-ord (sibling)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          repository: ordpool-space/cat21-ord
+          ref: ${{ env.CAT21_ORD_SHA }}
+          path: cat21-ord
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 26
+
+      - name: Install deps
+        working-directory: ordpool-sdk
+        run: npm ci
+
+      # fresh-coins.chain.spec.ts reads coins from a real page.
+      - name: Install Chromium
+        working-directory: ordpool-sdk
+        run: npx playwright install --with-deps chromium
+
+      - name: Build SDK (so the helpers compile cleanly before the test imports them)
+        working-directory: ordpool-sdk
+        run: npm run build
+
+      # A spec that does not compile fails here, in seconds, instead of after
+      # the stack has started and the lane has run for twenty minutes.
+      - name: Typecheck the regtest and chain specs
+        working-directory: ordpool-sdk
+        run: npm run check:e2e-specs
+
+      # The stack's slot (e2e/stack-slots.ts): its host ports, E2E_PREFIX and
+      # container names, exported to every later step. A runner holds one
+      # stack, so this is slot 0, the ports and names below. Held by the
+      # runner's worker process ($PPID of a step), which lives for the job.
+      - name: Acquire the regtest stack slot
+        working-directory: ordpool-sdk
+        run: node scripts/e2e-slots.mjs acquire --owner-pid "$PPID" --label "e2e-regtest" --format github | tee -a "$GITHUB_ENV"
+
+      # A docker-container builder is what makes `type=gha` cache export
+      # possible, the default `docker` driver can't export a cache.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      # Exports ACTIONS_RUNTIME_TOKEN + the cache-service URLs into the
+      # job env so buildx's `type=gha` backend can authenticate. Without
+      # this, cache_to/from type=gha fails outside docker/build-push-action.
+      - name: Export GitHub Actions runtime for the gha cache backend
+        uses: crazy-max/ghaction-github-runtime@3cb05d89e1f492524af3d41a1c98c83bc3025124 # v3.1.0
+
+      # Without this the buildx cache never helps: the Dockerfiles do
+      # `COPY . .`, so the copied context includes each fresh checkout's
+      # `.git/` (fetch metadata, reflog, pack names) whose bytes differ
+      # every run. That churns the COPY layer digest, which busts the
+      # cargo-build layer beneath it, the multi-minute Rust compile
+      # recompiles every time despite a warm cache. Excluding `.git`
+      # (and any stray `target/`) makes the context content-identical
+      # across checkouts of the same commit, so COPY and the compile
+      # both cache-hit. Injected here so the cat21-ord fork
+      # stays untouched.
+      - name: Stabilise the build contexts for layer caching
+        run: |
+          printf '.git\ntarget\n' > cat21-ord/.dockerignore
+
+      # The rbitcoin release build-pins.env names: downloaded without a login,
+      # its checksums compared before and after unpacking.
+      - name: Fetch rbitcoin
+        working-directory: ordpool-sdk
+        run: |
+          dir="$(./e2e/fetch-rbitcoin.sh)"
+          echo "RBITCOIN_DIR=$dir" >> "$GITHUB_ENV"
+
+      # Compile the cat21-ord image through buildx bake so the
+      # gha overlay's cache_from/to take effect. On an unchanged source
+      # tree (cat21-ord is pinned by sha in build-pins.env) this is a
+      # full cache hit and skips the multi-minute Rust compile. COMPOSE_BAKE
+      # routes `compose build` through bake; bake loads each image (they all
+      # have an `image:` name) into the local store for the up step.
+      - name: Build the images (buildx, gha-cached)
+        working-directory: ordpool-sdk
+        env:
+          COMPOSE_BAKE: "true"
+        run: >
+          docker compose
+          -f e2e/docker-compose.regtest.yml
+          -f e2e/docker-compose.gha-cache.yml
+          --profile cat21-ord --profile ord-stock
+          build
+
+      - name: Start bitcoind + rbitcoin + cat21-ord + ord-stock (regtest)
+        # regtest-bootstrap.sh polls readiness itself, so no --wait.
+        # Images are pre-built by the buildx step above (--no-build), so
+        # the base compose is enough here (no gha overlay at up time).
+        #
+        # Two ord variants:
+        #   cat21-ord (E2E_ORD_HOST_PORT): with --index-cat21, used by
+        #     cat21-mint + cat21-flow specs as the authoritative cat view.
+        #   ord-stock (E2E_ORD_STOCK_HOST_PORT): without --index-cat21 (= stock ord),
+        #     used by inscribe-ord-indexing-roundtrip to prove the SDK's
+        #     inscriptions are recognised by an upstream-style ord.
+        # Both run from the same cat21-ord image, one build, two
+        # containers.
+        working-directory: ordpool-sdk
+        run: docker compose -f e2e/docker-compose.regtest.yml --profile cat21-ord --profile ord-stock up -d --no-build
+
+      - name: Bootstrap regtest funds (101 blocks, emit funder keypair)
+        id: bootstrap
+        working-directory: ordpool-sdk
+        run: |
+          chmod +x e2e/regtest-bootstrap.sh
+          BOOT=$(./e2e/regtest-bootstrap.sh)
+          echo "$BOOT"
+          echo "REGTEST_FUNDED_ADDR=$(echo "$BOOT" | jq -r .address)" >> "$GITHUB_ENV"
+          echo "REGTEST_FUNDED_WIF=$(echo "$BOOT" | jq -r .wif)"     >> "$GITHUB_ENV"
+
+      - name: Run E2E specs
+        working-directory: ordpool-sdk
+        env:
+          SPECS: ${{ inputs.specs }}
+        run: npm run test:e2e:regtest -- $SPECS
+
+      - name: Container logs on failure
+        if: failure()
+        run: |
+          echo "=== bitcoind ==="
+          docker logs "$E2E_PREFIX-bitcoind" || true
+          echo "=== rbitcoin ==="
+          docker logs "$E2E_PREFIX-rbitcoin" || true
+          echo "=== cat21-ord ==="
+          docker logs "$E2E_PREFIX-cat21-ord" || true
+          echo "=== ord-stock ==="
+          docker logs "$E2E_PREFIX-ord-stock" || true
+
+      # Tears the slot's compose projects down by name and releases the slot.
+      - name: Tear down
+        if: always() && env.E2E_SLOT != ''
+        working-directory: ordpool-sdk
+        run: node scripts/e2e-slots.mjs down "$E2E_SLOT" --force
+
+  # The fallback server: what the SDK asks of an Esplora server, on
+  # ordpool-electrs, and its answers compared with rbitcoin's.
+  electrs:
+    if: inputs.specs == ''
+    env:
+      ESPLORA_SERVER: electrs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          path: ordpool-sdk
+
+      # The revisions this SDK commit builds, one
       # KEY=sha per line (e2e/build-pins.env).
       - name: Read the build pins
         run: grep -E '^[A-Z0-9_]+=' ordpool-sdk/e2e/build-pins.env >> "$GITHUB_ENV"
@@ -81,6 +243,11 @@ jobs:
         working-directory: ordpool-sdk
         run: npm ci
 
+      # fresh-coins.chain.spec.ts reads coins from a real page.
+      - name: Install Chromium
+        working-directory: ordpool-sdk
+        run: npx playwright install --with-deps chromium
+
       - name: Build SDK (so the helpers compile cleanly before the test imports them)
         working-directory: ordpool-sdk
         run: npm run build
@@ -97,7 +264,7 @@ jobs:
       # runner's worker process ($PPID of a step), which lives for the job.
       - name: Acquire the regtest stack slot
         working-directory: ordpool-sdk
-        run: node scripts/e2e-slots.mjs acquire --owner-pid "$PPID" --label "e2e-regtest" --format github | tee -a "$GITHUB_ENV"
+        run: node scripts/e2e-slots.mjs acquire --owner-pid "$PPID" --label "e2e-regtest electrs" --format github | tee -a "$GITHUB_ENV"
 
       # A docker-container builder is what makes `type=gha` cache export
       # possible — the default `docker` driver can't export a cache.
@@ -118,8 +285,8 @@ jobs:
       # recompiles every time despite a warm cache. Excluding `.git`
       # (and any stray `target/`) makes the context content-identical
       # across checkouts of the same commit, so COPY and the compile
-      # both cache-hit. Injected here so the electrs / cat21-ord forks
-      # stay untouched.
+      # both cache-hit. Injected here so the cat21-ord fork
+      # stays untouched.
       - name: Stabilise the build contexts for layer caching
         run: |
           printf '.git\ntarget\n' > ordpool-electrs/.dockerignore
@@ -133,13 +300,13 @@ jobs:
           dir="$(./e2e/fetch-rbitcoin.sh)"
           echo "RBITCOIN_DIR=$dir" >> "$GITHUB_ENV"
 
-      # Compile the electrs + cat21-ord images through buildx bake so the
+      # Compile the cat21-ord image through buildx bake so the
       # gha overlay's cache_from/to take effect. On an unchanged source
-      # tree (electrs + cat21-ord are pinned by sha in build-pins.env) this is a
+      # tree (cat21-ord is pinned by sha in build-pins.env) this is a
       # full cache hit and skips the multi-minute Rust compile. COMPOSE_BAKE
       # routes `compose build` through bake; bake loads each image (they all
       # have an `image:` name) into the local store for the up step.
-      - name: Build electrs + cat21-ord images (buildx, gha-cached)
+      - name: Build the images (buildx, gha-cached)
         working-directory: ordpool-sdk
         env:
           COMPOSE_BAKE: "true"
@@ -147,10 +314,10 @@ jobs:
           docker compose
           -f e2e/docker-compose.regtest.yml
           -f e2e/docker-compose.gha-cache.yml
-          --profile cat21-ord --profile ord-stock --profile rbitcoin
+          --profile cat21-ord --profile ord-stock --profile electrs
           build
 
-      - name: Start bitcoind + electrs + cat21-ord + ord-stock (regtest)
+      - name: Start bitcoind + rbitcoin + electrs + cat21-ord + ord-stock (regtest)
         # regtest-bootstrap.sh polls readiness itself, so no --wait.
         # Images are pre-built by the buildx step above (--no-build), so
         # the base compose is enough here (no gha overlay at up time).
@@ -164,7 +331,7 @@ jobs:
         # Both run from the same cat21-ord image — one build, two
         # containers.
         working-directory: ordpool-sdk
-        run: docker compose -f e2e/docker-compose.regtest.yml --profile cat21-ord --profile ord-stock --profile rbitcoin up -d --no-build
+        run: docker compose -f e2e/docker-compose.regtest.yml --profile cat21-ord --profile ord-stock --profile electrs up -d --no-build
 
       - name: Bootstrap regtest funds (101 blocks, emit funder keypair)
         id: bootstrap
@@ -178,9 +345,7 @@ jobs:
 
       - name: Run E2E specs
         working-directory: ordpool-sdk
-        env:
-          SPECS: ${{ inputs.specs }}
-        run: npm run test:e2e:regtest -- $SPECS
+        run: npm run test:e2e:regtest:electrs
 
       - name: Container logs on failure
         if: failure()

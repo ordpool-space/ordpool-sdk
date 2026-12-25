@@ -1,6 +1,6 @@
 import { BrowserContext, Page } from '@playwright/test';
 
-import { onboardXverse, primeAndSwitchToRegtest, overrideRegtestElectrsUrl } from './onboard-xverse';
+import { onboardXverse, primeAndSwitchToRegtest, overrideRegtestEsploraUrl } from './onboard-xverse';
 import { onboardUnisat } from './onboard-unisat';
 import { onboardLeather } from './onboard-leather';
 import { onboardWizz } from './onboard-wizz';
@@ -31,15 +31,15 @@ const onPage = (fn: (page: Awaited<ReturnType<BrowserContext['newPage']>>, exten
 
 export const walletOnboarders: Record<string, WalletOnboarder> = {
   xverse: {
-    // Onboard AND switch to regtest + point its electrs at ours — a regtest-
+    // Onboard AND switch to regtest + point its esplora at ours, a regtest-
     // ready wallet in one call (global-setup layers a seed-dir cache on top).
     onboard: async (ctx, id) => {
       await onboardXverse(ctx, id);
       await primeAndSwitchToRegtest(ctx, id);
-      const electrsUrl =
-        process.env.XVERSE_REGTEST_ELECTRS_URL ??
-        regtestServiceUrls().electrs;
-      await overrideRegtestElectrsUrl(ctx, id, electrsUrl);
+      const esploraUrl =
+        process.env.XVERSE_REGTEST_ESPLORA_URL ??
+        regtestServiceUrls().esplora;
+      await overrideRegtestEsploraUrl(ctx, id, esploraUrl);
     },
     password: PASSWORD_BY_WALLET.xverse,
   },

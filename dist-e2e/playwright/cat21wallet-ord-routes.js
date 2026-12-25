@@ -117,26 +117,26 @@ function regtestAddressOnMainnet(address) {
         return null;
     }
 }
-/** The ordpool backend paths the wallet reads that the fees stub answers (`fees-electrs-stub.mjs`). */
+/** The ordpool backend paths the wallet reads that the fees stub answers (`fees-esplora-stub.mjs`). */
 const BACKEND_PATHS = new Set(['/api/v1/fees/precise', '/api/v1/prices']);
 /**
  * Where one of the wallet's requests to api.ordpool.space goes on the regtest stack, or `null` when
  * nothing there answers it (the route then aborts it):
- * - `/api/address/:a[/txs|/utxo][...]`: the regtest electrs, for the regtest twin of the address;
- * - `/api/tx` (the broadcast), `/api/tx/:txid[...]`, `/api/txs/outspends`: the regtest electrs as
+ * - `/api/address/:a[/txs|/utxo][...]`: the regtest esplora, for the regtest twin of the address;
+ * - `/api/tx` (the broadcast), `/api/tx/:txid[...]`, `/api/txs/outspends`: the regtest esplora as
  *   they are (txids are the same on every network);
  * - `/api/v1/fees/precise`, `/api/v1/prices`: `backendUrl`, the fees stub, when the lane runs one.
  * Everything else, `/api/v1/historical-price` included, has no regtest answer.
  */
 function walletApiRegtestUrl(url, targets) {
-    const electrs = targets.electrsUrl.replace(/\/$/, '');
+    const esplora = targets.esploraUrl.replace(/\/$/, '');
     const address = /^\/api\/address\/([^/]+)(\/(?:txs|utxo)(?:\/.*)?)?$/.exec(url.pathname);
     if (address) {
         const twin = mainnetAddressOnRegtest(decodeURIComponent(address[1]));
-        return twin === null ? null : `${electrs}/address/${twin}${address[2] ?? ''}${url.search}`;
+        return twin === null ? null : `${esplora}/address/${twin}${address[2] ?? ''}${url.search}`;
     }
     if (/^\/api\/(tx(\/[0-9a-f]{64}(\/.*)?)?|txs\/outspends)$/.test(url.pathname)) {
-        return `${electrs}${url.pathname.slice('/api'.length)}${url.search}`;
+        return `${esplora}${url.pathname.slice('/api'.length)}${url.search}`;
     }
     if (BACKEND_PATHS.has(url.pathname) && targets.backendUrl) {
         return `${targets.backendUrl.replace(/\/$/, '')}${url.pathname}${url.search}`;
@@ -144,7 +144,7 @@ function walletApiRegtestUrl(url, targets) {
     return null;
 }
 /**
- * An electrs answer with every address in it (`address`, `scriptpubkey_address`) as its mainnet
+ * An esplora answer with every address in it (`address`, `scriptpubkey_address`) as its mainnet
  * twin, so the wallet finds its own mainnet addresses in what it reads.
  */
 function electrsAnswerOnMainnet(body) {
@@ -159,16 +159,16 @@ function electrsAnswerOnMainnet(body) {
 }
 /**
  * Answer Cat21 Wallet's requests to `api.ordpool.space/api/` from the regtest stack instead of
- * production (`walletApiRegtestUrl`): electrs for addresses, transactions and the broadcast, the
- * fees stub for fees and prices when the lane passes its `backendUrl`. An address electrs never saw
- * answers its own empty list. A JSON answer from electrs goes back with its addresses on mainnet
+ * production (`walletApiRegtestUrl`): esplora for addresses, transactions and the broadcast, the
+ * fees stub for fees and prices when the lane passes its `backendUrl`. An address esplora never saw
+ * answers its own empty list. A JSON answer from esplora goes back with its addresses on mainnet
  * (`electrsAnswerOnMainnet`). A request nothing on the stack answers is aborted, never sent on.
  * The WebSocket (`wss://api.ordpool.space/api/v1/ws`) is not routed and stays blocked.
  *
  * Install right after the context launches, with `installCat21WalletOrdRoutes`.
  */
 async function installCat21WalletApiRoutes(context, opts = {}) {
-    const targets = { electrsUrl: opts.electrsUrl ?? (0, regtest_helpers_1.electrsUrl)(), backendUrl: opts.backendUrl };
+    const targets = { esploraUrl: opts.esploraUrl ?? (0, regtest_helpers_1.esploraUrl)(), backendUrl: opts.backendUrl };
     await context.route(exports.CAT21_WALLET_API_HOST, async (route) => {
         const request = route.request();
         const url = new URL(request.url());
@@ -177,12 +177,12 @@ async function installCat21WalletApiRoutes(context, opts = {}) {
             await route.abort('failed');
             return;
         }
-        // An electrs read is answered with its addresses on mainnet. It is fetched
+        // An esplora read is answered with its addresses on mainnet. It is fetched
         // by the test process, not through the browser (`route.fetch`): the wallet
         // keeps scanning in the background, and a context closed while a browser
         // response is being read disposes it under the reader. The broadcast and
         // the stub's answers pass through the browser as they came.
-        if (request.method() === 'GET' && target.startsWith(targets.electrsUrl.replace(/\/$/, ''))) {
+        if (request.method() === 'GET' && target.startsWith(targets.esploraUrl.replace(/\/$/, ''))) {
             const answer = await fetch(target);
             const text = await answer.text();
             const json = (answer.headers.get('content-type') ?? '').includes('application/json');

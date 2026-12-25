@@ -1,6 +1,6 @@
 /**
  * @test-kind chain
- * Real:   the accept-bid orchestrator, the coin read against stock ord and cat21-ord, the watch-only signer, bitcoind, electrs
+ * Real:   the accept-bid orchestrator, the coin read against stock ord and cat21-ord, the watch-only signer, bitcoind, esplora
  * Faked:  the buyer and the person at the wallet, who sign with throwaway keys
  * Proves: a bid is accepted at the value the ords name for the seller's coin, and one that states another value is
  *         refused before the wallet is asked, for a coin at a legacy and at a native segwit address
@@ -8,7 +8,7 @@
 import { beforeAll, describe, expect, it } from '@jest/globals';
 
 import {
-  getUtxos, mineBlocks, waitForCatAtAddress, waitForElectrsSync, waitForOrdReady, waitForOrdStockReady, waitForOrdStockSync, waitForOrdSync,
+  getUtxos, mineBlocks, waitForCatAtAddress, waitForEsploraSync, waitForOrdReady, waitForOrdStockReady, waitForOrdStockSync, waitForOrdSync,
 } from './regtest-helpers';
 import { catUtxoContent, P2PKH, P2WPKH, PRICE_SATS, sellerAndBuyer, VALUE_SATS } from './seller-and-buyer';
 
@@ -44,7 +44,7 @@ describe('the value of the seller\'s coin', () => {
     expect([read.state, read.preview?.pricePaidSats, read.catUtxoContent?.valueSats]).toEqual(['parsed', PRICE_SATS, VALUE_SATS]);
     const { txid } = await o.acceptBid(sellerSigns);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdSync(tip);
     await waitForOrdStockSync(tip);
     const moved = await waitForCatAtAddress(cat.inscriptionId, receive);

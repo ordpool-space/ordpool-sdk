@@ -1,14 +1,14 @@
 /**
  * @test-kind unit
- * Real:   e2e/regtest/fees-electrs-stub.mjs, started as a consumer starts it (node, PORT set), reading
+ * Real:   e2e/regtest/fees-esplora-stub.mjs, started as a consumer starts it (node, PORT set), reading
  *         ordpoolPricesFixture from dist-e2e; ordpoolPricesFixture through the compiled ordpool-sdk/e2e barrel
- * Faked:  electrs, by a local HTTP server that records the paths it is asked (the /api describe only)
+ * Faked:  esplora, by a local HTTP server that records the paths it is asked (the /api describe only)
  * Proves: /api/v1/prices answers the captured ordpool.space rates with the time of the request, or with a
  *         posted one; /admin/prices merges a partial body over that default and /admin/prices/reset restores it;
  *         a body that is not a JSON object is refused; the
  *         barrel exports the fixture with its source and date, a fresh copy per call; esplora is reachable under
- *         /api only, as on api.ordpool.space: /api/<path> reaches electrs as /<path>, /<path> answers 404; an
- *         esplora route the ordpool backend does not open answers an empty 404 and never reaches electrs,
+ *         /api only, as on api.ordpool.space: /api/<path> reaches esplora as /<path>, /<path> answers 404; an
+ *         esplora route the ordpool backend does not open answers an empty 404 and never reaches esplora,
  *         and a query is treated as that backend treats it
  */
 import { ChildProcess } from 'node:child_process';
@@ -33,7 +33,7 @@ const post = (p: string, body?: unknown) =>
   fetch(`${base}${p}`, { method: 'POST', body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) })
     .then((r) => r.status);
 
-describe('fees-electrs-stub /api/v1/prices', () => {
+describe('fees-esplora-stub /api/v1/prices', () => {
   it('answers the captured rates with the time of the request, takes a partial override, and resets to the capture', async () => {
     const from = Math.floor(Date.now() / 1000);
     const initial = await prices();
@@ -91,60 +91,60 @@ describe('ordpoolPricesFixture through the ordpool-sdk/e2e barrel', () => {
   });
 });
 
-describe('fees-electrs-stub serves esplora under /api only, as api.ordpool.space does', () => {
+describe('fees-esplora-stub serves esplora under /api only, as api.ordpool.space does', () => {
   let strictStub: ChildProcess;
-  let electrs: Server;
+  let esplora: Server;
   let strictBase = '';
-  const electrsPaths: string[] = [];
+  const esploraPaths: string[] = [];
 
   beforeAll(async () => {
-    electrs = createHttpServer((req, res) => {
-      electrsPaths.push(req.url ?? '');
+    esplora = createHttpServer((req, res) => {
+      esploraPaths.push(req.url ?? '');
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end('{"spent":false}');
     });
-    ({ stub: strictStub, base: strictBase } = await startFeesStub({ ELECTRS_URL: await listenLocally(electrs) }));
+    ({ stub: strictStub, base: strictBase } = await startFeesStub({ ESPLORA_URL: await listenLocally(esplora) }));
   });
 
   afterAll(async () => {
     strictStub.kill();
-    await new Promise((r) => electrs.close(r));
+    await new Promise((r) => esplora.close(r));
   });
 
-  it('hands /api/<path> to electrs as /<path> and answers /<path> with 404', async () => {
+  it('hands /api/<path> to esplora as /<path> and answers /<path> with 404', async () => {
     const txid = 'aa'.repeat(32);
     const underApi = await fetch(`${strictBase}/api/tx/${txid}/outspend/0`);
     const withoutApi = await fetch(`${strictBase}/tx/${txid}/outspend/0`);
     expect({
       underApi: { status: underApi.status, body: await underApi.json() },
       withoutApi: { status: withoutApi.status, body: await withoutApi.text() },
-      electrsPaths,
+      esploraPaths,
     }).toEqual({
       underApi: { status: 200, body: { spent: false } },
       withoutApi: { status: 404, body: `Cannot GET /tx/${txid}/outspend/0` },
-      electrsPaths: [`/tx/${txid}/outspend/0`],
+      esploraPaths: [`/tx/${txid}/outspend/0`],
     });
   });
 
-  it('answers an esplora route the ordpool backend does not open with an empty 404, and electrs is not asked', async () => {
-    electrsPaths.length = 0;
+  it('answers an esplora route the ordpool backend does not open with an empty 404, and esplora is not asked', async () => {
+    esploraPaths.length = 0;
     const closed = [['GET', '/mempool'], ['GET', `/tx/${'aa'.repeat(32)}/raw`], ['POST', `/tx/${'aa'.repeat(32)}`], ['GET', '/tx/not-a-txid']];
     const answers = await Promise.all(closed.map(([method, p]) => fetch(`${strictBase}/api${p}`, { method }).then(async (r) => [r.status, await r.text()])));
-    expect({ answers, electrsPaths }).toEqual({ answers: closed.map(() => [404, '']), electrsPaths: [] });
+    expect({ answers, esploraPaths }).toEqual({ answers: closed.map(() => [404, '']), esploraPaths: [] });
   });
 
-  it('a query does not close an open route, and reaches electrs', async () => {
-    electrsPaths.length = 0;
+  it('a query does not close an open route, and reaches esplora', async () => {
+    esploraPaths.length = 0;
     const { status } = await fetch(`${strictBase}/api/txs/outspends?txids=${'aa'.repeat(32)}`);
-    expect({ status, electrsPaths }).toEqual({ status: 200, electrsPaths: [`/txs/outspends?txids=${'aa'.repeat(32)}`] });
+    expect({ status, esploraPaths }).toEqual({ status: 200, esploraPaths: [`/txs/outspends?txids=${'aa'.repeat(32)}`] });
   });
 
-  it('drops a parameter the ordpool backend drops, and refuses a paged history without asking electrs', async () => {
-    electrsPaths.length = 0;
+  it('drops a parameter the ordpool backend drops, and refuses a paged history without asking esplora', async () => {
+    esploraPaths.length = 0;
     const dropped = await fetch(`${strictBase}/api/address/bc1qx/txs?max_txs=500`);
     const paged = await fetch(`${strictBase}/api/address/bc1qx/txs?limit=25`);
-    expect({ dropped: dropped.status, paged: [paged.status, paged.headers.get('access-control-allow-origin'), await paged.text()], electrsPaths }).toEqual({
-      dropped: 200, paged: [501, '*', 'paging needs the rbitcoin upstream'], electrsPaths: ['/address/bc1qx/txs'],
+    expect({ dropped: dropped.status, paged: [paged.status, paged.headers.get('access-control-allow-origin'), await paged.text()], esploraPaths }).toEqual({
+      dropped: 200, paged: [501, '*', 'paging needs the rbitcoin upstream'], esploraPaths: ['/address/bc1qx/txs'],
     });
   });
 });

@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 
 import { Cat21ParserService, DigitalArtifactType } from 'ordpool-parser';
 
-import { waitForElectrsSync, waitForUtxoAt, waitForTxConfirmed, rpc, mineBlocks, postTx, assertAllInputsSighashAll, assertCatLandsAtRecipient, harnessUrl } from '../../regtest/regtest-helpers';
+import { waitForEsploraSync, waitForUtxoAt, waitForTxConfirmed, rpc, mineBlocks, postTx, assertAllInputsSighashAll, assertCatLandsAtRecipient, harnessUrl } from '../../regtest/regtest-helpers';
 import { clickApprovalAndRequireClose, approvalGate, closeLeftoverExtensionPages, waitForApprovalPopup } from '../approval-popup';
 import { onboardUnisat } from '../onboard-unisat';
 import { installUnisatOfflineRoutes } from '../unisat-offline-routes';
@@ -13,7 +13,7 @@ import { launchWalletContext } from '../launch-wallet-context';
 /**
  * Iteration 4 — full cat21 mint roundtrip with the real Unisat
  * extension. Combines Pipeline B's wallet (Playwright + Unisat) with
- * the regtest stack (bitcoind + electrs on localhost).
+ * the regtest stack (bitcoind + esplora on localhost).
  *
  * Unisat v1.7.15 doesn't ship a regtest network — only mainnet /
  * signet / testnet appear in its chain enum. We work around it via
@@ -34,9 +34,9 @@ import { launchWalletContext } from '../launch-wallet-context';
  *    this.address. The script bytes carry no HRP info, so the
  *    derived address comes out as bc1q... — matching the wallet's
  *    bc1q address. Signing succeeds.
- *  - We broadcast the signed hex via local electrs (skipping
+ *  - We broadcast the signed hex via local esplora (skipping
  *    Unisat's vendor-backend pushPsbt entirely).
- *  - Mine 1 block, fetch via electrs, parse as cat21.
+ *  - Mine 1 block, fetch via esplora, parse as cat21.
  */
 
 const EXT_PATH = path.resolve(__dirname, '../../extensions/unisat');
@@ -119,7 +119,7 @@ test.afterAll(async () => {
   await context?.close();
 });
 
-test('mint a cat21 on regtest via Unisat: build PSBT in SDK, sign in popup (mainnet wallet, regtest PSBT), broadcast via local electrs', async () => {
+test('mint a cat21 on regtest via Unisat: build PSBT in SDK, sign in popup (mainnet wallet, regtest PSBT), broadcast via local esplora', async () => {
 
   // ─── Connect via SDK harness, get mainnet pubkey ────────────────
   const harness = await context.newPage();
@@ -163,7 +163,7 @@ test('mint a cat21 on regtest via Unisat: build PSBT in SDK, sign in popup (main
   // eslint-disable-next-line no-console
   console.log(`[unisat-mint] funded ${regtest.paymentAddress} with ${FUND_AMOUNT_BTC} BTC in tx ${fundTxid}`);
   const newTip = mineBlocks(1);
-  await waitForElectrsSync(newTip);
+  await waitForEsploraSync(newTip);
 
   const utxo = await waitForUtxoAt(regtest.paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
   // eslint-disable-next-line no-console
@@ -186,9 +186,9 @@ test('mint a cat21 on regtest via Unisat: build PSBT in SDK, sign in popup (main
   await approveSignPopup(context, signKnownPages);
   const signed = await signedHexPromise;
   // eslint-disable-next-line no-console
-  console.log(`[unisat-mint] signed tx hex (${signed.txHex.length} chars), broadcasting via local electrs…`);
+  console.log(`[unisat-mint] signed tx hex (${signed.txHex.length} chars), broadcasting via local esplora…`);
 
-  // ─── Broadcast via local electrs ───────────────────────────────
+  // ─── Broadcast via local esplora ───────────────────────────────
   const broadcastTxid = await postTx(signed.txHex);
   // eslint-disable-next-line no-console
   console.log(`[unisat-mint] broadcast txid = ${broadcastTxid}`);
@@ -196,7 +196,7 @@ test('mint a cat21 on regtest via Unisat: build PSBT in SDK, sign in popup (main
 
   // ─── Confirm + verify via parser ───────────────────────────────
   const confirmedTip = mineBlocks(1);
-  await waitForElectrsSync(confirmedTip);
+  await waitForEsploraSync(confirmedTip);
   const esploraTx = await waitForTxConfirmed(broadcastTxid);
   // eslint-disable-next-line no-console
   console.log(`[unisat-mint] locktime=${esploraTx.locktime}  block_hash=${esploraTx.status.block_hash}`);

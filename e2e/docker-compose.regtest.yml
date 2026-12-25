@@ -22,7 +22,7 @@ name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-regtest
 # E2E_PREFIX is ordpool-e2e-s<N>, ordpool-e2e for slot 0). Unset, compose stops
 # before it starts anything. The container side of each mapping is fixed:
 # services reach each other inside the compose network on those ports
-# (bitcoind:18443, electrs:3000, ord :8080), never on a host port.
+# (bitcoind:18443, rbitcoin:3000, ord :8080), never on a host port.
 
 # Regtest backend for ordpool-sdk E2E tests.
 #
@@ -30,9 +30,9 @@ name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-regtest
 # private chain we control. The test bootstrapper mines blocks at
 # will via `bitcoin-cli generatetoaddress`, no faucet, no waiting.
 #
-# electrs (our ordpool-electrs fork) serves the Esplora-compatible API
-# the SDK actually hits (`/api/address/{addr}/utxo`, `/api/tx/{txid}/hex`,
-# `POST /api/tx`). Connects to bitcoind over RPC, indexes on the fly.
+# rbitcoin serves the Esplora-compatible API the SDK actually hits
+# (`/api/address/{addr}/utxo`, `/api/tx/{txid}/hex`, `POST /api/tx`).
+# electrs (our ordpool-electrs fork) serves the same API behind its profile.
 
 services:
   bitcoind:
@@ -63,7 +63,7 @@ services:
     volumes:
       # A NAMED volume. Without one bitcoind uses the image's anonymous volume,
       # so a recreated container silently comes up at height 0 on fresh storage
-      # while electrs and ord still hold an index for the chain that was there
+      # while rbitcoin and ord still hold an index for the chain that was there
       # a moment ago. Losing a regtest chain is cheap; losing it silently, and
       # having everything else disagree with it, is not.
       - bitcoind-data:/home/bitcoin/.bitcoin
@@ -83,7 +83,11 @@ services:
   # exercise the code we ship. ordpool-electrs's own Dockerfile builds
   # a current-toolchain binary, so we use it directly. First build
   # compiles Rust + RocksDB (a few minutes); then Docker-layer-cached.
+  # Stands by as the fallback for rbitcoin, so it starts with its profile only;
+  # ESPLORA_SERVER=electrs makes the helpers, the stub and the wallets ask it.
   electrs:
+    profiles:
+      - electrs
     build:
       # ELECTRS_SRC lets a consumer point the build context at its own
       # ordpool-electrs checkout (absolute path); the default is the
@@ -100,7 +104,6 @@ services:
       - --daemon-rpc-addr=bitcoind:18443
       - --cookie=ordpool:ordpool
       - --http-addr=0.0.0.0:3000
-      - --electrum-rpc-addr=0.0.0.0:50001
       - --db-dir=/data
       - --jsonrpc-import
       - -vvvv
@@ -111,7 +114,6 @@ services:
       # developer's port 3000 (the NestJS default). Container side stays
       # 3000 — that is the Esplora default every consumer config expects.
       - "127.0.0.1:${E2E_ELECTRS_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:3000"   # Esplora HTTP API (slot 0: host 3010, so 3000 stays free for local dev servers)
-      - "127.0.0.1:${E2E_ELECTRUM_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:50001"   # Electrum protocol
     healthcheck:
       # debian-slim runtime has no wget/curl; bash /dev/tcp probes the port.
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3000"]
@@ -121,16 +123,14 @@ services:
       # electrs opens RocksDB + runs the initial index before binding :3000.
       start_period: 90s
 
-  # rbitcoin beside electrs: the same Esplora routes over the same bitcoind, so
-  # a spec can ask both. Off by default; COMPOSE_PROFILES=rbitcoin starts it,
-  # with RBITCOIN_DIR="$(e2e/fetch-rbitcoin.sh)" as its build context. The
-  # program is the pinned release (build-pins.env), nothing is compiled.
+  # rbitcoin: the Esplora API the SDK asks, the same program as behind the live
+  # pages. The build context is RBITCOIN_DIR="$(e2e/fetch-rbitcoin.sh)", which
+  # the bootstrap script fetches when it is not set. The program is the pinned
+  # release (build-pins.env), nothing is compiled.
   #
   # It follows bitcoind over p2p and answers over HTTP. /healthz says that it
   # runs, not that it has caught up: a spec waits for the block it needs.
   rbitcoin:
-    profiles:
-      - rbitcoin
     build:
       context: ${RBITCOIN_DIR:-./rbitcoin-not-fetched}
       dockerfile_inline: |
@@ -191,7 +191,7 @@ services:
     # don't necessarily have the cat21-ord source checked out at
     # `../../cat21-ord/`. To include cat21-ord:
     #     docker compose --profile cat21-ord up -d
-    # Default (no profile) brings up bitcoind + electrs only.
+    # Default (no profile) brings up bitcoind + rbitcoin only.
     profiles:
       - cat21-ord
     build:
@@ -345,7 +345,7 @@ services:
       - FIAT_PRICE_ENABLED=false
       - MEMPOOL_AUTOMATIC_POOLS_UPDATE=false
       # Only used by the backend's /api/* esplora-proxy middleware; harmless.
-      - ESPLORA_REST_API_URL=http://electrs:3000
+      - ESPLORA_REST_API_URL=http://${ESPLORA_SERVER:?no slot, use scripts/e2e-slots.mjs run}:3000
     ports:
       - "127.0.0.1:${E2E_ORDPOOL_BACKEND_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:8999"
     healthcheck:

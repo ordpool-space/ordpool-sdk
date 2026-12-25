@@ -50,13 +50,13 @@ function hostOf(url: string): string {
 /**
  * The hosts a test browser may reach: loopback, where every service of a slot
  * answers, plus the host of every chain URL set in `env` (`CHAIN_URL_ENV`)
- * and of `XVERSE_REGTEST_ELECTRS_URL`, plus `extraHosts` (a consumer's own
+ * and of `XVERSE_REGTEST_ESPLORA_URL`, plus `extraHosts` (a consumer's own
  * server). Derived from the same environment the stack and its helpers read,
  * so pointing a service elsewhere moves the exception with it. No production
  * host is ever on this list.
  */
 export function reachableHosts(env: NodeJS.ProcessEnv = process.env, extraHosts: readonly string[] = []): string[] {
-  const urls = [...Object.values(CHAIN_URL_ENV), 'XVERSE_REGTEST_ELECTRS_URL'].flatMap((name) => env[name] ? [env[name]] : []);
+  const urls = [...Object.values(CHAIN_URL_ENV), 'XVERSE_REGTEST_ESPLORA_URL'].flatMap((name) => env[name] ? [env[name]] : []);
   return [...new Set([...LOOPBACK_HOSTS, ...urls.map(hostOf), ...extraHosts])];
 }
 

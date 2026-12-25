@@ -38,7 +38,7 @@ import {
   ordWalletSend,
   postTx,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
   fundWithFreshCoinbase,
   waitForOrdReady,
   waitForOrdWalletCardinal,
@@ -70,7 +70,7 @@ describe('transfer byte-parity vs live `ord wallet send`', () => {
 
   beforeAll(async () => {
     let tip = mineBlocks(3);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdReady();
     await waitForOrdSync(tip);
 
@@ -92,7 +92,7 @@ describe('transfer byte-parity vs live `ord wallet send`', () => {
     const minterScript = btc.p2wpkh(secp256k1.getPublicKey(minterPriv, true), regtestNetwork).script;
     for (let i = 0; i < CAT_SIZES.length; i++) rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', minterAddr, '0.2');
     tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdSync(tip);
 
     // Mint each cat (nLockTime=21) TO the ord wallet's address so the ord
@@ -112,14 +112,14 @@ describe('transfer byte-parity vs live `ord wallet send`', () => {
       mint.finalize();
       await postTx(mint.hex);
       tip = mineBlocks(1);
-      await waitForElectrsSync(tip);
+      await waitForEsploraSync(tip);
       await waitForTxConfirmed(mint.id);
       await waitForOrdSync(tip);
       cats.set(sats, { txid: mint.id, inscriptionId: cat21OrdKeyOfMint(mint.id) });
     }
 
     // `ord wallet send` runs with --no-sync, so it reads ord's own wallet view
-    // rather than the node's. electrs and the ord index being caught up says
+    // rather than the node's. esplora and the ord index being caught up says
     // nothing about that third view, and depending on it without waiting for it
     // leaves the send to discover the problem instead of the setup.
     //

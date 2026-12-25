@@ -5,7 +5,7 @@ import * as fs from 'node:fs';
 import { InscriptionParserService } from 'ordpool-parser';
 
 import {
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForUtxoAt,
   waitForTxConfirmed,
   rpc,
@@ -108,7 +108,7 @@ test.afterAll(async () => {
   await context?.close();
 });
 
-test('inscribe an artifact on regtest via Alby: build commit+reveal in SDK, sign commit in the REAL popup, broadcast both via local electrs, verify via ordpool-parser', async () => {
+test('inscribe an artifact on regtest via Alby: build commit+reveal in SDK, sign commit in the REAL popup, broadcast both via local esplora, verify via ordpool-parser', async () => {
 
   // Auto-click any extension popup so alby.enable() goes through.
   installAlbyAutoApprove(context);
@@ -140,7 +140,7 @@ test('inscribe an artifact on regtest via Alby: build commit+reveal in SDK, sign
   expect(connectInfo.address).toBe(EXPECTED_REGTEST_TAPROOT);
 
   rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', connectInfo.address, String(FUND_AMOUNT_BTC));
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const utxo = await waitForUtxoAt(connectInfo.address, Math.round(FUND_AMOUNT_BTC * 1e8));
 
   // Build + sign via the SHIPPING path — the same runOperation route
@@ -168,12 +168,12 @@ test('inscribe an artifact on regtest via Alby: build commit+reveal in SDK, sign
   // Non-witness-byte pin: broadcast txid == txid computed from the
   // unsigned commit, so Alby provably did not mutate non-witness bytes.
   expect(commitTxid).toBe(built.commitTxid);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   await waitForTxConfirmed(commitTxid);
 
   const revealTxid = await postTx(built.revealHex);
   expect(revealTxid).toBe(built.revealTxid);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const revealTx = await waitForTxConfirmed(revealTxid);
   expect(revealTx.status.block_hash).toBeTruthy();
 

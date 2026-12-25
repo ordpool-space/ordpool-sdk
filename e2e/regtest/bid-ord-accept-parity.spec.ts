@@ -12,7 +12,7 @@
  * Control: the same bid with `sighashType: SIGHASH_ALL` written on the buyer
  *         input, left unfinalised, is refused by ord with its sighash message,
  *         so the green case cannot pass because ord accepts anything.
- * Real:   bitcoind, electrs, cat21-ord and its wallet, all regtest.
+ * Real:   bitcoind, esplora, cat21-ord and its wallet, all regtest.
  */
 import { describe, expect, it, beforeAll } from '@jest/globals';
 import { secp256k1 } from '@noble/curves/secp256k1';
@@ -38,7 +38,7 @@ import {
   postTx,
   rpc,
   waitForCatAtAddress,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdReady,
   waitForOrdSync,
   waitForTxConfirmed,
@@ -88,7 +88,7 @@ describe('ord wallet offer accept takes an SDK-built bid', () => {
     mint.finalize();
     const txid = await postTx(mint.hex);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForTxConfirmed(txid);
     await waitForOrdSync(tip);
     return { txid, inscriptionId: cat21OrdKeyOfMint(txid) };
@@ -96,7 +96,7 @@ describe('ord wallet offer accept takes an SDK-built bid', () => {
 
   beforeAll(async () => {
     let tip = mineBlocks(3);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdReady();
     await waitForOrdSync(tip);
 
@@ -109,7 +109,7 @@ describe('ord wallet offer accept takes an SDK-built bid', () => {
       rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', buyer.address!, '0.1');
     }
     tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdSync(tip);
 
     await waitForUtxoAt(buyer.address!, FUNDING_SATS);
@@ -193,7 +193,7 @@ describe('ord wallet offer accept takes an SDK-built bid', () => {
     const accepted = ordAcceptBid(c.inscriptionId, PRICE_SATS, psbt, SELLER_WALLET, 'broadcast');
     expect(accepted.txid).toBe(ourTxid);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForTxConfirmed(ourTxid);
     await waitForOrdSync(tip);
 

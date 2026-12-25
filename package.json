@@ -133,6 +133,7 @@
     "test:e2e:regtest:up": "bash e2e/regtest-bootstrap.sh",
     "test:e2e:regtest:down": "node scripts/e2e-slots.mjs down",
     "test:e2e:regtest": "jest --config e2e/jest.config.regtest.js",
+    "test:e2e:regtest:electrs": "jest --config e2e/jest.config.electrs.js",
     "test:e2e:playwright": "playwright test --config=e2e/playwright/playwright.config.ts",
     "test:e2e:pages": "playwright test --config=e2e/pages/playwright.config.ts",
     "e2e:harness:build": "node e2e/playwright/build-harness.js",

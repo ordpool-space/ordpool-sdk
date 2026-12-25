@@ -5,7 +5,7 @@
  * `INSCRIBE_COMMIT_INPUT_SEQUENCE` (0xfffffffe) for every wallet, cat21wallet
  * included, so the commit does not signal RBF and wallet accelerate UIs leave
  * it alone. A node running full RBF still accepts a replacement built by hand.
- * This spec answers, against a real bitcoind behind electrs, what such a bump
+ * This spec answers, against a real bitcoind behind esplora, what such a bump
  * does to the reveal that was signed against it:
  *
  * - the bumped commit (same funding input, same commit output, smaller change)
@@ -15,7 +15,7 @@
  *   key against the NEW commit txid is accepted. The bump does not lock the
  *   postage, but recovering it needs the ephemeral key.
  *
- * Real: bitcoind, electrs, the SDK's commit and reveal builders.
+ * Real: bitcoind, esplora, the SDK's commit and reveal builders.
  */
 import { memoryWalletHistory } from '../../src/testing/inscribe-transport';
 import { describe, expect, it, beforeAll } from '@jest/globals';
@@ -32,15 +32,15 @@ import { INSCRIBE_COMMIT_INPUT_SEQUENCE } from '../../src/cat21-protocol/cat21-s
 import { Network, toScureNetwork } from '../../src/network';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
-  electrsUrl,
+  esploraUrl,
   fundUninscribed,
   mineBlocks,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
 } from './regtest-helpers';
 
 const scureRegtest = toScureNetwork(Network.Regtest);
-const transport = esploraInscribeTransport([electrsUrl()], { history: memoryWalletHistory() });
+const transport = esploraInscribeTransport([esploraUrl()], { history: memoryWalletHistory() });
 const PARSE = { allowUnknownOutputs: true, allowUnknownInputs: true, disableScriptCheck: true } as const;
 
 function inMempool(txid: string): boolean {
@@ -88,7 +88,7 @@ function revealAgainst(revealHex: string, commitTxid: string, commitOutput: { sc
 describe('a fee bump of an inscribe commit built for cat21wallet (regtest)', () => {
   beforeAll(async () => {
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
   });
 
   it('replaces the commit, evicts and invalidates the signed reveal, and a reveal re-signed with the ephemeral key recovers it', async () => {
@@ -146,6 +146,6 @@ describe('a fee bump of an inscribe commit built for cat21wallet (regtest)', () 
     expect(testAccept(recovered).allowed).toBe(true);
 
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
   });
 });

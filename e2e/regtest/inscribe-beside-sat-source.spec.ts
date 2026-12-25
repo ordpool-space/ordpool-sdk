@@ -22,8 +22,8 @@ import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import { memoryWalletHistory } from '../../src/testing/inscribe-transport';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
-  electrsUrl, getStockOrdInscription, getTx, getUtxos, mempoolApiUrl, mineBlocks, ordStockUrl, ordUrl, rpc, seedInscribedCoin,
-  waitForElectrsSync, waitForOrdReady, waitForOrdStockReady, waitForOrdStockSync, waitForOrdSync,
+  esploraUrl, getStockOrdInscription, getTx, getUtxos, mempoolApiUrl, mineBlocks, ordStockUrl, ordUrl, rpc, seedInscribedCoin,
+  waitForEsploraSync, waitForOrdReady, waitForOrdStockReady, waitForOrdStockSync, waitForOrdSync,
 } from './regtest-helpers';
 
 const net = Network.Regtest;
@@ -43,7 +43,7 @@ const COVERS_THE_COMMIT_OUTPUT = 2_000;
 
 async function settle(): Promise<void> {
   const tip = mineBlocks(1);
-  await waitForElectrsSync(tip);
+  await waitForEsploraSync(tip);
   await waitForOrdSync(tip);
   await waitForOrdStockSync(tip);
 }
@@ -82,7 +82,7 @@ async function walletWith(inscriptionAt: number | undefined, chosenSats: number)
   const inscribe = async (asked: ReadonlyArray<AssetConsentRequest>) => {
     const result = await executeInscribe({ ...params, assetConsents: asked.map((r) => ({ token: r.token })) }, {
       ...ports,
-      transport: esploraInscribeTransport([electrsUrl()], { history: memoryWalletHistory() }),
+      transport: esploraInscribeTransport([esploraUrl()], { history: memoryWalletHistory() }),
       promptForSignedPsbt: async (unsigned) => {
         const psbt = btc.Transaction.fromPSBT(base64.decode(unsigned.base64));
         for (let i = 0; i < psbt.inputsLength; i++) psbt.signIdx(priv, i, [btc.SigHash.DEFAULT, btc.SigHash.ALL]);

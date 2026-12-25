@@ -1,6 +1,6 @@
 /**
  * @test-kind chain
- * Real:   bitcoind 30, ordpool-electrs, cat21-ord (--index-cat21), stock ord, the SDK's
+ * Real:   bitcoind 30, the chosen Esplora server, cat21-ord (--index-cat21), stock ord, the SDK's
  *         UtxoContentScanner as the content port
  * Faked:  nothing on the content path; keys are local and scure signs
  * Proves: 1. an SDK inscribe (lockTime 21) puts the ord inscription and a cat on the SAME sat, read
@@ -56,7 +56,7 @@ import {
   mineBlocks,
   postTx,
   seedInscribedCoin,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdStockSync,
   waitForOrdSync,
   waitForTxConfirmed,
@@ -122,7 +122,7 @@ const idOf = (a: CatUtxoAsset): string => (a.kind === 'cat' ? a.catId : a.inscri
 
 async function confirm(txid: string): Promise<void> {
   const tip = mineBlocks(1);
-  await waitForElectrsSync(tip);
+  await waitForEsploraSync(tip);
   await waitForTxConfirmed(txid);
   await waitForOrdSync(tip);
   await waitForOrdStockSync(tip);

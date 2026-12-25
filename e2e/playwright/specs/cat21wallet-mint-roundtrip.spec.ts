@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 
 import { Cat21ParserService, DigitalArtifactType } from 'ordpool-parser';
 
-import { waitForElectrsSync, waitForUtxoAt, waitForTxConfirmed, rpc, mineBlocks, postTx, assertAllInputsSighashAll, assertCatLandsAtRecipient, harnessUrl } from '../../regtest/regtest-helpers';
+import { waitForEsploraSync, waitForUtxoAt, waitForTxConfirmed, rpc, mineBlocks, postTx, assertAllInputsSighashAll, assertCatLandsAtRecipient, harnessUrl } from '../../regtest/regtest-helpers';
 import { waitForApprovalPopup, closeLeftoverExtensionPages } from '../approval-popup';
 import { approveCat21WalletConnectPopup, approveCat21WalletSignPopup } from '../cat21wallet-sign-popup';
 import { onboardCat21Wallet } from '../onboard-cat21wallet';
@@ -15,7 +15,7 @@ import { launchWalletContext } from '../launch-wallet-context';
 /**
  * Iteration 4 — full cat21 mint roundtrip with the real Cat21 Wallet
  * extension. Combines Pipeline B's wallet (Playwright + Cat21 Wallet)
- * with the regtest stack (bitcoind + electrs on localhost).
+ * with the regtest stack (bitcoind + esplora on localhost).
  *
  * Cat21 Wallet supports a `regtest` network mode: getAddresses returns
  * its regtest addresses and signPsbt signs with the keys behind them
@@ -31,7 +31,7 @@ import { launchWalletContext } from '../launch-wallet-context';
  *     tx via the shared extractWireTxFromPsbt helper.
  *  6. Approve the sign popup (testid: bitcoin-sign-psbt-confirm-button,
  *     discovered via the bundle's OnboardingSelectors).
- *  7. Broadcast via local electrs; mine; parse the result.
+ *  7. Broadcast via local esplora; mine; parse the result.
  */
 
 const EXT_PATH = path.resolve(__dirname, '../../extensions/cat21wallet');
@@ -91,7 +91,7 @@ test.afterAll(async () => {
   await context?.close();
 });
 
-test('mint a cat21 on regtest via Cat21 Wallet: build PSBT in SDK, sign in popup, broadcast via local electrs', async () => {
+test('mint a cat21 on regtest via Cat21 Wallet: build PSBT in SDK, sign in popup, broadcast via local esplora', async () => {
 
   const harness = await context.newPage();
   await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
@@ -117,7 +117,7 @@ test('mint a cat21 on regtest via Cat21 Wallet: build PSBT in SDK, sign in popup
   // eslint-disable-next-line no-console
   console.log(`[cat21wallet-mint] funded ${wallet.paymentAddress} with ${FUND_AMOUNT_BTC} BTC in tx ${fundTxid}`);
   const newTip = mineBlocks(1);
-  await waitForElectrsSync(newTip);
+  await waitForEsploraSync(newTip);
 
   const utxo = await waitForUtxoAt(wallet.paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
   // eslint-disable-next-line no-console
@@ -139,7 +139,7 @@ test('mint a cat21 on regtest via Cat21 Wallet: build PSBT in SDK, sign in popup
   await approveSignPopup(context, signKnownPages);
   const signed = await signedHexPromise;
   // eslint-disable-next-line no-console
-  console.log(`[cat21wallet-mint] signed tx hex (${signed.txHex.length} chars), broadcasting via local electrs…`);
+  console.log(`[cat21wallet-mint] signed tx hex (${signed.txHex.length} chars), broadcasting via local esplora…`);
 
   const broadcastTxid = await postTx(signed.txHex);
   // eslint-disable-next-line no-console
@@ -147,7 +147,7 @@ test('mint a cat21 on regtest via Cat21 Wallet: build PSBT in SDK, sign in popup
   expect(broadcastTxid).toMatch(/^[0-9a-f]{64}$/);
 
   const confirmedTip = mineBlocks(1);
-  await waitForElectrsSync(confirmedTip);
+  await waitForEsploraSync(confirmedTip);
   const esploraTx = await waitForTxConfirmed(broadcastTxid);
   // eslint-disable-next-line no-console
   console.log(`[cat21wallet-mint] locktime=${esploraTx.locktime}  block_hash=${esploraTx.status.block_hash}`);

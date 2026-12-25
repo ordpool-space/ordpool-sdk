@@ -9,7 +9,7 @@ import { Cat21ParserService, DigitalArtifactType } from 'ordpool-parser';
 
 import { Network, toScureNetwork } from '../../../src/network';
 import {
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForUtxoAt,
   waitForUtxoMatching,
   waitForTxConfirmed,
@@ -29,8 +29,8 @@ import { launchWalletContext } from '../launch-wallet-context';
 
 /**
  * Wizz CAT-21 ACCEPT-BID roundtrip on regtest — Wizz is the SELLER.
- * Asserted through electrs + ordpool-parser (NO ord: the Wizz CI shard
- * runs bitcoind + electrs only).
+ * Asserted through esplora + ordpool-parser (NO ord: the Wizz CI shard
+ * runs bitcoind + esplora only).
  *
  * 1. Onboard Wizz in BIP-86 Taproot (P2TR) mode, connect.
  * 2. Fund Wizz's bcrt1p, mint a cat via Wizz (1 popup). Cat lands at the
@@ -41,8 +41,8 @@ import { launchWalletContext } from '../launch-wallet-context';
  *    (P2WPKH, SIGHASH_ALL). Input 0 (the cat) stays unsigned — Wizz's job.
  * 5. Hand the buyer-pre-signed PSBT to runOperation({kind:'acceptBid'}).
  *    Wizz signs input 0 (Taproot cat, key-path) via 1 sign popup. Harness
- *    captures the finalized wire tx; the spec broadcasts via electrs.
- * 6. Assert via electrs: cat's 546-sat UTXO now at the buyer's bcrt1q
+ *    captures the finalized wire tx; the spec broadcasts via esplora.
+ * 6. Assert via esplora: cat's 546-sat UTXO now at the buyer's bcrt1q
  *    output 0; lockTime=21; SIGHASH_ALL on every input;
  *    Cat21ParserService parses the tx.
  *
@@ -195,7 +195,7 @@ test('accept a CAT-21 bid on regtest via Wizz (Taproot mode, SELLER): mint, buye
 
   // ── Fund Wizz ──
   rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', walletTaproot, String(FUND_AMOUNT_BTC));
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const fundUtxo = await waitForUtxoAt(walletTaproot, Math.round(FUND_AMOUNT_BTC * 1e8));
 
   // ── Wizz mints its own cat (1 popup) ──
@@ -216,7 +216,7 @@ test('accept a CAT-21 bid on regtest via Wizz (Taproot mode, SELLER): mint, buye
   const minted = await mintPromise;
   if (minted.kind !== 'mint') throw new Error('expected mint result');
   const mintTxid = await postTx(minted.txHex);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const mintTx = await waitForTxConfirmed(mintTxid);
   expect(mintTx.locktime).toBe(21);
   assertAllInputsSighashAll(mintTx);
@@ -247,7 +247,7 @@ test('accept a CAT-21 bid on regtest via Wizz (Taproot mode, SELLER): mint, buye
   console.log(`[wizz-accept] buyer address = ${buyerAddress}`);
 
   rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', buyerAddress, String(BUYER_FUND_AMOUNT_BTC));
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const buyerFundUtxo = await waitForUtxoAt(buyerAddress, Math.round(BUYER_FUND_AMOUNT_BTC * 1e8));
 
   // ── Seller's (Wizz's) cat is a Taproot key-path UTXO; its scriptPubKey
@@ -313,7 +313,7 @@ test('accept a CAT-21 bid on regtest via Wizz (Taproot mode, SELLER): mint, buye
   const acceptTxid = await postTx(accepted.txHex);
   // eslint-disable-next-line no-console
   console.log(`[wizz-accept] accept broadcast txid = ${acceptTxid}`);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
 
   const acceptTx = await waitForTxConfirmed(acceptTxid);
   expect(acceptTx.locktime).toBe(21);
@@ -327,7 +327,7 @@ test('accept a CAT-21 bid on regtest via Wizz (Taproot mode, SELLER): mint, buye
   // No sequence assertion: the bid builder pins 0xfffffffd (RBF-on for
   // every wallet on bids), NOT the mint RBF-off policy.
 
-  // ── Assert via ELECTRS: cat's 546-sat UTXO now at the buyer's bcrt1q
+  // ── Assert via ESPLORA: cat's 546-sat UTXO now at the buyer's bcrt1q
   // ── output 0 ──
   const movedCat = await waitForUtxoMatching(
     buyerAddress,

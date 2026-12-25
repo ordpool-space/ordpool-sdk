@@ -8,7 +8,7 @@ import * as btc from '@scure/btc-signer';
 import { Network, toScureNetwork } from '../../../src/network';
 
 import {
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForUtxoAt,
   waitForTxConfirmed,
   rpc,
@@ -35,14 +35,14 @@ import { launchWalletContext } from '../launch-wallet-context';
  * 1. Onboard Cat21 Wallet with the BIP-39 test seed.
  * 2. Open the harness, connect on regtest: the wallet returns its
  *    bcrt1q payment and bcrt1p ordinals address.
- * 3. Fund the bcrt1q via local bitcoind, mine, wait for electrs.
+ * 3. Fund the bcrt1q via local bitcoind, mine, wait for esplora.
  * 4. Mint via SDK + wallet popup. Cat lands at the wallet's bcrt1p
  *    ordinals address; change lands at the bcrt1q payment address.
  * 5. Synthesise a destination keypair (raw P2WPKH).
  * 6. Build a transfer PSBT via SDK; signer pipes inputs through TWO
  *    sequential wallet popups (input 0 Taproot cat + input 1 P2WPKH
  *    funding). The harness captures the finalized wire tx; the spec
- *    broadcasts via local electrs.
+ *    broadcasts via local esplora.
  * 7. Mine, wait for ord. Assert the cat is now at the destination
  *    address, the wire tx carries lockTime=21 across all inputs
  *    under SIGHASH_ALL, and Cat21ParserService still parses the tx as
@@ -52,7 +52,7 @@ import { launchWalletContext } from '../launch-wallet-context';
  * Why this matters: signTransfer is one of the four operations the
  * cat21-wallet's MCP / popup surface dispatches. The wallet-side unit
  * tests pin the adapter shape against a mocked signPsbt RPC; this spec
- * pins the contract end-to-end: real bitcoind, real electrs, real
+ * pins the contract end-to-end: real bitcoind, real esplora, real
  * cat21-ord, real Cat21 Wallet binary, real popup approvals.
  */
 
@@ -164,7 +164,7 @@ test('transfer a cat21 on regtest via Cat21 Wallet: mint via popup, transfer via
   // ── Fund the wallet's bcrt1q with a single 0.001 BTC UTXO ──
   const fundTxid = rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', wallet.paymentAddress, String(FUND_AMOUNT_BTC)).trim();
   const tipAfterFund = mineBlocks(1);
-  await waitForElectrsSync(tipAfterFund);
+  await waitForEsploraSync(tipAfterFund);
   await waitForOrdReady();
   await waitForOrdSync(tipAfterFund);
   const fundUtxo = await waitForUtxoAt(wallet.paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
@@ -192,7 +192,7 @@ test('transfer a cat21 on regtest via Cat21 Wallet: mint via popup, transfer via
   // eslint-disable-next-line no-console
   console.log(`[cat21wallet-transfer] mint broadcast txid = ${mintTxid}`);
   const tipAfterMint = mineBlocks(1);
-  await waitForElectrsSync(tipAfterMint);
+  await waitForEsploraSync(tipAfterMint);
   await waitForOrdSync(tipAfterMint);
   const mintTx = await waitForTxConfirmed(mintTxid);
   // Locktime + SIGHASH_ALL still pinned (the canonical CAT-21 marker
@@ -305,7 +305,7 @@ test('transfer a cat21 on regtest via Cat21 Wallet: mint via popup, transfer via
   // eslint-disable-next-line no-console
   console.log(`[cat21wallet-transfer] transfer broadcast txid = ${transferTxid}`);
   const tipAfterTransfer = mineBlocks(1);
-  await waitForElectrsSync(tipAfterTransfer);
+  await waitForEsploraSync(tipAfterTransfer);
   await waitForOrdSync(tipAfterTransfer);
 
   const transferTx = await waitForTxConfirmed(transferTxid);
@@ -353,7 +353,7 @@ function bytesHex(b: Uint8Array): string {
  * 0xfffffffd (RBF on, no time-locks). A drift to 0xffffffff (final, no
  * RBF) would silently break the wallet's mempool-accelerate flow on
  * real Bitcoin. The Esplora vin shape doesn't declare `sequence` in
- * regtest-helpers.ts's TypeScript interface, but electrs always
+ * regtest-helpers.ts's TypeScript interface, but esplora always
  * includes it in the JSON — narrow via cast on the unknown[].
  */
 function assertEveryInputSequence(
@@ -365,7 +365,7 @@ function assertEveryInputSequence(
     const v = raw as { sequence?: number; is_coinbase?: boolean };
     if (v.is_coinbase) return;
     if (typeof v.sequence !== 'number') {
-      throw new Error(`${label}: vin[${i}] missing sequence in electrs response`);
+      throw new Error(`${label}: vin[${i}] missing sequence in esplora response`);
     }
     expect(v.sequence, `${label}: vin[${i}].sequence`).toBe(expectedSequence);
   });

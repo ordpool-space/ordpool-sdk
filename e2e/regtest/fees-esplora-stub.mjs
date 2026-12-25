@@ -2,10 +2,10 @@
 /**
  * Shared regtest HTTP shim — SDK-owned, consumed by ordpool + cat21-indexer
  * e2e and the local wallet-runner. Consumers run it straight from node_modules
- * (`node node_modules/ordpool-sdk/e2e/regtest/fees-electrs-stub.mjs`); it's
+ * (`node node_modules/ordpool-sdk/e2e/regtest/fees-esplora-stub.mjs`); it's
  * plain .mjs, so there's no build or transpile step.
  *
- * Lets a frontend talk to a bare regtest stack (bitcoind + electrs) without
+ * Lets a frontend talk to a bare regtest stack (bitcoind + esplora) without
  * spinning up the full ordpool-backend / cat21-indexer just for a handful of
  * endpoints.
  *
@@ -26,7 +26,7 @@
  *                                  responses are correct AND let the
  *                                  scanner finish (vs. hanging on ECONNREFUSED).
  *
- *   3. /api/*                    → reverse-proxy to electrs path-for-path,
+ *   3. /api/*                    → reverse-proxy to the Esplora server path-for-path,
  *      for the routes the ordpool backend opens (ordpool-public-routes.ts):
  *      /api/address/<addr>/utxo, /api/tx/<txid>, /api/tx (broadcast), ...
  *      Every other esplora route answers an empty 404, as it does there.
@@ -39,20 +39,20 @@
  *
  * Zero npm deps; uses node:http only. Run as:
  *
- *   node fees-electrs-stub.mjs
+ *   node fees-esplora-stub.mjs
  *
  * inside the stack's slot environment: it listens on E2E_FEES_STUB_PORT and
- * proxies to electrs on E2E_ELECTRS_HOST_PORT (e2e/stack-ports.ts). PORT and
- * ELECTRS_URL override either; with neither it does not start.
+ * proxies to the Esplora server on E2E_ESPLORA_HOST_PORT (e2e/stack-ports.ts). PORT and
+ * ESPLORA_URL override either; with neither it does not start.
  */
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import { URL } from 'node:url';
 
-const { stackPort, stackUrl } = createRequire(import.meta.url)('../../dist-e2e/stack-ports.js');
+const { chainStack, stackPort } = createRequire(import.meta.url)('../../dist-e2e/stack-ports.js');
 
 const PORT = Number(process.env.PORT ?? stackPort('feesStub'));
-const ELECTRS_URL = process.env.ELECTRS_URL ?? stackUrl('electrs');
+const ESPLORA_URL = process.env.ESPLORA_URL ?? chainStack().urls.esplora;
 // Optional. Set in the ordpool workflow because that frontend's
 // StateService.recommendedFees$ is fed by mempool's WebSocket
 // pipeline, not by the SDK's REST poll. The cat21-indexer workflow
@@ -115,7 +115,7 @@ const CORS_BASE = {
   expires: '0',
 };
 
-const electrs = new URL(ELECTRS_URL);
+const esplora = new URL(ESPLORA_URL);
 
 // Optional: the real ordpool backend of the regtest compose (profile
 // `ordpool-backend`). When set, the start page's block list (/api/v1/blocks)
@@ -151,8 +151,8 @@ function jsonResponse(res, body) {
   res.end(body);
 }
 
-function proxyToElectrs(req, res, upstreamPath) {
-  // Strip browser-side hop-by-hop / cache / origin headers — electrs
+function proxyToEsplora(req, res, upstreamPath) {
+  // Strip browser-side hop-by-hop / cache / origin headers, esplora
   // doesn't need them and the stub's own `host:` is misleading once the
   // request is forwarded.
   const upstreamHeaders = { ...req.headers };
@@ -161,15 +161,15 @@ function proxyToElectrs(req, res, upstreamPath) {
     delete upstreamHeaders[h];
   }
   const upstream = http.request({
-    hostname: electrs.hostname,
-    port: electrs.port || 80,
+    hostname: esplora.hostname,
+    port: esplora.port || 80,
     method: req.method,
     path: upstreamPath,
     headers: upstreamHeaders,
   }, (upRes) => {
     const headers = {
       ...upRes.headers,
-      ...CORS_BASE, // overrides cache-control etc. coming from electrs
+      ...CORS_BASE, // overrides cache-control etc. coming from esplora
     };
     // Log non-trivial responses so a "stub returned [] when it shouldn't"
     // failure has something to grep for in fees-stub.log.
@@ -219,7 +219,7 @@ function proxyToElectrs(req, res, upstreamPath) {
     // send a 502 status — just destroy the socket.
     if (res.headersSent) { res.destroy(); return; }
     res.writeHead(502, { 'content-type': 'text/plain', ...CORS_BASE });
-    res.end(`upstream electrs error: ${err.message}`);
+    res.end(`upstream esplora error: ${err.message}`);
   });
   req.pipe(upstream);
 }
@@ -229,8 +229,8 @@ const CATS_PAGE_RE = /^\/api\/cats\/(\d+)\/(\d+)\/?$/;
 
 const server = http.createServer((req, res) => {
   // Match local routes against the path only — a trailing `?foo` must not
-  // push /api/status or /output/... into the electrs proxy. The proxy
-  // branch keeps forwarding the full `req.url` so the query reaches electrs.
+  // push /api/status or /output/... into the esplora proxy. The proxy
+  // branch keeps forwarding the full `req.url` so the query reaches esplora.
   const pathname = req.url.split('?')[0];
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
@@ -283,7 +283,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   // The start page's block list: from the real backend when one is set, a
-  // 404 otherwise (as the electrs proxy would answer it).
+  // 404 otherwise (as the esplora proxy would answer it).
   if (req.method === 'GET' && /^\/api\/v1\/blocks(\/\d+)?\/?$/.test(pathname)) {
     if (!backend) {
       res.writeHead(404, { 'content-type': 'text/plain', ...CORS_BASE });
@@ -432,7 +432,7 @@ const server = http.createServer((req, res) => {
       res.end(query.body);
       return;
     }
-    proxyToElectrs(req, res, query.url);
+    proxyToEsplora(req, res, query.url);
     return;
   }
   res.writeHead(404, { 'content-type': 'text/html; charset=utf-8', ...CORS_BASE });
@@ -577,7 +577,7 @@ if (WS_ENABLED) {
 
 // HOST unset: every address, which the containers of the stack need.
 server.listen(PORT, process.env.HOST, () => {
-  console.log(`fees-electrs-stub listening on :${server.address().port} → ${ELECTRS_URL}${WS_ENABLED ? ' (WS enabled)' : ''}`);
+  console.log(`fees-esplora-stub listening on :${server.address().port} → ${ESPLORA_URL}${WS_ENABLED ? ' (WS enabled)' : ''}`);
 });
 
 // Idempotent: a fast double-signal (SIGINT then SIGTERM) must not

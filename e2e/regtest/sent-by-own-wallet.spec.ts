@@ -1,6 +1,6 @@
 /**
  * @test-kind chain
- * Real:   the mint, transfer, accept-bid and inscribe orchestrators, the wallet history, the watch-only signer, bitcoind, electrs, cat21-ord, stock ord
+ * Real:   the mint, transfer, accept-bid and inscribe orchestrators, the wallet history, the watch-only signer, bitcoind, esplora, cat21-ord, stock ord
  * Faked:  the person at the wallet: signs with throwaway keys and, per case, sends the signed transaction itself first
  * Proves: a wallet that sends what it signed leaves the page with a success and the cat where it belongs; a coin
  *         that was spent in another transaction never counts as one; an exported inscription is finished from the
@@ -30,10 +30,12 @@ import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import { memoryWalletHistory } from '../../src/testing/inscribe-transport';
 import { toPaymentAddress } from '../../src/wallet/address-types';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
+import { SPENT_ON_REFUSAL } from '../chain/esplora-differences';
+import { esploraServer } from '../stack-ports';
 import {
-  electrsUrl, mempoolApiUrl, ordStockUrl, ordUrl,
+  esploraUrl, mempoolApiUrl, ordStockUrl, ordUrl,
   cat21OrdKeyOfMint, fundCommonSats, getOrdInscription, getStockOrdContent, getUtxos, mineBlocks, postTx, seedInscribedCoin, seedListedCat, waitForCatAtAddress,
-  waitForElectrsSync, waitForOrdReady, waitForOrdStockInscription, waitForOrdStockReady, waitForOrdStockSync, waitForOrdSync, waitForTxConfirmed, waitForUtxoAt,
+  waitForEsploraSync, waitForOrdReady, waitForOrdStockInscription, waitForOrdStockReady, waitForOrdStockSync, waitForOrdSync, waitForTxConfirmed, waitForUtxoAt,
 } from './regtest-helpers';
 
 const net = toScureNetwork(Network.Regtest);
@@ -82,7 +84,7 @@ function spendAll(w: Wallet, coins: Array<{ txid: string; vout: number; value: n
 
 async function mineAndIndex(): Promise<void> {
   const tip = mineBlocks(1);
-  await waitForElectrsSync(tip);
+  await waitForEsploraSync(tip);
   await waitForOrdSync(tip);
   await waitForOrdStockSync(tip);
 }
@@ -105,10 +107,10 @@ const SELF_SENT: Array<[string, (signedHex: string) => Promise<void>]> = [
 const scanner = new UtxoContentScanner({
   mempoolApiUrl: mempoolApiUrl(), cat21ApiUrl: '', ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(), contentScan: SCAN_WITHOUT_PALINDROMES,
 });
-const send = broadcastVia((body) => fetch(`${electrsUrl()}/tx`, { method: 'POST', body }));
+const send = broadcastVia((body) => fetch(`${esploraUrl()}/tx`, { method: 'POST', body }));
 const deps = () => ({
   getUtxos: (address: string) => getUtxos(address), scan: scanner, catUtxoContent: scanner, network: Network.Regtest,
-  fundingTopology: 'derive' as const, broadcast: send, txStatus: esploraTxStatus([electrsUrl()]), history: memoryWalletHistory(),
+  fundingTopology: 'derive' as const, broadcast: send, txStatus: esploraTxStatus([esploraUrl()]), history: memoryWalletHistory(),
 });
 
 function until<S>(o: { subscribe(l: (s: S) => void): () => void }, what: string, pred: (s: S) => boolean): Promise<void> {
@@ -174,7 +176,7 @@ describe('the wallet sent the signed transaction itself', () => {
     expect(history.entries.map((e) => e.status)).toEqual(['pending']);
   });
 
-  it('mint: it is in a block and all its outputs have moved on, so the node calls its coin spent; the page still reports the cat', async () => {
+  it('mint: it is in a block and all its outputs have moved on, so the server refuses it; the page still reports the cat', async () => {
     const w = newWallet();
     const { o } = await readyToMint(w);
     const next = newWallet().context.ordinalsAddress;
@@ -183,7 +185,7 @@ describe('the wallet sent the signed transaction itself', () => {
       const tx = btc.Transaction.fromRaw(hex.decode(signedHex));
       await postTx(spendAll(w, [w.ordinalsScript, w.paymentScript].map((script, vout) => ({ txid: tx.id, vout, value: Number(tx.getOutput(vout).amount), script })), next));
       await mineAndIndex();
-      await expect(postTx(signedHex)).rejects.toThrow('bad-txns-inputs-missingorspent');
+      await expect(postTx(signedHex)).rejects.toThrow(SPENT_ON_REFUSAL[esploraServer()].sent);
     }));
     expect([(await waitForCatAtAddress(cat21OrdKeyOfMint(txId), next)).address, o.getSnapshot().state]).toEqual([next, 'success']);
   });
@@ -261,7 +263,7 @@ describe('an exported inscription whose commit the wallet sent itself', () => {
     const exclusive = pageQueue();
     return { open: (): WalletHistoryStores => ({ earlier: null, storage: { load: () => JSON.parse(stored) as unknown, save: (h) => { stored = JSON.stringify(h); }, exclusive } }) };
   }
-  const node = esploraHistoryNode([electrsUrl()]);
+  const node = esploraHistoryNode([esploraUrl()]);
 
   type Fill = (o: InscribeMintOrchestrator) => void;
   const file = (text: string) => ({ kind: 'file' as const, body: new TextEncoder().encode(text), contentType: 'text/plain;charset=utf-8' });
@@ -269,7 +271,7 @@ describe('an exported inscription whose commit the wallet sent itself', () => {
 
   /** Exports the commit and closes the dialog; a reveal that spends the wallet's own coins is signed before. Returns the commit the wallet then holds, signed, and what it was asked for. */
   async function exportAndClose(w: Wallet, history: WalletHistoryStores, fill: Fill): Promise<{ signed: string; asked: string[] }> {
-    const o = new InscribeMintOrchestrator({ ...deps(), transport: esploraInscribeTransport([electrsUrl()], { history }) });
+    const o = new InscribeMintOrchestrator({ ...deps(), transport: esploraInscribeTransport([esploraUrl()], { history }) });
     await o.setWallet(w.context);
     fill(o);
     o.setFeeRate(2);
@@ -367,7 +369,7 @@ describe('an exported inscription whose commit the wallet sent itself', () => {
     const once = await summary(store.open());
     expect([once.findings, once.entries]).toEqual([{ [sent]: 'confirmed', [newer]: 'exported' }, [[newer, 'exported'], [sent, 'confirmed']]]);
     expect((await waitForOrdStockInscription(await inscriptionOf(store.open(), sent))).address).toBe(w.context.ordinalsAddress);
-    await waitForElectrsSync(mineBlocks(5));
+    await waitForEsploraSync(mineBlocks(5));
     expect(await summary(store.open())).toEqual({ entries: [[sent, 'confirmed']], findings: { [sent]: 'confirmed', [newer]: 'exported-obsolete' }, saveError: null });
   });
 });

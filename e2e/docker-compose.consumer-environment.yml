@@ -25,7 +25,7 @@ name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-consumer
 
 # Shared infrastructure for consumer E2E workflows (ordpool + cat21).
 #
-# The SDK owns the *base layer* — bitcoind, electrs, mariadb, optional
+# The SDK owns the *base layer*: bitcoind, rbitcoin, mariadb, optional
 # redis. Each consumer's CI workflow then composes their own backend
 # services on top via an additional `-f docker-compose.<consumer>.yml`
 # file. This split keeps the SDK from knowing anything about either
@@ -33,7 +33,8 @@ name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-consumer
 # reproducible Bitcoin/DB substrate they share.
 #
 # Profiles:
-#   (default)  — bitcoind, electrs, mariadb. Required for any consumer mint flow.
+#   (default)  : bitcoind, rbitcoin, mariadb. Required for any consumer mint flow.
+#   electrs    : the fallback Esplora server, for ESPLORA_SERVER=electrs.
 #   redis      — opt-in redis cache. Pass `--profile redis` when bringing up
 #                if the consumer's backend uses it.
 #
@@ -49,7 +50,7 @@ name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-consumer
 #                  --profile redis \
 #                  up -d
 #
-# The base bitcoind + electrs services here duplicate
+# The base bitcoind + rbitcoin + electrs services here duplicate
 # `docker-compose.regtest.yml` rather than `include:`-ing it; that
 # file is the SDK's own E2E surface and we don't want a change there
 # to silently alter consumer environments. Two files, two scopes.
@@ -75,6 +76,10 @@ services:
       - -listen=1
       - -zmqpubrawblock=tcp://0.0.0.0:28332
       - -zmqpubrawtx=tcp://0.0.0.0:28333
+      # For regtest only: rbitcoin reads the mempool over p2p (BIP 35), which
+      # Core allows a whitelisted peer only. The range is the one Docker takes
+      # its networks from; the p2p port is published on the loopback address.
+      - -whitelist=noban,mempool@172.16.0.0/12
     volumes:
       - bitcoind-data:/home/bitcoin/.bitcoin
     ports:
@@ -99,7 +104,11 @@ services:
   # image: consumer E2E must exercise the electrs we actually ship. Its
   # own Dockerfile builds a current-toolchain binary. First build
   # compiles Rust + RocksDB (a few minutes); then Docker-layer-cached.
+  # Stands by as the fallback for rbitcoin, so it starts with its profile only;
+  # ESPLORA_SERVER=electrs makes the helpers, the stub and the wallets ask it.
   electrs:
+    profiles:
+      - electrs
     build:
       # ELECTRS_SRC lets a CONSUMER point at wherever it checked out the
       # ordpool-electrs fork. This file is consumed from the consumer's
@@ -119,7 +128,6 @@ services:
       - --daemon-rpc-addr=bitcoind:18443
       - --cookie=ordpool:ordpool
       - --http-addr=0.0.0.0:3000
-      - --electrum-rpc-addr=0.0.0.0:50001
       - --db-dir=/data
       - --jsonrpc-import
       - -vvvv
@@ -127,7 +135,6 @@ services:
       - electrs-data:/data
     ports:
       - "127.0.0.1:${E2E_ELECTRS_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:3000"   # Esplora HTTP API (slot 0: host 3010, so 3000 stays free for local dev servers)
-      - "127.0.0.1:${E2E_ELECTRUM_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:50001"
     healthcheck:
       # debian-slim runtime has no wget/curl/nc; bash /dev/tcp socket
       # probe checks the REST port for free. electrs opens RocksDB +
@@ -137,6 +144,52 @@ services:
       timeout: 2s
       retries: 30
       start_period: 90s
+
+  # rbitcoin: the Esplora API the SDK asks, the same program as behind the live
+  # pages. The build context is RBITCOIN_DIR="$(e2e/fetch-rbitcoin.sh)", which
+  # the bootstrap script fetches when it is not set. The program is the pinned
+  # release (build-pins.env), nothing is compiled.
+  #
+  # It follows bitcoind over p2p and answers over HTTP. /healthz says that it
+  # runs, not that it has caught up: a spec waits for the block it needs.
+  rbitcoin:
+    build:
+      context: ${RBITCOIN_DIR:-./rbitcoin-not-fetched}
+      dockerfile_inline: |
+        FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
+        COPY rbitcoin-node /usr/local/bin/rbitcoin-node
+    image: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-rbitcoin:local
+    container_name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-consumer-rbitcoin
+    depends_on:
+      bitcoind:
+        condition: service_healthy
+    environment:
+      - RBITCOIN_IO=pread
+    command:
+      - rbitcoin-node
+      - --network
+      - regtest
+      - --datadir
+      - /data
+      - --no-listen
+      - --connect
+      - bitcoind:18444
+      - --sh-index
+      - --sh-totals
+      - --peer-mempool-sync
+      - --sh-spend-index
+      - --sh-unspent
+      - --esplora-listen
+      - 0.0.0.0:3000
+      - --health-listen
+      - 0.0.0.0:9332
+      - --log-level
+      - info
+    volumes:
+      - rbitcoin-data:/data
+    ports:
+      - "127.0.0.1:${E2E_RBITCOIN_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:3000"   # Esplora HTTP API
+      - "127.0.0.1:${E2E_RBITCOIN_HEALTH_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:9332"   # /healthz, /readyz
 
   mariadb:
     # The init scripts are COPIED into the image, never bind-mounted. A build
@@ -332,7 +385,7 @@ services:
       - STATISTICS_ENABLED=false
       - FIAT_PRICE_ENABLED=false
       - MEMPOOL_AUTOMATIC_POOLS_UPDATE=false
-      - ESPLORA_REST_API_URL=http://electrs:3000
+      - ESPLORA_REST_API_URL=http://${ESPLORA_SERVER:?no slot, use scripts/e2e-slots.mjs run}:3000
     ports:
       - "127.0.0.1:${E2E_ORDPOOL_BACKEND_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:8999"
     healthcheck:
@@ -345,5 +398,6 @@ services:
 volumes:
   bitcoind-data:
   electrs-data:
+  rbitcoin-data:
   cat21-ord-data:
   ord-stock-data:

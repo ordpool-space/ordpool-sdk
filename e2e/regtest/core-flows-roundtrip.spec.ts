@@ -27,7 +27,7 @@ import {
   mineBlocks,
   postTx,
   waitForCatAtAddress,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdSync,
   ordUrl,
   ordStockUrl,
@@ -77,7 +77,7 @@ describe('cat21-core flows over REAL ports (high-level orchestrated flow, on-cha
     // funding-safety auto-pick this spec exists to prove).
     await fundCommonSats(paymentAddress, 1);
 
-    // --- REAL ports (electrs / cat21-ord / local key / bitcoind) ---
+    // --- REAL ports (esplora / cat21-ord / local key / bitcoind) ---
     utxos = {
       spendableUtxos: async (addr) =>
         (await getUtxos(addr)).map((u) => ({ txid: u.txid, vout: u.vout, value: u.value })),
@@ -135,7 +135,7 @@ describe('cat21-core flows over REAL ports (high-level orchestrated flow, on-cha
     expect(scanned.length).toBeGreaterThan(0);
 
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     // The transfer below reads the cat's coin from both ords; the full ord
     // must have indexed it too, or the coin is rightly refused as unknown.
     await waitForOrdStockSync(tip);
@@ -170,7 +170,7 @@ describe('cat21-core flows over REAL ports (high-level orchestrated flow, on-cha
     expect(out.txid).toMatch(/^[0-9a-f]{64}$/);
 
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
 
     // The ORIGINAL cat (<mintTxid>i0) is now at the new recipient — it moved.
     const insc = await waitForCatAtAddress(`${mintTxid}i0`, recipientAddress);
@@ -241,7 +241,7 @@ describe('cat21-core flows over REAL ports (high-level orchestrated flow, on-cha
     const out = await executeMint(params, execPorts, { assetSpend: 'after-notice' });
     expect(out.txid).toMatch(/^[0-9a-f]{64}$/);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     const tx = await getTx(out.txid);
     const onchainVsize = Math.ceil(tx.weight / 4);
     expect(Math.abs(tx.fee / onchainVsize - RATE)).toBeLessThan(1);
@@ -274,7 +274,7 @@ describe('cat21-core flows over REAL ports (high-level orchestrated flow, on-cha
     const seedTxid = await postTx(seedTx.hex);
     const catOutpoint = `${seedTxid}:0`;
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdSync(tip);
 
     scanned.length = 0;
@@ -297,7 +297,7 @@ describe('cat21-core flows over REAL ports (high-level orchestrated flow, on-cha
     expect(scanned).toContain(catOutpoint);
 
     // ...and the broadcast mint did NOT spend it: chain-truth from
-    // electrs, not from selection-internal state.
+    // esplora, not from selection-internal state.
     const mintTx = await getTx(out.txid);
     const spentOutpoints = (mintTx.vin as { txid: string; vout: number }[]).map(v => `${v.txid}:${v.vout}`);
     expect(spentOutpoints).not.toContain(catOutpoint);

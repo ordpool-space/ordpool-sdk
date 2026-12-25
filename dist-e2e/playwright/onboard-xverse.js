@@ -6,7 +6,7 @@ exports.onboardXverse = onboardXverse;
 exports.dismissXversePromo = dismissXversePromo;
 exports.xversePopupSettled = xversePopupSettled;
 exports.primeAndSwitchToRegtest = primeAndSwitchToRegtest;
-exports.overrideRegtestElectrsUrl = overrideRegtestElectrsUrl;
+exports.overrideRegtestEsploraUrl = overrideRegtestEsploraUrl;
 const e2e_expect_1 = require("./e2e-expect");
 const is_visible_within_1 = require("./is-visible-within");
 const xverse_popup_1 = require("./xverse-popup");
@@ -293,11 +293,11 @@ async function primeAndSwitchToRegtest(context, extensionId) {
     });
 }
 /**
- * Override the built-in Regtest network's electrsApiUrl so Xverse broadcasts to
- * our local electrs instead of the default sBTC mempool. Xverse stores networks
+ * Override the built-in Regtest network's esploraApiUrl so Xverse broadcasts to
+ * our local esplora instead of the default sBTC mempool. Xverse stores networks
  * in chrome.storage.local under `persistentStore::networks` as JSON.
  */
-async function overrideRegtestElectrsUrl(context, extensionId, electrsUrl) {
+async function overrideRegtestEsploraUrl(context, extensionId, esploraUrl) {
     (0, e2e_expect_1.boundByE2eTimeout)(context);
     const page = await context.newPage();
     await page.goto(`chrome-extension://${extensionId}/popup.html`, { waitUntil: 'domcontentloaded' });
@@ -311,9 +311,9 @@ async function overrideRegtestElectrsUrl(context, extensionId, electrsUrl) {
         const target = parsed.value.configurations.find(cfg => cfg.id === 'bitcoin-regtest');
         if (!target)
             throw new Error('bitcoin-regtest not in configurations');
-        target.electrsApiUrl = url;
+        target.esploraApiUrl = url;
         await new Promise(r => c.storage.local.set({ [key]: JSON.stringify(parsed) }, r));
-    }, ['persistentStore::networks', electrsUrl]);
+    }, ['persistentStore::networks', esploraUrl]);
     await page.close();
 }
 //# sourceMappingURL=onboard-xverse.js.map

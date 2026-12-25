@@ -8,7 +8,7 @@ import * as btc from '@scure/btc-signer';
 import { Cat21ParserService, DigitalArtifactType } from 'ordpool-parser';
 
 import {
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForUtxoAt,
   waitForUtxoMatching,
   waitForTxConfirmed,
@@ -31,8 +31,8 @@ import { launchWalletContext } from '../launch-wallet-context';
 /**
  * Xverse CREATE-BID roundtrip on regtest — Xverse is the BUYER.
  *
- * The Xverse CI shard runs ONLY bitcoind + electrs (NOT cat21-ord), so
- * "did the cat move" is asserted via electrs + the parser, never ord.
+ * The Xverse CI shard runs ONLY bitcoind + esplora (NOT cat21-ord), so
+ * "did the cat move" is asserted via esplora + the parser, never ord.
  *
  * Flow:
  *   1. Unlock the seeded (regtest) Xverse wallet, connect → native
@@ -46,7 +46,7 @@ import { launchWalletContext } from '../launch-wallet-context';
  *      popup). Input 0 (the seller's cat) stays UNSIGNED on emit per the
  *      buyer-initiated PSBT contract.
  *   4. Seller (raw key) signs input 0 SIGHASH_ALL, finalize, broadcast.
- *   5. Assert via electrs + parser: the cat's 546-sat output-0 UTXO now
+ *   5. Assert via esplora + parser: the cat's 546-sat output-0 UTXO now
  *      sits at Xverse's buyer-receive (ordinals) address, the seller got
  *      paid `priceSats` (net of postage), lockTime=21, SIGHASH_ALL on
  *      every input, and the parser recognises the acceptance tx as a
@@ -98,7 +98,7 @@ function assertEveryInputSequence(tx: { vin: unknown[] }, expected: number, labe
     const v = raw as { sequence?: number; is_coinbase?: boolean };
     if (v.is_coinbase) return;
     if (typeof v.sequence !== 'number') {
-      throw new Error(`${label}: vin[${i}] missing sequence in electrs response`);
+      throw new Error(`${label}: vin[${i}] missing sequence in esplora response`);
     }
     expect(v.sequence, `${label}: vin[${i}].sequence`).toBe(expected);
   });
@@ -136,7 +136,7 @@ test.afterAll(async () => {
   await context?.close();
 });
 
-test('build + sign a CAT-21 bid on regtest via Xverse (buyer): seller raw-key mints, Xverse signs input 1, seller signs input 0, verify via electrs/parser', async () => {
+test('build + sign a CAT-21 bid on regtest via Xverse (buyer): seller raw-key mints, Xverse signs input 1, seller signs input 0, verify via esplora/parser', async () => {
   const regtestNetwork = toScureNetwork(Network.Regtest);
 
   // ── Unlock ──
@@ -155,7 +155,7 @@ test('build + sign a CAT-21 bid on regtest via Xverse (buyer): seller raw-key mi
 
   // ── Fund the buyer (Xverse) wallet ──
   rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', wallet.paymentAddress, String(FUND_AMOUNT_BTC));
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const walletFundUtxo = await waitForUtxoAt(wallet.paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
   // eslint-disable-next-line no-console
   console.log(`[xverse-create-bid] buyer funded utxo ${walletFundUtxo.txid}:${walletFundUtxo.vout} (${walletFundUtxo.value} sats)`);
@@ -168,7 +168,7 @@ test('build + sign a CAT-21 bid on regtest via Xverse (buyer): seller raw-key mi
   const sellerScript = sellerP2.script;
 
   rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', sellerAddress, String(SELLER_FUND_AMOUNT_BTC));
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const sellerFundUtxo = await waitForUtxoAt(sellerAddress, Math.round(SELLER_FUND_AMOUNT_BTC * 1e8));
 
   // Seller mints with a non-cat21wallet walletType → mint sequence
@@ -194,9 +194,9 @@ test('build + sign a CAT-21 bid on regtest via Xverse (buyer): seller raw-key mi
   mintTx.signIdx(sellerPriv, 0, [btc.SigHash.ALL]);
   mintTx.finalize();
   const mintTxid = await postTx(mintTx.hex);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   await waitForTxConfirmed(mintTxid);
-  // Cat lives on the seller's bcrt1q UTXO (vout 0, 546 sats). Poll electrs
+  // Cat lives on the seller's bcrt1q UTXO (vout 0, 546 sats). Poll esplora
   // for it (the per-address history pass lags the confirmed tip).
   const sellerCatUtxo = await waitForUtxoMatching(
     sellerAddress,
@@ -258,7 +258,7 @@ test('build + sign a CAT-21 bid on regtest via Xverse (buyer): seller raw-key mi
   const acceptTxid = await postTx(finalTx.hex);
   // eslint-disable-next-line no-console
   console.log(`[xverse-create-bid] bid-acceptance broadcast txid = ${acceptTxid}`);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
 
   const acceptTx = await waitForTxConfirmed(acceptTxid);
   expect(acceptTx.locktime).toBe(21);
@@ -271,7 +271,7 @@ test('build + sign a CAT-21 bid on regtest via Xverse (buyer): seller raw-key mi
   expect(acceptTx.fee, `bid-accept fee = ${BID_FEE_SATS} sats`).toBe(BID_FEE_SATS);
   assertEveryInputSequence(acceptTx, BID_SEQUENCE, 'createBid-accept');
 
-  // ── electrs is the authority — the cat's 546-sat output-0 UTXO now
+  // ── esplora is the authority, the cat's 546-sat output-0 UTXO now
   //     sits at Xverse's buyer-receive (ordinals) address ──
   const buyerCatUtxo = await waitForUtxoMatching(
     wallet.ordinalsAddress,

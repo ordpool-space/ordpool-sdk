@@ -8,11 +8,11 @@
  *     host port = SLOT_PORT_BASES[service] + N * SLOT_PORT_STRIDE
  *     E2E_PREFIX = N === 0 ? 'ordpool-e2e' : `ordpool-e2e-s${N}`
  *
- * Slot 0 publishes the ports and names a single CI runner uses (electrs 3010,
+ * Slot 0 publishes the ports and names a single CI runner uses (rbitcoin 3011,
  * cat21-ord 8080, `ordpool-e2e-bitcoind`, ...), so a runner, which only ever
  * holds slot 0, keeps them.
  *
- * Container-internal ports stay fixed (bitcoind 18443, electrs 3000, ord 8080
+ * Container-internal ports stay fixed (bitcoind 18443, rbitcoin 3000, ord 8080
  * inside its container): only the host side of a `ports:` mapping moves, and
  * nothing outside the stack ever reaches a container port directly.
  *
@@ -20,7 +20,7 @@
  * all read the same answer.
  */
 /** Every host port a stack, its harness or its consumer app publishes. */
-export type StackService = 'bitcoindRpc' | 'bitcoindP2p' | 'zmqRawBlock' | 'zmqRawTx' | 'electrs' | 'electrum' | 'rbitcoin' | 'rbitcoinHealth' | 'rbitcoinStub' | 'ord' | 'ordStock' | 'ordpoolBackend' | 'feesStub' | 'mariadb' | 'redis' | 'harness' | 'app' | 'appBackend';
+export type StackService = 'bitcoindRpc' | 'bitcoindP2p' | 'zmqRawBlock' | 'zmqRawTx' | 'electrs' | 'rbitcoin' | 'rbitcoinHealth' | 'ord' | 'ordStock' | 'ordpoolBackend' | 'feesStub' | 'mariadb' | 'redis' | 'harness' | 'app' | 'appBackend';
 /**
  * Slot 0's host port per service: the ports a single CI runner publishes.
  *
@@ -29,7 +29,6 @@ export type StackService = 'bitcoindRpc' | 'bitcoindP2p' | 'zmqRawBlock' | 'zmqR
  *   `ordpool-backend`) keeps 8999, the port cubes' regtest build compiles in;
  *   the fees stub, which every consumer lane starts with an explicit `PORT`,
  *   takes 8998. Both can then run in one stack.
- * - `rbitcoinStub` is a second fees stub, which hands /api/* to rbitcoin.
  * - `app` is a consumer's static app server, `appBackend` its own backend
  *   process (cat21-indexer's NestJS). One value for every consumer, so two
  *   consumers' lanes in two slots never meet.
@@ -43,6 +42,19 @@ export declare const SLOT_PORT_STRIDE = 10;
  * read these names.
  */
 export declare const SLOT_PORT_ENV: Readonly<Record<StackService, string>>;
+/** The servers that can answer the Esplora routes of a stack. */
+export declare const ESPLORA_SERVERS: readonly ["rbitcoin", "electrs"];
+export type EsploraServer = (typeof ESPLORA_SERVERS)[number];
+/** Names the server the stack's helpers, stubs and wallets ask. */
+export declare const ESPLORA_SERVER_ENV = "ESPLORA_SERVER";
+/** The host port of that server, for whatever asks it without caring which one it is. */
+export declare const ESPLORA_PORT_ENV = "E2E_ESPLORA_HOST_PORT";
+/**
+ * The server `env` chooses: rbitcoin, the one behind the live pages, unless it
+ * says electrs, which stands by as its fallback. Any other value throws, so a
+ * misspelt name never runs a lane against the wrong server.
+ */
+export declare function esploraServer(env?: NodeJS.ProcessEnv): EsploraServer;
 /** The slot number of the stack, as the allocator exports it. */
 export declare const SLOT_ENV = "E2E_SLOT";
 /** The compose project / container name prefix of the stack. */
@@ -92,9 +104,10 @@ export declare function stackProjects(prefix: string): string[];
 /**
  * The environment of a stack in slot `slot`: `E2E_SLOT`, `E2E_PREFIX`, one
  * variable per host port, and the container names the regtest helpers
- * `docker exec` into (`REGTEST_BITCOIND_CONTAINER` and its siblings).
+ * `docker exec` into (`REGTEST_BITCOIND_CONTAINER` and its siblings), and the
+ * chosen Esplora server with its port.
  */
-export declare function slotEnv(slot: number, kind?: StackKind): Record<string, string>;
+export declare function slotEnv(slot: number, kind?: StackKind, server?: EsploraServer): Record<string, string>;
 /**
  * The error of a process that was not told which stack to use. There is no
  * default: another session's stack answers on every port and under every
@@ -111,7 +124,7 @@ declare const CONTAINER_ENV: {
 };
 /** The chain services with the variable that names their whole URL, for one that is not on localhost. */
 export declare const CHAIN_URL_ENV: {
-    readonly electrs: "REGTEST_ELECTRS_URL";
+    readonly esplora: "REGTEST_ESPLORA_URL";
     readonly ord: "REGTEST_ORD_URL";
     readonly ordStock: "REGTEST_ORD_STOCK_URL";
 };

@@ -1,7 +1,7 @@
 /**
  * @test-kind unit
- * Real:   waitForElectrsBlock
- * Faked:  electrs, as a FetchLike answering by URL in the order ordpool-electrs
+ * Real:   waitForEsploraBlock
+ * Faked:  esplora, as a FetchLike answering by URL in the order ordpool-electrs
  *         Indexer::update serves them (header first, then the block's transactions,
  *         then the history), in the shapes of the Esplora API
  * Proves: the wait returns only once the block's coinbase is in the history of its
@@ -10,7 +10,7 @@
  */
 import * as path from 'node:path';
 
-import { FetchLike, waitForElectrsBlock } from './electrs-synced';
+import { FetchLike, waitForEsploraBlock } from './esplora-synced';
 
 const URL_BASE = 'http://electrs.test';
 const HASH = 'ab'.repeat(32);
@@ -21,8 +21,8 @@ const HISTORY = `/address/${MINER}/txs/chain`;
 /** What a pass asks for once the height and the block's transactions are there. */
 const THEN_HISTORY = [`/tx/${COINBASE}`, HISTORY];
 
-/** electrs reporting `height`, 404 on the block's txids for the first `txids404` asks, and a history without the block for the first `behind`. */
-function electrs(height: number, txids404: number, behind = 0): { fetchFn: FetchLike; asked: string[] } {
+/** esplora reporting `height`, 404 on the block's txids for the first `txids404` asks, and a history without the block for the first `behind`. */
+function esplora(height: number, txids404: number, behind = 0): { fetchFn: FetchLike; asked: string[] } {
   const asked: string[] = [];
   let txidAsks = 0;
   let historyAsks = 0;
@@ -49,10 +49,10 @@ function electrs(height: number, txids404: number, behind = 0): { fetchFn: Fetch
   return { fetchFn, asked };
 }
 
-describe('waitForElectrsBlock', () => {
+describe('waitForEsploraBlock', () => {
   it('height reached but the block not written yet: keeps polling until its txids answer', async () => {
-    const { fetchFn, asked } = electrs(105, 2);
-    await waitForElectrsBlock({ electrsUrl: URL_BASE, height: 105, blockHash: HASH, timeoutMs: 5_000, pollMs: 1, fetchFn });
+    const { fetchFn, asked } = esplora(105, 2);
+    await waitForEsploraBlock({ esploraUrl: URL_BASE, height: 105, blockHash: HASH, timeoutMs: 5_000, pollMs: 1, fetchFn });
     expect(asked).toEqual([
       '/blocks/tip/height', `/block/${HASH}/txids`,
       '/blocks/tip/height', `/block/${HASH}/txids`,
@@ -61,49 +61,49 @@ describe('waitForElectrsBlock', () => {
   });
 
   it('transactions written but the history not yet: keeps polling, so no spender in the block is read as unconfirmed', async () => {
-    const { fetchFn, asked } = electrs(105, 0, 2);
-    await waitForElectrsBlock({ electrsUrl: URL_BASE, height: 105, blockHash: HASH, timeoutMs: 5_000, pollMs: 1, fetchFn });
+    const { fetchFn, asked } = esplora(105, 0, 2);
+    await waitForEsploraBlock({ esploraUrl: URL_BASE, height: 105, blockHash: HASH, timeoutMs: 5_000, pollMs: 1, fetchFn });
     expect(asked.filter((a) => a === HISTORY).length).toBe(3);
   });
 
   it('a timeout while the history is behind names it', async () => {
-    const { fetchFn } = electrs(105, 0, Number.POSITIVE_INFINITY);
-    const err = await waitForElectrsBlock({
-      electrsUrl: URL_BASE, height: 105, blockHash: HASH, timeoutMs: 20, pollMs: 1, fetchFn,
+    const { fetchFn } = esplora(105, 0, Number.POSITIVE_INFINITY);
+    const err = await waitForEsploraBlock({
+      esploraUrl: URL_BASE, height: 105, blockHash: HASH, timeoutMs: 20, pollMs: 1, fetchFn,
     }).then(() => null, (e: Error) => e.message);
-    expect(err).toBe(`electrs didn't serve block 105 (${HASH}) within 20ms; last: coinbase ${COINBASE} not in the history of ${MINER} yet`);
+    expect(err).toBe(`the Esplora server didn't serve block 105 (${HASH}) within 20ms; last: coinbase ${COINBASE} not in the history of ${MINER} yet`);
   });
 
   it('a lower height does not ask for the block at all', async () => {
-    const { fetchFn, asked } = electrs(104, 0);
-    const err = await waitForElectrsBlock({
-      electrsUrl: URL_BASE, height: 105, blockHash: HASH, timeoutMs: 0, pollMs: 1, fetchFn,
+    const { fetchFn, asked } = esplora(104, 0);
+    const err = await waitForEsploraBlock({
+      esploraUrl: URL_BASE, height: 105, blockHash: HASH, timeoutMs: 0, pollMs: 1, fetchFn,
     }).then(() => null, (e: Error) => e.message);
     expect([err, asked]).toEqual([
-      `electrs didn't serve block 105 (${HASH}) within 0ms; last: tip height 104`,
+      `the Esplora server didn't serve block 105 (${HASH}) within 0ms; last: tip height 104`,
       ['/blocks/tip/height'],
     ]);
   });
 
   it('a timeout while the block still answers 404 says so', async () => {
-    const { fetchFn } = electrs(105, Number.POSITIVE_INFINITY);
-    const err = await waitForElectrsBlock({
-      electrsUrl: URL_BASE, height: 105, blockHash: HASH, timeoutMs: 20, pollMs: 1, fetchFn,
+    const { fetchFn } = esplora(105, Number.POSITIVE_INFINITY);
+    const err = await waitForEsploraBlock({
+      esploraUrl: URL_BASE, height: 105, blockHash: HASH, timeoutMs: 20, pollMs: 1, fetchFn,
     }).then(() => null, (e: Error) => e.message);
-    expect(err).toBe(`electrs didn't serve block 105 (${HASH}) within 20ms; last: GET /block/${HASH}/txids -> HTTP 404`);
+    expect(err).toBe(`the Esplora server didn't serve block 105 (${HASH}) within 20ms; last: GET /block/${HASH}/txids -> HTTP 404`);
   });
 
-  it('electrs refusing connections is waited out and named on timeout', async () => {
+  it('esplora refusing connections is waited out and named on timeout', async () => {
     const fetchFn: FetchLike = async () => { throw new Error('connect ECONNREFUSED 127.0.0.1:3002'); };
-    const err = await waitForElectrsBlock({
-      electrsUrl: URL_BASE, height: 1, blockHash: HASH, timeoutMs: 0, pollMs: 1, fetchFn,
+    const err = await waitForEsploraBlock({
+      esploraUrl: URL_BASE, height: 1, blockHash: HASH, timeoutMs: 0, pollMs: 1, fetchFn,
     }).then(() => null, (e: Error) => e.message);
-    expect(err).toBe(`electrs didn't serve block 1 (${HASH}) within 0ms; last: connect ECONNREFUSED 127.0.0.1:3002`);
+    expect(err).toBe(`the Esplora server didn't serve block 1 (${HASH}) within 0ms; last: connect ECONNREFUSED 127.0.0.1:3002`);
   });
 });
 
-describe('waitForElectrsBlock: a tip answer that is not a height', () => {
-  /** electrs whose tip endpoint answers `tip`, while the block's txids already answer 200. */
+describe('waitForEsploraBlock: a tip answer that is not a height', () => {
+  /** esplora whose tip endpoint answers `tip`, while the block's txids already answer 200. */
   const tipAnswer = (tip: { ok: boolean; status: number; body: string }): { fetchFn: FetchLike; asked: string[] } => {
     const asked: string[] = [];
     const fetchFn: FetchLike = async (url) => {
@@ -122,27 +122,27 @@ describe('waitForElectrsBlock: a tip answer that is not a height', () => {
     ['200 with an empty body', { ok: true, status: 200, body: '' }, 'tip height '],
   ])('%s keeps waiting, never asks for the block, and the timeout names the tip', async (_name, tip, last) => {
     const { fetchFn, asked } = tipAnswer(tip);
-    const err = await waitForElectrsBlock({
-      electrsUrl: URL_BASE, height: 105, blockHash: HASH, timeoutMs: 20, pollMs: 1, fetchFn,
+    const err = await waitForEsploraBlock({
+      esploraUrl: URL_BASE, height: 105, blockHash: HASH, timeoutMs: 20, pollMs: 1, fetchFn,
     }).then(() => null, (e: Error) => e.message);
     expect([err, [...new Set(asked)]]).toEqual([
-      `electrs didn't serve block 105 (${HASH}) within 20ms; last: ${last}`,
+      `the Esplora server didn't serve block 105 (${HASH}) within 20ms; last: ${last}`,
       ['/blocks/tip/height'],
     ]);
   });
 });
 
-describe('waitForElectrsBlock through the ordpool-sdk/e2e barrel', () => {
-  it('is exported compiled and runs with the caller\'s own electrs URL', async () => {
+describe('waitForEsploraBlock through the ordpool-sdk/e2e barrel', () => {
+  it('is exported compiled and runs with the caller\'s own esplora URL', async () => {
     // The compiled barrel is what a consumer imports (cat21-wallet's chain harness).
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const barrel = require(path.resolve(__dirname, '../../dist-e2e/index.js')) as { waitForElectrsBlock: typeof waitForElectrsBlock };
-    const { fetchFn, asked } = electrs(105, 1);
-    const target = { electrsUrl: URL_BASE, height: 105, blockHash: HASH, pollMs: 1, fetchFn };
-    const err = await barrel.waitForElectrsBlock({ ...target, timeoutMs: 0 }).then(() => null, (e: Error) => e.message);
-    await barrel.waitForElectrsBlock({ ...target, timeoutMs: 5_000 });
+    const barrel = require(path.resolve(__dirname, '../../dist-e2e/index.js')) as { waitForEsploraBlock: typeof waitForEsploraBlock };
+    const { fetchFn, asked } = esplora(105, 1);
+    const target = { esploraUrl: URL_BASE, height: 105, blockHash: HASH, pollMs: 1, fetchFn };
+    const err = await barrel.waitForEsploraBlock({ ...target, timeoutMs: 0 }).then(() => null, (e: Error) => e.message);
+    await barrel.waitForEsploraBlock({ ...target, timeoutMs: 5_000 });
     expect([err, asked]).toEqual([
-      `electrs didn't serve block 105 (${HASH}) within 0ms; last: GET /block/${HASH}/txids -> HTTP 404`,
+      `the Esplora server didn't serve block 105 (${HASH}) within 0ms; last: GET /block/${HASH}/txids -> HTTP 404`,
       ['/blocks/tip/height', `/block/${HASH}/txids`, '/blocks/tip/height', `/block/${HASH}/txids`, ...THEN_HISTORY],
     ]);
   });

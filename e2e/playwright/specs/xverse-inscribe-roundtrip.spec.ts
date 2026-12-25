@@ -5,7 +5,7 @@ import * as fs from 'node:fs';
 import { InscriptionParserService } from 'ordpool-parser';
 
 import {
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForUtxoAt,
   waitForTxConfirmed,
   rpc,
@@ -25,14 +25,14 @@ import { launchWalletContext } from '../launch-wallet-context';
  *   1. Unlock the seeded Xverse wallet on regtest. Connect via the
  *      SDK harness (xverseConnector.connect).
  *   2. Fund the payment address via bitcoind RPC, mine, wait for
- *      electrs to index the UTXO.
+ *      esplora to index the UTXO.
  *   3. Hand the UTXO + the inscription body to the harness — it
  *      runs `createInscribeTransactions`, asks Xverse to sign the
  *      commit (only the funding input — the reveal is finalized
  *      inside the orchestrator with an ephemeral key it then zeroes).
- *   4. Broadcast the commit via local electrs. Mine 1 block so the
+ *   4. Broadcast the commit via local esplora. Mine 1 block so the
  *      commit UTXO is confirmed and spendable.
- *   5. Broadcast the reveal via local electrs. Mine 1 block.
+ *   5. Broadcast the reveal via local esplora. Mine 1 block.
  *   6. Fetch the reveal tx by txid, parse via ordpool-parser's
  *      InscriptionParserService, verify content roundtrip.
  *
@@ -105,7 +105,7 @@ test.afterAll(async () => {
   await context?.close();
 });
 
-test('inscribe an artifact on regtest via xverse: build commit+reveal in SDK, sign commit in Xverse popup, broadcast both via local electrs, verify via ordpool-parser', async () => {
+test('inscribe an artifact on regtest via xverse: build commit+reveal in SDK, sign commit in Xverse popup, broadcast both via local esplora, verify via ordpool-parser', async () => {
 
   // ─── Unlock + dashboard ready ───────────────────────────────────
   const primer = await unlockXverse(context, extensionId);
@@ -128,7 +128,7 @@ test('inscribe an artifact on regtest via xverse: build commit+reveal in SDK, si
   ).trim();
   // eslint-disable-next-line no-console
   console.log(`[inscribe] funded with ${FUND_AMOUNT_BTC} BTC via ${fundTxid}`);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const utxo = await waitForUtxoAt(wallet.paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
 
   // ─── Build commit+reveal + sign commit via Xverse popup ────────
@@ -160,20 +160,20 @@ test('inscribe an artifact on regtest via xverse: build commit+reveal in SDK, si
   expect(signed.revealTxid).toMatch(/^[0-9a-f]{64}$/);
 
   // ─── Broadcast commit → mine → broadcast reveal → mine ──────────
-  // Two distinct broadcasts because regtest electrs doesn't expose
+  // Two distinct broadcasts because regtest esplora doesn't expose
   // submitpackage yet. The reveal references the commit's txid as
   // an unconfirmed output; mine 1 block between so the reveal hits
   // an already-mature commit output.
   const commitTxid = await postTx(signed.commitHex);
   expect(commitTxid).toBe(signed.commitTxid);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   await waitForTxConfirmed(commitTxid);
   // eslint-disable-next-line no-console
   console.log(`[inscribe] commit confirmed: ${commitTxid}`);
 
   const revealTxid = await postTx(signed.revealHex);
   expect(revealTxid).toBe(signed.revealTxid);
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
   const revealTx = await waitForTxConfirmed(revealTxid);
   // eslint-disable-next-line no-console
   console.log(`[inscribe] reveal confirmed: ${revealTxid}`);

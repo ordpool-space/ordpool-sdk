@@ -19,6 +19,7 @@ import {
   slotPorts,
   slotPrefix,
   chainStack,
+  esploraServer,
   stackContainers,
   stackPort,
   type StackService,
@@ -31,10 +32,8 @@ const SLOT_0 = {
   zmqRawBlock: 28332,
   zmqRawTx: 28333,
   electrs: 3010,
-  electrum: 50001,
   rbitcoin: 3011,
   rbitcoinHealth: 9332,
-  rbitcoinStub: 8997,
   ord: 8080,
   ordStock: 8081,
   ordpoolBackend: 8999,
@@ -113,10 +112,10 @@ describe('slotPrefix and slotEnv', () => {
       E2E_ZMQ_RAWBLOCK_HOST_PORT: '28352',
       E2E_ZMQ_RAWTX_HOST_PORT: '28353',
       E2E_ELECTRS_HOST_PORT: '3030',
-      E2E_ELECTRUM_HOST_PORT: '50021',
       E2E_RBITCOIN_HOST_PORT: '3031',
       E2E_RBITCOIN_HEALTH_HOST_PORT: '9352',
-      E2E_RBITCOIN_STUB_PORT: '9017',
+      ESPLORA_SERVER: 'rbitcoin',
+      E2E_ESPLORA_HOST_PORT: '3031',
       E2E_ORD_HOST_PORT: '8100',
       E2E_ORD_STOCK_HOST_PORT: '8101',
       E2E_ORDPOOL_BACKEND_HOST_PORT: '9019',
@@ -128,6 +127,20 @@ describe('slotPrefix and slotEnv', () => {
       E2E_APP_BACKEND_PORT: '10018',
     });
     expect(slotEnv(0).REGTEST_BITCOIND_CONTAINER).toBe('ordpool-e2e-bitcoind');
+  });
+});
+
+describe('esploraServer', () => {
+  it.each([[{}, 'rbitcoin'], [{ ESPLORA_SERVER: '' }, 'rbitcoin'], [{ ESPLORA_SERVER: 'rbitcoin' }, 'rbitcoin'], [{ ESPLORA_SERVER: 'electrs' }, 'electrs']])(
+    '%j chooses %s', (env, server) => { expect(esploraServer(env)).toBe(server); });
+
+  it.each(['Electrs', 'mempool', ' rbitcoin'])('refuses "%s"', (name) => {
+    expect(() => esploraServer({ ESPLORA_SERVER: name })).toThrow(`ESPLORA_SERVER=${name} is no Esplora server of the stack, use rbitcoin or electrs`);
+  });
+
+  it('a slot that chose electrs hands its port to everything that asks the chain', () => {
+    const env = slotEnv(2, 'regtest', 'electrs');
+    expect([env.ESPLORA_SERVER, env.E2E_ESPLORA_HOST_PORT, chainStack(env).urls.esplora]).toEqual(['electrs', '3030', 'http://localhost:3030']);
   });
 });
 
@@ -149,7 +162,7 @@ describe('stackPort', () => {
 describe('regtestServiceUrls', () => {
   it('follows the slot environment', () => {
     expect(regtestServiceUrls(slotEnv(2))).toEqual({
-      electrs: 'http://localhost:3030',
+      esplora: 'http://localhost:3031',
       ord: 'http://localhost:8100',
       ordStock: 'http://localhost:8101',
       ordpoolBackend: 'http://localhost:9019',
@@ -163,7 +176,7 @@ describe('regtestServiceUrls', () => {
   it('keeps an explicit REGTEST_*_URL over the slot port', () => {
     const urls = regtestServiceUrls({ ...slotEnv(2), REGTEST_ORD_URL: 'http://ord.regtest.test:18080' });
     expect(urls.ord).toBe('http://ord.regtest.test:18080');
-    expect(urls.electrs).toBe('http://localhost:3030');
+    expect(urls.esplora).toBe('http://localhost:3031');
   });
 });
 
@@ -171,14 +184,14 @@ describe('chainStack', () => {
   const whole = slotEnv(2);
   const PARTS = {
     REGTEST_BITCOIND_CONTAINER: 'REGTEST_BITCOIND_CONTAINER', REGTEST_ORD_CONTAINER: 'REGTEST_ORD_CONTAINER', REGTEST_ORD_STOCK_CONTAINER: 'REGTEST_ORD_STOCK_CONTAINER',
-    E2E_ELECTRS_HOST_PORT: 'E2E_ELECTRS_HOST_PORT (or REGTEST_ELECTRS_URL)', E2E_ORD_HOST_PORT: 'E2E_ORD_HOST_PORT (or REGTEST_ORD_URL)',
+    E2E_ESPLORA_HOST_PORT: 'E2E_ESPLORA_HOST_PORT (or REGTEST_ESPLORA_URL)', E2E_ORD_HOST_PORT: 'E2E_ORD_HOST_PORT (or REGTEST_ORD_URL)',
     E2E_ORD_STOCK_HOST_PORT: 'E2E_ORD_STOCK_HOST_PORT (or REGTEST_ORD_STOCK_URL)',
   };
 
   it('the names and addresses of one slot', () => {
     expect(chainStack(whole)).toEqual({
       containers: { bitcoind: 'ordpool-e2e-s2-bitcoind', ord: 'ordpool-e2e-s2-cat21-ord', ordStock: 'ordpool-e2e-s2-ord-stock' },
-      urls: { electrs: 'http://localhost:3030', ord: 'http://localhost:8100', ordStock: 'http://localhost:8101' },
+      urls: { esplora: 'http://localhost:3031', ord: 'http://localhost:8100', ordStock: 'http://localhost:8101' },
     });
   });
 
@@ -188,7 +201,7 @@ describe('chainStack', () => {
 
   it.each(Object.entries(PARTS))('all but %s: half a stack is none', (name, told) => {
     expect(() => chainStack({ ...whole, [name]: undefined })).toThrow(`No regtest stack named: ${told} is not set.`);
-    expect(() => regtestServiceUrls({ ...whole, [name]: undefined }).electrs).toThrow('No regtest stack named');
+    expect(() => regtestServiceUrls({ ...whole, [name]: undefined }).esplora).toThrow('No regtest stack named');
   });
 
   it('a whole URL stands in for the port', () => {

@@ -31,7 +31,7 @@ import {
   ordStockWalletCli,
   ordStockWalletInscribe,
   rpc,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdStockReady,
   waitForOrdStockSync,
   writeOrdStockFile,
@@ -153,7 +153,7 @@ describe('SDK delegate-only inscription on chain', () => {
     expect(await postTx(processed.hex)).toBe(built.commitTxid);
     expect(await postTx(built.revealHex)).toBe(built.revealTxid);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdStockSync(tip);
 
     const id = `${built.revealTxid}i0`;

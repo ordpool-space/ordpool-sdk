@@ -28,7 +28,7 @@ import {
   postTx,
   rpc,
   seedInscribedCoin,
-  waitForElectrsSync,
+  waitForEsploraSync,
   waitForOrdStockReady,
   waitForOrdStockSync,
   waitForOrdSync,
@@ -104,7 +104,7 @@ describe('a reinscription on regtest is refused until confirmed, and confirmed i
     expect(await postTx(commit.hex)).toBe(built.commitTxid);
     expect(await postTx(built.revealHex)).toBe(built.revealTxid);
     const tip = mineBlocks(1);
-    await waitForElectrsSync(tip);
+    await waitForEsploraSync(tip);
     await waitForOrdStockSync(tip);
 
     const held = await getStockOrdOutputInscriptions(`${built.revealTxid}:0`);

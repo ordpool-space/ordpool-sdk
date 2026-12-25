@@ -10,7 +10,7 @@ import { base64, hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
 import { finalizedTxHex, readSignedPsbt } from '../../src/wallet/signed-psbt';
-import { getUtxos, mineBlocks, postTx, rpc, waitForElectrsSync, waitForTxConfirmed, waitForUtxoAt } from './regtest-helpers';
+import { getUtxos, mineBlocks, postTx, rpc, waitForEsploraSync, waitForTxConfirmed, waitForUtxoAt } from './regtest-helpers';
 
 const WALLET = '-rpcwallet=ordpool-e2e';
 const COIN_SATS = 1_000_000;
@@ -21,7 +21,7 @@ async function exportOfEveryType(): Promise<{ exported: Uint8Array; receiver: st
   const addresses = ADDRESS_TYPES.map((type) => rpc(WALLET, 'getnewaddress', '', type));
   // One transaction for all: a second send could spend a coin of the first.
   rpc(WALLET, 'sendmany', '', JSON.stringify(Object.fromEntries(addresses.map((address) => [address, 0.01]))));
-  await waitForElectrsSync(mineBlocks(1));
+  await waitForEsploraSync(mineBlocks(1));
 
   const tx = new btc.Transaction();
   for (const address of addresses) {
@@ -38,7 +38,7 @@ async function exportOfEveryType(): Promise<{ exported: Uint8Array; receiver: st
 
 describe('a PSBT signed by Bitcoin Core', () => {
   beforeAll(async () => {
-    await waitForElectrsSync(mineBlocks(1));
+    await waitForEsploraSync(mineBlocks(1));
   });
 
   it.each([['open', false], ['finalized', true]])('with one input per address type, %s: every signature counts, one changed bit does not, and the node confirms it', async (_, finalize) => {
@@ -60,7 +60,7 @@ describe('a PSBT signed by Bitcoin Core', () => {
     expect(codes).toEqual(ADDRESS_TYPES.map(() => 'signed-psbt-invalid'));
 
     const txid = await postTx(finalizedTxHex(signed));
-    await waitForElectrsSync(mineBlocks(1));
+    await waitForEsploraSync(mineBlocks(1));
     expect((await waitForTxConfirmed(txid)).vin).toHaveLength(4);
     expect((await getUtxos(receiver)).map((u) => [u.txid, u.value])).toEqual([[txid, 3_990_000]]);
   });

@@ -14,6 +14,8 @@ import { execSync, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
+import type { EsploraServer } from '../stack-ports';
+
 /**
  * Full descriptor of a running consumer-environment stack. Mirrors
  * the JSON shape produced by `consumer-environment-bootstrap.sh`.
@@ -40,9 +42,10 @@ export interface ConsumerEnvironmentUrls {
     /** The container `docker exec` reaches bitcoin-cli in. */
     container: string;
   };
-  electrs: {
+  /** The Esplora server the stack asks, and which one it is (`ESPLORA_SERVER`). */
+  esplora: {
     httpUrl: string;
-    electrumRpcUrl: string;
+    server: EsploraServer;
   };
   mariadb: {
     host: string;
