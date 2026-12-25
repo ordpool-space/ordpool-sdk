@@ -25,6 +25,13 @@ describe('package-lock.json', () => {
     expect(others.map(([where, p]) => [where, p.resolved?.replace(/#[0-9a-f]{40}$/, '#<commit>')]))
       .toEqual([['node_modules/ordpool-parser', 'git+ssh://git@github.com/ordpool-space/ordpool-parser.git#<commit>']]);
   });
+
+  it('the workflows install exactly what it says', () => {
+    const dir = path.join(ROOT, '.github/workflows');
+    const installs = fs.readdirSync(dir).flatMap((f) => fs.readFileSync(path.join(dir, f), 'utf8').match(/^ *(?:- )?run: npm (?:ci|i|install)\b.*$/gm) ?? []);
+    expect(installs.length).toBeGreaterThan(0);
+    expect(installs.filter((line) => !/npm ci$/.test(line))).toEqual([]);
+  });
 });
 
 describe('the workflows', () => {

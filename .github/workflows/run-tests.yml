@@ -33,7 +33,7 @@ jobs:
       with:
         node-version: 26
 
-    - run: npm install
+    - run: npm ci
 
     - name: Duplicate check (jscpd)
       run: npm run dupes
