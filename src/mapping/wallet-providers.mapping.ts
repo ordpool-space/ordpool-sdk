@@ -32,7 +32,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'CON-03',
     source: 'Leather fork: `LeatherProvider` backfill only when real Leather is absent; connect and sign call `window.LeatherProvider`',
-    code: 'detect `wallet/wallet.service.helper.ts:56-71`; connect `wallet/connectors/leather.connector.ts:35-43`',
+    code: 'detect `wallet/wallet.service.helper.ts:56-71`; connect `wallet/connectors/leather.connector.ts:36-44`',
     variants: 'Leather',
     status: 'match',
     tests: [
@@ -42,7 +42,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'CON-04',
     source: 'UniSat `requestAccounts`, `getAccounts`, `getPublicKey` (UniSat v1.7.5 `src/content-script/pageProvider/index.ts:211-263`); Binance docs `requestAccounts`, `getPublicKey`',
-    code: '`wallet/connectors/unisat.connector.ts:15-24`, `wizz.connector.ts:15-22`, `okx.connector.ts:22-28`, `binance.connector.ts:18-30`',
+    code: '`wallet/connectors/unisat.connector.ts:16-25`, `wizz.connector.ts:16-23`, `okx.connector.ts:23-29`, `binance.connector.ts:19-24`',
     variants: 'UniSat, Wizz, OKX, Binance',
     status: 'match',
     tests: [
@@ -53,7 +53,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'CON-05',
     source: 'UniSat `getAccounts` answers `[]` without a permission (`src/background/controller/provider/controller.ts:47-55`); OKX 4.1.0 `getAccounts(){...return i?[i]:[]}` (`inpage.js` byte 3250899)',
-    code: '`wallet/connectors/injected-provider-api.ts:29-35` (`firstAccountOrThrow`), used at `unisat.connector.ts:20`, `wizz.connector.ts:19`, `okx.connector.ts:25`; Binance `binance.connector.ts:25-27`',
+    code: '`wallet/connectors/injected-provider-api.ts:31-37` (`firstAccountOrThrow`), used at `unisat.connector.ts:21`, `wizz.connector.ts:20`, `okx.connector.ts:26`; Binance `binance.connector.ts:22`',
     variants: 'UniSat, Wizz, OKX, Binance',
     status: 'match',
     tests: [
@@ -65,7 +65,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'CON-06',
     source: 'Binance docs: `requestAccounts` "Promise returns string[] : Address of current account"; `getPublicKey` "publicKey (no tweak for taproot)" (developers.binance.com bitcoin-provider, fetched 2026-12-08)',
-    code: '`wallet/connectors/binance.connector.ts:13-30`',
+    code: '`wallet/connectors/binance.connector.ts:14-24`',
     variants: 'Binance',
     status: 'match',
     tests: [
@@ -129,7 +129,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'CON-12',
     source: 'Leather RPC `getAddresses` params `{ network?: string }` optional (`@leather.io/rpc` 2.22.1 `methods/get-addresses.ts:62-66`); the fork handler forwards `network` to the popup (`rpc-methods/get-addresses.ts:22-24`)',
-    code: 'CAT-21 wallet `wallet/connectors/cat21wallet.connector.ts:64-66` sends `{network}`; Leather `wallet/connectors/leather.connector.ts:36-38` sends no params',
+    code: 'CAT-21 wallet `wallet/connectors/cat21wallet.connector.ts:65-67` sends `{network}`; Leather `wallet/connectors/leather.connector.ts:37-39` sends no params',
     variants: 'CAT-21 wallet, Leather; Mainnet, Regtest',
     status: 'match',
     tests: [
@@ -160,7 +160,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'CON-15',
     source: 'Phantom 26.16.0 `requestAccounts=async()=>{...}` takes no arguments (`btc.js` byte 471578); purpose `payment | ordinals`, addressType `p2tr | p2wpkh | p2sh | p2pkh` after the `bip122_` prefix is stripped',
-    code: '`wallet/connectors/phantom.connector.ts:49-54`; parser `wallet/wallet.service.helper.ts:353-393`',
+    code: '`wallet/connectors/phantom.connector.ts:50-54`; parser `wallet/wallet.service.helper.ts:353-393`',
     variants: 'Phantom',
     status: 'match',
     tests: [
@@ -170,7 +170,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'CON-16',
     source: 'Phantom docs: "The window.phantom.bitcoin provider has been deprecated." (docs.phantom.com/bitcoin/sending-a-transaction, fetched 2026-12-08)',
-    code: '`wallet/connectors/phantom.connector.ts:20-39`; `wallet/signers/phantom.signer.ts:27-61`',
+    code: '`wallet/connectors/phantom.connector.ts:21-40`; `wallet/signers/phantom.signer.ts:27-61`',
     variants: 'Phantom',
     status: 'match',
     tests: [
@@ -180,7 +180,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'CON-17',
     source: 'Alby v3.14.2 `webbtc.getAddress()` routes to `getAddressOrPrompt` (`providers/webbtc/index.ts:30-33`), which answers `{ error: "User rejected" }` on a declined prompt (`getAddressOrPrompt.ts:52-53`); `postMessage.ts:43-44` rejects with that `Error`',
-    code: '`wallet/connectors/alby.connector.ts:62-86`',
+    code: '`wallet/connectors/alby.connector.ts:63-90`',
     variants: 'Alby',
     status: 'match',
     tests: [
@@ -192,7 +192,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'CON-18',
     source: 'Alby `BTC_TAPROOT_DERIVATION_PATH = "m/86\'/0\'/0\'/0"` on bitcoin, `..._REGTEST = "m/86\'/1\'/0\'/0"` otherwise (Alby v3.14.2 `bitcoin/index.ts:16-17,35-41,74-80`)',
-    code: 'connector docstring `wallet/connectors/alby.connector.ts:43-44`; signer comments `wallet/signers/alby.signer.ts:41,92`',
+    code: 'connector docstring `wallet/connectors/alby.connector.ts:44-45`; signer comments `wallet/signers/alby.signer.ts:41,92`',
     variants: 'Alby',
     status: 'match',
     tests: [
@@ -202,7 +202,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'CON-19',
     source: 'Alby provider at `window.alby`; `window.webln` is the WebLN standard every Lightning wallet injects',
-    code: 'detect `wallet/wallet.service.helper.ts:180-182`; connect `wallet/connectors/alby.connector.ts:63`',
+    code: 'detect `wallet/wallet.service.helper.ts:180-182`; connect `wallet/connectors/alby.connector.ts:64`',
     variants: 'Alby',
     status: 'match',
     tests: [
@@ -212,7 +212,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'CON-20',
     source: 'Wizz wallet-api docs: "new browser tabs have a window.wizz object available"; docs.wizz.cash intro names `window.atom` (fetched 2026-12-08)',
-    code: '`wallet/wallet.service.helper.ts:136-142` (`findWizzProvider`: `wizz ?? atom`), used by `wallet/connectors/wizz.connector.ts:16,52` and `wallet/signers/wizz.signer.ts:29`',
+    code: '`wallet/wallet.service.helper.ts:136-142` (`findWizzProvider`: `wizz ?? atom`), used by `wallet/connectors/wizz.connector.ts:17,53` and `wallet/signers/wizz.signer.ts:29`',
     variants: 'Wizz (window.wizz, window.atom)',
     status: 'match',
     tests: [
@@ -234,7 +234,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'CON-22',
     source: 'OKX 4.1.0 BTC provider at `window.okxwallet.bitcoin` (`inpage.js` BTC class)',
-    code: 'detect `wallet/wallet.service.helper.ts:150-153`; connect `wallet/connectors/okx.connector.ts:23`',
+    code: 'detect `wallet/wallet.service.helper.ts:150-153`; connect `wallet/connectors/okx.connector.ts:24`',
     variants: 'OKX',
     status: 'match',
     tests: [
@@ -244,7 +244,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'CON-23',
     source: 'OKX 4.1.0 `getNetwork(){...("livenet")}`, `switchNetwork(){throw Error("Not implemented")}` (`inpage.js` byte 3250973): mainnet only',
-    code: '`wallet/connectors/okx.connector.ts:57` (regtest shim); `wallet/network-address-shim.ts:102-106,166-172`',
+    code: '`wallet/connectors/okx.connector.ts:58` (regtest shim); `wallet/network-address-shim.ts:102-106,166-172`',
     variants: 'OKX',
     status: 'match',
     tests: [
@@ -277,7 +277,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'PUR-03',
     source: 'UniSat holds one current account and rejects a `toSignInputs` row whose address is not it ("invalid address in toSignInput", `src/background/controller/wallet.ts:561-563`)',
-    code: 'single-address `WalletInfo` `wallet/wallet.service.helper.ts:282-345`, Alby `wallet/connectors/alby.connector.ts:76-83`; matrix `singleAddress` `wallet/wallet-capabilities.ts:203,220,240,285,302`',
+    code: 'single-address `WalletInfo` `wallet/wallet.service.helper.ts:282-345`, Alby `wallet/connectors/alby.connector.ts:80-87`; matrix `singleAddress` `wallet/wallet-capabilities.ts:203,220,240,285,302`',
     variants: 'Xverse, Leather, CAT-21 wallet, UniSat, Wizz, OKX, Phantom, Alby, Binance, xpub',
     status: 'match',
     tests: [
@@ -360,7 +360,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'NET-06',
     source: 'A mainnet-only wallet needs its own mainnet address in `toSignInputs` (UniSat `wallet.ts:561-563`); Xverse, CAT-21 wallet and Alby derive regtest addresses themselves',
-    code: '`wallet/network-address-shim.ts:27-33,102-127,166-172`; connector shim `leather.connector.ts:41`, `unisat.connector.ts:52`, `wizz.connector.ts:47`, `okx.connector.ts:57`; signer `wallet/signers/unisat-family-signer.helper.ts:73-80`, `binance.signer.ts:30`',
+    code: '`wallet/network-address-shim.ts:27-33,102-127,166-172`; connector shim `leather.connector.ts:42`, `unisat.connector.ts:53`, `wizz.connector.ts:48`, `okx.connector.ts:58`; signer `wallet/signers/unisat-family-signer.helper.ts:73-80`, `binance.signer.ts:30`',
     variants: 'Xverse, Leather, CAT-21 wallet, UniSat, Wizz, OKX, Phantom, Alby, Binance; Regtest',
     status: 'deliberate',
     note: 'D-18: Phantom and Binance are neither shimmed nor native on regtest (connector without `toRegtestWalletInfo`, Binance signer `shimWalletAddress: false`). Neither surface is reachable on current binaries.',
@@ -374,7 +374,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'NET-07',
     source: 'Alby picks the network from its own `networkType` (`bitcoin/index.ts:26-29`); the page `signPsbt(psbt)` takes no network (`providers/webbtc/index.ts:19-22`)',
-    code: '`wallet/connectors/alby.connector.ts:62` ignores `_network`; `wallet/signers/alby.signer.ts:61-80`',
+    code: '`wallet/connectors/alby.connector.ts:63` ignores `_network`; `wallet/signers/alby.signer.ts:61-80`',
     variants: 'Alby',
     status: 'match',
     tests: [
@@ -385,7 +385,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'NET-08',
     source: 'Binance docs `getNetwork`: "Promise returns string : livenet testnet or signet"',
-    code: '`wallet/connectors/binance.connector.ts:70-74` ignores `_network` and never calls `getNetwork`',
+    code: '`wallet/connectors/binance.connector.ts:64-68` ignores `_network` and never calls `getNetwork`',
     variants: 'Binance; Testnet3, Testnet4, Signet',
     status: 'open',
     note: 'Not in ABWEICHUNGEN: a Binance wallet on testnet returns tb addresses that are not checked against the app network. Test networks only, and the Binance surface is not reachable on current binaries.',
@@ -772,7 +772,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'EVT-01',
     source: 'sats-connect events `accountChange`, `networkChange`, `disconnect` (`dist/index.d.ts:271,283,301`); `addListener` throws without a provider and logs plus returns a no-op when the provider has no `addListener` (`dist/index.mjs:1632-1676`)',
-    code: '`wallet/connectors/xverse.connector.ts:67-89`',
+    code: '`wallet/connectors/xverse.connector.ts:68-90`',
     variants: 'Xverse',
     status: 'match',
     tests: [
@@ -782,7 +782,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'EVT-02',
     source: 'UniSat emits `accountsChanged`, `networkChanged` (`pageProvider/index.ts:131-135`); Wizz and Binance docs list the same two',
-    code: '`wallet/connectors/unisat.connector.ts:56-65`, `wizz.connector.ts:51-60`, `binance.connector.ts:76-85`',
+    code: '`wallet/connectors/unisat.connector.ts:57-66`, `wizz.connector.ts:52-61`, `binance.connector.ts:70-79`',
     variants: 'UniSat, Wizz, Binance',
     status: 'match',
     tests: [
@@ -794,7 +794,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'EVT-03',
     source: 'OKX 4.1.0 emits `accountChanged` and re-emits it as `accountsChanged`; `NETWORK_CHANGED: "networkChanged"` (`inpage.js` bytes 163786-163906)',
-    code: '`wallet/connectors/okx.connector.ts:61-70`',
+    code: '`wallet/connectors/okx.connector.ts:62-71`',
     variants: 'OKX',
     status: 'match',
     tests: [
@@ -814,7 +814,7 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
   {
     id: 'EVT-05',
     source: 'Alby v3.14.2 sends `accountChanged` to every tab on an account switch (`actions/accounts/select.ts:32,49-67`), the content script forwards it (`content-script/webbtc.js:30-37`), the inpage script emits it on `window.webbtc` (`inpage-script/index.js:24-27,136-139`), `on` needs that instance enabled (`providers/providerBase.ts:33-36`)',
-    code: '`wallet/connectors/alby.connector.ts:88-104`',
+    code: '`wallet/connectors/alby.connector.ts:92-108`',
     variants: 'Alby (Leather and CAT-21 wallet: event API UNBELEGT in the source)',
     status: 'match',
     tests: [

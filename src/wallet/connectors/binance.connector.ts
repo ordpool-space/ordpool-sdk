@@ -7,7 +7,8 @@ import {
 } from '../wallet.service.helper.js';
 import { KnownOrdinalWalletType, WalletConnector, WalletInfo, WindowLike } from '../wallet.service.types.js';
 import { KnownOrdinalWallets } from '../known-ordinal-wallets.js';
-import { InjectedProviderEvents } from './injected-provider-api.js';
+import { firstAccountOrThrow, InjectedProviderEvents } from './injected-provider-api.js';
+import { askWallet } from '../connect-failure.js';
 
 
 interface BinanceBtcApi extends InjectedProviderEvents {
@@ -17,15 +18,8 @@ interface BinanceBtcApi extends InjectedProviderEvents {
 
 async function getBasicBinanceInfo(): Promise<{ address: string; publicKey: string }> {
   const binanceBtc = (window as unknown as { binancew3w: { bitcoin: BinanceBtcApi } }).binancew3w.bitcoin;
-  const accounts = await binanceBtc.requestAccounts();
-  const [address] = accounts;
-  // Fail closed: an empty accounts array would otherwise produce a
-  // WalletInfo with undefined addresses that flows silently into every
-  // downstream PSBT builder.
-  if (!address) {
-    throw new Error('Binance requestAccounts returned no accounts (wallet locked or user rejected)');
-  }
-  const publicKey = await binanceBtc.getPublicKey();
+  const address = firstAccountOrThrow(await askWallet(() => binanceBtc.requestAccounts()), 'Binance');
+  const publicKey = await askWallet(() => binanceBtc.getPublicKey());
   return { address, publicKey };
 }
 

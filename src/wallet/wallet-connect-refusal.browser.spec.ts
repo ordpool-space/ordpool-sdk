@@ -47,10 +47,12 @@ describe('a connect the wallet refuses', () => {
     expect(service.connectedWallet$.getValue()).toBeNull();
   });
 
-  it('an Error of the wallet stays the one it is', async () => {
+  it('an Error of the wallet keeps its text and is the cause', async () => {
     const own = new Error('Request timed out');
     install('LeatherProvider', { request: rejecting(own) });
-    await expect(firstValueFrom(makeService().connectWallet(KnownOrdinalWalletType.leather))).rejects.toBe(own);
+    await expect(firstValueFrom(makeService().connectWallet(KnownOrdinalWalletType.leather))).rejects.toMatchObject({
+      name: 'WalletRequestError', message: 'Request timed out', walletMessage: 'Request timed out', declined: false, cause: own,
+    });
   });
 
   it('CAT-21 wallet without its provider ends in an error of the Observable', async () => {

@@ -63,7 +63,8 @@ export const xverseConnector: WalletConnector = {
         onCancel: () => {
           observer.error(capture.failure());
         },
-      });
+        // Rejects without a callback when no Xverse provider is on the page.
+      }).catch((error: unknown) => observer.error(error));
     });
   },
 

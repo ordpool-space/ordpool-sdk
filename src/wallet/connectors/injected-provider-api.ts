@@ -1,3 +1,5 @@
+import { WalletConnectError } from '../connect-failure.js';
+
 /**
  * The EIP-1193-ish account / network change events every injected Bitcoin
  * provider in the UniSat family exposes. Both axes fan into the single
@@ -29,7 +31,7 @@ export interface UnisatFamilyProviderApi extends InjectedProviderEvents {
 export function firstAccountOrThrow(accounts: readonly string[] | undefined, walletLabel: string): string {
   const [address] = accounts ?? [];
   if (!address) {
-    throw new Error(`${walletLabel} returned no accounts (wallet locked or request declined)`);
+    throw new WalletConnectError(`${walletLabel} returned no accounts (wallet locked or request declined)`);
   }
   return address;
 }

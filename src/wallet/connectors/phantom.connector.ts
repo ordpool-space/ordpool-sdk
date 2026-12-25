@@ -8,6 +8,7 @@ import {
 } from '../wallet.service.helper.js';
 import { KnownOrdinalWalletType, WalletConnector, WalletInfo, WindowLike } from '../wallet.service.types.js';
 import { KnownOrdinalWallets } from '../known-ordinal-wallets.js';
+import { askWallet } from '../connect-failure.js';
 
 
 interface PhantomBtcApi {
@@ -48,8 +49,7 @@ export const phantomConnector: WalletConnector = {
   },
 
   connect(_network: Network): Observable<WalletInfo> {
-    const phantomBtc = (window as unknown as { phantom: { bitcoin: PhantomBtcApi } }).phantom.bitcoin;
-    return from(phantomBtc.requestAccounts()).pipe(
+    return from(askWallet(async () => (window as unknown as { phantom: { bitcoin: PhantomBtcApi } }).phantom.bitcoin.requestAccounts())).pipe(
       map(addresses => parsePhantomAddressResponse(addresses)),
     );
   },
