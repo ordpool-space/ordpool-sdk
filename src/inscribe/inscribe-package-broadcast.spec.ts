@@ -354,6 +354,8 @@ describe('why the node refused the pair, in our own words', () => {
     ['max-fee-exceeded', " because the fee is above the node's safety limit"],
     ['mempool-script-verify-flag-failed (Invalid Schnorr signature)', ' because a signature or script in them is not valid'],
     ['dust', ' because of how they are built'],
+    ['non-final', ''],
+    ['non-BIP68-final', ''],
     ['too many potential replacements', ''],
     ['something new', ''],
     ['min relay fee not met; max-fee-exceeded', ''],

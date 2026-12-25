@@ -27,6 +27,7 @@ import {
   fundCommonSats, makeWatchOnlyTestAccount, mineBlocks, rpc, seedListedCat, waitForOrdReady, waitForOrdStockReady, type ElectrsUtxo,
 } from '../regtest/regtest-helpers';
 import { waitForElectrsBlock } from '../regtest/electrs-synced';
+import { inNode } from '../regtest/in-node';
 import { stackUrl } from '../stack-ports';
 import { SPENT_ON_REFUSAL } from './esplora-differences';
 
@@ -58,19 +59,6 @@ const newAddress = () => wallet('getnewaddress', '', 'bech32m');
 const brokenAddress = (address: string) => address.slice(0, -1) + (address.endsWith('q') ? 'p' : 'q');
 /** The value, or `rejected` with whether the error says anything. */
 const outcome = <T>(p: Promise<T>) => p.then((value) => ({ value }), (e: Error) => ({ rejected: e.message.length > 0 }));
-
-/**
- * Resolves once bitcoind holds `txid` in its mempool. electrs hands a sent
- * transaction to bitcoind itself; rbitcoin checks it on its own and passes it on
- * over p2p, so a block mined or a coin picked right after the send could miss it.
- */
-async function inNode(txid: string): Promise<void> {
-  const deadline = Date.now() + e2eTimeoutMs();
-  while (!(JSON.parse(rpc('getrawmempool')) as string[]).includes(txid)) {
-    if (Date.now() > deadline) throw new Error(`bitcoind never got ${txid}`);
-    await new Promise((r) => setTimeout(r, 200));
-  }
-}
 
 /** A signed transaction of the funding wallet that nobody has seen. */
 function signedUnsent(address: string): { hex: string; txid: string; unsigned: string } {

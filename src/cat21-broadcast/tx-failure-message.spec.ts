@@ -39,7 +39,8 @@ describe('describeTxFailure: Core v30.2 reject reasons', () => {
     [electrs('too-long-mempool-chain, too many unconfirmed ancestors [limit: 25]'), 'unconfirmed-chain-too-long'],
     [electrs('max feerate exceeded'), 'fee-above-node-maximum'],
     [electrs('bad-txns-nonstandard-inputs'), 'not-standard'],
-    [electrs('non-final'), 'not-standard'],
+    [electrs('non-final'), 'not-accepted-yet'],
+    [electrs('non-BIP68-final'), 'not-accepted-yet'],
     [electrs('mempool-script-verify-flag-failed (Signature must be zero for failed CHECK(MULTI)SIG operation)'), 'signature-or-script-refused'],
     [electrs('mandatory-script-verify-flag-failed (Invalid Schnorr signature)'), 'signature-or-script-refused'],
     // src/policy/policy.cpp
@@ -49,6 +50,8 @@ describe('describeTxFailure: Core v30.2 reject reasons', () => {
     [electrs('version'), 'not-standard'],
     // src/rpc/mempool.cpp and src/common/messages.cpp, as bitcoind's RPC reports them
     ['missing-inputs', 'inputs-missing-or-spent'],
+    ['non-final', 'not-accepted-yet'],
+    ['non-BIP68-final', 'not-accepted-yet'],
     ['dust', 'not-standard'],
     ['sendrawtransaction RPC error: dust', 'not-standard'],
     ['dust, 100 < 294', 'not-standard'],
@@ -128,6 +131,8 @@ describe('isSurelyUnsent', () => {
     [electrs('too-long-mempool-chain, too many unconfirmed ancestors [limit: 25]'), true],
     [electrs('max feerate exceeded'), true],
     [electrs('dust'), true],
+    [electrs('non-final'), true],
+    [electrs('non-BIP68-final'), true],
     [electrs('mempool-script-verify-flag-failed (Invalid Schnorr signature)'), true],
     [electrs('bad-txns-inputs-missingorspent'), false],
     [electrs('txn-mempool-conflict'), false],
@@ -156,6 +161,7 @@ describe('resendFailure: the sentence of a second attempt', () => {
     [electrs('too-long-mempool-chain'), 'Too many of your transactions are still waiting for confirmation. Wait for one to confirm, then try again.'],
     [electrs('max feerate exceeded'), 'The fee of this transaction is above the safety limit of the node that would send it, so it was not accepted. Its fee cannot be changed.'],
     [electrs('dust'), 'Bitcoin nodes do not pass on this transaction as it was built. Please report this.'],
+    [electrs('non-final'), 'Bitcoin nodes do not accept this transaction yet. Try again later.'],
     [electrs('mempool-script-verify-flag-failed (Invalid Schnorr signature)'), 'The network did not accept a signature or script in this transaction. Sign it again, or try another wallet.'],
     ['The network is busy and did not take the transaction. Nothing was sent. Try again in 7 seconds.', 'The network is busy and did not take the transaction. Try again shortly.'],
   ])('%s: does not claim that nothing was sent', (raw, sentence) => {
@@ -183,6 +189,7 @@ describe('after the transaction was handed to a wallet outside the browser', () 
     [WALLET_LEFT, `You disconnected the wallet or switched accounts before it signed. ${CHECK} Connect it and try again.`],
     [WALLET_CHANGED_TRANSACTION, `Your wallet returned a different transaction than the one it was asked to sign. ${CHECK}`],
     ['The network is busy and did not take the transaction. Nothing was sent. Try again in 7 seconds.', `The network is busy and did not take the transaction. ${CHECK} Try again shortly.`],
+    [electrs('non-final'), 'Bitcoin nodes do not accept this transaction yet. Check your wallet activity before you try again: if you sent this before, it may already be on its way. Try again later.'],
   ])('%s: the advice to look there stands in place of the claim', (raw, sentence) => {
     expect(handedOutFailure(raw)).toEqual({ ...sendFailure(raw), userMessage: sentence });
   });

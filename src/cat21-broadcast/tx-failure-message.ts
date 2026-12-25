@@ -17,7 +17,7 @@ import { BROADCAST_NOT_SENT_LEAD, BROADCAST_OUTCOME_UNKNOWN_LEAD } from './broad
  *     "txn-already-in-mempool", "txn-already-known", "too-long-mempool-chain",
  *     "txn-same-nonwitness-data-in-mempool", "bip125-replacement-disallowed",
  *     "replacement-adds-unconfirmed" (both: another pending transaction spends the coin),
- *     "bad-txns-nonstandard-inputs", "max feerate exceeded", "non-final",
+ *     "bad-txns-nonstandard-inputs", "max feerate exceeded", "non-final", "non-BIP68-final",
  *     "mempool-script-verify-flag-failed", "block-script-verify-flag-failed" (older nodes:
  *     "mandatory-script-verify-flag-failed" and its non-mandatory twin);
  *   - src/policy/policy.cpp: "version", "tx-size", "scriptpubkey",
@@ -47,6 +47,8 @@ export type TxFailureCode =
   | 'unconfirmed-chain-too-long'
   | 'fee-above-node-maximum'
   | 'not-standard'
+  /** The transaction may only go into a later block, by its lock time or by the age a coin of it has to reach. */
+  | 'not-accepted-yet'
   /** A signature or another script of the transaction does not check out; Core reports both under one text. */
   | 'signature-or-script-refused'
   | 'wallet-declined'
@@ -145,6 +147,8 @@ const MESSAGES: Record<TxFailureCode, string> = {
     'The fee is above the safety limit of the node that would send it. Nothing was sent. Lower the fee rate and try again.',
   'not-standard':
     'Bitcoin nodes do not pass on this transaction as it was built. Nothing was sent. Please report this.',
+  'not-accepted-yet':
+    'Bitcoin nodes do not accept this transaction yet, so nothing was sent. Try again later.',
   'signature-or-script-refused':
     'The network did not accept a signature or script in this transaction, so nothing was sent. Sign it again, or try another wallet.',
   'wallet-declined':
@@ -214,6 +218,7 @@ const PATTERNS: ReadonlyArray<[TxFailureCode, ReadonlyArray<string>]> = [
   ['fee-above-node-maximum', ['max-fee-exceeded', 'max feerate exceeded', 'fee exceeds maximum configured by user']],
   ['signature-or-script-refused', ['script-verify-flag-failed']],
   ['not-standard', ['bad-txns-nonstandard-inputs']],
+  ['not-accepted-yet', ['non-bip68-final']],
   ['wallet-declined', ['user rejected', 'user denied', 'user canceled', 'user cancelled', 'request rejected']],
   ['network-unreachable', ['failed to fetch', 'fetch failed', 'networkerror', 'econnrefused', 'etimedout', 'network request failed', 'load failed']],
 ];
@@ -224,13 +229,16 @@ const PATTERNS: ReadonlyArray<[TxFailureCode, ReadonlyArray<string>]> = [
  * so a builder message that mentions a dust limit is not read as a node
  * refusal.
  */
-const SHORT_POLICY_REASON = /(^|"|: )(dust|tx-size|scriptpubkey|bare-multisig|version|non-final)("|,|$)/;
+const SHORT_REASONS: Partial<Record<TxFailureCode, RegExp>> = {
+  'not-standard': /(^|"|: )(dust|tx-size|scriptpubkey|bare-multisig|version)("|,|$)/,
+  'not-accepted-yet': /(^|"|: )non-final("|,|$)/,
+};
 
 /** Every kind of failure a raw text names, in the order of the table. */
 function failureCodesIn(detail: string): TxFailureCode[] {
   const text = detail.toLowerCase();
   return PATTERNS
-    .filter(([code, needles]) => needles.some((n) => text.includes(n)) || (code === 'not-standard' && SHORT_POLICY_REASON.test(text)))
+    .filter(([code, needles]) => needles.some((n) => text.includes(n)) || SHORT_REASONS[code]?.test(text))
     .map(([code]) => code);
 }
 
@@ -272,7 +280,7 @@ export function refusedBecause(reason: string): string {
  */
 const REFUSED_UNSENT: ReadonlySet<TxFailureCode> = new Set<TxFailureCode>([
   'fee-below-relay-minimum', 'replacement-fee-too-low', 'unconfirmed-chain-too-long', 'fee-above-node-maximum', 'not-standard',
-  'signature-or-script-refused', 'broadcast-busy',
+  'not-accepted-yet', 'signature-or-script-refused', 'broadcast-busy',
 ]);
 
 /** A coin or what a wallet handed back is not used: the page stops before it asks any node. */
