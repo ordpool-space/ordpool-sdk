@@ -44,6 +44,7 @@ import {
   rpc,
   waitForEsploraSync,
   mempoolApiUrl,
+  waitForRelay,
 } from './regtest-helpers';
 
 const net = Network.Regtest;
@@ -51,6 +52,7 @@ const scure = toScureNetwork(net);
 
 /** What the node's mempool says about a tx: its vsize and the fee it pays, in sats. */
 function mempoolEntry(txid: string): { vsize: number; feeSats: number } {
+  waitForRelay();
   const e = JSON.parse(rpc('getmempoolentry', txid)) as { vsize: number; fees: { base: number } };
   return { vsize: e.vsize, feeSats: Math.round(e.fees.base * 1e8) };
 }

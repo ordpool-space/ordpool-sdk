@@ -73,8 +73,14 @@ export declare function rpcListUnspent(minConf?: number): RpcUnspent[];
 /** `getaddressinfo <address>` on the funded regtest wallet, typed. */
 export declare function rpcAddressInfo(address: string): RpcAddressInfo;
 /**
+ * Blocks until bitcoind knows every transaction the Esplora server has accepted
+ * (`waitForNodeMempool`). `postTx` and `mineBlocks` do it themselves; a spec that
+ * sends another way calls it before it asks bitcoind about the transaction.
+ */
+export declare function waitForRelay(): void;
+/**
  * Mine N blocks to a throwaway address. Returns the new tip height. What the
- * Esplora server has accepted by now is in the first of them (`waitForNodeMempool`).
+ * Esplora server has accepted by now is in the first of them.
  */
 export declare function mineBlocks(n: number): number;
 /**
@@ -206,6 +212,7 @@ export declare function getCat21OrdOutputCats(outpoint: string): Promise<string[
  * Deterministic clean funding, regardless of which coinbase the wallet selects.
  */
 export declare function fundCommonSats(paymentAddress: string, amountBtc: number): Promise<void>;
+/** Sends a transaction through the Esplora server; its txid, once bitcoind knows it too. */
 export declare function postTx(hexPayload: string): Promise<string>;
 /**
  * Full Esplora-format transaction record. Includes the fields the

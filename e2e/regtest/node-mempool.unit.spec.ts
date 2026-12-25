@@ -1,9 +1,9 @@
 /**
  * @test-kind unit
- * Real:   waitForNodeMempool, both mineBlocks
+ * Real:   waitForNodeMempool, both mineBlocks, postTx
  * Faked:  the server's list and bitcoind's mempool; for mineBlocks what `docker` and `curl` answer
  * Proves: a block is mined only once bitcoind knows every transaction the server accepted; one that never arrives is
- *         named instead of left out of the block
+ *         named instead of left out of the block; a sent transaction is handed back once bitcoind knows it
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
@@ -24,7 +24,7 @@ jest.mock('node:child_process', () => ({
 import { mineBlocks as mineInConsumerStack, type ConsumerEnvironmentUrls } from '../playwright/consumer-environment';
 import { slotEnv } from '../stack-ports';
 import { waitForNodeMempool } from './node-mempool';
-import { mineBlocks } from './regtest-helpers';
+import { mineBlocks, postTx } from './regtest-helpers';
 
 /** Answers in turn, the last one from then on. */
 const inTurn = (answers: string[][]) => {
@@ -57,7 +57,7 @@ describe('waitForNodeMempool', () => {
   });
 });
 
-describe('mineBlocks', () => {
+describe('mineBlocks and postTx', () => {
   const before = { ...process.env };
   beforeEach(() => {
     mockCalls.length = 0;
@@ -73,5 +73,12 @@ describe('mineBlocks', () => {
   ])('%s mines only once bitcoind knows what the server accepted', (_name, mine) => {
     mine();
     expect(mockCalls).toEqual(['asks', 'asks', 'mines']);
+  });
+
+  it('postTx answers once bitcoind knows the transaction', async () => {
+    const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('a'));
+    await expect(postTx('00')).resolves.toBe('a');
+    fetchMock.mockRestore();
+    expect(mockCalls).toEqual(['asks', 'asks']);
   });
 });

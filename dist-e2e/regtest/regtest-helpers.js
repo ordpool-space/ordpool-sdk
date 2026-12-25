@@ -46,6 +46,7 @@ exports.rpcJson = rpcJson;
 exports.rpcRawTransaction = rpcRawTransaction;
 exports.rpcListUnspent = rpcListUnspent;
 exports.rpcAddressInfo = rpcAddressInfo;
+exports.waitForRelay = waitForRelay;
 exports.mineBlocks = mineBlocks;
 exports.fundWithFreshCoinbase = fundWithFreshCoinbase;
 exports.mineBlockWithRawTxs = mineBlockWithRawTxs;
@@ -224,11 +225,19 @@ function rpcAddressInfo(address) {
     return rpcJson(RPC_WALLET_ARG, 'getaddressinfo', address);
 }
 /**
+ * Blocks until bitcoind knows every transaction the Esplora server has accepted
+ * (`waitForNodeMempool`). `postTx` and `mineBlocks` do it themselves; a spec that
+ * sends another way calls it before it asks bitcoind about the transaction.
+ */
+function waitForRelay() {
+    (0, node_mempool_1.waitForNodeMempool)({ accepted: () => (0, node_mempool_1.esploraMempoolTxids)((0, exports.esploraUrl)()), known: () => rpcJson('getrawmempool'), timeoutMs: (0, e2e_timeout_1.e2eTimeoutMs)() });
+}
+/**
  * Mine N blocks to a throwaway address. Returns the new tip height. What the
- * Esplora server has accepted by now is in the first of them (`waitForNodeMempool`).
+ * Esplora server has accepted by now is in the first of them.
  */
 function mineBlocks(n) {
-    (0, node_mempool_1.waitForNodeMempool)({ accepted: () => (0, node_mempool_1.esploraMempoolTxids)((0, exports.esploraUrl)()), known: () => rpcJson('getrawmempool'), timeoutMs: (0, e2e_timeout_1.e2eTimeoutMs)() });
+    waitForRelay();
     const address = rpc(RPC_WALLET_ARG, 'getnewaddress', '', 'legacy');
     rpc(RPC_WALLET_ARG, 'generatetoaddress', String(n), address);
     return Number(rpc('getblockcount'));
@@ -444,6 +453,7 @@ async function fundCommonSats(paymentAddress, amountBtc) {
     await mineIndexed();
     await waitForUtxoOf(paymentAddress, txid, Math.round(amountBtc * 1e8));
 }
+/** Sends a transaction through the Esplora server; its txid, once bitcoind knows it too. */
 async function postTx(hexPayload) {
     const res = await fetch(`${(0, exports.esploraUrl)()}/tx`, {
         method: 'POST',
@@ -452,6 +462,7 @@ async function postTx(hexPayload) {
     const body = (await res.text()).trim();
     if (!res.ok)
         throw new Error(`broadcast failed (${res.status}): ${body}`);
+    waitForRelay();
     return body;
 }
 /**

@@ -37,6 +37,7 @@ import {
   mineBlocks,
   rpc,
   waitForEsploraSync,
+  waitForRelay,
 } from './regtest-helpers';
 
 const scureRegtest = toScureNetwork(Network.Regtest);
@@ -44,6 +45,7 @@ const transport = esploraInscribeTransport([esploraUrl()], { history: memoryWall
 const PARSE = { allowUnknownOutputs: true, allowUnknownInputs: true, disableScriptCheck: true } as const;
 
 function inMempool(txid: string): boolean {
+  waitForRelay();
   return (JSON.parse(rpc('getrawmempool')) as string[]).includes(txid);
 }
 

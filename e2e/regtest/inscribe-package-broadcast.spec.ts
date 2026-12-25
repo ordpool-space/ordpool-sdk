@@ -36,6 +36,7 @@ import {
   mineBlocks,
   rpc,
   waitForEsploraSync,
+  waitForRelay,
 } from './regtest-helpers';
 
 const scureRegtest = toScureNetwork(Network.Regtest);
@@ -94,11 +95,13 @@ function withBrokenSignature(revealHex: string): string {
 }
 
 function inMempool(txid: string): boolean {
+  waitForRelay();
   return (JSON.parse(rpc('getrawmempool')) as string[]).includes(txid);
 }
 
 /** The funding coin as the node sees it, mempool included; '' once spent. */
 function fundingCoin(f: { utxo: { txid: string; vout: number } }): string {
+  waitForRelay();
   return rpc('gettxout', f.utxo.txid, String(f.utxo.vout), 'true').trim();
 }
 
@@ -150,6 +153,7 @@ describe('inscribe package broadcast on regtest (bitcoind behind esplora)', () =
     expect(packageState(outcomes, pair.commitTxId, pair.revealTxId)).toBe('commit-only');
 
     // The commit is in the mempool on its own, paying exactly the commit fee.
+    waitForRelay();
     const entry = JSON.parse(rpc('getmempoolentry', pair.commitTxId)) as { fees: { base: number } };
     expect(Math.round(entry.fees.base * 1e8)).toBe(built.fees.commitFeeSats);
     expect(fundingCoin(f)).toBe('');

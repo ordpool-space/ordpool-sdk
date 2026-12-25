@@ -153,11 +153,20 @@ export function rpcAddressInfo(address: string): RpcAddressInfo {
 }
 
 /**
+ * Blocks until bitcoind knows every transaction the Esplora server has accepted
+ * (`waitForNodeMempool`). `postTx` and `mineBlocks` do it themselves; a spec that
+ * sends another way calls it before it asks bitcoind about the transaction.
+ */
+export function waitForRelay(): void {
+  waitForNodeMempool({ accepted: () => esploraMempoolTxids(esploraUrl()), known: () => rpcJson<string[]>('getrawmempool'), timeoutMs: e2eTimeoutMs() });
+}
+
+/**
  * Mine N blocks to a throwaway address. Returns the new tip height. What the
- * Esplora server has accepted by now is in the first of them (`waitForNodeMempool`).
+ * Esplora server has accepted by now is in the first of them.
  */
 export function mineBlocks(n: number): number {
-  waitForNodeMempool({ accepted: () => esploraMempoolTxids(esploraUrl()), known: () => rpcJson<string[]>('getrawmempool'), timeoutMs: e2eTimeoutMs() });
+  waitForRelay();
   const address = rpc(RPC_WALLET_ARG, 'getnewaddress', '', 'legacy');
   rpc(RPC_WALLET_ARG, 'generatetoaddress', String(n), address);
   return Number(rpc('getblockcount'));
@@ -419,6 +428,7 @@ export async function fundCommonSats(paymentAddress: string, amountBtc: number):
   await waitForUtxoOf(paymentAddress, txid, Math.round(amountBtc * 1e8));
 }
 
+/** Sends a transaction through the Esplora server; its txid, once bitcoind knows it too. */
 export async function postTx(hexPayload: string): Promise<string> {
   const res = await fetch(`${esploraUrl()}/tx`, {
     method: 'POST',
@@ -426,6 +436,7 @@ export async function postTx(hexPayload: string): Promise<string> {
   });
   const body = (await res.text()).trim();
   if (!res.ok) throw new Error(`broadcast failed (${res.status}): ${body}`);
+  waitForRelay();
   return body;
 }
 
