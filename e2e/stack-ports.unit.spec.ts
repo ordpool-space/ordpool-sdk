@@ -221,10 +221,16 @@ describe('the compose files and scripts', () => {
     }
   });
 
-  it('rbitcoin and the p2p port of bitcoind are published on the loopback address only', () => {
-    const text = fs.readFileSync(path.join(e2eDir, 'docker-compose.regtest.yml'), 'utf8');
-    const ports = text.split('\n').filter((l) => /^\s*- .*E2E_(RBITCOIN|BITCOIND_P2P)_/.test(l)).map((l) => l.trim().slice(0, 13));
-    expect(ports).toEqual(Array(3).fill('- "127.0.0.1:'));
+  it('every compose file publishes its ports on the loopback address only', () => {
+    const composeFiles = fs.readdirSync(e2eDir).filter((f) => /^docker-compose.*\.yml$/.test(f));
+    const published = composeFiles.flatMap((file) => {
+      const text = fs.readFileSync(path.join(e2eDir, file), 'utf8');
+      return [...text.matchAll(/^( *)ports:\n((?:\1 .*\n)+)/gm)]
+        .flatMap(([, , entries]) => entries.split('\n').map((l) => l.trim()).filter((l) => l !== '' && !l.startsWith('#')))
+        .map((entry) => ({ file, entry }));
+    });
+    expect(new Set(published.map((p) => p.file))).toEqual(new Set(files));
+    expect(published.filter((p) => !p.entry.startsWith('- "127.0.0.1:${'))).toEqual([]);
   });
 
   it.each(files)('%s has no default for a variable of the slot', (file) => {

@@ -16,7 +16,8 @@
 # without a slot, so it never reaches the stack another session holds.
 name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-consumer
 
-# HOST PORTS AND NAMES: every `ports:` entry publishes `${E2E_*_HOST_PORT}` and
+# HOST PORTS AND NAMES: every `ports:` entry publishes `${E2E_*_HOST_PORT}` on
+# 127.0.0.1, because these services take fixed test passwords or none, and
 # every container is named after E2E_PREFIX, both set by the stack's slot
 # (e2e/stack-ports.ts: slot N publishes base + 10*N, E2E_PREFIX is
 # ordpool-e2e-s<N>, ordpool-e2e for slot 0). Unset, compose stops before it
@@ -77,10 +78,10 @@ services:
     volumes:
       - bitcoind-data:/home/bitcoin/.bitcoin
     ports:
-      - "${E2E_BITCOIND_RPC_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:18443"
-      - "${E2E_BITCOIND_P2P_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:18444"
-      - "${E2E_ZMQ_RAWBLOCK_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:28332"
-      - "${E2E_ZMQ_RAWTX_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:28333"
+      - "127.0.0.1:${E2E_BITCOIND_RPC_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:18443"
+      - "127.0.0.1:${E2E_BITCOIND_P2P_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:18444"
+      - "127.0.0.1:${E2E_ZMQ_RAWBLOCK_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:28332"
+      - "127.0.0.1:${E2E_ZMQ_RAWTX_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:28333"
     healthcheck:
       test: ["CMD", "bitcoin-cli", "-regtest", "-rpcuser=ordpool", "-rpcpassword=ordpool", "getblockchaininfo"]
       interval: 2s
@@ -125,8 +126,8 @@ services:
     volumes:
       - electrs-data:/data
     ports:
-      - "${E2E_ELECTRS_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:3000"   # Esplora HTTP API (slot 0: host 3010, so 3000 stays free for local dev servers)
-      - "${E2E_ELECTRUM_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:50001"
+      - "127.0.0.1:${E2E_ELECTRS_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:3000"   # Esplora HTTP API (slot 0: host 3010, so 3000 stays free for local dev servers)
+      - "127.0.0.1:${E2E_ELECTRUM_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:50001"
     healthcheck:
       # debian-slim runtime has no wget/curl/nc; bash /dev/tcp socket
       # probe checks the REST port for free. electrs opens RocksDB +
@@ -156,7 +157,7 @@ services:
     environment:
       MARIADB_ROOT_PASSWORD: ordpool
     ports:
-      - "${E2E_MARIADB_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:3306"
+      - "127.0.0.1:${E2E_MARIADB_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:3306"
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 2s
@@ -172,7 +173,7 @@ services:
     container_name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-consumer-redis
     profiles: ["redis"]
     ports:
-      - "${E2E_REDIS_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:6379"
+      - "127.0.0.1:${E2E_REDIS_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 2s
@@ -227,7 +228,7 @@ services:
       # Like production: only `Accept: application/json` gets an answer, anything else a 406.
       - --disable-html
     ports:
-      - "${E2E_ORD_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:8080"     # ord HTTP API
+      - "127.0.0.1:${E2E_ORD_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:8080"     # ord HTTP API
     volumes:
       - cat21-ord-data:/data
     # No healthcheck: the slim runtime image has no wget/curl. Consumers
@@ -290,7 +291,7 @@ services:
       - --http-port=8080
       - --address=0.0.0.0
     ports:
-      - "${E2E_ORD_STOCK_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:8080"     # full-ord HTTP API
+      - "127.0.0.1:${E2E_ORD_STOCK_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:8080"     # full-ord HTTP API
     volumes:
       - ord-stock-data:/data
     # No healthcheck: the slim runtime image has no wget/curl. Consumers
@@ -333,7 +334,7 @@ services:
       - MEMPOOL_AUTOMATIC_POOLS_UPDATE=false
       - ESPLORA_REST_API_URL=http://electrs:3000
     ports:
-      - "${E2E_ORDPOOL_BACKEND_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:8999"
+      - "127.0.0.1:${E2E_ORDPOOL_BACKEND_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:8999"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:8999/api/v1/backend-info || exit 1"]
       interval: 3s
