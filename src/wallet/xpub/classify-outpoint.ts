@@ -106,7 +106,7 @@ export function assetDetailOfClassification(c: OutpointClassification): UtxoAsse
 function fetchOutput<T>(baseUrl: string, outpoint: string, options: ReadOptions): Promise<T> {
   const url = `${baseUrl.replace(/\/+$/, '')}/output/${outpoint}`;
   return withinReadLimit(options, async (signal) => {
-    const response = await (options.fetch ?? fetch)(url, { headers: { Accept: 'application/json' }, signal });
+    const response = await (options.fetch ?? fetch)(url, { headers: { Accept: 'application/json' }, cache: 'no-store', signal });
     if (!response.ok) {
       throw new OrdHttpStatusError(`classifyOutpoint: ${url} returned ${response.status}`, response.status, url);
     }

@@ -73,7 +73,7 @@ export async function catsAtAddress(
   const info = await withinReadLimit(options, async (signal) => {
     // cat21-ord runs with --disable-html: it answers only when the caller
     // asks for JSON, otherwise 406 before any index read.
-    const response = await fetch(url, { headers: { Accept: 'application/json' }, signal });
+    const response = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store', signal });
     if (response.status === 404) {
       throw new Error(`catsAtAddress: ${url} returned 404, cat21-ord has no address index`);
     }

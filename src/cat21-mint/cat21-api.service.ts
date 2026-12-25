@@ -27,13 +27,13 @@ export class Cat21ApiService {
   }
 
   getStatus(): Observable<StatusResult> {
-    return fetchJson<StatusResult>(buildStatusUrl(this.baseUrl)).pipe(
+    return fetchJson<StatusResult>(buildStatusUrl(this.baseUrl), {}, 'default').pipe(
       shareReplay({ bufferSize: 1, refCount: true })
     );
   }
 
   getLatestCatNumbers(itemsPerPage: number): Observable<CatNumbersResult> {
-    return fetchJson<CatNumbersResult>(buildLatestCatNumbersUrl(this.baseUrl, itemsPerPage)).pipe(
+    return fetchJson<CatNumbersResult>(buildLatestCatNumbersUrl(this.baseUrl, itemsPerPage), {}, 'default').pipe(
       shareReplay({ bufferSize: 1, refCount: true })
     );
   }

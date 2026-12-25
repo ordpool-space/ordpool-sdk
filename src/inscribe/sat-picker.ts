@@ -118,6 +118,7 @@ export async function findRareSatsInOutputs<T extends { txid: string; vout: numb
     try {
       const res = await fetchFn(`${base}/output/${txid}:${vout}`, {
         headers: { Accept: 'application/json' },
+        cache: 'no-store',
         signal: controller.signal,
       });
       if (!res.ok) return;

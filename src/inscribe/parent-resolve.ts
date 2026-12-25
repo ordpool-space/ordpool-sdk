@@ -62,6 +62,7 @@ export async function batchParentFromInscriptionId(
     try {
       const res = await (options.fetchFn ?? fetch)(`${base}${path}`, {
         headers: { Accept: 'application/json' },
+        cache: 'no-store',
         signal: controller.signal,
       });
       return res.ok ? ((await res.json()) as T) : null;

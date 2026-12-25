@@ -35,6 +35,12 @@ export interface ServerCall {
   /** The path as the code writes it, every inserted value as `*`. */
   path: string;
   answers: ServerAnswer[];
+  /**
+   * Why the browser may answer a repeated GET from its cache. Absent, the read
+   * has to reach the server every time (`cache: 'no-store'`), so a new request
+   * is read fresh until somebody writes down why it need not be.
+   */
+  cacheable?: string;
   /** Why the request cannot be malformed; absent when it can, and then `answers` says what happens. */
   neverMalformed?: string;
 }
@@ -104,6 +110,7 @@ export const SERVER_CALLS: ServerCall[] = [
   },
   {
     file: 'src/cat21-mint/cat21.service.ts', by: 'Cat21Service.recommendedFees$', server: 'mempool-backend', method: 'GET', path: '/api/v1/fees/precise',
+    cacheable: 'an estimate, not the state of a coin; the server sets how long it holds',
     neverMalformed: 'takes no value',
     answers: [
       { when: 'the backend has fee estimates', reads: 'the five rates, rounded', test: null, recorded: { file: 'src/cat21-mint/cat21.service.spec.ts', title: 'rounds each precise tier to the two decimals every family page shows', source: 'api.ordpool.space', date: '2026-12-08' } },
@@ -252,6 +259,7 @@ export const SERVER_CALLS: ServerCall[] = [
   },
   {
     file: 'src/inscribe/inscription-existence.ts', by: 'checkInscriptionsExist', server: 'ord', method: 'GET', path: '/inscription/*',
+    cacheable: 'an inscription that exists stays; that there is none can change, and the server decides whether that answer may be kept',
     neverMalformed: 'a malformed id is answered without a request',
     answers: [
       { when: 'the inscription is indexed', reads: 'exists', test: EXISTENCE },
@@ -341,6 +349,7 @@ export const SERVER_CALLS: ServerCall[] = [
   },
   ...([['getCatSvgUrl', 'svg'], ['getCatImageUrl', 'webp']].map(([by, kind]): ServerCall => ({
     file: 'src/cat21-mint/cat21-api.service.ts', by: `Cat21ApiService.${by} (the page loads it as an image)`, server: 'cat21-indexer', method: 'GET', path: `/api/cat/*/image.${kind}`,
+    cacheable: 'the image of a cat never changes',
     neverMalformed: 'takes a number',
     answers: [
       { when: 'the cat exists', reads: 'the image', test: null, askedIn: indexerTest(kind === 'svg' ? 'GET /api/cat/0/image.svg: the parser\'s own image' : 'GET /api/cat/0/image.webp: a WebP of 440 by 440 px') },
@@ -352,6 +361,7 @@ export const SERVER_CALLS: ServerCall[] = [
     return [
       {
         file, by: isService ? 'Cat21ApiService.getStatus' : 'fetchCat21Status', server: 'cat21-indexer', method: 'GET', path: '/api/status',
+        cacheable: 'numbers to show, not the state of a coin; the server sets how long they hold',
         neverMalformed: 'takes no value',
         answers: [
           { when: 'the indexer has cats', reads: 'the status', test: null, askedIn: indexerTest('GET /api/status: their count, the last number and the fees they paid') },
@@ -360,6 +370,7 @@ export const SERVER_CALLS: ServerCall[] = [
       },
       {
         file, by: isService ? 'Cat21ApiService.getLatestCatNumbers' : 'fetchLatestCatNumbers', server: 'cat21-indexer', method: 'GET', path: '/api/cats/numbers/*/1',
+        cacheable: 'numbers to show, not the state of a coin; the server sets how long they hold',
         answers: [
           { when: 'the indexer has cats', reads: 'the newest numbers', test: null, askedIn: indexerTest('GET /api/cats/numbers/2/1: the newest cats first') },
           { when: 'the indexer has no cats yet', reads: 'an empty page', test: null, askedIn: indexerTest('GET /api/cats/numbers/48/1: an empty page') },

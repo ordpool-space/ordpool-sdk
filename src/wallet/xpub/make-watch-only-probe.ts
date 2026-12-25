@@ -97,7 +97,7 @@ export function makeWatchOnlyProbe(
 function fetchUtxos(esploraApiUrl: string, address: string, limit: ReadLimit): Promise<EsploraUtxo[]> {
   const url = `${esploraApiUrl.replace(/\/+$/, '')}/address/${encodeURIComponent(address)}/utxo`;
   return withinReadLimit(limit, async (signal) => {
-    const response = await fetch(url, { headers: { Accept: 'application/json' }, signal });
+    const response = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store', signal });
     if (response.status === 404) return []; // address never seen -> no UTXOs
     if (!response.ok) {
       throw new Error(`makeWatchOnlyProbe: ${url} returned ${response.status}`);

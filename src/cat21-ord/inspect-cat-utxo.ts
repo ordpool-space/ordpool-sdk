@@ -96,7 +96,7 @@ export async function readOutspendStatus(esploraApiUrl: string, outpoint: string
   const [txid, vout] = outpoint.split(':');
   const url = `${esploraApiUrl.replace(/\/+$/, '')}/tx/${txid}/outspend/${vout}`;
   const body = await withinReadLimit({ signal, timeoutMs }, async (own) => {
-    const response = await (ownFetch ?? fetch)(url, { headers: { Accept: 'application/json' }, signal: own });
+    const response = await (ownFetch ?? fetch)(url, { headers: { Accept: 'application/json' }, cache: 'no-store', signal: own });
     if (!response.ok) throw new Error(`electrs ${url} answered ${response.status}`);
     return (await response.json()) as { spent?: unknown; status?: { confirmed?: unknown } };
   });

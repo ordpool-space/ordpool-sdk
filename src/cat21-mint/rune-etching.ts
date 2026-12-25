@@ -73,6 +73,7 @@ export async function lookupRuneEtching(
       // ord.ordpool.space answers JSON but refuses HTML with 406, so this is
       // load-bearing rather than decorative.
       headers: { Accept: 'application/json' },
+      cache: 'no-store',
       signal: controller.signal,
     });
     if (res.status === 404) return { kind: 'unknown' };

@@ -24,7 +24,7 @@ export function esploraHistoryNode(endpoints: ReadonlyArray<string>, options: Es
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
-        const res = await fetchImpl(`${base}${path}`, { signal: controller.signal });
+        const res = await fetchImpl(`${base}${path}`, { cache: 'no-store', signal: controller.signal });
         const text = await res.text();
         const value = res.ok ? read(text) : null;
         if (value !== null) return value;

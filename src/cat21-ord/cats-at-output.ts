@@ -57,7 +57,7 @@ export function cat21OrdFetchReader(
     getJson(path: string): Promise<unknown> {
       const url = `${base}${path}`;
       return withinReadLimit(opts, async (signal) => {
-        const response = await fetchImpl(url, { headers: { Accept: 'application/json' }, signal });
+        const response = await fetchImpl(url, { headers: { Accept: 'application/json' }, cache: 'no-store', signal });
         if (response.status === 404) return null;
         if (!response.ok) throw new OrdHttpStatusError(`cat21-ord ${url} answered ${response.status}`, response.status, url);
         return await response.json() as unknown;

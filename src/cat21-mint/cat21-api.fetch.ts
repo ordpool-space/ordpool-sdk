@@ -14,7 +14,7 @@ import { CatNumbersResult, StatusResult } from './cat21-api.types.js';
 
 /** `GET /api/status` → indexer status (total cats, last synced, PoCW). */
 export function fetchCat21Status(baseUrl: string): Promise<StatusResult> {
-  return fetchJsonAsync<StatusResult>(buildStatusUrl(baseUrl));
+  return fetchJsonAsync<StatusResult>(buildStatusUrl(baseUrl), {}, 'default');
 }
 
 /** `GET /api/cat/numbers?itemsPerPage=N` → the latest N cat numbers. */
@@ -22,5 +22,5 @@ export function fetchLatestCatNumbers(
   baseUrl: string,
   itemsPerPage: number,
 ): Promise<CatNumbersResult> {
-  return fetchJsonAsync<CatNumbersResult>(buildLatestCatNumbersUrl(baseUrl, itemsPerPage));
+  return fetchJsonAsync<CatNumbersResult>(buildLatestCatNumbersUrl(baseUrl, itemsPerPage), {}, 'default');
 }

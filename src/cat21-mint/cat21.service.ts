@@ -126,7 +126,7 @@ export class Cat21Service {
     // first — field initializers would run before the constructor sets it.
     this.recommendedFees$ = interval(RECOMMENDED_FEES_POLL_MS).pipe(
       startWith(0),
-      switchMap(() => fetchJson<RecommendedFees>(`${this.mempoolApiUrl}/api/v1/fees/precise`, polledReadLimit(RECOMMENDED_FEES_POLL_MS))
+      switchMap(() => fetchJson<RecommendedFees>(`${this.mempoolApiUrl}/api/v1/fees/precise`, polledReadLimit(RECOMMENDED_FEES_POLL_MS), 'default')
         // A reading that fails, or that lacks a tier, gives no value: the last one stays, and the next one is asked for as usual.
         .pipe(map((fees) => roundRecommendedFees(checkedFees(fees))), catchError(() => EMPTY))),
       shareReplay({ bufferSize: 1, refCount: true }),

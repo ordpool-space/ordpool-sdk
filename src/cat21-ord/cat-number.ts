@@ -48,7 +48,7 @@ export async function lookupCatRecord(
   const url = `${cat21OrdApiUrl.replace(/\/+$/, '')}/inscription/${key}`;
   try {
     const body = await withinReadLimit(opts, async (signal) => {
-      const response = await (opts.fetch ?? fetch)(url, { headers: { Accept: 'application/json' }, signal });
+      const response = await (opts.fetch ?? fetch)(url, { headers: { Accept: 'application/json' }, cache: 'no-store', signal });
       return response.ok ? (await response.json()) as { id?: unknown; number?: unknown; satpoint?: unknown; sat?: unknown } : null;
     });
     if (body?.id !== key) return null;

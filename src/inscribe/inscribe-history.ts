@@ -431,7 +431,7 @@ export function esploraTxStatus(
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
-        const res = await fetchImpl(`${base}/tx/${txid}`, { signal: controller.signal });
+        const res = await fetchImpl(`${base}/tx/${txid}`, { cache: 'no-store', signal: controller.signal });
         const text = await res.text();
         if (res.status === 404) {
           notFound++;

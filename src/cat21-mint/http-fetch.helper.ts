@@ -27,20 +27,21 @@ async function fetchOk(url: string, init?: RequestInit): Promise<Response> {
 /** `GET <url>` → parsed JSON, Promise form. Sends `Accept: application/json`
  * (the ord hosts gate HTML behind it). The framework-agnostic form used by
  * plain-async consumers (the `cat21-api.fetch` twin, bots, CLIs). A server
- * that stops answering fails the read after `limit.timeoutMs`, or `READ_TIMEOUT_MS`. */
-export function fetchJsonAsync<T>(url: string, limit: ReadLimit = {}): Promise<T> {
-  return withinReadLimit(limit, async (signal) => await (await fetchOk(url, { headers: { Accept: 'application/json' }, signal })).json() as T);
+ * that stops answering fails the read after `limit.timeoutMs`, or `READ_TIMEOUT_MS`.
+ * The answer comes from the server, never from the browser's cache, unless `cache` allows it. */
+export function fetchJsonAsync<T>(url: string, limit: ReadLimit = {}, cache: RequestCache = 'no-store'): Promise<T> {
+  return withinReadLimit(limit, async (signal) => await (await fetchOk(url, { headers: { Accept: 'application/json' }, cache, signal })).json() as T);
 }
 
 /** `GET <url>` → parsed JSON, Observable form. Thin RxJS wrapper over
  * `fetchJsonAsync` for the stateful clients' `.pipe(catchError)` chains. */
-export function fetchJson<T>(url: string, limit: ReadLimit = {}): Observable<T> {
-  return from(fetchJsonAsync<T>(url, limit));
+export function fetchJson<T>(url: string, limit: ReadLimit = {}, cache: RequestCache = 'no-store'): Observable<T> {
+  return from(fetchJsonAsync<T>(url, limit, cache));
 }
 
-/** `GET <url>` → raw text (e.g. an esplora `/tx/:id/hex` response), under `READ_TIMEOUT_MS`. */
+/** `GET <url>` → raw text (e.g. an esplora `/tx/:id/hex` response), from the server every time, under `READ_TIMEOUT_MS`. */
 export function fetchText(url: string): Observable<string> {
-  return from(withinReadLimit({}, async (signal) => (await fetchOk(url, { signal })).text()));
+  return from(withinReadLimit({}, async (signal) => (await fetchOk(url, { cache: 'no-store', signal })).text()));
 }
 
 /**
