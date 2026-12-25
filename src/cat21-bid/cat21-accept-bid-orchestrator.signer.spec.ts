@@ -140,10 +140,11 @@ describe('Cat21AcceptBidOrchestrator — seller sign + broadcast (signer mocked)
     }));
     const SPENT = { failureCode: 'outpoint-spent', userMessage: 'The coin this bid asks for has already been spent, so the bid cannot be accepted.' };
 
-    it('before the click: the bid still reads as valid, and the wallet is not asked', async () => {
-      rememberOwnSpend(moved);
+    it('between the preview and the click: the bid still reads as valid, and the wallet is not asked', async () => {
       const o = new Cat21AcceptBidOrchestrator(deps());
       parsed(o);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      rememberOwnSpend(moved);
       expect(o.getSnapshot().state).toBe('parsed');
       await expect(o.acceptBid()).rejects.toThrow();
       expect(mockSignBidAccept).toHaveBeenCalledTimes(0);
