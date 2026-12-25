@@ -114,6 +114,17 @@ export function signedTxOf(signedTxHex: string): SignedTxHex | null {
   }
 }
 
+/**
+ * The txid of a sent transaction, from its own bytes. An answer that names
+ * another one does not show whether this one went out, so it throws
+ * `BroadcastOutcomeUnknownError` with the transaction that was sent.
+ */
+export function ownTxid(signedTxHex: string, answered: string): string {
+  const signedTx = signedTxOf(signedTxHex);
+  if (signedTx?.txid === answered.trim().toLowerCase()) return signedTx.txid;
+  throw new BroadcastOutcomeUnknownError(`answered with ${answered.slice(0, 80)}, the sent transaction is ${signedTx?.txid ?? 'not readable'}`, { signedTx });
+}
+
 /** `Retry-After` as delta-seconds; an HTTP-date or anything else is `null`. */
 function retryAfterSecondsOf(header: string | null): number | null {
   const value = header?.trim() ?? '';
@@ -156,7 +167,8 @@ export async function txidFromBroadcastResponse(response: Response): Promise<str
 
 /**
  * A broadcast function for any send path, built from a consumer's own POST: `post` sends the hex to its `POST /api/tx` and returns
- * the `Response`; the answer is read by `txidFromBroadcastResponse`.
+ * the `Response`; the answer is read by `txidFromBroadcastResponse` and has to
+ * name the sent transaction (`ownTxid`).
  *
  * A rejected `post` (a network error, an abort) throws
  * `BroadcastOutcomeUnknownError`: the request may have reached the node before
@@ -172,7 +184,7 @@ export function broadcastVia(post: (hex: string) => Promise<Response>): (hex: st
       throw new BroadcastOutcomeUnknownError(`broadcast request failed: ${errorMessage(err)}`, { signedTx: signedTxOf(hex), cause: err });
     }
     try {
-      return await txidFromBroadcastResponse(response);
+      return ownTxid(hex, await txidFromBroadcastResponse(response));
     } catch (err) {
       if (!(err instanceof BroadcastOutcomeUnknownError)) throw err;
       throw new BroadcastOutcomeUnknownError(err.detail, { signedTx: signedTxOf(hex), cause: err });

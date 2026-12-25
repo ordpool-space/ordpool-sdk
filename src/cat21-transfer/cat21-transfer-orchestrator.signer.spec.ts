@@ -10,6 +10,8 @@ jest.mock('../wallet/signers', () => ({
   findSignerOrThrow: () => ({ signTransfer: mockSignTransfer }),
 }));
 
+import { txidOf } from '../inscribe/wire-txid.js';
+import { historyTx } from '../history/history-tx.fixtures.js';
 import { Network } from '../network.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { TxnOutput } from '../cat21-mint/cat21.service.types.js';
@@ -43,7 +45,7 @@ const deps = (over: Partial<TransferOrchestratorDeps> = {}): TransferOrchestrato
   catUtxoContent: oneCatUtxoPort,
   getUtxos: async () => [coin(100_000)],
   scan: { classify: async () => 'clean' },
-  broadcast: async () => 'broadcast-txid',
+  broadcast: async (txHex) => txidOf(txHex),
   txStatus: async () => 'missing',
   network: Network.Mainnet,
   ...over,
@@ -69,16 +71,16 @@ describe('Cat21TransferOrchestrator — sign + broadcast (signer mocked)', () =>
 
   it('transfer() success: transferring -> success, stores txId, wires broadcast', async () => {
     mockSignTransfer.mockImplementation((input: { broadcast: (h: string) => any }) =>
-      input.broadcast('deadbeef').pipe(map((txid: string) => ({ txId: txid }))),
+      input.broadcast(historyTx(1).hex).pipe(map((txid: string) => ({ txId: txid }))),
     );
     const o = new Cat21TransferOrchestrator(deps());
     await ready(o);
     const seen: string[] = [];
     o.subscribe((s) => seen.push(s.state));
     const { txId } = await o.transfer();
-    expect(txId).toBe('broadcast-txid');
+    expect(txId).toBe(historyTx(1).txid);
     expect(o.getSnapshot().state).toBe('success');
-    expect(o.getSnapshot().successTxId).toBe('broadcast-txid');
+    expect(o.getSnapshot().successTxId).toBe(historyTx(1).txid);
     expect(seen).toContain('transferring');
     // fundingInputCount is derived (single funding input after the cat).
     expect(mockSignTransfer.mock.calls[0][0].fundingInputCount).toBe(1);
@@ -165,7 +167,7 @@ describe('Cat21TransferOrchestrator — what leaves beyond the cat\'s sat is con
 
   it('confirmed with the token, the preview recovers to ready with the request kept, and transfer() signs', async () => {
     mockSignTransfer.mockImplementation((input: { broadcast: (h: string) => any }) =>
-      input.broadcast('deadbeef').pipe(map((txid: string) => ({ txId: txid }))),
+      input.broadcast(historyTx(1).hex).pipe(map((txid: string) => ({ txId: txid }))),
     );
     const o = new Cat21TransferOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => withInscription } }));
     await start(o);
@@ -175,7 +177,7 @@ describe('Cat21TransferOrchestrator — what leaves beyond the cat\'s sat is con
     expect({ state: s.state, failureCode: s.failureCode, given: s.assetConsentGiven, request: s.assetConsentRequest }).toEqual({
       state: 'ready', failureCode: null, given: true, request: refused.assetConsentRequest,
     });
-    await expect(o.transfer()).resolves.toEqual({ txId: 'broadcast-txid' });
+    await expect(o.transfer()).resolves.toEqual({ txId: historyTx(1).txid });
     expect(mockSignTransfer).toHaveBeenCalledTimes(1);
   });
 

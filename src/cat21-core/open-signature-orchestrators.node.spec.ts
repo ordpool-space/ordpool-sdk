@@ -24,6 +24,7 @@ import { Cat21MintOrchestrator } from '../cat21-mint/cat21-mint-orchestrator.js'
 import { TxnOutput } from '../cat21-mint/cat21.service.types.js';
 import { Cat21TransferOrchestrator } from '../cat21-transfer/cat21-transfer-orchestrator.js';
 import { InscribeMintOrchestrator } from '../inscribe/inscribe-mint-orchestrator.js';
+import { txidOf } from '../inscribe/wire-txid.js';
 import { Network } from '../network.js';
 import { recordingInscribeTransport } from '../testing/inscribe-transport.js';
 import { toPaymentAddress } from '../wallet/address-types.js';
@@ -114,7 +115,7 @@ const until = (o: Orchestrator, pred: (s: never) => boolean) => new Promise<void
   o.subscribe(seen);
 });
 const common = { getUtxos: async () => [coin], scan: { classify: async () => 'clean' as const }, network: Network.Mainnet };
-const send = (out: Outside) => async (txHex: string) => { out.sent.push(txHex); await out.beforeAnswer; return 'e'.repeat(64); };
+const send = (out: Outside) => async (txHex: string) => { out.sent.push(txHex); await out.beforeAnswer; return txidOf(txHex); };
 
 function bidOnTheCat(): string {
   const buyer = secp256k1.getPublicKey(BUYER_KEY, true);

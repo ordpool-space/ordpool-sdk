@@ -15,6 +15,7 @@ import { Cat21SdkConfig } from './cat21-sdk-config.js';
 import { UtxoContentScanner } from './utxo-content-scanner.service.js';
 import { catWithInscriptionAt1000CoinAnswers, routesForCoinAnswers } from './coin-answers.fixtures.js';
 import { SCAN_WITHOUT_PALINDROMES } from '../testing/content-scan.js';
+import { historyTx } from '../history/history-tx.fixtures.js';
 import { Network } from '../network.js';
 
 /**
@@ -77,8 +78,8 @@ describe('readers of mempoolApiUrl request the production form (base + /api/...)
 
   it('Cat21Service.postTransaction posts to /api/tx', async () => {
     const url = `${MEMPOOL_API_URL}/api/tx`;
-    const requested = serve({}, { [url]: TXID });
-    await expect(firstValueFrom(new Cat21Service(config, Network.Regtest).postTransaction('0200'))).resolves.toBe(TXID);
+    const requested = serve({}, { [url]: historyTx(1).txid });
+    await expect(firstValueFrom(new Cat21Service(config, Network.Regtest).postTransaction(historyTx(1).hex))).resolves.toBe(historyTx(1).txid);
     expect(requested).toEqual([url]);
   });
 

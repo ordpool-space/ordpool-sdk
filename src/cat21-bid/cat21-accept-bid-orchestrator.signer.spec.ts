@@ -12,6 +12,7 @@ jest.mock('../wallet/signers', () => ({
   findSignerOrThrow: () => ({ signBidAccept: mockSignBidAccept }),
 }));
 
+import { txidOf } from '../inscribe/wire-txid.js';
 import { Network } from '../network.js';
 import { toPaymentAddress } from '../wallet/address-types.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
@@ -84,7 +85,7 @@ const SAME_SAT_SET = {
 };
 const deps = (over: Partial<AcceptBidOrchestratorDeps> = {}): AcceptBidOrchestratorDeps => ({
   catUtxoContent: oneCatUtxoPort,
-  broadcast: async () => ({ txid: 'settle-txid', channel: 'mempool' }),
+  broadcast: async (txHex) => ({ txid: txidOf(txHex), channel: 'mempool' }),
   txStatus: async () => 'missing',
   network: Network.Mainnet,
   ...over,
@@ -123,9 +124,10 @@ describe('Cat21AcceptBidOrchestrator — seller sign + broadcast (signer mocked)
     parsed(o);
     expect(o.getSnapshot().state).toBe('parsed');
     const outcome = await o.acceptBid();
-    expect(outcome).toEqual({ txid: 'settle-txid', channel: 'mempool', catUtxoContent: await oneCatUtxoPort.inspectCatUtxo(`${CAT.txid}:${CAT.vout}`), assetConsentRequest: null });
+    const settled = txidOf(settleHex(mockSignBidAccept.mock.calls[0][0].psbtBytes));
+    expect(outcome).toEqual({ txid: settled, channel: 'mempool', catUtxoContent: await oneCatUtxoPort.inspectCatUtxo(`${CAT.txid}:${CAT.vout}`), assetConsentRequest: null });
     expect(o.getSnapshot().state).toBe('success');
-    expect(o.getSnapshot().successTxId).toBe('settle-txid');
+    expect(o.getSnapshot().successTxId).toBe(settled);
     expect(o.getSnapshot().channel).toBe('mempool');
   });
 

@@ -4,6 +4,7 @@ import { secp256k1 } from '@noble/curves/secp256k1';
 import * as btc from '@scure/btc-signer';
 import { firstValueFrom, Observable } from 'rxjs';
 
+import { historyTx } from '../history/history-tx.fixtures.js';
 import { Network } from '../network.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 
@@ -59,8 +60,8 @@ describe('Cat21Service.createCat21Transaction (injected browser-wallet path)', (
   it('builds a real lockTime=21 mint PSBT, hands the signer paymentAddress + hex paymentPublicKey + network, and wires broadcast to POST /api/tx', async () => {
     const fetchMock = jest.fn(async () => ({
       ok: true, status: 200,
-      json: () => Promise.resolve('cd'.repeat(32)),
-      text: () => Promise.resolve('cd'.repeat(32)),
+      json: () => Promise.resolve(historyTx(1).txid),
+      text: () => Promise.resolve(historyTx(1).txid),
     }) as unknown as Response) as jest.MockedFunction<typeof fetch>;
     globalThis.fetch = fetchMock;
 
@@ -77,7 +78,7 @@ describe('Cat21Service.createCat21Transaction (injected browser-wallet path)', (
       providerId: KnownOrdinalWalletType.cat21wallet,
       signSingleFundingInput: (input: typeof captured) => {
         captured = input;
-        return input!.broadcast('cafe0101').pipe();
+        return input!.broadcast(historyTx(1).hex).pipe();
       },
     };
     (findSignerOrThrow as unknown as jest.Mock).mockReturnValue(fakeSigner as never);
@@ -97,7 +98,7 @@ describe('Cat21Service.createCat21Transaction (injected browser-wallet path)', (
     // signer contract wraps it — here we assert the raw emission since the
     // fake signer returns the broadcast stream directly.
     const txId = await firstValueFrom(result$ as unknown as Observable<string>);
-    expect(txId).toBe('cd'.repeat(32));
+    expect(txId).toBe(historyTx(1).txid);
 
     // The signer registry was asked for the RIGHT wallet.
     expect(findSignerOrThrow).toHaveBeenCalledWith(KnownOrdinalWalletType.cat21wallet);
@@ -122,6 +123,6 @@ describe('Cat21Service.createCat21Transaction (injected browser-wallet path)', (
     const postCall = fetchMock.mock.calls.find(c => String(c[0]).endsWith('/api/tx'));
     expect(postCall).toBeDefined();
     expect((postCall![1] as RequestInit).method).toBe('POST');
-    expect((postCall![1] as RequestInit).body).toBe('cafe0101');
+    expect((postCall![1] as RequestInit).body).toBe(historyTx(1).hex);
   });
 });

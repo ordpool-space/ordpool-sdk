@@ -170,15 +170,15 @@ describe('Cat21Service.postTransaction', () => {
 
   it('POSTs to /api/tx with the raw hex payload', async () => {
     const { service, fetchMock } = buildService();
-    fetchMock.mockResolvedValue(textOk('ab'.repeat(32)));
+    fetchMock.mockResolvedValue(textOk(SIGNED.txid));
 
-    const result = await firstValueFrom(service.postTransaction('0200beef'));
+    const result = await firstValueFrom(service.postTransaction(SIGNED.hex));
 
     expect(fetchMock).toHaveBeenCalledWith(
       `${mempoolApiUrl}/api/tx`,
-      expect.objectContaining({ method: 'POST', body: '0200beef' }),
+      expect.objectContaining({ method: 'POST', body: SIGNED.hex }),
     );
-    expect(result).toBe('ab'.repeat(32));
+    expect(result).toBe(SIGNED.txid);
   });
 
   it.each([

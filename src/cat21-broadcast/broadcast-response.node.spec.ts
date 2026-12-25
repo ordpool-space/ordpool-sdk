@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
+import { historyTx } from '../history/history-tx.fixtures.js';
 import {
   BROADCAST_BUSY_BODY,
   BroadcastNotSentError,
@@ -14,6 +15,7 @@ import { describeTxFailure, isSurelyUnsent, sendFailure } from './tx-failure-mes
 // `Retry-After: <s>`, 503, text/plain `busy, retry shortly`) and from electrs'
 // POST /tx (200 with the bare txid; 400 with the node's reject reason).
 const TXID = 'a'.repeat(56) + '0123abcd';
+const SENT = historyTx(1);
 const busy = (retryAfter?: string): Response =>
   new Response(BROADCAST_BUSY_BODY, {
     status: 503,
@@ -182,12 +184,20 @@ describe('a BroadcastOutcomeUnknownError read back from its text', () => {
 
 describe('broadcastVia', () => {
 
-  it('hands the hex to the post and returns the txid of its answer', async () => {
+  it('hands the hex to the post and returns its txid', async () => {
     const seen: string[] = [];
-    const send = broadcastVia(async (hex) => { seen.push(hex); return new Response(TXID, { status: 200 }); });
-    await expect(send('0200beef')).resolves.toBe(TXID);
-    expect(seen).toEqual(['0200beef']);
+    const send = broadcastVia(async (hex) => { seen.push(hex); return new Response(`${SENT.txid.toUpperCase()}\n`, { status: 200 }); });
+    await expect(send(SENT.hex)).resolves.toBe(SENT.txid);
+    expect(seen).toEqual([SENT.hex]);
   });
+
+  it.each([['another txid', SENT.hex, SENT], ['a txid for bytes that are no transaction', '0200beef', null]])(
+    'an answer with %s leaves the outcome open and names what was sent', async (_, sentHex, signedTx) => {
+      const err = await broadcastVia(async () => new Response(TXID, { status: 200 }))(sentHex).catch((e: unknown) => e) as BroadcastOutcomeUnknownError;
+      const { code } = describeTxFailure(err.message);
+      expect([err instanceof BroadcastOutcomeUnknownError, err.signedTx, code, isSurelyUnsent(code, { sentBefore: false })])
+        .toEqual([true, signedTx, 'broadcast-outcome-unknown', false]);
+    });
 
   it('reads the answer like txidFromBroadcastResponse (busy 503 is not sent)', async () => {
     await expect(broadcastVia(async () => busy('7'))('00')).rejects.toBeInstanceOf(BroadcastNotSentError);

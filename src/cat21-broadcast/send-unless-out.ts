@@ -4,6 +4,7 @@ import * as btc from '@scure/btc-signer';
 import { rememberOwnSpend, startSending } from '../cat21-core/own-spends.js';
 import type { TxChainStatus } from '../inscribe/inscribe-history.js';
 import { errorMessage } from '../wallet/wallet-error.js';
+import { ownTxid } from './broadcast-response.js';
 import { COIN_GONE_REASONS, COIN_SPENT_SENTENCES, describeTxFailure, type CoinSpentAction } from './tx-failure-message.js';
 
 /** The coin a signed transaction pays with is spent, and the node does not say that this very transaction spent it. The message starts with the sentence for the person. */
@@ -27,6 +28,9 @@ export class CoinSpentByPageError extends CoinSpentUnsureError {}
  * (validation.cpp:855-870, v30.2). So the node is asked for the transaction;
  * without a clear answer nothing is claimed (`CoinSpentUnsureError`), because a
  * person told that nothing was sent would do it a second time.
+ *
+ * The txid is the one of the signed bytes; an answer that names another one
+ * leaves the outcome open (`BroadcastOutcomeUnknownError`).
  *
  * A transaction that spends a coin of another one sent from this page is not
  * sent (`CoinSpentByPageError`).
@@ -56,8 +60,9 @@ async function sendOrFind(
   node: { send(signedHex: string): Promise<string>; txStatus(txid: string): Promise<TxChainStatus> },
 ): Promise<string> {
   const txid = () => btc.Transaction.fromRaw(hex.decode(signedHex), { allowUnknownInputs: true, allowUnknownOutputs: true, disableScriptCheck: true }).id;
+  let answered: string;
   try {
-    return await node.send(signedHex);
+    answered = await node.send(signedHex);
   } catch (err) {
     const reason = errorMessage(err);
     if (describeTxFailure(reason).code === 'already-sent') return txid();
@@ -67,4 +72,5 @@ async function sendOrFind(
     if (status === 'mempool' || status === 'confirmed') return sent;
     throw new CoinSpentUnsureError(action, `${reason}; ${sent}: ${status}`);
   }
+  return ownTxid(signedHex, answered);
 }

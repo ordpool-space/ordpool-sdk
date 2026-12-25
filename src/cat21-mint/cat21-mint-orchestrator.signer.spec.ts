@@ -15,6 +15,7 @@ jest.mock('../wallet/signers', () => ({
   findSignerOrThrow: () => ({ signSingleFundingInput: mockSignSingleFundingInput }),
 }));
 
+import { txidOf } from '../inscribe/wire-txid.js';
 import { Network } from '../network.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { getDummyKeypair } from '../cat21-fee/dummy-keypair.js';
@@ -45,7 +46,7 @@ const deps = (over: Partial<MintOrchestratorDeps> = {}): MintOrchestratorDeps =>
   catUtxoContent: unreadCatUtxoPort,
   getUtxos: async () => [coin(100_000)],
   scan: { classify: async () => 'clean' },
-  broadcast: async () => 'broadcast-txid',
+  broadcast: async (txHex) => txidOf(txHex),
   txStatus: async () => 'missing',
   history: memoryWalletHistory(),
   network: Network.Mainnet,
@@ -72,16 +73,16 @@ describe('Cat21MintOrchestrator — sign + broadcast (signer mocked)', () => {
     // The mock exercises the broadcast callback the orchestrator injects, so
     // the whole chain (orchestrator -> signer -> deps.broadcast) is covered.
     mockSignSingleFundingInput.mockImplementation((input: { broadcast: (h: string) => any }) =>
-      input.broadcast('deadbeef').pipe(map((txid: string) => ({ txId: txid }))),
+      input.broadcast(historyTx(1).hex).pipe(map((txid: string) => ({ txId: txid }))),
     );
     const o = new Cat21MintOrchestrator(deps());
     await ready(o);
     const seen: string[] = [];
     o.subscribe((s) => seen.push(s.state));
     const { txId } = await o.mint();
-    expect(txId).toBe('broadcast-txid');
+    expect(txId).toBe(historyTx(1).txid);
     expect(o.getSnapshot().state).toBe('success');
-    expect(o.getSnapshot().successTxId).toBe('broadcast-txid');
+    expect(o.getSnapshot().successTxId).toBe(historyTx(1).txid);
     expect(seen).toContain('minting');
     expect(mockSignSingleFundingInput).toHaveBeenCalledTimes(1);
   });

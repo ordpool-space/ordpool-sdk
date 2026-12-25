@@ -12,6 +12,7 @@ import * as btc from '@scure/btc-signer';
 import { buildCat21BidPsbt } from '../cat21-bid/cat21-bid.helper.js';
 import { prepareBidBuyerInput } from '../cat21-bid/cat21-bid-input-adapter.js';
 import { Cat21AcceptBidOrchestrator } from '../cat21-bid/cat21-accept-bid-orchestrator.js';
+import type { BroadcastOutcomeUnknownError } from '../cat21-broadcast/broadcast-response.js';
 import { COIN_SPENT_SENTENCES } from '../cat21-broadcast/tx-failure-message.js';
 import { Cat21MintOrchestrator } from '../cat21-mint/cat21-mint-orchestrator.js';
 import type { TxnOutput } from '../cat21-mint/cat21.service.types.js';
@@ -81,17 +82,17 @@ function bidOnTheCat(): string {
   return base64.encode(tx.toPSBT());
 }
 
-/** How the node answers: `reason` to the sending, `status` to the question for the transaction. */
-interface Node { reason: string; status: () => Promise<TxChainStatus> }
+/** How the node answers: `reason` to the sending, or `answer` where it takes the transaction, and `status` to the question for it. */
+interface Node { reason: string; answer?: string; status: () => Promise<TxChainStatus> }
 type Orchestrator = Cat21MintOrchestrator | Cat21TransferOrchestrator | Cat21AcceptBidOrchestrator;
 
-function setUp({ reason, status }: Node) {
+function setUp({ reason, answer, status }: Node) {
   const out = { sent: [] as string[], asked: [] as string[], coins: [coin], history: memoryWalletHistory() };
-  const refuse = async (h: string): Promise<never> => { out.sent.push(h); throw new Error(`broadcast HTTP 400: sendrawtransaction RPC error: {"code":-25,"message":"${reason}"}`); };
+  const broadcast = async (h: string): Promise<string> => { out.sent.push(h); if (answer !== undefined) return answer; throw new Error(`broadcast HTTP 400: sendrawtransaction RPC error: {"code":-25,"message":"${reason}"}`); };
   const txStatus = async (txid: string) => { out.asked.push(txid); return status(); };
   const deps = {
     getUtxos: async () => out.coins, scan: { classify: async (outpoint: string) => (outpoint.startsWith(catCoin.txid) ? 'has-assets' as const : 'clean' as const) },
-    network: Network.Mainnet, broadcast: refuse, txStatus, history: out.history,
+    network: Network.Mainnet, broadcast, txStatus, history: out.history,
   };
   return { out, deps };
 }
@@ -118,7 +119,7 @@ const FLOWS: Record<'mint' | 'transfer' | 'accept', (node: Node) => Promise<{ ou
   },
   accept: async (node) => {
     const { out, deps } = setUp(node);
-    const o = new Cat21AcceptBidOrchestrator({ ...deps, catUtxoContent: oneCatUtxoPort });
+    const o = new Cat21AcceptBidOrchestrator({ ...deps, catUtxoContent: oneCatUtxoPort, broadcast: async (h) => ({ txid: await deps.broadcast(h), channel: 'mempool' }) });
     await o.setWallet(wallet);
     o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
     o.setExpectedCatUtxo({ txid: CAT.txid, vout: CAT.vout });
@@ -163,6 +164,15 @@ describe.each(['mint', 'transfer', 'accept'] as const)('%s, sent by the wallet t
     await expect(act()).rejects.toThrow(COIN_SPENT_SENTENCES[flow]);
     const s = o.getSnapshot();
     expect([s.state, s.failureCode, s.userMessage]).toEqual(['error', `${flow}-coin-spent`, COIN_SPENT_SENTENCES[flow]]);
+    expect(out.history.entries.map((e) => e.status)).toEqual(flow === 'mint' ? ['pending'] : []);
+  });
+
+  it('the server answers with the txid of another transaction: it is not shown as the result, and nothing is called unsent', async () => {
+    const other = 'f'.repeat(64);
+    const { out, o, act } = await FLOWS[flow]({ reason: '', answer: other, status: async () => 'missing' });
+    const err = await act().then(() => null, (e: BroadcastOutcomeUnknownError) => e);
+    const s = o.getSnapshot();
+    expect([err?.signedTx, s.state, s.failureCode, s.successTxId]).toEqual([{ txid: txidOf(out.sent[0]), hex: out.sent[0] }, 'error', 'broadcast-outcome-unknown', null]);
     expect(out.history.entries.map((e) => e.status)).toEqual(flow === 'mint' ? ['pending'] : []);
   });
 
