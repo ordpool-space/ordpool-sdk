@@ -1,27 +1,30 @@
 /**
  * @test-kind unit
- * Real:   readPayingCoins, the four core previews, the pick, the several-coins choice, the amount that is missing
- * Faked:  the coin list, the content scan, the coin read
+ * Real:   readPayingCoins, the four core actions, the pick, the several-coins choice, the amount that is missing
+ * Faked:  the coin list, the content scan, the coin read, the signer, the broadcast
  * Proves: a legacy coin whose details do not hold, or could not be held against its previous transaction, stays in
- *         the list and pays for nothing: not on its own, not by a deliberate pick, not among several, not in an amount
+ *         the list and pays for nothing: not on its own, not by a deliberate pick, not among several, not in an amount;
+ *         a deliberate pick is refused with the reason of the coin
  */
 import { describe, expect, it, jest } from '@jest/globals';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
 import { insufficientFunds } from '../cat21-fee/insufficient-funds.js';
+import { assertPinnedFundingResolved } from '../cat21-fee/funding-selection-changed-error.js';
 import { recommendMultiInputFunding } from '../cat21-fee/multi-input-funding.js';
 import { transactionPaying } from '../cat21-script/previous-transaction.fixtures.js';
 import { Network } from '../network.js';
+import { recordingInscribeTransport } from '../testing/inscribe-transport.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
 import { readPayingCoins } from './coin-details.js';
-import { simulateCreateBid } from './create-bid.core.js';
-import { simulateInscribe } from './inscribe.core.js';
-import { simulateMint } from './mint.core.js';
+import { createBid, simulateCreateBid } from './create-bid.core.js';
+import { executeInscribe, simulateInscribe } from './inscribe.core.js';
+import { executeMint, simulateMint } from './mint.core.js';
 import type { CoreFundingUtxo } from './ports.js';
 import { describeFundingPick, recommendAvoidingConfirmation, selectFunding } from './select-funding.js';
-import { simulateTransfer } from './transfer.core.js';
+import { executeTransfer, simulateTransfer } from './transfer.core.js';
 
 const PUB = hex.decode('0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b');
 const XONLY = hex.decode('5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37');
@@ -35,6 +38,7 @@ const REFUSED: Array<[string, string, CoreFundingUtxo]> = [
   ['no previous transaction', 'coin-details-unread', { ...coin(200_000), transactionHex: undefined }],
 ];
 const port = (coins: CoreFundingUtxo[]) => ({ spendableUtxos: async () => coins });
+const OPTIONS = { assetSpend: 'after-notice' as const };
 const at = (c: { txid: string } | null | undefined) => c?.txid ?? null;
 
 describe.each(REFUSED)('a coin with %s', (_what, code, bad) => {
@@ -80,6 +84,32 @@ describe.each(REFUSED)('a coin with %s', (_what, code, bad) => {
       const { pick, droppedSelection } = describeFundingPick(await recommended([bad, GOOD]), 10_000, { txid: bad.txid, vout: 0, bucket });
       expect([at(pick), droppedSelection?.reason]).toEqual([GOOD.txid, 'scan-failed']);
     }
+  });
+
+  // Read again, the same coin gives the same answer, so only a check that got no answer is worth repeating.
+  const told = code === 'coin-details-differ' ? 'coin-details-differ' : 'funding-selection-changed';
+  const never = async (): Promise<never> => { throw new Error('asked to sign'); };
+  const EXECUTES = {
+    mint: (pin: Pin) => executeMint({ ...base, ...pin, recipientAddress: ORDINALS.address! }, { ...ports([bad, GOOD]), ...out }, OPTIONS),
+    inscribe: (pin: Pin) => executeInscribe({ ...base, ...pin, recipientAddress: ORDINALS.address!, body: new Uint8Array([1]), contentType: 'text/plain' }, { ...ports([bad, GOOD]), ...out }, OPTIONS),
+    transfer: (pin: Pin) => executeTransfer({ ...base, ...pin, ordinalsPublicKey: XONLY, ordinalsAddress: ORDINALS.address!, catUtxo: cat, expectedCatId: 'a'.repeat(64), recipientAddress: ORDINALS.address! }, { ...ports([bad, GOOD]), ...out }, OPTIONS),
+    bid: (pin: Pin) => createBid({
+      ...base, ...pin, buyerReceiveAddress: ORDINALS.address!, sellerPaymentAddress: ORDINALS.address!, targetCat: { ...cat, scriptPubKey: ORDINALS.script },
+      expectedCatIds: [ONE_CAT_ID], expectedInscriptionIds: [], priceSats: 21_000,
+    }, { ...ports([bad, GOOD]), ...out }, OPTIONS),
+  };
+  const out = { sign: { sign: never }, broadcast: { broadcast: never }, signBid: { signBuyerInputs: never }, transport: recordingInscribeTransport() };
+  type Pin = { selectedFundingUtxo: CoreFundingUtxo };
+
+  it.each(Object.entries(EXECUTES))('%s: a deliberate pick of it stops with the reason of the coin', async (_name, execute) => {
+    await expect(execute({ selectedFundingUtxo: bad })).rejects.toMatchObject({ code: told });
+  });
+
+  it('the orchestrators guard names the same reason', async () => {
+    const rec = await recommended([bad, GOOD]);
+    let caught: unknown = null;
+    try { assertPinnedFundingResolved({ txid: bad.txid, vout: 0 }, GOOD, rec, 10_000); } catch (err) { caught = err; }
+    expect(caught).toMatchObject({ code: told });
   });
 
   it('the coin shown is one a person can pick, also when its contents could not be read', async () => {

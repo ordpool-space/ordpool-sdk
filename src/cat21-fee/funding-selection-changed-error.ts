@@ -22,7 +22,8 @@
 
 import { coinSentenceText, type CoinSentenceParts } from './coin-sentence.js';
 import { describeFundingPick, type DroppedSelection } from '../cat21-core/select-funding.js';
-import { AnnotatedFundingUtxo, FundingRecommendation } from './funding-safety.js';
+import { CoinDetailsDifferError } from '../cat21-script/prepare-cat21-input.js';
+import { AnnotatedFundingUtxo, COIN_DETAILS_DIFFER_CODE, FundingRecommendation } from './funding-safety.js';
 import type { FundingBlockedCoin } from './funding-blocked-error.js';
 import { toFundingCoinJson } from './funding-coin-json.js';
 
@@ -187,6 +188,18 @@ export function isFundingPreviewStaleError(err: unknown): err is FundingPreviewS
 }
 
 /**
+ * The error for a dropped pin. A coin that is not what its previous transaction
+ * says is told as that, the same as when the SDK would have picked it: a check
+ * that ran and refused the coin is not one to repeat.
+ */
+function droppedPinError(dropped: DroppedSelection, rec: FundingRecommendation<AnnotatedFundingUtxo>): FundingSelectionChangedError | CoinDetailsDifferError {
+  const coin = rec.candidates.find((c) => c.txid === dropped.txid && c.vout === dropped.vout);
+  return coin?.landingRefusal?.code === COIN_DETAILS_DIFFER_CODE
+    ? new CoinDetailsDifferError(`${dropped.txid}:${dropped.vout}`, 'the previous transaction says otherwise')
+    : new FundingSelectionChangedError(dropped, rec);
+}
+
+/**
  * The execute-path guard: throws `FundingSelectionChangedError` when the
  * caller pinned a coin (`selected`) and the plan dropped it. A pinned coin
  * that the plan dropped is not silently replaced, because the fallback is a
@@ -198,7 +211,7 @@ export function assertPinnedFundingHeld(
   plan: { droppedSelection: DroppedSelection | null; recommendation: FundingRecommendation<AnnotatedFundingUtxo> },
 ): void {
   if (selected && plan.droppedSelection) {
-    throw new FundingSelectionChangedError(plan.droppedSelection, plan.recommendation);
+    throw droppedPinError(plan.droppedSelection, plan.recommendation);
   }
 }
 
@@ -227,7 +240,7 @@ export function assertPinnedFundingResolved(
   if (!selected) return;
   if (requirementSats !== null) {
     const { droppedSelection } = describeFundingPick(recommendation, requirementSats, selected);
-    if (droppedSelection) throw new FundingSelectionChangedError(droppedSelection, recommendation);
+    if (droppedSelection) throw droppedPinError(droppedSelection, recommendation);
   }
   if (resolved && (resolved.txid !== selected.txid || resolved.vout !== selected.vout)) {
     throw new FundingPreviewStaleError(selected);
