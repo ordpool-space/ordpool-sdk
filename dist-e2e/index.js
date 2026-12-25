@@ -63,6 +63,7 @@ __exportStar(require("./playwright/cat21wallet-sign-popup"), exports);
 __exportStar(require("./regtest/dirty-coin-placement"), exports);
 __exportStar(require("./regtest/regtest-helpers"), exports);
 __exportStar(require("./regtest/esplora-synced"), exports);
+__exportStar(require("./regtest/node-mempool"), exports);
 __exportStar(require("./regtest/ordpool-prices-fixture"), exports);
 __exportStar(require("./regtest/ordpool-public-routes"), exports);
 __exportStar(require("./regtest/ordpool-backend-captures"), exports);

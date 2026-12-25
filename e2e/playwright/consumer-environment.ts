@@ -14,6 +14,8 @@ import { execSync, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
+import { e2eTimeoutMs } from '../e2e-timeout';
+import { esploraMempoolTxids, waitForNodeMempool } from '../regtest/node-mempool';
 import type { EsploraServer } from '../stack-ports';
 
 /**
@@ -137,14 +139,17 @@ export function teardownConsumerEnvironment(env: ConsumerEnvironmentUrls, option
 /**
  * Mine N regtest blocks. Common Playwright spec step after broadcast
  * — confirms the mint and lets the pending → confirmed transition
- * happen on the consumer's UI.
+ * happen on the consumer's UI. What the Esplora server has accepted by
+ * now is in the first of them (`waitForNodeMempool`).
  */
 export function mineBlocks(env: ConsumerEnvironmentUrls, count = 1, toAddress?: string): void {
   const addr = toAddress ?? env.fundedAddress;
-  execSync(
-    `docker exec ${env.bitcoind.container} ` +
-    `bitcoin-cli -regtest -rpcuser=${env.bitcoind.rpcUser} -rpcpassword=${env.bitcoind.rpcPassword} ` +
-    `-rpcwallet=ordpool-e2e generatetoaddress ${count} ${addr}`,
-    { stdio: 'inherit' },
-  );
+  const cli = `docker exec ${env.bitcoind.container} ` +
+    `bitcoin-cli -regtest -rpcuser=${env.bitcoind.rpcUser} -rpcpassword=${env.bitcoind.rpcPassword} `;
+  waitForNodeMempool({
+    accepted: () => esploraMempoolTxids(env.esplora.httpUrl),
+    known: () => JSON.parse(execSync(`${cli}getrawmempool`, { encoding: 'utf8' })) as string[],
+    timeoutMs: e2eTimeoutMs(),
+  });
+  execSync(`${cli}-rpcwallet=ordpool-e2e generatetoaddress ${count} ${addr}`, { stdio: 'inherit' });
 }

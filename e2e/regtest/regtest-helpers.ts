@@ -8,6 +8,7 @@ import { execFile, execFileSync } from 'node:child_process';
 
 import { e2eTimeoutMs } from '../e2e-timeout';
 import { waitForEsploraBlock } from './esplora-synced';
+import { esploraMempoolTxids, waitForNodeMempool } from './node-mempool';
 import { regtestWallet } from '../regtest-wallet';
 import { chainStack, stackUrl } from '../stack-ports';
 import type { RpcAddressInfo, RpcRawTransaction, RpcUnspent } from './rpc-types';
@@ -151,8 +152,12 @@ export function rpcAddressInfo(address: string): RpcAddressInfo {
   return rpcJson<RpcAddressInfo>(RPC_WALLET_ARG, 'getaddressinfo', address);
 }
 
-/** Mine N blocks to a throwaway address. Returns the new tip height. */
+/**
+ * Mine N blocks to a throwaway address. Returns the new tip height. What the
+ * Esplora server has accepted by now is in the first of them (`waitForNodeMempool`).
+ */
 export function mineBlocks(n: number): number {
+  waitForNodeMempool({ accepted: () => esploraMempoolTxids(esploraUrl()), known: () => rpcJson<string[]>('getrawmempool'), timeoutMs: e2eTimeoutMs() });
   const address = rpc(RPC_WALLET_ARG, 'getnewaddress', '', 'legacy');
   rpc(RPC_WALLET_ARG, 'generatetoaddress', String(n), address);
   return Number(rpc('getblockcount'));

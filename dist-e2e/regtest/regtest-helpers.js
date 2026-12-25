@@ -121,6 +121,7 @@ exports.seedDirtyCoin = seedDirtyCoin;
 const node_child_process_1 = require("node:child_process");
 const e2e_timeout_1 = require("../e2e-timeout");
 const esplora_synced_1 = require("./esplora-synced");
+const node_mempool_1 = require("./node-mempool");
 const regtest_wallet_1 = require("../regtest-wallet");
 const stack_ports_1 = require("../stack-ports");
 const node_crypto_1 = require("node:crypto");
@@ -222,8 +223,12 @@ function rpcListUnspent(minConf = 0) {
 function rpcAddressInfo(address) {
     return rpcJson(RPC_WALLET_ARG, 'getaddressinfo', address);
 }
-/** Mine N blocks to a throwaway address. Returns the new tip height. */
+/**
+ * Mine N blocks to a throwaway address. Returns the new tip height. What the
+ * Esplora server has accepted by now is in the first of them (`waitForNodeMempool`).
+ */
 function mineBlocks(n) {
+    (0, node_mempool_1.waitForNodeMempool)({ accepted: () => (0, node_mempool_1.esploraMempoolTxids)((0, exports.esploraUrl)()), known: () => rpcJson('getrawmempool'), timeoutMs: (0, e2e_timeout_1.e2eTimeoutMs)() });
     const address = rpc(RPC_WALLET_ARG, 'getnewaddress', '', 'legacy');
     rpc(RPC_WALLET_ARG, 'generatetoaddress', String(n), address);
     return Number(rpc('getblockcount'));

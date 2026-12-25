@@ -72,7 +72,10 @@ export declare function rpcRawTransaction(txid: string): RpcRawTransaction;
 export declare function rpcListUnspent(minConf?: number): RpcUnspent[];
 /** `getaddressinfo <address>` on the funded regtest wallet, typed. */
 export declare function rpcAddressInfo(address: string): RpcAddressInfo;
-/** Mine N blocks to a throwaway address. Returns the new tip height. */
+/**
+ * Mine N blocks to a throwaway address. Returns the new tip height. What the
+ * Esplora server has accepted by now is in the first of them (`waitForNodeMempool`).
+ */
 export declare function mineBlocks(n: number): number;
 /**
  * Fund `address` with a freshly MINED coinbase output, then mature it.

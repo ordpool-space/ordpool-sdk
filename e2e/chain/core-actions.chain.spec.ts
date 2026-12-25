@@ -4,7 +4,8 @@
  *         server (rbitcoin or ordpool-electrs) for coins and broadcast, stock ord, cat21-ord
  * Faked:  the person at the wallet, who signs with a throwaway key
  * Proves: on whichever server the stack asks, a cat is minted, a cat on a coin of 9,000 sats moves with every sat it sits
- *         on, and an inscription lands at its recipient, each read back from the ords
+ *         on, and an inscription lands at its recipient, each read back from the ords; what the server accepted is in the
+ *         next block
  */
 import { beforeAll, describe, expect, it } from '@jest/globals';
 import { secp256k1 } from '@noble/curves/secp256k1';
@@ -22,9 +23,10 @@ import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import { memoryWalletHistory } from '../../src/testing/inscribe-transport';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
-  esploraUrl, fundCommonSats, getStockOrdInscription, getUtxos, mempoolApiUrl, mineBlocks, ordStockUrl, ordUrl, postTx, seedListedCat,
+  esploraUrl, fundCommonSats, getStockOrdInscription, getUtxos, mempoolApiUrl, mineBlocks, ordStockUrl, ordUrl, postTx, rpc, seedListedCat,
   waitForCatAtAddress, waitForEsploraSync, waitForOrdReady, waitForOrdStockReady, waitForOrdStockSync, waitForOrdSync,
 } from '../regtest/regtest-helpers';
+import { esploraMempoolTxids } from '../regtest/node-mempool';
 import { esploraServer } from '../stack-ports';
 
 const network = Network.Regtest;
@@ -111,5 +113,17 @@ describe(`the core actions against ${esploraServer()}`, () => {
     );
     await settle();
     expect(await getStockOrdInscription(`${revealTxId}i0`)).toMatchObject({ satpoint: `${revealTxId}:0:0`, address: p.of.recipientAddress });
+  });
+
+  it('what the server accepts is on its list with the answer, and in the next block', async () => {
+    const wallet = (...args: string[]) => rpc('-rpcwallet=ordpool-e2e', ...args);
+    for (let round = 0; round < 3; round++) {
+      const raw = rpc('createrawtransaction', '[]', JSON.stringify([{ [wallet('getnewaddress')]: 0.001 }]));
+      const funded = JSON.parse(wallet('fundrawtransaction', raw, JSON.stringify({ fee_rate: 2 }))) as { hex: string };
+      const txid = await postTx((JSON.parse(wallet('signrawtransactionwithwallet', funded.hex)) as { hex: string }).hex);
+      expect(esploraMempoolTxids(esploraUrl())).toContain(txid);
+      const block = JSON.parse(rpc('getblock', rpc('getblockhash', String(mineBlocks(1))))) as { tx: string[] };
+      expect(block.tx).toContain(txid);
+    }
   });
 });
