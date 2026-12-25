@@ -107,6 +107,7 @@ import { assertInscribeConsented, consentedLanding, consentRequestsOf, type Chos
 import { consentsStillAsked, type AssetConsent, type AssetConsentRequest } from '../cat21-core/asset-consent.js';
 import type { CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import { unfundedError } from '../cat21-core/coin-details.js';
+import { awaitsClick } from '../cat21-core/awaits-click.js';
 
 /**
  * What is being inscribed: a file, or a delegate that points at another
@@ -884,7 +885,7 @@ export class InscribeMintOrchestrator {
   private async reloadCoins(): Promise<void> {
     if (!this.wallet) return;
     const isRead = await this.coins.load(this.wallet.paymentAddress).catch(() => false);
-    if (isRead && this.snap.state === 'ready') await this.recompute();
+    if (isRead && awaitsClick(this.snap)) await this.recompute();
   }
 
   /**

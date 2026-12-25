@@ -44,6 +44,7 @@ import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, failureOutlivesWallet, previewFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { PreviewSnapshotFields, refuseStalePreview, sameInput } from '../cat21-core/orchestrator-support.js';
 import { unfundedError } from '../cat21-core/coin-details.js';
+import { awaitsClick } from '../cat21-core/awaits-click.js';
 
 /**
  * FRAMEWORK-AGNOSTIC high-level create-bid (buyer bid) API. Plain class.
@@ -359,7 +360,7 @@ export class Cat21CreateBidOrchestrator {
   private async reloadCoins(): Promise<void> {
     if (!this.wallet) return;
     const isRead = await this.coins.load(this.wallet.paymentAddress).catch(() => false);
-    if (isRead && this.snap.state === 'ready') await this.recompute();
+    if (isRead && awaitsClick(this.snap)) await this.recompute();
   }
 
   setTargetCat(cat: BidTargetCat | null): void {

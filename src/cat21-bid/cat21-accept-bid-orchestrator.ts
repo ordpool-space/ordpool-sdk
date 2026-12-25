@@ -32,6 +32,7 @@ import { errorMessage } from '../wallet/wallet-error.js';
 import { handOut } from '../cat21-broadcast/hand-out.js';
 import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, bidUnreadableFailure, bidValueDiffersFailure, failureOutlivesWallet, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { sameInput } from '../cat21-core/orchestrator-support.js';
+import { awaitsClick } from '../cat21-core/awaits-click.js';
 
 /**
  * FRAMEWORK-AGNOSTIC seller-side accept-bid API. Plain class.
@@ -364,7 +365,8 @@ export class Cat21AcceptBidOrchestrator {
    * Sign the seller's cat input 0 and broadcast. Delegates to
    * `accept-bid.core`'s `acceptBid` (validate → sign → broadcast), which
    * re-validates and refuses to sign a mismatched bid. Requires a validated
-   * paste (`state === 'parsed'`) and a connected wallet.
+   * paste (`state === 'parsed'`) and a connected wallet. After a declined
+   * signature it may be called again (`awaitsClick`), with the same checks.
    */
   async acceptBid(
     promptForSignedPsbt?: (unsigned: { base64: string; hex: string }) => Promise<string>,
@@ -376,7 +378,7 @@ export class Cat21AcceptBidOrchestrator {
     const expectedAddr = this.snap.expectedSellerPaymentAddress;
     const floor = this.snap.floorPriceSats;
     if (!wallet) throw new Error('No wallet connected');
-    if (!preview || this.snap.state !== 'parsed') throw new Error('No validated bid to accept');
+    if (!preview || !awaitsClick(this.snap)) throw new Error('No validated bid to accept');
     if (!expectedCat || !names || !expectedAddr || floor === null) throw new Error('Bid form incomplete');
 
     const { prompt: ask, failure } = handOut(promptForSignedPsbt);

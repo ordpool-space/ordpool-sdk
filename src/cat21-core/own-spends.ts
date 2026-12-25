@@ -19,6 +19,7 @@ import { txidOf } from '../inscribe/wire-txid.js';
 import { Network, toScureNetwork } from '../network.js';
 import { checkedUtxos } from './dedupe-utxos.js';
 import { beingSent, byOutpoint, byTxid, isOwnSpend, type OwnSpend } from './own-spent-coins.js';
+import { awaitsClick } from './awaits-click.js';
 
 export { isOwnSpend };
 
@@ -227,8 +228,8 @@ export class OwnSpendWatch {
   constructor(private readonly deps: { network: Network; txStatus(txid: string): Promise<TxChainStatus>; isOutdated(): boolean; reload(): Promise<void> }) {}
 
   /** Asks only while the snapshot tells the person to wait for the change of an own transaction. */
-  follow({ state, insufficientFunds: shortfall }: { state: string; insufficientFunds: InsufficientFunds | null }): void {
-    const waits = state === 'ready' && shortfall?.kind === 'waiting-for-block';
+  follow({ state, failureCode, insufficientFunds: shortfall }: { state: string; failureCode: string | null; insufficientFunds: InsufficientFunds | null }): void {
+    const waits = awaitsClick({ state, failureCode }) && shortfall?.kind === 'waiting-for-block';
     this.waitFor(waits ? ownChangeUnderway(shortfall.paymentAddress, this.deps.network, shortfall.requiredSats) : []);
   }
 

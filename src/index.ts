@@ -29,6 +29,7 @@ export { errorMessage, toWalletRequestError, WalletRequestError, type WalletRefu
 export { WalletNotConnectedError } from './wallet/wallet-not-connected.js';
 export { WALLET_WAITING_AFTER_MS, walletWaiting$, type WalletWaiting } from './wallet/wallet-waiting.js';
 export * from './cat21-core/open-signature.js';
+export { awaitsClick } from './cat21-core/awaits-click.js';
 // Branded Bitcoin address types — see core.ts for the rationale.
 export * from './wallet/address-types.js';
 export * from './format/mempool-format.js';

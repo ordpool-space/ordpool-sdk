@@ -24,6 +24,7 @@ import {
 import { BidTargetCat } from './cat21-bid.types.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 import { OUTPOINT_SPENT_SENTENCES, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
+import { awaitsClick } from '../cat21-core/awaits-click.js';
 
 const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
 const ORDINALS_XONLY = '5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37';
@@ -123,6 +124,17 @@ describe('Cat21CreateBidOrchestrator — buyer sign (signer mocked)', () => {
     await expect(o.createBid()).rejects.toThrow('buyer rejected');
     expect(o.getSnapshot().state).toBe('error');
     expect(o.getSnapshot().bid).toBeNull();
+  });
+
+  it('declined in the wallet: no bid, the button stays, and the next click makes the bid', async () => {
+    mockSignBidCreatePsbt.mockReturnValueOnce(throwError(() => ({ jsonrpc: '2.0', id: 'x', error: { code: 4001, message: 'User rejected request' } })));
+    const o = new Cat21CreateBidOrchestrator(deps());
+    await ready(o);
+    await expect(o.createBid()).rejects.toBeDefined();
+    expect([awaitsClick(o.getSnapshot()), o.getSnapshot().failureCode, o.getSnapshot().bid]).toEqual([true, 'wallet-declined', null]);
+    mockSignBidCreatePsbt.mockImplementation(({ psbtBytes }: { psbtBytes: Uint8Array }) => of(attachDummyBuyerSig(psbtBytes, hex.decode(PAYMENT_PUB), 1)));
+    const bid = await o.createBid();
+    expect([o.getSnapshot().state, o.getSnapshot().userMessage, o.getSnapshot().bid]).toEqual(['success', null, bid]);
   });
 
   // The shape Leather and cat21-wallet reject with (captured in cat21-wallet

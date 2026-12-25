@@ -25,6 +25,7 @@ import { Cat21Holding } from './cat21-transfer.types.js';
 import { oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 import { normalizeInscriptionId, parseCatId, type CatUtxoContent } from '../cat21-core/cat-utxo-content.js';
 import { keepNumbersOnOneLine as nb } from '../format/mempool-format.js';
+import { awaitsClick } from '../cat21-core/awaits-click.js';
 
 const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
 const ORDINALS_XONLY = '5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37';
@@ -84,6 +85,18 @@ describe('Cat21TransferOrchestrator — sign + broadcast (signer mocked)', () =>
     expect(seen).toContain('transferring');
     // fundingInputCount is derived (single funding input after the cat).
     expect(mockSignTransfer.mock.calls[0][0].fundingInputCount).toBe(1);
+  });
+
+  it('declined in the wallet: nothing is sent, the button stays, and the next click sends', async () => {
+    const sent: string[] = [];
+    mockSignTransfer.mockReturnValueOnce(throwError(() => ({ jsonrpc: '2.0', id: 'x', error: { code: 4001, message: 'User rejected request' } })));
+    const o = new Cat21TransferOrchestrator(deps({ broadcast: async (txHex) => { sent.push(txHex); return txidOf(txHex); } }));
+    await ready(o);
+    await expect(o.transfer()).rejects.toBeDefined();
+    expect([awaitsClick(o.getSnapshot()), o.getSnapshot().userMessage, sent]).toEqual([true, 'The signature was declined in the wallet. Nothing was sent.', []]);
+    mockSignTransfer.mockImplementation((input: { broadcast: (h: string) => any }) => input.broadcast(historyTx(1).hex).pipe(map((txid: string) => ({ txId: txid }))));
+    await o.transfer();
+    expect([o.getSnapshot().state, o.getSnapshot().userMessage, sent]).toEqual(['success', null, [historyTx(1).hex]]);
   });
 
   it('transfer() failure: the signer/broadcast rejects -> state error', async () => {
