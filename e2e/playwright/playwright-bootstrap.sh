@@ -19,9 +19,10 @@
 # alby, cat21wallet. Every wallet the matrix runs in CI can also be
 # bootstrapped locally, so a dependency bump can be proven on a real
 # signing path before it reaches CI.
-# To bump a version: edit the per-wallet block below, then create a
-# new release tagged <wallet>-extension-v<version> with the .crx
-# attached on ordpool-space/ordpool-sdk.
+# To bump a version: create a new release tagged
+# <wallet>-extension-v<version> with the .crx attached on
+# ordpool-space/ordpool-sdk, then edit the per-wallet block below, the
+# sha256 of the file included. A file with another sha256 is never unpacked.
 set -euo pipefail
 
 WALLET="${1:-}"
@@ -35,30 +36,37 @@ case "$WALLET" in
   xverse)
     VERSION="2.3.2"
     ASSET_NAME="xverse-v${VERSION}.crx"
+    ASSET_SHA256="23c65dc7b218f3db538ee8670cb78ea0d19c3c4b64040f23de10e718f0a26ac3"
     ;;
   unisat)
     VERSION="1.7.15"
     ASSET_NAME="unisat-v${VERSION}.crx"
+    ASSET_SHA256="ffb3d7ae0c5a58adac9ac39bc369704dc68dc95e166645b26b930859bb36fc3b"
     ;;
   leather)
     VERSION="6.102.0"
     ASSET_NAME="leather-v${VERSION}.crx"
+    ASSET_SHA256="af349170546eb707937a559918a1199ca1431b569e5f637518cf25336ce2c70e"
     ;;
   okx)
     VERSION="4.1.0"
     ASSET_NAME="okx-wallet-v${VERSION}.crx"
+    ASSET_SHA256="acd439c90f30ad62b83bc2ec922dd0b9e31d68e7330b59778e08183b17971cee"
     ;;
   phantom)
     VERSION="26.16.0"
     ASSET_NAME="phantom-v${VERSION}.crx"
+    ASSET_SHA256="899c918e6e896ae9034376d3be41a732e1e6d0403360b4dd59a506a26b67c066"
     ;;
   wizz)
     VERSION="2.13.4"
     ASSET_NAME="wizz-wallet-v${VERSION}.crx"
+    ASSET_SHA256="4499c0e9d5873d14aa8334549e19d1ca7f4d75e5b02e3475a1b428017befed42"
     ;;
   alby)
     VERSION="3.14.2"
     ASSET_NAME="alby-bitcoin-wallet-v${VERSION}.crx"
+    ASSET_SHA256="4be6bcd834018c95f7218b63a7d4993009fe610063b884bfa98e1766c4294a9a"
     ;;
   cat21wallet)
     # Cat21 Wallet is OUR wallet and it is under active development, so every
@@ -74,6 +82,7 @@ case "$WALLET" in
     # in this file.
     VERSION="from-source"
     ASSET_NAME=""
+    ASSET_SHA256=""
     ;;
   *)
     echo "ERROR: unknown wallet '$WALLET'. Supported: xverse, unisat, leather, okx, phantom, wizz, alby, cat21wallet." >&2
@@ -118,9 +127,12 @@ fi
 
 trap 'rm -f "$CRX_FILE"' EXIT
 
+# Beside the unpacked files: the sha256 of the .crx they came from.
+STAMP="$EXT_DIR/.crx-sha256"
+
 if [ -d "$EXT_DIR" ] && [ -f "$EXT_DIR/manifest.json" ]; then
   CACHED_VERSION="$(node -p "require('$EXT_DIR/manifest.json').version" 2>/dev/null || echo unknown)"
-  if [ "$CACHED_VERSION" = "$VERSION" ]; then
+  if [ "$CACHED_VERSION" = "$VERSION" ] && [ "$(cat "$STAMP" 2>/dev/null)" = "$ASSET_SHA256" ]; then
     echo "${WALLET} v${VERSION} already unpacked at ${EXT_DIR}. Skipping."
     exit 0
   fi
@@ -129,7 +141,7 @@ if [ -d "$EXT_DIR" ] && [ -f "$EXT_DIR/manifest.json" ]; then
     # whatever was just built, so a cached copy is never the answer.
     echo "Re-staging cat21wallet from source (cached copy is v${CACHED_VERSION})."
   else
-    echo "Cached extension is v${CACHED_VERSION}, want v${VERSION}. Re-downloading."
+    echo "Cached extension is v${CACHED_VERSION} and not from the pinned file of v${VERSION}. Re-downloading."
   fi
 fi
 
@@ -167,6 +179,12 @@ gh release download "$RELEASE_TAG" \
 
 echo "Downloaded $(wc -c < "$CRX_FILE") bytes."
 
+ACTUAL_SHA256="$(openssl dgst -sha256 -r "$CRX_FILE" | cut -d' ' -f1)"
+if [ "$ACTUAL_SHA256" != "$ASSET_SHA256" ]; then
+  echo "ERROR: ${ASSET_NAME} has sha256 ${ACTUAL_SHA256}, this script pins ${ASSET_SHA256}" >&2
+  exit 1
+fi
+
 MAGIC="$(head -c 4 "$CRX_FILE")"
 if [ "$MAGIC" != "Cr24" ]; then
   echo "ERROR: downloaded file is not a CRX (got magic '$MAGIC')" >&2
@@ -191,5 +209,8 @@ EXT_VERSION="$(node -p "require('$EXT_DIR/manifest.json').version")"
 echo "Unpacked ${WALLET} v${EXT_VERSION} to ${EXT_DIR}"
 
 if [ "$EXT_VERSION" != "$VERSION" ]; then
-  echo "WARNING: manifest version ($EXT_VERSION) differs from pinned ($VERSION)" >&2
+  echo "ERROR: manifest version ($EXT_VERSION) differs from pinned ($VERSION)" >&2
+  rm -rf "$EXT_DIR"
+  exit 1
 fi
+echo "$ASSET_SHA256" > "$STAMP"
