@@ -171,9 +171,9 @@ export interface CatUtxoContent {
   valueSats?: number | null;
 }
 
-/** The satpoint of the moved unit: the cats' satpoint. Null when there is no cat. */
-export function catUtxoSatpoint(content: CatUtxoContent): string | null {
-  return content.assets.find((a) => a.kind === 'cat')?.satpoint ?? null;
+/** Where the cat `catId` sits on the coin. Null when it is not on it, or the index gives no place. */
+export function satpointOfCat(content: CatUtxoContent, catId: CatId): string | null {
+  return content.assets.find((a) => a.kind === 'cat' && a.catId === catId)?.satpoint ?? null;
 }
 
 /**
@@ -238,6 +238,13 @@ export interface CatUtxoRefusal {
   catIds: CatId[];
   /** The ord inscriptions the reason is about, the same way, in ord's order (`compareInscriptionIds`). */
   inscriptionIds: InscriptionId[];
+  /**
+   * The sat the action is about, on `multiple-cats` and
+   * `additional-inscriptions`: where the cat to move sits, or the first cat
+   * when no cat was named. The sentence sets it apart from what sits on
+   * another sat. Null on every other reason.
+   */
+  unitSatpoint: string | null;
 }
 
 /**
@@ -245,14 +252,18 @@ export interface CatUtxoRefusal {
  * cat's sat (one unit) and nothing ord would refuse to move with it.
  */
 export function catUtxoRefusal(content: CatUtxoContent): CatUtxoRefusal | null {
+  return unitRefusal(content, content.assets.find((a) => a.kind === 'cat')?.satpoint ?? null);
+}
+
+/** `catUtxoRefusal` with the sat `satpoint` as the unit that moves. */
+function unitRefusal(content: CatUtxoContent, satpoint: string | null): CatUtxoRefusal | null {
   const unknown = contentUnknownRefusal(content);
   if (unknown) return unknown;
   const cats = content.assets.filter((a) => a.kind === 'cat');
   if (cats.length === 0) return refusal('no-cat', content);
-  const satpoint = cats[0].satpoint;
-  if (cats.some((c) => c.satpoint !== satpoint)) return refusal('multiple-cats', content);
+  if (cats.some((c) => c.satpoint !== satpoint)) return { ...refusal('multiple-cats', content), unitSatpoint: satpoint };
   if (content.assets.some((a) => a.kind === 'inscription' && a.satpoint !== satpoint)) {
-    return refusal('additional-inscriptions', content);
+    return { ...refusal('additional-inscriptions', content), unitSatpoint: satpoint };
   }
   if (content.runeNames.length > 0) return refusal('runes', content);
   return null;
@@ -366,7 +377,7 @@ function refusal(
   catIds: CatId[] = [],
   inscriptionIds: InscriptionId[] = [],
 ): CatUtxoRefusal {
-  return { reason, content, unknownCause: null, catIds, inscriptionIds };
+  return { reason, content, unknownCause: null, catIds, inscriptionIds, unitSatpoint: null };
 }
 
 /**
@@ -482,9 +493,8 @@ function refusalItems(refusal: CatUtxoRefusal): string {
  */
 function catUtxoRefusalMessage(refusal: CatUtxoRefusal, outpoint: string): string | ToldSentence {
   const c = refusal.content;
-  const satpoint = c ? catUtxoSatpoint(c) : null;
-  const onCatSat = (c?.assets ?? []).filter((a) => a.satpoint === satpoint);
-  const elsewhere = (c?.assets ?? []).filter((a) => a.satpoint !== satpoint);
+  const onCatSat = (c?.assets ?? []).filter((a) => a.satpoint === refusal.unitSatpoint);
+  const elsewhere = (c?.assets ?? []).filter((a) => a.satpoint !== refusal.unitSatpoint);
   switch (refusal.reason) {
     case 'content-unknown': {
       const cause = refusal.unknownCause;
@@ -706,7 +716,7 @@ function uncheckedLeaving(r: CatUtxoRefusal): CatUtxoLeaving | null {
 
 /** `catUtxoRefusal`, and the cat to move has to be on the coin: that is said before what else is on it. */
 function transferRefusal(content: CatUtxoContent, catId: CatId): CatUtxoRefusal | null {
-  const refused = catUtxoRefusal(content);
+  const refused = unitRefusal(content, satpointOfCat(content, catId));
   if (refused?.reason === 'content-unknown' || refused?.reason === 'no-cat') return refused;
   return notOnInputRefusal(content, { catIds: [catId], inscriptionIds: [] }) ?? refused;
 }
@@ -715,7 +725,7 @@ function transferRefusal(content: CatUtxoContent, catId: CatId): CatUtxoRefusal 
  * Reads the cat coin of a transfer. Throws `CatUtxoRefusedError` on what no
  * confirmation lifts: no cat on the coin, `expectedCatId` not among its cats,
  * an asset the index cannot place. Other cats on the same sat move along.
- * What sits on another sat than the cat, runes, and content that could not
+ * What sits on another sat than `expectedCatId`, runes, and content that could not
  * be checked come back as `leaving`, for `catUtxoConsentRequest`.
  */
 export async function readCatUtxoForTransfer(port: CatUtxoContentPort, outpoint: string, expectedCatId: string): Promise<CatUtxoRead> {
@@ -732,7 +742,7 @@ export async function readCatUtxoForTransfer(port: CatUtxoContentPort, outpoint:
     return { content: content ?? UNREAD, leaving };
   }
   if (refused.reason === 'no-cat' || refused.reason === 'not-on-input' || !content) throw new CatUtxoRefusedError(outpoint, refused);
-  const satpoint = catUtxoSatpoint(content);
+  const satpoint = satpointOfCat(content, catId);
   return {
     content,
     leaving: {

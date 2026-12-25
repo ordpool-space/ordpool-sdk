@@ -28,7 +28,7 @@ const content = (...assets: CatUtxoAsset[]): CatUtxoContent => ({ indexed: true,
 function refusals(): Array<[string, CatUtxoRefusal]> {
   const c = content(cat(0), insc(400), cat(null, null, UNNAMED_CAT));
   const about = { catIds: [UNNAMED_CAT, CAT], inscriptionIds: [INSC] };
-  const r = (reason: CatUtxoRefusal['reason'], unknownCause: CatUtxoRefusal['unknownCause'] = null, ids = about): CatUtxoRefusal => ({ reason, content: c, unknownCause, ...ids });
+  const r = (reason: CatUtxoRefusal['reason'], unknownCause: CatUtxoRefusal['unknownCause'] = null, ids = about): CatUtxoRefusal => ({ reason, content: c, unknownCause, unitSatpoint: c.assets[0].satpoint, ...ids });
   return [
     ['content-unknown read-failed', r('content-unknown', { kind: 'read-failed', detail: 'x' }, { catIds: [], inscriptionIds: [] })],
     ['content-unknown http-status', r('content-unknown', { kind: 'http-status', status: 503, detail: 'x' }, { catIds: [], inscriptionIds: [] })],

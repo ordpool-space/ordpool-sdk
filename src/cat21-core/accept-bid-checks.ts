@@ -114,7 +114,7 @@ export function assertSellerCoinValue(
   const value = content.valueSats ?? null;
   if (value === null) {
     throw new CatUtxoRefusedError(outpoint, {
-      reason: 'content-unknown', content, unknownCause: { kind: 'read-failed', detail: `the value of ${outpoint} is not known` }, catIds: [], inscriptionIds: [],
+      reason: 'content-unknown', content, unknownCause: { kind: 'read-failed', detail: `the value of ${outpoint} is not known` }, catIds: [], inscriptionIds: [], unitSatpoint: null,
     });
   }
   const input = btc.Transaction.fromPSBT(params.bidPsbt, { allowUnknownInputs: true }).getInput(0);

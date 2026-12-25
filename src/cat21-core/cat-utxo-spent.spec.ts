@@ -131,7 +131,7 @@ describe('a cat coin already spent is refused with the sentence of its action', 
 
 describe('a failure right before the signature', () => {
   const refused = (unknownCause: ConstructorParameters<typeof CatUtxoRefusedError>[1]['unknownCause']) =>
-    new CatUtxoRefusedError('d:0', { reason: 'content-unknown', content: null, unknownCause, catIds: [], inscriptionIds: [] });
+    new CatUtxoRefusedError('d:0', { reason: 'content-unknown', content: null, unknownCause, catIds: [], inscriptionIds: [], unitSatpoint: null });
   const codeOf = (err: unknown) => {
     const f = preSignFailure(err, sendFailure, 'raw');
     return { code: f.failureCode, userMessage: f.userMessage };
@@ -155,7 +155,7 @@ describe('a failure right before the signature', () => {
   });
 
   it('the approved sentences of preview-failed and of the spent fallback', () => {
-    expect([previewFailure('raw').userMessage, preSignFailure(new CatUtxoRefusedError('d:0', { reason: 'spent', content: null, unknownCause: null, catIds: [], inscriptionIds: [] }, null, { code: 'outpoint-spent', userMessage: '' }), sendFailure, 'raw').userMessage])
+    expect([previewFailure('raw').userMessage, preSignFailure(new CatUtxoRefusedError('d:0', { reason: 'spent', content: null, unknownCause: null, catIds: [], inscriptionIds: [], unitSatpoint: null }, null, { code: 'outpoint-spent', userMessage: '' }), sendFailure, 'raw').userMessage])
       .toEqual(['This could not be prepared right now, so nothing is spent. Try again in a moment.', 'This coin has already been spent, so nothing is sent.']);
   });
 });

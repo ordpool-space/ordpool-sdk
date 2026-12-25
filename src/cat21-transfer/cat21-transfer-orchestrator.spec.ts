@@ -14,7 +14,7 @@ import { Cat21Holding } from './cat21-transfer.types.js';
 import { changeDustFloor } from '../cat21-script/address-format.js';
 import { outpointKey } from '../cat21-fee/candidate-fees.js';
 import { oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
-import { parseCatId, normalizeInscriptionId } from '../cat21-core/cat-utxo-content.js';
+import { parseCatId, normalizeInscriptionId, type CatUtxoContent } from '../cat21-core/cat-utxo-content.js';
 
 /**
  * A satpoint for a sat in these fixtures: one satpoint per sat, the same sat the same satpoint (`<txid>:<vout>:<offset>`).
@@ -466,6 +466,30 @@ describe('Cat21TransferOrchestrator: the cat on the coin', () => {
     expect(settled.simulation).not.toBeNull();
     catId = OTHER;
     await expect(o.transfer()).rejects.toMatchObject({ reason: 'not-on-input', catIds: [cat.catId] });
+  });
+
+  it('two cats on two sats: the form asks about the one not chosen, and an inscription that joins it after the confirmation stops the transfer', async () => {
+    const INSC = normalizeInscriptionId(`${'d'.repeat(64)}i0`);
+    let joined = false;
+    const inspectCatUtxo = async (outpoint: string): Promise<CatUtxoContent> => ({
+      ...await oneCatUtxoPort.inspectCatUtxo(outpoint),
+      assets: [
+        { kind: 'cat', catId: parseCatId(OTHER), number: null, satpoint: `${outpoint}:0`, sat: null },
+        { kind: 'cat', catId: parseCatId(cat.catId), number: null, satpoint: `${outpoint}:100`, sat: null },
+        ...(joined ? [{ kind: 'inscription' as const, inscriptionId: INSC, number: null, satpoint: `${outpoint}:0`, sat: null }] : []),
+      ],
+    });
+    const o = new Cat21TransferOrchestrator(deps({ catUtxoContent: { inspectCatUtxo } }));
+    await o.setWallet(wallet);
+    o.setCatUtxo(cat);
+    o.setRecipientAddress(FOREIGN_ADDR);
+    o.setFeeRate(10);
+    const asked = await waitFor(o, (s) => s.assetConsentRequest !== null);
+    expect(asked.assetConsentRequest?.items.map((i) => i.id)).toEqual([OTHER]);
+    o.setAssetConsents([{ token: asked.assetConsentRequest?.token ?? '' }]);
+    await waitFor(o, (s) => s.previewUpToDate && s.assetConsentGiven && s.simulation !== null);
+    joined = true;
+    await expect(o.transfer()).rejects.toMatchObject({ code: 'asset-consent-stale', consentRequest: { items: [{ id: OTHER }, { id: INSC }] } });
   });
 });
 

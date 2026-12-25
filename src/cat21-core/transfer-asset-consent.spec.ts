@@ -211,6 +211,60 @@ describe('transfer: the cat to move is on the coin', () => {
     expect({ status: result.status, request: result.assetConsentRequest, moved: result.catUtxoContent.assets.length }).toEqual({ status: 'ready', request: null, moved: 2 });
   });
 
+  describe('two cats on two sats: the one that was not chosen is what goes along', () => {
+    const AT = { [CAT_ID]: 0, [OTHER_CAT]: 100 } as Record<string, number>;
+    const NUMBER = { [CAT_ID]: 1, [OTHER_CAT]: 2 } as Record<string, number>;
+    const catOn = (catId: typeof CAT_ID) => ({ kind: 'cat' as const, catId, number: NUMBER[catId], satpoint: SATPOINT(AT[catId]), sat: 1_000_000 + AT[catId] });
+    const inscriptionOn = (catId: typeof CAT_ID) => ({ kind: 'inscription' as const, inscriptionId: INSC, number: 7, satpoint: SATPOINT(AT[catId]), sat: 1_000_000 + AT[catId] });
+    const goes = (what: string) => nb(`I know that ${what} goes to the recipient (${FOREIGN.address!}).`);
+
+    it.each([
+      ['the first of the list', CAT_ID, OTHER_CAT, [CAT_ID, OTHER_CAT]],
+      ['the second of the list', OTHER_CAT, CAT_ID, [CAT_ID, OTHER_CAT]],
+      ['the first of the turned list', OTHER_CAT, CAT_ID, [OTHER_CAT, CAT_ID]],
+      ['the second of the turned list', CAT_ID, OTHER_CAT, [OTHER_CAT, CAT_ID]],
+    ])('%s is chosen', async (_, chosen, other, order) => {
+      const cats = content({ assets: order.map(catOn) });
+      const err = await sim(cats, { expectedCatId: chosen }).then(() => null, (e: unknown) => e as CatUtxoRefusedError);
+      const request = err?.consentRequest;
+      expect({ reason: err?.reason, userMessage: err?.userMessage, ids: request?.items.map((i) => i.id), statements: request?.statements }).toEqual({
+        reason: 'multiple-cats',
+        userMessage: nb(`This coin carries Cat #${NUMBER[chosen]} and, on another sat, Cat #${NUMBER[other]}. Moving it would move all of them.`),
+        ids: [other],
+        statements: [goes(`Cat #${NUMBER[other]}`)],
+      });
+      const token = request!.token;
+      await expect(sim(cats, { expectedCatId: chosen, assetConsents: [{ token }] })).resolves.toMatchObject({ status: 'ready', assetConsentRequest: { token } });
+      // The confirmation names the other cat, so it says nothing once the other cat is the one to move.
+      await expect(sim(cats, { expectedCatId: other, assetConsents: [{ token }] })).rejects.toMatchObject({ code: 'asset-consent-stale' });
+    });
+
+    it.each([['first', CAT_ID, OTHER_CAT], ['second', OTHER_CAT, CAT_ID]])('an inscription on the sat of the cat not chosen is named too, one on the chosen cat\'s sat is not (%s chosen)', async (_, chosen, other) => {
+      const both = [catOn(CAT_ID), catOn(OTHER_CAT)];
+      const beside = await requestOf(content({ assets: [...both, inscriptionOn(other)] }), { expectedCatId: chosen });
+      const along = await requestOf(content({ assets: [...both, inscriptionOn(chosen)] }), { expectedCatId: chosen });
+      expect([beside.items.map((i) => i.id), along.items.map((i) => i.id)]).toEqual([[other, INSC], [other]]);
+    });
+  });
+
+  describe('a smaller output 0', () => {
+    const at = (offset: number) => content({ assets: [{ kind: 'cat', catId: CAT_ID, number: 1, satpoint: SATPOINT(offset), sat: 1_000_000 + offset }] });
+    const shrunk = { catUtxo: { ...CAT_UTXO, value: 10_000 }, targetPostageSats: 546 };
+
+    it('keeps a cat on its last sat', async () => {
+      await expect(sim(at(545), shrunk)).resolves.toMatchObject({ status: 'ready', catOutputSats: 546 });
+    });
+
+    it('is refused when the cat would land behind it, before anything is signed', async () => {
+      const message = 'the cat sits at offset 546 of its coin and would not land in output 0; pass a larger targetPostageSats or none';
+      await expect(sim(at(546), shrunk)).rejects.toThrow(message);
+      const sign = jest.fn(async () => ({ hex: 'deadbeefsigned', weight: 600 }));
+      await expect(executeTransfer(params(shrunk), { ...readPorts(at(546)), sign: { sign }, broadcast: { broadcast: async () => ({ txid: 'x', channel: 'mempool' }) } }, { assetSpend: 'after-notice' })).rejects.toThrow(message);
+      expect(sign.mock.calls).toEqual([]);
+      await expect(sim(at(546), { catUtxo: shrunk.catUtxo })).resolves.toMatchObject({ status: 'ready', catOutputSats: 10_000 });
+    });
+  });
+
   it('a name that is no cat id is refused before anything is read', async () => {
     const inspectCatUtxo = jest.fn(async () => content());
     await expect(simulateTransfer(params({ expectedCatId: `${CAT_ID}i0` }), { ...readPorts(content()), catUtxoContent: { inspectCatUtxo } })).rejects.toThrow('invalid cat id');

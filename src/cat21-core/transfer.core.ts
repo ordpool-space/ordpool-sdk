@@ -25,9 +25,9 @@ import {
   SignPort,
   UtxosPort,
 } from './ports.js';
-import { CatUtxoRefusedError, readCatUtxoForTransfer, type CatUtxoContent, type CatUtxoContentPort, type CatUtxoRead } from './cat-utxo-content.js';
+import { CatUtxoRefusedError, parseCatId, readCatUtxoForTransfer, satpointOfCat, satpointOffset, type CatUtxoContent, type CatUtxoContentPort, type CatUtxoRead } from './cat-utxo-content.js';
 import { assertCatUtxoConsented, type CatUtxoConsentContext } from './cat-utxo-consent.js';
-import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
+import { satDestinationVout, type AssetConsent, type AssetConsentRequest } from './asset-consent.js';
 import { flowTxOfPsbt, scriptHexOf } from './asset-consent-psbt.js';
 import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, selectFunding, unpickedFundingStatus, withoutActionInputs, type FundingStatus } from './select-funding.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
@@ -266,11 +266,28 @@ function transferConsentContext(params: TransferCoreParams, psbt: Uint8Array): C
 }
 
 /**
- * The confirmation check on a built transfer. Without a built transaction
+ * Throws when the cat to move does not land in output 0. A smaller
+ * `targetPostageSats` cuts the coin's end off output 0, and a cat can sit
+ * there. A coin that could not be read gives no place to check: the request
+ * for unchecked content says that the cat may not be on it.
+ */
+function assertCatInOutputZero(params: TransferCoreParams, content: CatUtxoContent, psbt: Uint8Array): void {
+  const satpoint = satpointOfCat(content, parseCatId(params.expectedCatId));
+  if (satpoint === null) return;
+  const offset = satpointOffset(satpoint);
+  if (satDestinationVout(flowTxOfPsbt(psbt, params.network), 0, BigInt(offset)) !== 0) {
+    throw new Error(`the cat sits at offset ${offset} of its coin and would not land in output 0; pass a larger targetPostageSats or none`);
+  }
+}
+
+/**
+ * The confirmation check on a built transfer: the cat to move lands in
+ * output 0, and what else leaves is confirmed. Without a built transaction
  * there is no destination to confirm, so a coin with something leaving
  * stays refused.
  */
 export function consentedTransfer(params: TransferCoreParams, read: CatUtxoRead, psbt: Uint8Array | null): AssetConsentRequest | null {
+  if (psbt) assertCatInOutputZero(params, read.content, psbt);
   if (!read.leaving) return null;
   if (!psbt) throw new CatUtxoRefusedError(`${params.catUtxo.txid}:${params.catUtxo.vout}`, read.leaving.refusal);
   return assertCatUtxoConsented(read, transferConsentContext(params, psbt), params.assetConsents);

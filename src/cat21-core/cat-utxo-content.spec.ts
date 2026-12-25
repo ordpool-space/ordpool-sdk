@@ -416,7 +416,7 @@ describe('readBidAcceptContent: the part of ord\'s accept rule that needs no nam
 // names a cat by `<txid>i<n>`, on any reason that is about a cat.
 it('a count in the sentence stays on one line with its word, in the text and in the label of its list', () => {
   const ids = Array.from({ length: 12 }, (_, i) => normalizeInscriptionId(`${'c'.repeat(64)}i${i}`));
-  const err = new CatUtxoRefusedError(`${'f'.repeat(64)}:0`, { reason: 'offset-not-zero', content: null, unknownCause: null, catIds: [], inscriptionIds: ids });
+  const err = new CatUtxoRefusedError(`${'f'.repeat(64)}:0`, { reason: 'offset-not-zero', content: null, unknownCause: null, catIds: [], inscriptionIds: ids, unitSatpoint: null });
   expect({ text: err.userMessage, label: err.userMessageCounts[0].label, ids: err.userMessageCounts[0].items.map((i) => i.id) }).toEqual({
     text: '12\u00a0inscriptions do not sit on the first sat of this coin. A coin like this cannot be traded for now.',
     label: '12\u00a0inscriptions', ids,
