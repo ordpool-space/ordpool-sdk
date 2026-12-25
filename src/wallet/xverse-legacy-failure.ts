@@ -1,4 +1,6 @@
-import { WalletRequestError, walletRequestErrorOf } from './wallet-error.js';
+import { RpcErrorCode } from 'sats-connect';
+
+import { DECLINED_WITHOUT_WORDS, rpcErrorCodeOf, WalletRequestError, walletRequestErrorOf } from './wallet-error.js';
 
 /**
  * sats-connect's legacy callbacks (`getAddress`, `signTransaction`) catch
@@ -18,6 +20,19 @@ export interface XverseFailureCapture {
   getProvider: () => Promise<unknown>;
   /** The error for `onCancel`: the provider's refusal, or "Request was cancelled" when it threw none. */
   failure: () => Error;
+}
+
+/**
+ * Xverse's whole answer when the person declines or closes the window of a
+ * legacy call: `getAddress` and `signTransaction` reject with this bare word
+ * (`secretkeylabs/xverse-web-extension` 0.49.0, `src/inpage/sats.inpage.ts`).
+ * It is a signal and no wording, so it never becomes `walletMessage`.
+ */
+const LEGACY_DECLINED = 'cancel';
+
+/** Whether a legacy call ended because the person declined: the bare word, or sats-connect's own number for it. */
+function declinedLegacyCall(answer: unknown): boolean {
+  return answer === LEGACY_DECLINED || rpcErrorCodeOf(answer) === RpcErrorCode.USER_REJECTION;
 }
 
 export function captureXverseFailure(win: unknown = typeof window === 'undefined' ? undefined : window): XverseFailureCapture {
@@ -41,8 +56,14 @@ export function captureXverseFailure(win: unknown = typeof window === 'undefined
       },
     });
   };
-  const failure = (): Error => (captured === undefined
-    ? new WalletRequestError('Request was cancelled', { code: null, walletMessage: null })
-    : walletRequestErrorOf(captured));
+  const failure = (): Error => {
+    if (captured === undefined) return new WalletRequestError('Request was cancelled', { code: null, walletMessage: null });
+    const refusal = walletRequestErrorOf(captured);
+    if (!declinedLegacyCall(captured)) return refusal;
+    const walletMessage = captured === LEGACY_DECLINED ? null : refusal.walletMessage;
+    return new WalletRequestError(walletMessage ?? DECLINED_WITHOUT_WORDS, {
+      code: RpcErrorCode.USER_REJECTION, walletMessage, cause: captured, userRejection: RpcErrorCode.USER_REJECTION,
+    });
+  };
   return { getProvider, failure };
 }

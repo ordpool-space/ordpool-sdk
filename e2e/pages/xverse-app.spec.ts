@@ -16,6 +16,7 @@ import type { AddressInfo } from 'node:net';
 import * as path from 'node:path';
 
 import { Network, toScureNetwork } from '../../src/network';
+import { DECLINED_WITHOUT_WORDS } from '../../src/wallet/wallet-error';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import { launchOfflineBrowser } from '../playwright/launch-wallet-context';
 import { XVERSE_ANSWERS, readXverseAnswers } from '../playwright/xverse-answers';
@@ -114,10 +115,10 @@ test('declined: connect, transaction and message each reach the page as declined
     walletType: KnownOrdinalWalletType.xverse, address: wallet.ordinalsAddress, message: 'hello', network: 'regtest' as const,
   });
   wallet.decline('connect');
-  await expect(connect(page)).rejects.toThrow('cancel');
+  await expect(connect(page)).rejects.toThrow(DECLINED_WITHOUT_WORDS);
   await connect(page);
   wallet.decline('transaction');
-  await expect(mint(page, wallet)).rejects.toThrow('cancel');
+  await expect(mint(page, wallet)).rejects.toThrow(DECLINED_WITHOUT_WORDS);
   await mint(page, wallet);
   wallet.decline('message');
   await expect(signMessage()).rejects.toThrow('User rejected the request. (code -32000)');
