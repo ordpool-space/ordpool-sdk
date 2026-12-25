@@ -18,11 +18,13 @@ import { prepareInscribeFundingInput } from '../inscribe/inscription-input-adapt
 import { changeDustFloor } from '../cat21-script/address-format.js';
 import { ContentScanPort, CoreFundingUtxo, UtxosPort } from './ports.js';
 import type { InscribeBroadcastTransport } from '../inscribe/inscribe-package-broadcast.js';
-import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, readOncePerOutpoint, recommendAvoidingConfirmation, recommendedUsable, selectFunding, unpickedFundingStatus, withoutActionInputs, type FundingStatus } from './select-funding.js';
+import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, readOncePerOutpoint, recommendAvoidingConfirmation, recommendedUsable, selectFunding, unpickedFundingStatus, type FundingStatus } from './select-funding.js';
 import { InscribeInputError } from '../inscribe/inscribe-errors.js';
 import { consentedLanding, consentRequestsOf, type ChosenRareSat, inscribeConsentContext, inscribeFlowOf, landingInfoOf, landingRefusalOf, readActionInputs, readFundingLanding, type InscribeLeaving } from '../inscribe/inscribe-asset-consent.js';
 import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
 import type { CatUtxoContentPort } from './cat-utxo-content.js';
+import { fundingBlockedBy, type PayingCoin, readPayingCoins } from './coin-details.js';
+import { refusedCoinRow } from '../cat21-fee/candidate-fees.js';
 
 /**
  * Everything the inscribe core needs, framework-agnostic. Reuses the existing
@@ -283,10 +285,12 @@ function inscribeFundingTarget(params: InscribeCoreParams): { target: number | n
  */
 function inscribeCandidateFees(
   params: InscribeCoreParams,
-  candidates: readonly CoreFundingUtxo[],
+  candidates: readonly PayingCoin[],
   targetSats: number,
 ): CandidateFeeRow[] {
   return candidates.map((candidate) => {
+    const refused = refusedCoinRow(candidate);
+    if (refused) return refused;
     const unfundable = {
       txid: candidate.txid, vout: candidate.vout,
       finalFeeSats: null, vsize: null, absorbedSubDustSats: null,
@@ -417,7 +421,7 @@ async function planInscribeFunding(params: InscribeCoreParams, ports: InscribePl
       candidateFees: [],
     };
   }
-  const utxos = withoutActionInputs(await ports.utxos.spendableUtxos(params.paymentAddress), [params.satSource, params.paddingUtxo]);
+  const utxos = await readPayingCoins(ports.utxos, params, [params.satSource, params.paddingUtxo]);
   // `target` already reflects the WITH-CHANGE commit fee (simulated against a
   // large synthetic funding input). Adding the change address's dust floor gives
   // the change-headroom preferred target: a coin >= this keeps its commit change
@@ -565,7 +569,7 @@ export async function executeInscribe(
   const proceeds = plan.status === 'ready' || plan.status === 'asset-notice';
   if (!proceeds || !plan.pick) {
     if (plan.status === 'expert-required') {
-      throw new FundingBlockedError(plan.recommendation);
+      throw fundingBlockedBy(plan.recommendation);
     }
     throw new Error(
       plan.status === 'scanning'

@@ -17,6 +17,7 @@ import {
   AnnotatedFundingUtxo,
   ExpertRequiredCause,
   FundingRecommendationStatus,
+  isRefusedForDetails,
   WalletAddressTopology,
 } from './funding-safety.js';
 
@@ -111,18 +112,19 @@ export function recommendMultiInputFunding<T extends AnnotatedFundingUtxo>(
     }
   }
 
-  const clean = largestFirst(unique.filter((c) => c.bucket === 'clean'));
+  const paying = unique.filter((c) => !isRefusedForDetails(c));
+  const clean = largestFirst(paying.filter((c) => c.bucket === 'clean'));
   const cleanCover = firstCovering([], clean, covers);
   if (cleanCover) {
     return { status: 'auto', inputs: cleanCover, assetInputs: [], cause: null, candidates };
   }
 
-  if (unique.some((c) => c.bucket === 'unscanned' || c.bucket === 'scanning')) {
+  if (paying.some((c) => c.bucket === 'unscanned' || c.bucket === 'scanning')) {
     return none('scanning');
   }
 
   const isMany = (c: T) => c.bucket === 'assets' && carriesManyAssets(c.assets);
-  const named = largestFirst(unique.filter((c) => isNamedAssetCoin(c) && !isMany(c)));
+  const named = largestFirst(paying.filter((c) => isNamedAssetCoin(c) && !isMany(c)));
   const namedCover = firstCovering(clean, named, covers);
   if (namedCover) {
     return {
@@ -135,9 +137,9 @@ export function recommendMultiInputFunding<T extends AnnotatedFundingUtxo>(
   }
 
   // A coin with many assets joins only when every other coin together falls short.
-  const nonClean = largestFirst(unique.filter((c) => (c.bucket === 'assets' || c.bucket === 'failed') && !isMany(c)));
+  const nonClean = largestFirst(paying.filter((c) => (c.bucket === 'assets' || c.bucket === 'failed') && !isMany(c)));
   const anyCover = firstCovering(clean, nonClean, covers)
-    ?? firstCovering([...clean, ...nonClean], largestFirst(unique.filter(isMany)), covers);
+    ?? firstCovering([...clean, ...nonClean], largestFirst(paying.filter(isMany)), covers);
   if (anyCover) {
     const assetInputs = anyCover.filter((c) => c.bucket !== 'clean');
     return {

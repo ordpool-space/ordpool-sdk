@@ -24,7 +24,6 @@ import {
   FundingTopologySetting,
   resolveFundingTopology,
 } from '../cat21-fee/funding-safety.js';
-import { FundingBlockedError } from '../cat21-fee/funding-blocked-error.js';
 import { assertPinnedFundingResolved } from '../cat21-fee/funding-selection-changed-error.js';
 import { CandidateFeeRow, outpointKey } from '../cat21-fee/candidate-fees.js';
 import { sameWallet } from '../wallet/wallet-identity.js';
@@ -43,6 +42,7 @@ import type { WalletHistoryStores } from '../history/wallet-history-store.js';
 import { handOut } from '../cat21-broadcast/hand-out.js';
 import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, failureOutlivesWallet, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { PreviewSnapshotFields, refuseStalePreview } from '../cat21-core/orchestrator-support.js';
+import { fundingBlockedBy } from '../cat21-core/coin-details.js';
 
 /**
  * High-level mint API. Plain class, no signals. The SDK owns this
@@ -513,7 +513,7 @@ export class Cat21MintOrchestrator {
     if (!feeRate) throw new Error('No fee rate set');
     if (!selected) {
       if (rec.status === 'expert-required') {
-        throw new FundingBlockedError(rec);
+        throw fundingBlockedBy(rec);
       }
       throw new Error('No UTXO selected');
     }

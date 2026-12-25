@@ -6,6 +6,7 @@ import {
   expertRequiredCause,
   FundingRecommendation,
   FundingRecommendationStatus,
+  isRefusedForDetails,
   LandingCovered,
   LandingFates,
   LandingRefusal,
@@ -83,6 +84,9 @@ export function withoutActionInputs<T extends FundingUtxo>(
  *                                   cause `unknown-content`
  * - nothing covers               -> `insufficient`
  *
+ * A coin refused for its details (`isRefusedForDetails`) is `failed` without a
+ * scan: nothing on it matters while the coin itself is in doubt.
+ *
  * Non-covering coins stay `unscanned` (never auto-picked anyway, so no wasted
  * scan). No RxJS — the wallet and bots consume it as plain async;
  * cat21.space wraps it in its reactive veneer.
@@ -95,7 +99,7 @@ export function withoutActionInputs<T extends FundingUtxo>(
  * pick; `targetSats` stays the coverage gate, so a wallet of only tight coins
  * still selects one (bounded over-pay, never a false `insufficient`).
  */
-export async function selectFunding<T extends FundingUtxo>(
+export async function selectFunding<T extends FundingUtxo & Pick<AnnotatedFundingUtxo, 'landingRefusal'>>(
   utxos: ReadonlyArray<T>,
   targetSats: number,
   scan: ContentScanPort,
@@ -108,7 +112,7 @@ export async function selectFunding<T extends FundingUtxo>(
 
   const bucketByOutpoint = new Map<string, UtxoScanBucket>();
   const assetsByOutpoint = new Map<string, UtxoAssetDetail>();
-  await coinByCoin(utxos.filter((u) => u.value >= targetSats), async (u) => {
+  await coinByCoin(utxos.filter((u) => u.value >= targetSats && !isRefusedForDetails(u)), async (u) => {
     const content = await classifyFundingCoin(scan, outpoint(u));
     bucketByOutpoint.set(outpoint(u), content.bucket);
     if (content.assets) {
@@ -120,7 +124,7 @@ export async function selectFunding<T extends FundingUtxo>(
     const detail = assetsByOutpoint.get(outpoint(u));
     return {
       ...u,
-      bucket: bucketByOutpoint.get(outpoint(u)) ?? 'unscanned',
+      bucket: isRefusedForDetails(u) ? 'failed' : bucketByOutpoint.get(outpoint(u)) ?? 'unscanned',
       ...(detail ? { assets: detail } : {}),
     };
   });
@@ -243,7 +247,8 @@ export function describeFundingPick<T extends AnnotatedFundingUtxo>(
     : undefined;
   const covers = stillPresent !== undefined && stillPresent.value >= target;
   const contentHeld = covers && explicitSelection ? pinContentHeld(explicitSelection, stillPresent) : false;
-  if (stillPresent && covers && contentHeld) {
+  const refused = stillPresent !== undefined && isRefusedForDetails(stillPresent);
+  if (stillPresent && covers && contentHeld && !refused) {
     return { pick: stillPresent, droppedSelection: null };
   }
   const mayProceed =
@@ -366,7 +371,7 @@ export async function recommendAvoidingConfirmation<T extends AnnotatedFundingUt
   const read = new Map<string, LandingRead>();
   const key = (c: { txid: string; vout: number }) => `${c.txid}:${c.vout}`;
   let current = recommendation;
-  while (current.recommended && current.recommended.bucket !== 'clean') {
+  while (current.recommended && current.recommended.bucket !== 'clean' && !isRefusedForDetails(current.recommended)) {
     const coin = current.recommended;
     const answer = await readLanding(coin);
     read.set(key(coin), answer);
@@ -380,7 +385,7 @@ export async function recommendAvoidingConfirmation<T extends AnnotatedFundingUt
     return { ...c, landingRefusal: refusalOfRead(answer), ...(answer?.fates ? { landingFates: answer.fates } : {}) };
   };
   const candidates = recommendation.candidates.map(annotate);
-  const chosen = current.recommended ? current : recommendation;
+  const chosen = current.recommended && !isRefusedForDetails(current.recommended) ? current : recommendation;
   const recommended = chosen.recommended ? annotate(chosen.recommended) : null;
   const answer = recommended ? read.get(key(recommended)) : undefined;
   if (chosen.status === 'expert-required' && recommended && answer && stayEntirely(recommended, answer)) {

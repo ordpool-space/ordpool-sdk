@@ -4,14 +4,18 @@
  *         hands a PSBT out, executeMint, executeTransfer, createBid, the PSBT builders, previous transactions built here
  * Faked:  the coin list, the content scan, the coin read, the ports for signing and sending
  * Proves: a legacy coin whose amount, script, output or txid is not what its previous transaction says is refused
- *         before a wallet is asked, before a PSBT is handed out and before anything is sent, with its code and
- *         sentence; the matching coin gets as far as the wallet
+ *         as soon as the coins are read, listed with its code and sentence and not pickable: no wallet is asked, no
+ *         PSBT is handed out and nothing is sent; one whose previous transaction could not be read is refused as not
+ *         checked; the matching coin gets as far as the wallet
  */
 import { describe, expect, it } from '@jest/globals';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
 import { Cat21CreateBidOrchestrator } from '../cat21-bid/cat21-create-bid-orchestrator.js';
+import type { CandidateFeeRow } from '../cat21-fee/candidate-fees.js';
+import { expertRequiredListLine, UNCHECKED_LINE } from '../cat21-fee/coin-card.js';
+import type { AnnotatedFundingUtxo, FundingRecommendation } from '../cat21-fee/funding-safety.js';
 import { describeTxFailure, isSurelyUnsent } from '../cat21-broadcast/tx-failure-message.js';
 import { Cat21MintOrchestrator } from '../cat21-mint/cat21-mint-orchestrator.js';
 import type { TxnOutput } from '../cat21-mint/cat21.service.types.js';
@@ -71,7 +75,7 @@ const deps = (coin: TxnOutput, calls: Calls) => ({
 /** The person at the wallet outside the browser: records the PSBT handed out and gives nothing back. */
 const handOut = (calls: Calls) => async (unsigned: { hex: string }): Promise<string> => { calls.asked.push(unsigned.hex); throw new Error('handed out'); };
 
-interface Snap { failureCode: string | null; userMessage: string | null; previewUpToDate: boolean }
+interface Snap { previewUpToDate: boolean; fundingRecommendation: FundingRecommendation<AnnotatedFundingUtxo>; candidateFees: CandidateFeeRow[] }
 async function ready<T extends { getSnapshot(): Snap; subscribe(l: () => void): () => void }>(o: T, priced: (o: T) => boolean): Promise<void> {
   await new Promise<void>((resolve) => {
     const look = () => { if (o.getSnapshot().previewUpToDate && priced(o)) { stop(); resolve(); } };
@@ -80,12 +84,15 @@ async function ready<T extends { getSnapshot(): Snap; subscribe(l: () => void): 
   });
 }
 
+/** The funding answer is there: a coin that pays, or the reason why none does. */
+const decided = (o: { getSnapshot(): Snap }) => ['auto', 'expert-required'].includes(o.getSnapshot().fundingRecommendation.status);
+
 const PAGES: Array<[string, (coin: TxnOutput, calls: Calls) => Promise<{ run: () => Promise<unknown>; snapshot: () => Snap }>]> = [
   ['mint', async (coin, calls) => {
     const o = new Cat21MintOrchestrator(deps(coin, calls));
     await o.setWallet(wallet);
     o.setFeeRate(10);
-    await ready(o, () => o.getSnapshot().resolvedFundingUtxo !== null);
+    await ready(o, () => decided(o));
     return { run: () => o.mint(handOut(calls)), snapshot: () => o.getSnapshot() };
   }],
   ['transfer', async (coin, calls) => {
@@ -94,7 +101,7 @@ const PAGES: Array<[string, (coin: TxnOutput, calls: Calls) => Promise<{ run: ()
     o.setCatUtxo({ ...CAT, catNumber: 1, catId: 'a'.repeat(64) });
     o.setRecipientAddress(ORDINALS.address!);
     o.setFeeRate(10);
-    await ready(o, () => o.getSnapshot().resolvedFundingUtxo !== null);
+    await ready(o, () => decided(o));
     return { run: () => o.transfer(handOut(calls)), snapshot: () => o.getSnapshot() };
   }],
   ['bid', async (coin, calls) => {
@@ -105,18 +112,40 @@ const PAGES: Array<[string, (coin: TxnOutput, calls: Calls) => Promise<{ run: ()
     o.setPriceSats(21_000);
     o.setSellerPaymentAddress(OTHER.address!);
     o.setFeeRate(10);
-    await ready(o, () => o.getSnapshot().simulation !== null);
+    await ready(o, () => decided(o));
     return { run: () => o.createBid(handOut(calls)), snapshot: () => o.getSnapshot() };
   }],
 ];
+
+/** What the page says about `coin`, the only one there is. */
+function shown(snap: Snap, coin: TxnOutput) {
+  const { status, candidates } = snap.fundingRecommendation;
+  const row = snap.candidateFees.find((f) => f.txid === coin.txid && f.vout === coin.vout);
+  return { status, bucket: candidates[0].bucket, cannotPay: row?.unavailableReasonParts?.join(' '), line: expertRequiredListLine(snap.fundingRecommendation) };
+}
 
 describe.each(PAGES)('%s paid with a legacy coin', (_name, start) => {
   it.each(WRONG)('%s: refused, nothing handed out, nothing sent', async (_what, coin) => {
     const calls: Calls = { asked: [], sent: [] };
     const page = await start(coin, calls);
-    await expect(page.run()).rejects.toMatchObject({ code: 'coin-details-differ' });
-    const { failureCode, userMessage } = page.snapshot();
-    expect({ failureCode, userMessage, calls }).toEqual({ failureCode: 'coin-details-differ', userMessage: SENTENCE, calls: { asked: [], sent: [] } });
+    await expect(page.run()).rejects.toMatchObject({ code: 'coin-details-differ', message: SENTENCE });
+    expect(calls).toEqual({ asked: [], sent: [] });
+    expect(shown(page.snapshot(), coin)).toEqual({
+      status: 'expert-required', bucket: 'failed', cannotPay: SENTENCE,
+      line: `${SENTENCE} Send plain bitcoin to your payment address.`,
+    });
+  });
+
+  it('the previous transaction could not be read: refused as not checked, never as not matching', async () => {
+    const calls: Calls = { asked: [], sent: [] };
+    const coin = { ...COIN, transactionHex: undefined };
+    const page = await start(coin, calls);
+    await expect(page.run()).rejects.toMatchObject({ code: 'funding-blocked', cause: 'unknown-content' });
+    expect(calls).toEqual({ asked: [], sent: [] });
+    expect(shown(page.snapshot(), coin)).toEqual({
+      status: 'expert-required', bucket: 'failed', cannotPay: UNCHECKED_LINE.text,
+      line: 'What these coins carry could not be checked. Check again, or send plain bitcoin to your payment address.',
+    });
   });
 
   it.each(MATCHING)('the matching coin from %s: the PSBT is handed out', async (_what, coin) => {

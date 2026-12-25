@@ -47,15 +47,29 @@ export class CoinDetailsDifferError extends Error {
 }
 
 /**
+ * Whether the text is the transaction `txid` names. The txid is the double
+ * sha256 of the bytes without witness, as Core computes it.
+ * `btc.Transaction.id` answers only for a transaction whose every input
+ * carries a scriptSig or a witness; an input spending an anchor output (P2A)
+ * carries neither.
+ */
+export function hasTxid(transactionHex: string, txid: string): boolean {
+  try {
+    return txidOfRaw(btc.RawTx.decode(hex.decode(transactionHex))) === txid;
+  } catch {
+    return false;
+  }
+}
+
+function txidOfRaw(raw: ReturnType<typeof btc.RawTx.decode>): string {
+  return hex.encode(sha256(sha256(btc.RawTx.encode({ ...raw, segwitFlag: false }))).reverse());
+}
+
+/**
  * The previous transaction's bytes, once they are the transaction `txid`
  * names and its output `vout` holds exactly `value` and `script`.
- *
- * The txid is the double sha256 of the bytes without witness, as Core
- * computes it. `btc.Transaction.id` answers only for a transaction whose every
- * input carries a scriptSig or a witness; an input spending an anchor output
- * (P2A) carries neither.
  */
-function previousTransactionOf(utxo: TxnOutput, script: Uint8Array, transactionHex: string): Uint8Array {
+export function previousTransactionOf(utxo: Pick<TxnOutput, 'txid' | 'vout' | 'value'>, script: Uint8Array, transactionHex: string): Uint8Array {
   const differs = (detail: string) => new CoinDetailsDifferError(`${utxo.txid}:${utxo.vout}`, detail);
   let bytes: Uint8Array;
   let previous: ReturnType<typeof btc.RawTx.decode>;
@@ -65,8 +79,7 @@ function previousTransactionOf(utxo: TxnOutput, script: Uint8Array, transactionH
   } catch {
     throw differs('the previous transaction cannot be read');
   }
-  const withoutWitness = btc.RawTx.encode({ ...previous, segwitFlag: false });
-  if (hex.encode(sha256(sha256(withoutWitness)).reverse()) !== utxo.txid) throw differs('the previous transaction has another txid');
+  if (txidOfRaw(previous) !== utxo.txid) throw differs('the previous transaction has another txid');
   const output = previous.outputs[utxo.vout];
   if (output === undefined) throw differs('the previous transaction has no such output');
   if (output.amount !== BigInt(utxo.value)) throw differs('the amount differs');

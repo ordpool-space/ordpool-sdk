@@ -49,7 +49,8 @@ export interface AnnotatedFundingUtxo extends FundingUtxo {
    * inscription or cat would go onto), for a coin it read in this call:
    * null when nothing there needs a word, a refusal when spending it would
    * need a checkbox (`confirm`) or is refused outright (`hard`). Absent for
-   * a coin the check did not read: no claim either way.
+   * a coin the check did not read: no claim either way. A coin refused for
+   * its details (`isRefusedForDetails`) carries that refusal instead.
    */
   landingRefusal?: LandingRefusal | null;
   /**
@@ -69,6 +70,18 @@ export interface AnnotatedFundingUtxo extends FundingUtxo {
 
 /** The code of a coin whose landing check itself failed; its message is technical, not a sentence for a person. */
 export const LANDING_CHECK_FAILED = 'landing-check-failed';
+
+/** The code of a legacy coin that is not what the transaction it comes from says. */
+export const COIN_DETAILS_DIFFER_CODE = 'coin-details-differ';
+
+/** The code of a legacy coin whose transaction could not be read, so nothing is known about its details. */
+export const COIN_DETAILS_UNREAD_CODE = 'coin-details-unread';
+
+/** Whether a coin's details do not hold or could not be read (`readPayingCoins`). Such a coin is listed and never pays, whoever picks it. */
+export function isRefusedForDetails(coin: { landingRefusal?: LandingRefusal | null }): boolean {
+  const code = coin.landingRefusal?.code;
+  return code === COIN_DETAILS_DIFFER_CODE || code === COIN_DETAILS_UNREAD_CODE;
+}
 
 /** Why the landing check refuses a coin: its code and sentence, and whether a checkbox lifts it. */
 export interface LandingRefusal {
@@ -242,13 +255,20 @@ export function recommendFunding<T extends AnnotatedFundingUtxo>(
   preferredSpendSats?: number,
   topology: WalletAddressTopology = 'one-address-for-everything',
 ): FundingRecommendation<T> {
-  const covering = candidates.filter((c) => c.value >= targetSpendSats);
-  if (covering.length === 0) {
+  const largeEnough = candidates.filter((c) => c.value >= targetSpendSats);
+  if (largeEnough.length === 0) {
     return { status: 'insufficient', recommended: null, candidates };
   }
 
   const annotatedFor = (u: FundingUtxo): T =>
-    covering.find((c) => c.txid === u.txid && c.vout === u.vout)!;
+    largeEnough.find((c) => c.txid === u.txid && c.vout === u.vout)!;
+
+  // A coin refused for its details pays in no case. It is only pointed at, as
+  // the reason, when no other coin covers.
+  const covering = largeEnough.filter((c) => !isRefusedForDetails(c));
+  if (covering.length === 0) {
+    return { status: 'expert-required', recommended: annotatedFor(selectCardinalUtxo(largeEnough, targetSpendSats, false)!), candidates };
+  }
 
   // 1. A clean UTXO covers → auto-select the best-fit clean one. The default.
   //    When a `preferredSpendSats` is given (the WITH-CHANGE + dust HEADROOM

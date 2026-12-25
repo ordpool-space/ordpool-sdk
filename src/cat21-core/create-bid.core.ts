@@ -29,8 +29,9 @@ import {
   type CatUtxoContentPort,
 } from './cat-utxo-content.js';
 import type { InscriptionId } from './inscription-id.js';
-import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, selectFunding, unpickedFundingStatus, withoutActionInputs, type FundingStatus } from './select-funding.js';
+import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, selectFunding, unpickedFundingStatus, type FundingStatus } from './select-funding.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
+import { fundingBlockedBy, readPayingCoins } from './coin-details.js';
 
 
 /**
@@ -272,7 +273,7 @@ async function planBidFunding(
       requirementSats: 0, preferredSats: 0, candidateFees: [],
     };
   }
-  const utxos = withoutActionInputs(await ports.utxos.spendableUtxos(params.paymentAddress), [params.targetCat]);
+  const utxos = await readPayingCoins(ports.utxos, params, [params.targetCat]);
   // Buyer funds price + the cat's REAL UTXO value (output 0, ord parity) + fee.
   // `feeBudget(coinValue)` is the max fee once price + cat value are set aside.
   const feeBudget = (coinValue: number) => coinValue - params.priceSats - params.targetCat.value;
@@ -427,7 +428,7 @@ export async function createBid(
   const proceeds = plan.status === 'ready' || plan.status === 'asset-notice';
   if (!proceeds || !plan.pick || plan.feeSats == null || plan.changeSats == null) {
     if (plan.status === 'expert-required') {
-      throw new FundingBlockedError(plan.recommendation);
+      throw fundingBlockedBy(plan.recommendation);
     }
     throw new Error(
       plan.status === 'scanning'

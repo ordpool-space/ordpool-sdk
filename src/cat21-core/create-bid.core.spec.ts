@@ -125,7 +125,7 @@ describe('create-bid.core — createBid', () => {
     await expect(lowest.done).resolves.toMatchObject({ changeSats: 100_000 - 21_000 - 9_000 - (await lowest.done).feeSats });
     expect(lowest.calls).toEqual([[1]]);
     const half = at(0.05);
-    await expect(half.done).rejects.toThrow(/^This bid could not be mined \(fee-below-minimum: \d+ sats for \d+ vB\), so nothing was signed\.$/);
+    await expect(half.done).rejects.toThrow(/^This bid could not be mined \(fee-below-minimum: fee \d+, size \d+ vB\), so nothing was signed\.$/);
     expect(half.calls).toEqual([]);
   });
 

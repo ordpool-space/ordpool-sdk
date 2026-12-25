@@ -33,6 +33,7 @@ import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
 import type { CatUtxoContentPort } from './cat-utxo-content.js';
 import { assertInscribeConsented, consentedLanding, consentRequestsOf, inscribeConsentContext, inscribeLandingCovered, landingInfoOf, landingRefusalOf, nothingLands, type ConsentedLanding, readFundingLanding, singleTxFlowOf } from '../inscribe/inscribe-asset-consent.js';
 import { InscribeInputError, isConsentRefusalCode } from '../inscribe/inscribe-errors.js';
+import { fundingBlockedBy, readPayingCoins } from './coin-details.js';
 
 
 /**
@@ -251,7 +252,7 @@ async function planMint(
       pick: null, pickCause: null, absorbedSubDustSats: null, built: null, vsize: null, buildFeeSats: null, candidateFees: [],
     };
   }
-  const utxos = await ports.utxos.spendableUtxos(params.paymentAddress);
+  const utxos = await readPayingCoins(ports.utxos, params);
   const tipValue = params.tip?.valueSats ?? 0;
   const fixedOutputs = CAT21_POSTAGE_SATS + tipValue;
   const measureVsize = (built: { psbt: Uint8Array }) =>
@@ -470,7 +471,7 @@ export async function executeMint(
   const proceeds = plan.status === 'ready' || plan.status === 'asset-notice';
   if (!proceeds || !plan.pick || plan.buildFeeSats == null) {
     if (plan.status === 'expert-required') {
-      throw new FundingBlockedError(plan.recommendation);
+      throw fundingBlockedBy(plan.recommendation);
     }
     throw new Error(
       plan.status === 'scanning'

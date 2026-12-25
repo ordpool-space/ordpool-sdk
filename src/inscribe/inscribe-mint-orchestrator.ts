@@ -20,7 +20,6 @@ import {
   resolveFundingTopology,
   type LandingCovered,
 } from '../cat21-fee/funding-safety.js';
-import { FundingBlockedError } from '../cat21-fee/funding-blocked-error.js';
 import type { CandidateFeeRow } from '../cat21-fee/candidate-fees.js';
 import { builderRefusal, candidateFeesOf } from './inscribe-candidate-fees.js';
 import { assertPinnedFundingResolved, isFundingSelectionChangedError } from '../cat21-fee/funding-selection-changed-error.js';
@@ -107,6 +106,7 @@ import { ActionInputExpectation, ActionInputRefusal, actionInputRefusalOf, asser
 import { assertInscribeConsented, consentedLanding, consentRequestsOf, type ChosenRareSat, type ConsentedLanding, inscribeConsentContext, inscribeFlowOf, inscribeLandingCovered, landingInfoOf, landingRefusalOf, nothingLands, readActionInputs, readFundingLanding, type ActionInputsRead, type InscribeConsentContext, type InscribeFlow, type InscribeLeaving } from './inscribe-asset-consent.js';
 import { consentsStillAsked, type AssetConsent, type AssetConsentRequest } from '../cat21-core/asset-consent.js';
 import type { CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
+import { fundingBlockedBy } from '../cat21-core/coin-details.js';
 
 /**
  * What is being inscribed: a file, or a delegate that points at another
@@ -998,7 +998,7 @@ export class InscribeMintOrchestrator {
     }
     if (!selected) {
       if (rec.status === 'expert-required') {
-        throw new FundingBlockedError(rec);
+        throw fundingBlockedBy(rec);
       }
       throw new Error('No UTXO selected');
     }

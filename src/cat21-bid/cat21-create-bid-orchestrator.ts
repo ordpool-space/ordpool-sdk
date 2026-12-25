@@ -28,7 +28,6 @@ import {
   FundingTopologySetting,
   resolveFundingTopology,
 } from '../cat21-fee/funding-safety.js';
-import { FundingBlockedError } from '../cat21-fee/funding-blocked-error.js';
 import { assertPinnedFundingResolved } from '../cat21-fee/funding-selection-changed-error.js';
 import { sameWallet } from '../wallet/wallet-identity.js';
 import { CandidateFeeRow } from '../cat21-fee/candidate-fees.js';
@@ -44,6 +43,7 @@ import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, failureOutlivesWallet, previewFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { PreviewSnapshotFields, refuseStalePreview, sameInput } from '../cat21-core/orchestrator-support.js';
+import { fundingBlockedBy } from '../cat21-core/coin-details.js';
 
 /**
  * FRAMEWORK-AGNOSTIC high-level create-bid (buyer bid) API. Plain class.
@@ -432,7 +432,7 @@ export class Cat21CreateBidOrchestrator {
     if (!names) throw new Error('No cats or inscriptions named for the seller UTXO');
     if (!sim) {
       if (this.snap.fundingRecommendation.status === 'expert-required') {
-        throw new FundingBlockedError(this.snap.fundingRecommendation);
+        throw fundingBlockedBy(this.snap.fundingRecommendation);
       }
       throw new Error('Insufficient funds for bid at the current price + fee rate');
     }

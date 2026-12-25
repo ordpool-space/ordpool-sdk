@@ -29,9 +29,10 @@ import { CatUtxoRefusedError, parseCatId, readCatUtxoForTransfer, satpointOfCat,
 import { assertCatUtxoConsented, type CatUtxoConsentContext } from './cat-utxo-consent.js';
 import { satDestinationVout, type AssetConsent, type AssetConsentRequest } from './asset-consent.js';
 import { flowTxOfPsbt, scriptHexOf } from './asset-consent-psbt.js';
-import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, selectFunding, unpickedFundingStatus, withoutActionInputs, type FundingStatus } from './select-funding.js';
+import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, selectFunding, unpickedFundingStatus, type FundingStatus } from './select-funding.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 import { broadcastSigned, spendOfSignedTx } from './broadcast-spend.js';
+import { fundingBlockedBy, readPayingCoins } from './coin-details.js';
 
 
 /**
@@ -307,7 +308,7 @@ async function planTransferFunding(
       requirementSats: 0, preferredSats: 0, candidateFees: [],
     };
   }
-  const utxos = withoutActionInputs(await ports.utxos.spendableUtxos(params.paymentAddress), [params.catUtxo]);
+  const utxos = await readPayingCoins(ports.utxos, params, [params.catUtxo]);
   const measureVsize = (built: { psbt: Uint8Array }) =>
     computePsbtVsize({ psbt: built.psbt, network: toScureNetwork(params.network) });
   // Cat preserved (funded by input 0); funding covers ONLY the miner fee. GROW
@@ -456,7 +457,7 @@ export async function executeTransfer(
   const proceeds = plan.status === 'ready' || plan.status === 'asset-notice';
   if (!proceeds || !plan.pick || plan.buildFeeSats == null || plan.built == null) {
     if (plan.status === 'expert-required') {
-      throw new FundingBlockedError(plan.recommendation);
+      throw fundingBlockedBy(plan.recommendation);
     }
     throw new Error(
       plan.status === 'scanning'

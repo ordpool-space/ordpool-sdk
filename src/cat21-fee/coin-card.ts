@@ -20,7 +20,7 @@ import { roundFeeRate } from './fee-rate-display.js';
 import { satsWithFiat, sentenceWithFiat, type FiatRate } from '../format/amount-sentence.js';
 import { CandidateFeeRow, classifyCandidateFee, outpointKey } from './candidate-fees.js';
 import { COST_LINE_LABELS } from './cost-line-labels.js';
-import { expertRequiredCause, LANDING_CHECK_FAILED, recommendationLabel } from './funding-safety.js';
+import { COIN_DETAILS_DIFFER_CODE, expertRequiredCause, isRefusedForDetails, LANDING_CHECK_FAILED, recommendationLabel } from './funding-safety.js';
 import type { FundingRecommendationStatus, LandingRefusal } from './funding-safety.js';
 
 /**
@@ -116,6 +116,7 @@ export interface CoinCardCandidate {
   value: number;
   bucket: UtxoScanBucket;
   assets?: UtxoAssetDetail;
+  landingRefusal?: LandingRefusal | null;
   /** Absent when the source does not say; the card then claims nothing about confirmation. */
   status?: { confirmed: boolean };
 }
@@ -441,6 +442,8 @@ export const UNNAMED_LINE: CoinCardContentLine = { text: 'It carries assets that
 export const UNCHECKED_LINE: CoinCardContentLine = { text: 'What it carries could not be checked.', title: null, href: null };
 
 function contentLinesOf(candidate: CoinCardCandidate, options: CoinCardOptions): CoinCardContentLine[] {
+  // Why it cannot be picked is the whole story of such a coin.
+  if (isRefusedForDetails(candidate)) return [];
   switch (candidate.bucket) {
     case 'clean':
       return [{ text: 'Plain bitcoin', title: null, href: null }];
@@ -558,7 +561,7 @@ export function expertRequiredListDetails(rec: ExpertRequiredList | null): ToldS
   if (cause === null) return null;
   const leadsOn = anyPickLeadsOn(rec);
   const refusal = leadsOn ? null : rec.recommended?.landingRefusal ?? null;
-  if (cause === 'unknown-content' || refusal?.code === LANDING_CHECK_FAILED) {
+  if ((cause === 'unknown-content' && refusal?.code !== COIN_DETAILS_DIFFER_CODE) || refusal?.code === LANDING_CHECK_FAILED) {
     return toldOf(leadsOn
       ? 'What these coins carry could not be checked. Check again, or pick one below to pay with it anyway.'
       : 'What these coins carry could not be checked. Check again, or send plain bitcoin to your payment address.');

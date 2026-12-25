@@ -27,7 +27,6 @@ import {
   FundingTopologySetting,
   resolveFundingTopology,
 } from '../cat21-fee/funding-safety.js';
-import { FundingBlockedError } from '../cat21-fee/funding-blocked-error.js';
 import { assertPinnedFundingResolved } from '../cat21-fee/funding-selection-changed-error.js';
 import { sameWallet } from '../wallet/wallet-identity.js';
 import { CandidateFeeRow } from '../cat21-fee/candidate-fees.js';
@@ -42,6 +41,7 @@ import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { handOut } from '../cat21-broadcast/hand-out.js';
 import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, failureOutlivesWallet, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { PreviewSnapshotFields, refuseStalePreview, sameInput } from '../cat21-core/orchestrator-support.js';
+import { fundingBlockedBy } from '../cat21-core/coin-details.js';
 
 /**
  * FRAMEWORK-AGNOSTIC high-level transfer API. Plain class. Owns
@@ -448,7 +448,7 @@ export class Cat21TransferOrchestrator {
     if (!feeRate) throw new Error('No fee rate set');
     if (!sim) {
       if (this.snap.fundingRecommendation.status === 'expert-required') {
-        throw new FundingBlockedError(this.snap.fundingRecommendation);
+        throw fundingBlockedBy(this.snap.fundingRecommendation);
       }
       throw new Error('Insufficient funds for transfer at the current fee rate');
     }

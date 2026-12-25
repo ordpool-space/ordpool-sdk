@@ -10,6 +10,7 @@ import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { BroadcastPort, ContentScanPort, CoreFundingUtxo, SignPort, UtxoClassification, UtxosPort } from './ports.js';
 import { MintCoreParams, executeMint, simulateMint } from './mint.core.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
+import { transactionPaying } from '../cat21-script/previous-transaction.fixtures.js';
 import { inscriptionOffFirstSatPort, OFF_FIRST_SAT_ID } from './cat-utxo-content.fixtures.js';
 
 // Plain NODE unit test — no jsdom.
@@ -22,6 +23,8 @@ const LEGACY_PAYMENT_ADDR = btc.p2pkh(PAYMENT_PUB, btc.NETWORK).address!;
 const ORDINALS_ADDR = btc.p2tr(ORDINALS_PUB, undefined, btc.NETWORK).address!;
 
 const coin = (id: string, value: number): CoreFundingUtxo => ({ txid: id.repeat(64).slice(0, 64), vout: 0, value });
+/** A coin of the legacy payer with the transaction it comes from, which it is held against. */
+const legacyCoin = (value: number): CoreFundingUtxo => ({ ...transactionPaying([{ script: btc.p2pkh(PAYMENT_PUB, btc.NETWORK).script, amount: BigInt(value) }]), vout: 0, value });
 const op = (u: { txid: string; vout: number }) => `${u.txid}:${u.vout}`;
 
 const params = (over: Partial<MintCoreParams> = {}): MintCoreParams => ({
@@ -69,7 +72,7 @@ describe('mint.core — simulateMint', () => {
     const probeRow = async (paymentAddress: string, value: number) => {
       const sim = await simulateMint(
         params({ paymentAddress }),
-        { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosPort([coin('c', value)]), scan: scanPort() },
+        { catUtxoContent: inscriptionOffFirstSatPort, utxos: utxosPort([paymentAddress === LEGACY_PAYMENT_ADDR ? legacyCoin(value) : coin('c', value)]), scan: scanPort() },
       );
       const row = sim.candidateFees[0];
       const fee = row.finalFeeSats;

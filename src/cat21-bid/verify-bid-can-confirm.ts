@@ -69,7 +69,7 @@ export function verifyBidCanConfirm(psbt: Uint8Array, values: BidPrevouts | 'sta
     return refuse('malformed-bid-psbt', `no size: ${err instanceof Error ? err.message : String(err)}`);
   }
   if (feeSats * 1000n < BigInt(BITCOIN_MIN_RELAY_FEE_SAT_PER_KVB * vsize)) {
-    return refuse('fee-below-minimum', `${feeSats} sats for ${vsize} vB`);
+    return refuse('fee-below-minimum', `fee ${feeSats}, size ${vsize} vB`);
   }
   return { ok: true };
 }

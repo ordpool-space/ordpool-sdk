@@ -85,30 +85,41 @@ describe('Cat21Service.getUtxos', () => {
     await expect(firstValueFrom(service.getUtxos('bc1qexample'))).rejects.toThrow(`the coin ${'a'.repeat(64)}:0 has no valid value`);
   });
 
-  it('fans out to /tx/<txid>/hex for each UTXO when the address is legacy', async () => {
+  it('a legacy address: each coin comes with its previous transaction, read once per transaction', async () => {
     const { service, fetchMock } = buildService();
-    const utxos = [
-      { txid: 'aa'.repeat(32), vout: 0, value: 10000, status: { confirmed: true } },
-      { txid: 'bb'.repeat(32), vout: 0, value: 5000,  status: { confirmed: true } },
-    ];
-
-    fetchMock.mockImplementation((input) => {
-      const url = String(input);
-      if (url.endsWith('/utxo')) return Promise.resolve(jsonOk(utxos));
-      if (url.includes('/tx/') && url.endsWith('/hex')) {
-        const txid = url.split('/tx/')[1].split('/')[0];
-        return Promise.resolve(textOk(`hex-of-${txid}`));
-      }
-      return Promise.resolve(httpFail(`unexpected GET: ${url}`));
-    });
+    const [first, second] = [historyTx(1), historyTx(2)];
+    const utxos = [first, first, second].map(({ txid }, vout) => ({ txid, vout, value: 10_000, status: { confirmed: true } }));
+    fetchMock.mockImplementation(async (input) => String(input).endsWith('/utxo') ? jsonOk(utxos)
+      : textOk([first, second].find((tx) => String(input).endsWith(`/tx/${tx.txid}/hex`))!.hex));
 
     const result = await firstValueFrom(service.getUtxos('1LegacyAddress'));
 
-    // 1 UTXO list call + N per-utxo hex calls
-    expect(fetchMock).toHaveBeenCalledTimes(1 + utxos.length);
-    expect(result).toHaveLength(2);
-    expect(result[0]).toMatchObject({ txid: utxos[0].txid, transactionHex: `hex-of-${utxos[0].txid}` });
-    expect(result[1]).toMatchObject({ txid: utxos[1].txid, transactionHex: `hex-of-${utxos[1].txid}` });
+    expect(result).toEqual(utxos.map((u, i) => ({ ...u, transactionHex: [first, first, second][i].hex })));
+    expect(calledUrls(fetchMock).slice(1)).toEqual([first, second].map((tx) => `${mempoolApiUrl}/api/tx/${tx.txid}/hex`));
+  });
+
+  it('a legacy address: a transaction that cannot be read leaves its coin without one and the others whole', async () => {
+    const { service, fetchMock } = buildService();
+    const [first, second] = [historyTx(1), historyTx(2)];
+    const utxos = [first, second].map(({ txid }) => ({ txid, vout: 0, value: 10_000, status: { confirmed: true } }));
+    fetchMock.mockImplementation(async (input) => String(input).endsWith('/utxo') ? jsonOk(utxos)
+      : String(input).includes(first.txid) ? httpFail('unavailable') : textOk(second.hex));
+
+    expect(await firstValueFrom(service.getUtxos('1LegacyAddress'))).toEqual([utxos[0], { ...utxos[1], transactionHex: second.hex }]);
+  });
+
+  it('a legacy address: an answer that is not the transaction asked for is not kept, the next reading asks again', async () => {
+    const { service, fetchMock } = buildService();
+    const [first, second] = [historyTx(1), historyTx(2)];
+    const utxos = [{ txid: first.txid, vout: 0, value: 10_000, status: { confirmed: true } }];
+    let answer = second.hex;
+    fetchMock.mockImplementation(async (input) => String(input).endsWith('/utxo') ? jsonOk(utxos) : textOk(answer));
+
+    const read = async () => (await firstValueFrom(service.getUtxos('1LegacyAddress')))[0].transactionHex;
+    const before = await read();
+    answer = first.hex;
+    expect([before, await read(), await read()]).toEqual([second.hex, first.hex, first.hex]);
+    expect(calledUrls(fetchMock).filter((url) => url.endsWith('/hex'))).toHaveLength(2);
   });
 
   it('emits an observable-error when address is empty (never throws synchronously)', async () => {

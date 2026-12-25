@@ -18,6 +18,7 @@
 
 import type { SentencePart } from '../format/amount-sentence.js';
 import { FundingUtxo } from './coin-selection.helper.js';
+import { type AnnotatedFundingUtxo, isRefusedForDetails } from './funding-safety.js';
 import { CatTxFeeSimulation, resolveCatTxFee } from './resolve-cat-tx-fee.helper.js';
 
 /** The outpoint key shared by recommendations, fee rows and consumer lookups. */
@@ -104,6 +105,16 @@ export function classifyCandidateFee(row: CandidateFeeRow): CandidateFeeState {
   return row.absorbedSubDustSats > 0 ? 'overpay' : 'normal';
 }
 
+/** The row of a coin that never pays because of its details (`isRefusedForDetails`), or null for any other coin. */
+export function refusedCoinRow(coin: FundingUtxo & Pick<AnnotatedFundingUtxo, 'landingRefusal'>): CandidateFeeRow | null {
+  if (!coin.landingRefusal || !isRefusedForDetails(coin)) return null;
+  const { code, userMessage } = coin.landingRefusal;
+  return {
+    txid: coin.txid, vout: coin.vout, finalFeeSats: null, vsize: null, absorbedSubDustSats: null,
+    unavailableReason: code, unavailableReasonParts: [userMessage],
+  };
+}
+
 export interface ResolveCandidateFeesArgs<C extends FundingUtxo> {
   /** Build + measure the transaction funded by `candidate` at an absolute fee. */
   simulate: (candidate: C, feeSats: number) => CatTxFeeSimulation;
@@ -118,11 +129,13 @@ export interface ResolveCandidateFeesArgs<C extends FundingUtxo> {
  * the chosen coin goes through, so the number shown for a coin is the number
  * that coin would actually pay.
  */
-export function resolveCandidateFees<C extends FundingUtxo>(
+export function resolveCandidateFees<C extends FundingUtxo & Pick<AnnotatedFundingUtxo, 'landingRefusal'>>(
   candidates: readonly C[],
   args: ResolveCandidateFeesArgs<C>,
 ): CandidateFeeRow[] {
   return candidates.map((candidate) => {
+    const refused = refusedCoinRow(candidate);
+    if (refused) return refused;
     // A negative budget means the coin cannot cover the fixed outputs;
     // `resolveCatTxFee` returns null for it without invoking the builder.
     //

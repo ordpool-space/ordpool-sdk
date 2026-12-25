@@ -1,10 +1,11 @@
 import { hex } from '@scure/base';
 import { checkedUtxos } from '../cat21-core/dedupe-utxos.js';
+import { coinByCoin } from '../cat21-core/slots.js';
 import * as btc from '@scure/btc-signer';
 import {
   catchError,
-  concatMap,
   EMPTY,
+  firstValueFrom,
   forkJoin,
   from,
   interval,
@@ -17,10 +18,9 @@ import {
   switchMap,
   tap,
   throwError,
-  timer,
-  toArray,
 } from 'rxjs';
 
+import { hasTxid } from '../cat21-script/prepare-cat21-input.js';
 import { Network, toScureNetwork } from '../network.js';
 import { findSignerOrThrow } from '../wallet/signers/index.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
@@ -162,19 +162,28 @@ export class Cat21Service {
       return $utxos;
     }
 
-    return $utxos.pipe(
-      mergeMap(utxos => utxos), // Flatten the array to individual UTXOs
-      concatMap(utxo =>
-        timer(200).pipe( // Wait for 200ms to avaid
-          mergeMap(() => this.getTransactionHex(utxo.txid)),
-          map(transactionHex => ({
-            ...utxo,
-            transactionHex
-          }))
-        )
-      ),
-      toArray() // Re-collect the processed UTXOs into an array
-    );
+    return $utxos.pipe(mergeMap((utxos) => this.withPreviousTransactions(utxos)));
+  }
+
+  /**
+   * The coins with the transactions they come from, each transaction read once
+   * and a few at a time (`coinByCoin`). A coin whose transaction cannot be read
+   * comes back without one: it is then listed as not checked (`readPayingCoins`)
+   * and does not take the other coins with it.
+   */
+  private async withPreviousTransactions(utxos: TxnOutput[]): Promise<TxnOutput[]> {
+    const read = new Map<string, string>();
+    await coinByCoin([...new Set(utxos.map((utxo) => utxo.txid))], async (txid) => {
+      const transactionHex = await firstValueFrom(this.getTransactionHex(txid)).catch(() => null);
+      if (transactionHex === null) return;
+      read.set(txid, transactionHex);
+      // The coin is refused with these bytes; the next reading asks again.
+      if (!hasTxid(transactionHex, txid)) delete this.txHexCache[txid];
+    });
+    return utxos.map((utxo) => {
+      const transactionHex = read.get(utxo.txid);
+      return transactionHex === undefined ? utxo : { ...utxo, transactionHex };
+    });
   }
 
   /**
