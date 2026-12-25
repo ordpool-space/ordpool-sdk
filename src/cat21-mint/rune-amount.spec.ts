@@ -132,6 +132,21 @@ describe('formatRunePile: ord\'s complete rendering', () => {
       .toBe(expected);
   });
 
+  it.each([
+    ['a letter', 'Z'], ['a digit', '7'], ['a punctuation mark', '@'], ['a sign', '⧉'], ['an emoji', '🐕'], ['a letter of another script', '山'],
+  ])('shows %s as the symbol', (_, symbol) => {
+    expect([formatRunePile({ amount: '25', divisibility: 0, symbol }), readRuneBalance({ amount: 25, divisibility: 0, symbol })?.symbol]).toEqual([`25${NBSP}${symbol}`, symbol]);
+  });
+
+  it.each([
+    ['turns the direction of the text', '\u202e'], ['isolates it', '\u2067'], ['marks a direction', '\u200f'], ['has no width', '\u200b'], ['joins', '\u200d'],
+    ['is a space', ' '], ['is a wide space', '\u3000'], ['breaks the line', '\n'], ['is a control character', '\u0007'], ['is a blank letter', '\u3164'],
+    ['is a blank Braille cell', '\u2800'], ['is a lone accent', '\u0301'], ['is for private use', '\ue000'], ['is half a character', '\ud83d'],
+    ['is more than one character', 'ab'], ['is a sentence', ' to your own address'],
+  ])('shows ord\'s sign for no symbol where the symbol %s', (_, symbol) => {
+    expect([formatRunePile({ amount: '25', divisibility: 0, symbol }), readRuneBalance({ amount: 25, divisibility: 0, symbol })?.symbol]).toEqual([`25${NBSP}¤`, null]);
+  });
+
   it('a rune with no symbol falls back to the currency sign, as ord does', () => {
     expect(formatRunePile({ amount: '25', divisibility: 0 })).toBe(`25${NBSP}¤`);
     expect(formatRunePile({ amount: '25', divisibility: 0, symbol: null })).toBe(`25${NBSP}¤`);

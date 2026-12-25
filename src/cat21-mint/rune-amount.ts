@@ -116,6 +116,18 @@ export const RUNE_SYMBOL_SEPARATOR = '\u00A0';
 /** What ord shows for a rune with no symbol: the generic currency sign. */
 export const RUNE_SYMBOL_FALLBACK = '\u00A4';
 
+/** One letter, digit, punctuation mark or symbol that shows something; Braille blank is a symbol without a dot. */
+const VISIBLE_SYMBOL = /^(?!\p{Default_Ignorable_Code_Point}|\u2800)[\p{L}\p{N}\p{P}\p{S}]$/u;
+
+/**
+ * The symbol of a rune, or null. Whoever etches a rune picks any Unicode
+ * character for it, also one that shows nothing or turns the direction of the
+ * text around it. Only one visible character is shown next to an amount.
+ */
+function visibleSymbol(symbol: unknown): string | null {
+  return typeof symbol === 'string' && VISIBLE_SYMBOL.test(symbol) ? symbol : null;
+}
+
 /**
  * A rune balance in a JSON-safe shape: base units as a decimal string, so it
  * survives `JSON.stringify` (a bigint does not) and keeps every digit of a
@@ -147,7 +159,7 @@ export function readRuneBalance(value: unknown): RuneBalance | null {
   if (units === null) return null;
   if (typeof divisibility !== 'number' || !Number.isInteger(divisibility)
     || divisibility < 0 || divisibility > MAX_RUNE_DIVISIBILITY) return null;
-  return { amount: units, divisibility, symbol: typeof symbol === 'string' && symbol !== '' ? symbol : null };
+  return { amount: units, divisibility, symbol: visibleSymbol(symbol) };
 }
 
 /**
@@ -168,7 +180,7 @@ export function readRuneBalances(runes: { [runeName: string]: unknown } | null |
 /**
  * Render a rune balance complete with its symbol, exactly as ord's `Pile`
  * display does: the figure, a NON-BREAKING space, then the symbol, or `¤`
- * when the rune has none.
+ * when the rune has none or one that is not a single visible character.
  *
  * This is ord's whole rendering. `Pile`'s `Display` writes the symbol
  * unconditionally in the same function, so ord never shows the figure on its
@@ -181,8 +193,5 @@ export function readRuneBalances(runes: { [runeName: string]: unknown } | null |
  * line break.
  */
 export function formatRunePile(pile: RunePile): string {
-  const symbol = pile.symbol === undefined || pile.symbol === null || pile.symbol === ''
-    ? RUNE_SYMBOL_FALLBACK
-    : pile.symbol;
-  return `${formatRuneAmount(pile.amount, pile.divisibility)}${RUNE_SYMBOL_SEPARATOR}${symbol}`;
+  return `${formatRuneAmount(pile.amount, pile.divisibility)}${RUNE_SYMBOL_SEPARATOR}${visibleSymbol(pile.symbol) ?? RUNE_SYMBOL_FALLBACK}`;
 }
