@@ -662,6 +662,35 @@ describe('a wallet whose only coin was spent waits for its change', () => {
     expect(w.o.getSnapshot().insufficientFunds).toBeNull();
   });
 
+  it('the server still answers from before the transaction: the list is read again every 30 seconds, and the spent coin stays out of it', async () => {
+    const { server, o, txid } = await waiting('nothing');
+    const old = coin('a', 50_000);
+    server.coins = [old];
+    await o.refreshUtxos();
+    const seen: unknown[] = [];
+    const look = () => {
+      const s = o.getSnapshot();
+      seen.push([server.reads, s.insufficientFunds?.kind, s.resolvedFundingUtxo, s.fundingRecommendation.candidates.map(at)]);
+    };
+    server.reads = 0;
+    await jest.advanceTimersByTimeAsync(OWN_SPEND_ASK_MS);
+    look();
+    // The server has read the transaction, which is still in no block.
+    server.coins = [server.change(false)];
+    await jest.advanceTimersByTimeAsync(OWN_SPEND_ASK_MS);
+    look();
+    await jest.advanceTimersByTimeAsync(4 * OWN_SPEND_ASK_MS);
+    look();
+    const change = `${txid}:${server.change(false).vout}`;
+    expect(seen).toEqual([
+      [1, 'waiting-for-block', null, []],
+      [2, 'waiting-for-block', null, [change]],
+      [2, 'waiting-for-block', null, [change]],
+    ]);
+    await expect(o.mint()).rejects.toThrow();
+    expect([isOwnSpend(at(old)), server.sent]).toEqual([true, [server.sent[0]]]);
+  });
+
   it('a list that cannot be read keeps the person waiting', async () => {
     const w = await waiting('nothing');
     confirm(w);
