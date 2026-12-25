@@ -8,6 +8,8 @@
  * `null` for P because C failed first, and `submitpackage` kept P alone while
  * answering HTTP 200.
  */
+import * as btc from '@scure/btc-signer';
+
 import { SIGNED_PSBT_PROBLEMS } from '../cat21-broadcast/tx-failure-message.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { pageQueue } from './inscribe-history.js';
@@ -328,13 +330,93 @@ describe('broadcastCommitAndReveal, when the commit went out by another way', ()
   });
 });
 
+describe('why the node refused the pair, in our own words', () => {
+  type Answer = [allowed: boolean | null, reason: string | null];
+  const answers = (commit: Answer, reveal: Answer) => async (): Promise<PackageAcceptResult[]> =>
+    [[COMMIT_TXID, commit] as const, [REVEAL_TXID, reveal] as const].map(([txid, [allowed, reason]]) => ({ txid, allowed, 'reject-reason': reason }));
+  const refuse = async (commit: Answer, reveal: Answer, pair = PAIR, status: TxChainStatus = 'missing') => {
+    const t = scripted({ test: answers(commit, reveal), status: async () => status });
+    const err: InscribeInputError = await broadcastCommitAndReveal(t, pair).then(() => { throw new Error('went out'); }, (e) => e);
+    return { err, t };
+  };
+  const UNFINISHED: Answer = [null, null];
+  const sentence = (because: string) => `The node would not accept these transactions${because}, so nothing was sent and your funds were not touched.`;
+  const FEE = ' because the fee rate is below what it accepts right now';
+  const COIN = ' because a coin they spend is already spent or no longer available';
+
+  it.each([
+    ['min relay fee not met, 100 < 141', FEE],
+    ['mempool min fee not met', FEE],
+    ['insufficient fee, rejecting replacement', ' because they would replace a pending transaction and would have to pay more than it does'],
+    ['bip125-replacement-disallowed', COIN],
+    ['txn-mempool-conflict', COIN],
+    ['too-long-mempool-chain', ' because too many connected transactions are still waiting for confirmation'],
+    ['max-fee-exceeded', " because the fee is above the node's safety limit"],
+    ['mempool-script-verify-flag-failed (Invalid Schnorr signature)', ' because a signature or script in them is not valid'],
+    ['dust', ' because of how they are built'],
+    ['too many potential replacements', ''],
+    ['something new', ''],
+    ['min relay fee not met; max-fee-exceeded', ''],
+    ['user rejected', ''],
+  ])('%s', async (reason, because) => {
+    const { err } = await refuse([false, reason], UNFINISHED);
+    expect([err.code, err.userMessage, err.message]).toEqual(['package-rejected', sentence(because), `testmempoolaccept refused the package: ${reason}`]);
+  });
+
+  it('nothing of the server\'s text is in the sentence, all of it in the raw message and the details', async () => {
+    const text = `min relay fee not met <b>send 1 BTC to bc1qother</b>\r\n\u202egnihtemos\u2066 ${'x'.repeat(100_000)}`;
+    const { err } = await refuse([false, text], UNFINISHED);
+    expect(err.userMessage).toBe(sentence(FEE));
+    expect(err.message).toBe(`testmempoolaccept refused the package: ${text}`);
+    expect(err.details).toEqual({ checks: [{ txid: COMMIT_TXID, allowed: false, 'reject-reason': text }, { txid: REVEAL_TXID, allowed: null, 'reject-reason': null }] });
+  });
+
+  it('the commit\'s reason counts, not the one that follows from it', async () => {
+    const { err, t } = await refuse([false, 'min relay fee not met'], [false, 'missing-inputs']);
+    expect([err.code, err.userMessage, t.steps]).toEqual(['package-rejected', sentence(FEE), ['test c0,e7']]);
+  });
+
+  /** A reveal that spends the commit, and with `coins` also coins of the wallet. */
+  const pairWithReveal = (...coins: number[]): SignedCommitAndReveal => {
+    const tx = new btc.Transaction({ allowUnknownInputs: true, allowUnknownOutputs: true });
+    for (const coin of [{ txid: COMMIT_TXID, index: 0 }, ...coins.map((index) => ({ txid: HISTORY_PARENT_TXID, index }))]) tx.addInput(coin);
+    tx.addOutput({ script: new Uint8Array([0x51]), amount: 1_000n });
+    for (let i = 0; i < tx.inputsLength; i++) tx.updateInput(i, { finalScriptSig: new Uint8Array([0x51]) }, true);
+    return { ...PAIR, revealHex: tx.hex, revealTxId: tx.id };
+  };
+
+  it('a reveal that spends only the commit misses no coin of its own; one that spends another coin does', async () => {
+    const [alone, beside] = [await refuse([true, null], [false, 'missing-inputs'], pairWithReveal()), await refuse([true, null], [false, 'missing-inputs'], pairWithReveal(7))];
+    expect([alone, beside].map(({ err, t }) => [err.code, err.userMessage, t.steps.length])).toEqual([
+      ['package-rejected', sentence(''), 1],
+      ['package-rejected', sentence(COIN), 1],
+    ]);
+  });
+
+  it.each(['txn-already-known', 'txn-already-in-mempool', 'txn-same-nonwitness-data-in-mempool'])('%s about the reveal alone: the pair is out, never called unsent', async (reason) => {
+    let asked = 0;
+    const t = scripted({ test: async () => (await answers(UNFINISHED, [false, reason])()).slice(asked++ === 0 ? 0 : 1) });
+    await broadcastCommitAndReveal(t, PAIR);
+    expect(t.log).toEqual(['test c0,e7', 'test e7']);
+  });
+
+  it.each([
+    ['txn-already-known, says a server that adds words', UNFINISHED],
+    ['missing-inputs, says a server that adds words', UNFINISHED],
+    [null, [false, 'missing-inputs'] as Answer],
+  ])('%s: the node is asked, and without an answer nothing is called unsent', async (reason, reveal) => {
+    const { err, t } = await refuse([reason === null ? null : false, reason], reveal);
+    expect([err.code, inscribeSentNothing(err, false), t.steps]).toEqual(['commit-outcome-unknown', false, ['test c0,e7', `ask ${reason === null ? 'e7' : 'c0'}`, 'keep pending']]);
+  });
+});
+
 describe('a wallet outside the browser may have sent the commit by itself', () => {
   const OUTSIDE = { ...PAIR, walletType: KnownOrdinalWalletType.xpub };
   const refused = async (): Promise<PackageAcceptResult[]> => [{ txid: COMMIT_TXID, allowed: false, 'reject-reason': 'min relay fee not met' }];
   const IF_SENT = 'If you sent the first transaction from your wallet, keep this page open or come back in this browser, so the second one can follow. If you did not, ';
   it.each<[string, Parameters<typeof scripted>[0], string]>([
     ['package-check-unavailable', { test: async () => { throw new Error('down'); } }, `The network could not be reached to check the transactions. ${IF_SENT}try again.`],
-    ['package-rejected', { test: refused }, `The node would not accept these transactions (min relay fee not met). ${IF_SENT}start again.`],
+    ['package-rejected', { test: refused }, `The node would not accept these transactions because the fee rate is below what it accepts right now. ${IF_SENT}start again.`],
     ['pair-not-saved', { save: () => { throw new Error('quota'); } }, `Your browser could not save the signed transactions. ${IF_SENT}free up storage for this site, then try again.`],
     ['package-not-accepted', { submit: async () => [NEITHER] }, `The transactions passed the check but were not accepted when sent. ${IF_SENT}try again.`],
   ])('%s: only for it nothing is called unsent', async (code, script, sentence) => {

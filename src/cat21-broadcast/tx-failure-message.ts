@@ -226,14 +226,40 @@ const PATTERNS: ReadonlyArray<[TxFailureCode, ReadonlyArray<string>]> = [
  */
 const SHORT_POLICY_REASON = /(^|"|: )(dust|tx-size|scriptpubkey|bare-multisig|version|non-final)("|,|$)/;
 
+/** Every kind of failure a raw text names, in the order of the table. */
+function failureCodesIn(detail: string): TxFailureCode[] {
+  const text = detail.toLowerCase();
+  return PATTERNS
+    .filter(([code, needles]) => needles.some((n) => text.includes(n)) || (code === 'not-standard' && SHORT_POLICY_REASON.test(text)))
+    .map(([code]) => code);
+}
+
 /** The code and the sentence for a failure's raw text (`errorMessage`). */
 export function describeTxFailure(detail: string): TxFailure {
-  const text = detail.toLowerCase();
-  for (const [code, needles] of PATTERNS) {
-    if (needles.some((n) => text.includes(n))) return { code, userMessage: MESSAGES[code] };
-    if (code === 'not-standard' && SHORT_POLICY_REASON.test(text)) return { code, userMessage: MESSAGES[code] };
-  }
-  return { code: 'unknown', userMessage: MESSAGES.unknown };
+  const code = failureCodesIn(detail)[0] ?? 'unknown';
+  return { code, userMessage: MESSAGES[code] };
+}
+
+/** How "The node would not accept these transactions" goes on, per reason. */
+const REFUSED_BECAUSE: Partial<Record<TxFailureCode, string>> = {
+  'fee-below-relay-minimum': ' because the fee rate is below what it accepts right now',
+  'replacement-fee-too-low': ' because they would replace a pending transaction and would have to pay more than it does',
+  'inputs-missing-or-spent': ' because a coin they spend is already spent or no longer available',
+  'unconfirmed-chain-too-long': ' because too many connected transactions are still waiting for confirmation',
+  'fee-above-node-maximum': " because the fee is above the node's safety limit",
+  'signature-or-script-refused': ' because a signature or script in them is not valid',
+  'not-standard': ' because of how they are built',
+};
+
+/**
+ * Why a node refused a package, as the end of a sentence in our own words.
+ * Empty for a text that names no known reason, more than one, or a limit on
+ * replacements that no higher fee lifts: nothing of the text itself is said.
+ */
+export function refusedBecause(reason: string): string {
+  const codes = failureCodesIn(reason);
+  if (codes.length !== 1 || reason.toLowerCase().includes('too many potential replacements')) return '';
+  return REFUSED_BECAUSE[codes[0]] ?? '';
 }
 
 /**

@@ -40,7 +40,7 @@ import { coinsOf } from '../history/check-history-entry.js';
 import { historyEntryTxid, readWalletHistory, type InscribeHistoryEntry, type WalletHistoryEntry } from '../history/wallet-history.js';
 import { recordWalletHistory, type WalletHistoryStores } from '../history/wallet-history-store.js';
 import { esploraTxStatus, type TxChainStatus } from './inscribe-history.js';
-import { COIN_GONE_REASONS } from '../cat21-broadcast/tx-failure-message.js';
+import { COIN_GONE_REASONS, describeTxFailure, refusedBecause } from '../cat21-broadcast/tx-failure-message.js';
 import { parseJson } from './json-body.js';
 import { txidOf } from './wire-txid.js';
 import { signsOutsideTheBrowser, type KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
@@ -135,8 +135,34 @@ const COIN_GONE = COIN_GONE_REASONS;
 async function isOut(transport: InscribeBroadcastTransport, txid: string, reason: string | null | undefined): Promise<boolean | null> {
   if (!reason) return false;
   if (ALREADY_OUT.includes(reason)) return true;
-  if (!COIN_GONE.includes(reason)) return false;
+  // The same words inside a longer text are a hint, not an answer.
+  if (describeTxFailure(reason).code !== 'already-sent' && !COIN_GONE.some((gone) => reason.toLowerCase().includes(gone))) return false;
   return transport.txStatus(txid).then((status) => status !== 'missing' || null, () => null);
+}
+
+/**
+ * Whether the pair the node refused in the dry run is out already, by what it
+ * said about either transaction; null when that cannot be told. The reveal is
+ * looked at only while the node says nothing about the commit: a node that
+ * would take the commit, or refuses it for another reason, has no reveal of it.
+ */
+async function isPairOut(transport: InscribeBroadcastTransport, pair: SignedCommitAndReveal, checks: readonly PackageAcceptResult[]): Promise<boolean | null> {
+  const [commit, reveal] = checks;
+  if (commit?.['reject-reason'] || commit?.allowed === true) return isOut(transport, pair.commitTxId, commit['reject-reason']);
+  return isOut(transport, pair.revealTxId, reveal?.['reject-reason']);
+}
+
+/**
+ * Why the node refused the pair, as the end of a sentence. The commit's reason
+ * goes first, because the reveal of a refused commit is refused for that alone.
+ * A reveal that spends nothing but the commit cannot miss another coin.
+ */
+function pairRefusedBecause(pair: SignedCommitAndReveal, checks: readonly PackageAcceptResult[]): string {
+  const [commit, reveal] = checks.map((c) => (c.allowed === true ? null : c['reject-reason']) ?? null);
+  if (commit) return refusedBecause(commit);
+  if (!reveal) return '';
+  const spendsOnlyCommit = coinsOf({ txid: pair.revealTxId, hex: pair.revealHex }).every((coin) => coin.startsWith(`${pair.commitTxId}:`));
+  return spendsOnlyCommit && describeTxFailure(reveal).code === 'inputs-missing-or-spent' ? '' : refusedBecause(reveal);
 }
 
 /**
@@ -178,12 +204,12 @@ export async function broadcastCommitAndReveal(
       signedPair,
     );
   }
-  const commitIsOut = await isOut(transport, pair.commitTxId, checks[0]?.['reject-reason']);
+  const commitIsOut = await isPairOut(transport, pair, checks);
   if (commitIsOut === null) {
     const kept = await recordWalletHistory(storage, entry).then(() => true, () => false);
     throw new InscribeInputError(
       'commit-outcome-unknown',
-      `testmempoolaccept: ${checks[0]?.['reject-reason']}, and the node does not say whether it has ${pair.commitTxId}${kept ? '' : '; the pair could not be stored'}`,
+      `testmempoolaccept: ${checks.flatMap((c) => c['reject-reason'] ?? []).join('; ')}, and the node does not say whether it has ${pair.commitTxId}${kept ? '' : '; the pair could not be stored'}`,
       'The coin that pays for this is already spent. '
         + (kept ? IF_SENT_YOURSELF : 'If you sent the first transaction from your wallet, do not close this page before you have copied the second one: your browser could not keep it.')
         + ' If you did not, refresh your wallet and start again.',
@@ -205,13 +231,14 @@ export async function broadcastCommitAndReveal(
   try {
     const refused = checks.filter(c => c.allowed !== true);
     if (checks.length !== hexes.length || refused.length > 0) {
+      const because = pairRefusedBecause(pair, checks);
       const reasons = refused.map(c => c['reject-reason']).filter(Boolean).join('; ') || 'not validated';
       throw new InscribeInputError(
         'package-rejected',
         `testmempoolaccept refused the package: ${reasons}`,
         told(
-          `The node would not accept these transactions (${reasons}). ${IF_SENT_YOURSELF} If you did not, start again.`,
-          `The node would not accept these transactions (${reasons}), so nothing was sent and your funds were not touched.`,
+          `The node would not accept these transactions${because}. ${IF_SENT_YOURSELF} If you did not, start again.`,
+          `The node would not accept these transactions${because}, so nothing was sent and your funds were not touched.`,
         ),
         { checks },
         signedPair,
