@@ -17,6 +17,7 @@ import { normalizeInscriptionId, parseCatId, type CatUtxoAsset, type CatUtxoCont
 import type { ContentScanPort, UtxoAssetDetail } from '../cat21-core/ports.js';
 import { previewMint, type MintCoreParams } from '../cat21-core/mint.core.js';
 import { previewInscribe } from '../cat21-core/inscribe.core.js';
+import type { InscribeInputError } from './inscribe-errors.js';
 
 const NETWORK = Network.Mainnet;
 const scure = toScureNetwork(NETWORK);
@@ -67,6 +68,23 @@ describe('a confirmation for a request that has since changed', () => {
     const token = before.simulation.assetConsentRequests[0].token;
     const after = await previewInscribe({ ...params, assetConsents: [{ token }] }, { utxos: lone, scan: scanNaming({ inscriptionIds: [B] }), catUtxoContent: reading([insc(B, 0)]) });
     expect(after.refusal?.code).toBe('asset-consent-stale');
+  });
+
+  it('inscribe: it carries the code the request has without the confirmation, on the landing sat and in the fee', async () => {
+    const params = {
+      walletType: KnownOrdinalWalletType.xpub, paymentPublicKey: PUB, paymentAddress: tr, recipientAddress: FOREIGN, ownAddresses: [],
+      body: new TextEncoder().encode('x'), contentType: 'text/plain', postageSats: 600, feeRatePerVbyte: 3, network: NETWORK, fundingTopology: 'separate-payment-address' as const,
+    };
+    const refusalOf = async (offset: number, token?: string) => (await previewInscribe({ ...params, ...(token ? { assetConsents: [{ token }] } : {}) },
+      { utxos: lone, scan: scanNaming({ inscriptionIds: [B] }), catUtxoContent: reading([insc(B, offset)]) })).refusal as InscribeInputError | null;
+    const codes = await Promise.all([0, 59_999].map(async (offset) => {
+      const [fresh, stale] = [await refusalOf(offset), await refusalOf(offset, 'of an earlier request')];
+      return [fresh?.code, stale?.code, stale?.details.refusedCode];
+    }));
+    expect(codes).toEqual([
+      ['funding-sat-unconfirmed', 'asset-consent-stale', 'funding-sat-unconfirmed'],
+      ['funding-assets-leave', 'asset-consent-stale', 'funding-assets-leave'],
+    ]);
   });
 
   it('a request never confirmed keeps its own code', async () => {
