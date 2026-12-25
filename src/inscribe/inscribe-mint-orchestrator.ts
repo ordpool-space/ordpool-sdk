@@ -772,7 +772,7 @@ export class InscribeMintOrchestrator {
 
   constructor(private readonly deps: InscribeOrchestratorDeps) {
     this.coins = new PaymentCoins({ getUtxos: (address) => deps.getUtxos(address), txStatus: (txid) => deps.transport.txStatus(txid) });
-    this.watch = new OwnSpendWatch({ network: deps.network, txStatus: (txid) => deps.transport.txStatus(txid), reload: () => this.reloadCoins() });
+    this.watch = new OwnSpendWatch({ network: deps.network, txStatus: (txid) => deps.transport.txStatus(txid), isOutdated: () => this.coins.isOutdated, reload: () => this.reloadCoins() });
   }
 
   getSnapshot(): InscribeSnapshot {
@@ -1271,7 +1271,10 @@ export class InscribeMintOrchestrator {
     return this.signature.abandon();
   }
 
-  /** "Inscribe another" — wipe form state, keep the wallet. */
+  /**
+   * "Inscribe another": wipes the form and keeps the wallet. It leaves `feeRate` null: call `setFeeRate` again,
+   * until then nothing is priced and the funding status stays `scanning`.
+   */
   reset(): void {
     // After a transaction this page knows its coins no better than the server
     // does. After an unclear answer the list stays as it is: a second try then

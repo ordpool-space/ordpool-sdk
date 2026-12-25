@@ -209,7 +209,9 @@ export function ownChangeUnderway(paymentAddress: string, network: Network, requ
 
 /**
  * Follows the transactions a waiting person waits for, and calls `reload` once
- * one of them is in a block or lost. It asks about one transaction every
+ * one of them is in a block or lost, and before that while the list held still
+ * names a coin this page has spent (`isOutdated`): the server answered from
+ * before the transaction, so its change is missing from the list. It asks about one transaction every
  * `OWN_SPEND_ASK_MS`, in turn, and only while somebody listens to the
  * orchestrator and the page is visible. A page that comes back is served at
  * once, unless the last question is more recent than that.
@@ -222,7 +224,7 @@ export class OwnSpendWatch {
   private turn = 0;
   private readonly onVisibility = () => this.arrange();
 
-  constructor(private readonly deps: { network: Network; txStatus(txid: string): Promise<TxChainStatus>; reload(): Promise<void> }) {}
+  constructor(private readonly deps: { network: Network; txStatus(txid: string): Promise<TxChainStatus>; isOutdated(): boolean; reload(): Promise<void> }) {}
 
   /** Asks only while the snapshot tells the person to wait for the change of an own transaction. */
   follow({ state, insufficientFunds: shortfall }: { state: string; insufficientFunds: InsufficientFunds | null }): void {
@@ -268,7 +270,7 @@ export class OwnSpendWatch {
       // Counted from the question, so that the next one is never a moment too early for it.
       this.nextAt = Date.now() + OWN_SPEND_ASK_MS;
       this.arrange();
-      if (spend.confirmedAt === null && !spend.isLost) return;
+      if (spend.confirmedAt === null && !spend.isLost && !this.deps.isOutdated()) return;
     }
     if (this.waitingFor.includes(txid)) await this.deps.reload();
   }

@@ -306,7 +306,7 @@ export class Cat21MintOrchestrator {
 
   constructor(private readonly deps: MintOrchestratorDeps) {
     this.coins = new PaymentCoins(deps);
-    this.watch = new OwnSpendWatch({ network: deps.network, txStatus: (txid) => deps.txStatus(txid), reload: () => this.reloadCoins() });
+    this.watch = new OwnSpendWatch({ network: deps.network, txStatus: (txid) => deps.txStatus(txid), isOutdated: () => this.coins.isOutdated, reload: () => this.reloadCoins() });
   }
 
   /** Synchronous snapshot read. */
@@ -579,7 +579,10 @@ export class Cat21MintOrchestrator {
     return this.signature.abandon();
   }
 
-  /** "Mint another" — wipe form state, keep the wallet. */
+  /**
+   * "Mint another": wipes the form and keeps the wallet. It leaves `feeRate` null: call `setFeeRate` again,
+   * until then nothing is priced and the funding status stays `scanning`.
+   */
   reset(): void {
     // After a transaction this page knows its coins no better than the server
     // does. After an unclear answer the list stays as it is: a second try then
