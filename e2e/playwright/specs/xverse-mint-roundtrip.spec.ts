@@ -21,7 +21,7 @@ import { launchWalletContext } from '../launch-wallet-context';
  * Flow:
  *   1. Clone the seeded user-data-dir, launch Chromium, unlock the
  *      wallet (already onboarded on Bitcoin Regtest by globalSetup
- *      with esploraApiUrl pointing at our local esplora).
+ *      with electrsApiUrl pointing at our local esplora).
  *   2. Get the wallet's bcrt1q payment + bcrt1p ordinals addresses
  *      via the SDK harness (xverseConnector.connect on Regtest).
  *   3. Fund the payment address via bitcoind RPC, mine a block,

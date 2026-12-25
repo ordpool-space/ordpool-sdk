@@ -40,9 +40,11 @@ export declare function xversePopupSettled(): boolean;
 /** Switch a just-onboarded Xverse to Bitcoin Regtest (Testnet mode + Regtest). */
 export declare function primeAndSwitchToRegtest(context: BrowserContext, extensionId: string): Promise<void>;
 /**
- * Override the built-in Regtest network's esploraApiUrl so Xverse broadcasts to
- * our local esplora instead of the default sBTC mempool. Xverse stores networks
- * in chrome.storage.local under `persistentStore::networks` as JSON.
+ * Override the built-in Regtest network's server so Xverse asks our local
+ * esplora instead of the default sBTC mempool. Xverse stores networks in
+ * chrome.storage.local under `persistentStore::networks` as JSON. `electrsApiUrl`
+ * is Xverse's own name for the field, whichever server answers there: under any
+ * other name it keeps asking the default and its signing window never opens.
  */
 export declare function overrideRegtestEsploraUrl(context: BrowserContext, extensionId: string, esploraUrl: string): Promise<void>;
 //# sourceMappingURL=onboard-xverse.d.ts.map

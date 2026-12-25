@@ -327,9 +327,11 @@ export async function primeAndSwitchToRegtest(context: BrowserContext, extension
 }
 
 /**
- * Override the built-in Regtest network's esploraApiUrl so Xverse broadcasts to
- * our local esplora instead of the default sBTC mempool. Xverse stores networks
- * in chrome.storage.local under `persistentStore::networks` as JSON.
+ * Override the built-in Regtest network's server so Xverse asks our local
+ * esplora instead of the default sBTC mempool. Xverse stores networks in
+ * chrome.storage.local under `persistentStore::networks` as JSON. `electrsApiUrl`
+ * is Xverse's own name for the field, whichever server answers there: under any
+ * other name it keeps asking the default and its signing window never opens.
  */
 export async function overrideRegtestEsploraUrl(context: BrowserContext, extensionId: string, esploraUrl: string): Promise<void> {
   boundByE2eTimeout(context);
@@ -343,10 +345,11 @@ export async function overrideRegtestEsploraUrl(context: BrowserContext, extensi
     const current = await new Promise<Record<string, unknown>>(r => c.storage.local.get(key, r));
     const raw = current[key] as string | undefined;
     if (!raw) throw new Error(`${key} not in chrome.storage.local`);
-    const parsed = JSON.parse(raw) as { value: { configurations: { id: string; esploraApiUrl?: string }[] }; version: number };
+    const parsed = JSON.parse(raw) as { value: { configurations: { id: string; electrsApiUrl?: string }[] }; version: number };
     const target = parsed.value.configurations.find(cfg => cfg.id === 'bitcoin-regtest');
     if (!target) throw new Error('bitcoin-regtest not in configurations');
-    target.esploraApiUrl = url;
+    if (typeof target.electrsApiUrl !== 'string') throw new Error('bitcoin-regtest has no electrsApiUrl');
+    target.electrsApiUrl = url;
     await new Promise<void>(r => c.storage.local.set({ [key]: JSON.stringify(parsed) }, r));
   }, ['persistentStore::networks', esploraUrl]);
   await page.close();

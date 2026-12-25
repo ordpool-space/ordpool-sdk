@@ -2,12 +2,14 @@
  * @test-kind unit
  * Real:   dismissXversePromo and the visibility probe it uses, describeXverseExtensionState, xversePopupSettled
  * Faked:  the "Not now" control (click/waitFor), the page (url/evaluate) and context (serviceWorkers), shapes: @playwright/test types;
- *         the popup's `document` (body.innerText, querySelector), the two members xversePopupSettled reads
+ *         the popup's `document` (body.innerText, querySelector), the two members xversePopupSettled reads;
+ *         `chrome.storage.local` with the networks entry of Xverse 2.3.2 (field names and default as Xverse stores them)
  * Proves: a shown promo is clicked away and must disappear; an absent one is left alone; the state probe names
  *         the page text and each worker's answer, and reports a hung page or worker instead of hanging; the
- *         popup counts as settled on its home screen, a promo and its lock screen, and not on a blank shell
+ *         popup counts as settled on its home screen, a promo and its lock screen, and not on a blank shell;
+ *         our server replaces the default of Xverse's Regtest network under Xverse's own field name, nothing else changes
  */
-import { describeXverseExtensionState, dismissXversePromo, xversePopupSettled } from './onboard-xverse';
+import { describeXverseExtensionState, dismissXversePromo, overrideRegtestEsploraUrl, xversePopupSettled } from './onboard-xverse';
 
 function notNow(shown: boolean, goesAway = true) {
   const calls: string[] = [];
@@ -40,6 +42,37 @@ describe('dismissXversePromo', () => {
   it('fails when the promo stays after the click', async () => {
     const { control } = notNow(true, false);
     await expect(dismissXversePromo(control)).rejects.toThrow('Not now still visible');
+  });
+});
+
+describe('overrideRegtestEsploraUrl', () => {
+  const KEY = 'persistentStore::networks';
+  const DEFAULT = 'https://beta.sbtc-mempool.tech/api/proxy';
+  const networks = (regtest: Record<string, string>) => JSON.stringify({ version: 1, value: { configurations: [
+    { id: 'bitcoin-mainnet', electrsApiUrl: 'https://btc.example' }, { id: 'bitcoin-regtest', mode: 'regtest', ...regtest },
+  ] } });
+
+  async function override(before: string): Promise<string> {
+    const store: Record<string, unknown> = { [KEY]: before };
+    const chrome = { storage: { local: {
+      get: (k: string, cb: (v: Record<string, unknown>) => void) => cb({ [k]: store[k] }),
+      set: (d: Record<string, unknown>, cb: () => void) => { Object.assign(store, d); cb(); },
+    } } };
+    const page = { goto: async () => null, close: async () => undefined, evaluate: async (fn: (a: string[]) => Promise<void>, arg: string[]) => {
+      Object.assign(globalThis, { window: { chrome } });
+      try { await fn(arg); } finally { delete (globalThis as { window?: unknown }).window; }
+    } };
+    const context = { newPage: async () => page, setDefaultTimeout: () => undefined, setDefaultNavigationTimeout: () => undefined };
+    await overrideRegtestEsploraUrl(context as never, 'x', 'http://localhost:3011');
+    return store[KEY] as string;
+  }
+
+  it('replaces the server of the Regtest network under the name Xverse reads, and nothing else', async () => {
+    expect(await override(networks({ electrsApiUrl: DEFAULT }))).toBe(networks({ electrsApiUrl: 'http://localhost:3011' }));
+  });
+
+  it('fails when Xverse no longer has that field, instead of leaving it on its default', async () => {
+    await expect(override(networks({ apiUrl: DEFAULT }))).rejects.toThrow('bitcoin-regtest has no electrsApiUrl');
   });
 });
 

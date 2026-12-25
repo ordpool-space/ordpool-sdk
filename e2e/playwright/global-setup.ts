@@ -149,7 +149,7 @@ export default async function globalSetup(): Promise<void> {
       regtestServiceUrls().esplora;
     await overrideRegtestEsploraUrl(context, extensionId, esploraUrl);
     // eslint-disable-next-line no-console
-    console.log(`[globalSetup] overrode bitcoin-regtest.esploraApiUrl = ${esploraUrl}`);
+    console.log(`[globalSetup] overrode bitcoin-regtest.electrsApiUrl = ${esploraUrl}`);
     // Gate the close on the onboarded state having actually materialised
     // in chrome.storage.local — confirms LevelDB flushed the final
     // writes from primeAndSwitchToRegtest. Without this gate, the
