@@ -31,12 +31,16 @@ env:
   npm_config_fetch_retry_maxtimeout: "120000"
   npm_config_fetch_timeout: "600000"
 
+permissions:
+  contents: read
+
 jobs:
   regtest:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           path: ordpool-sdk
 
       # The electrs and cat21-ord revisions this SDK commit builds, one
@@ -52,6 +56,7 @@ jobs:
       - name: Checkout cat21-ord (sibling)
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           repository: ordpool-space/cat21-ord
           ref: ${{ env.CAT21_ORD_SHA }}
           path: cat21-ord
@@ -63,6 +68,7 @@ jobs:
       - name: Checkout ordpool-electrs (sibling)
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           repository: ordpool-space/ordpool-electrs
           ref: ${{ env.ORDPOOL_ELECTRS_SHA }}
           path: ordpool-electrs

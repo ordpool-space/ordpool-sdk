@@ -83,8 +83,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # `ext` is the actions/cache key that pins the published .crx
-          # version (see playwright-bootstrap.sh). Only the cat21wallet
+          # `ext` names the published .crx version in the actions/cache key;
+          # the hash of playwright-bootstrap.sh, which pins the file by its
+          # sha256, is the rest of the key. Only the cat21wallet
           # shard also brings up cat21-ord — its transfer/bid/accept
           # specs poll `/status` on it; every other wallet needs only
           # bitcoind + electrs. Gated by wallet name below (a boolean
@@ -101,6 +102,8 @@ jobs:
           - { wallet: cat21wallet, ext: "" }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
@@ -125,7 +128,7 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: e2e/extensions/xverse
-          key: xverse-extension-v2.3.2
+          key: xverse-extension-v2.3.2-${{ hashFiles('e2e/playwright/playwright-bootstrap.sh') }}
 
       - name: Download + unpack Xverse from internal release mirror
         if: steps.xverse-cache.outputs.cache-hit != 'true'
@@ -142,7 +145,7 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: e2e/extensions/${{ matrix.wallet }}
-          key: ${{ matrix.ext }}
+          key: ${{ matrix.ext }}-${{ hashFiles('e2e/playwright/playwright-bootstrap.sh') }}
 
       - name: Download + unpack ${{ matrix.wallet }} from internal release mirror
         if: matrix.ext != '' && matrix.wallet != 'xverse' && steps.wallet-cache.outputs.cache-hit != 'true'
@@ -159,7 +162,7 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: e2e/extensions/leather
-          key: leather-extension-v6.102.0
+          key: leather-extension-v6.102.0-${{ hashFiles('e2e/playwright/playwright-bootstrap.sh') }}
 
       - name: Download + unpack Leather from internal release mirror (cat21wallet shard)
         if: matrix.wallet == 'cat21wallet' && steps.leather-cache.outputs.cache-hit != 'true'
@@ -198,6 +201,7 @@ jobs:
       - name: Checkout ordpool-electrs source (for the electrs container)
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           repository: ordpool-space/ordpool-electrs
           ref: ${{ env.ORDPOOL_ELECTRS_SHA }}
           path: _ordpool-electrs-src
@@ -214,6 +218,7 @@ jobs:
         if: matrix.wallet == 'cat21wallet'
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           repository: ordpool-space/cat21-ord
           ref: ${{ env.CAT21_ORD_SHA }}
           path: _cat21-ord-src

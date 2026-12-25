@@ -1,8 +1,9 @@
 /**
  * @test-kind unit
- * Real:   package-lock.json
+ * Real:   package-lock.json, the workflow files
  * Faked:  nothing
- * Proves: every package of the registry is locked with its checksum
+ * Proves: every package of the registry is locked with its checksum, and every workflow only reads the
+ *         repository and leaves no token behind
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -18,5 +19,18 @@ describe('package-lock.json', () => {
     expect(Object.keys(packages).length).toBeGreaterThan(1);
     expect(others.map(([where, p]) => [where, p.resolved?.replace(/#[0-9a-f]{40}$/, '#<commit>')]))
       .toEqual([['node_modules/ordpool-parser', 'git+ssh://git@github.com/ordpool-space/ordpool-parser.git#<commit>']]);
+  });
+});
+
+describe('the workflows', () => {
+  const files = fs.readdirSync(path.join(ROOT, '.github/workflows'));
+
+  it.each(files)('%s reads the repository, nothing more, and no checkout leaves its token behind', (file) => {
+    const text = read(`.github/workflows/${file}`);
+    expect(text.match(/^permissions:\n(?: +.*\n)+/m)?.[0].replace(/ +#.*/g, '')).toBe('permissions:\n  contents: read\n');
+    expect(text.match(/^ +permissions:/m)).toBeNull();
+    const checkouts = text.split(/^(?= *- )/m).filter((step) => /uses: actions\/checkout@/.test(step));
+    expect(checkouts.length).toBeGreaterThan(0);
+    expect(checkouts.filter((step) => !/^ +persist-credentials: false$/m.test(step))).toEqual([]);
   });
 });
