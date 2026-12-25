@@ -435,6 +435,6 @@ export async function createBid(
   assertAssetSpendPermitted(options, plan.pick, plan.recommendation);
   const { psbt } = buildBid(params, plan.pick, plan.feeSats, false);
   // Buyer inputs are 1..N (input 0 is the seller's cat). One funding coin => [1].
-  const bidPsbt = finalizeBidBuyerInputs(await ports.signBid.signBuyerInputs(psbt, [1]));
+  const bidPsbt = finalizeBidBuyerInputs(await ports.signBid.signBuyerInputs(psbt, [1]), psbt);
   return { bidPsbt, buyerFundingUtxo: plan.pick, feeSats: plan.feeSats, changeSats: plan.changeSats, catUtxoContent: plan.catUtxoContent };
 }

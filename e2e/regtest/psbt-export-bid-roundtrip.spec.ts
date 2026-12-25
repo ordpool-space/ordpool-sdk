@@ -316,7 +316,7 @@ describe('psbt-export signer BID roundtrips on regtest (external offline wallet 
     });
     const buyerSigned = btc.Transaction.fromPSBT(bid.psbt, { allowUnknownInputs: true });
     buyerSigned.signIdx(buyerPriv, 1, [btc.SigHash.ALL]);
-    const buyerSignedBytes = buyerFinal ? finalizeBidBuyerInputs(buyerSigned.toPSBT()) : buyerSigned.toPSBT();
+    const buyerSignedBytes = buyerFinal ? finalizeBidBuyerInputs(buyerSigned.toPSBT(), bid.psbt) : buyerSigned.toPSBT();
 
     // Seller-side validation gate (the same gate a hot wallet runs).
     const validation = validateCat21BidPsbt({

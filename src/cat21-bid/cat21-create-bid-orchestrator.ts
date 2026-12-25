@@ -466,7 +466,7 @@ export class Cat21CreateBidOrchestrator {
               : undefined,
           }),
         );
-        const signedPsbtBytes = finalizeBidBuyerInputs(walletSignedPsbtBytes);
+        const signedPsbtBytes = finalizeBidBuyerInputs(walletSignedPsbtBytes, built.psbt);
         const signedBid: BidArtifact = {
           base64: base64.encode(signedPsbtBytes),
           hex: hex.encode(signedPsbtBytes),

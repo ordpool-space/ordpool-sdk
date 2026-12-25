@@ -155,8 +155,9 @@ describe('ord wallet offer accept takes an SDK-built bid', () => {
   /** The bid as the SDK hands it out: buyer input signed and finalised, no sighash type anywhere. */
   function handedOutBid(c: SizedCat): btc.Transaction {
     const bid = buildBid(c);
+    const built = bid.toPSBT();
     bid.signIdx(buyerPriv, 1);
-    return btc.Transaction.fromPSBT(finalizeBidBuyerInputs(bid.toPSBT()));
+    return btc.Transaction.fromPSBT(finalizeBidBuyerInputs(bid.toPSBT(), built));
   }
 
   it('refuses a bid whose buyer input specifies SIGHASH_ALL and is left unfinalised', () => {

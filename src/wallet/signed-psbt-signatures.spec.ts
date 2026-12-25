@@ -161,7 +161,7 @@ describe('accepting a bid with a wallet outside the browser', () => {
   byBuyer.signIdx(OTHER_KEY, 1);
   byBuyer.signIdx(OTHER_KEY, 2);
   /** What the page exports: the buyer's inputs final, the seller's open. */
-  const exportedTx = btc.Transaction.fromPSBT(finalizeBidBuyerInputs(byBuyer.toPSBT()));
+  const exportedTx = btc.Transaction.fromPSBT(finalizeBidBuyerInputs(byBuyer.toPSBT(), bid.psbt));
   exportedTx.updateInput(0, { tapInternalKey: xOnly(KEY) }, true);
   const exported = exportedTx.toPSBT();
 
