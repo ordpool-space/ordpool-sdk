@@ -74,13 +74,24 @@ describe('every asset on a funding coin goes where the build takes it', () => {
     const given = await previewMint(mintParams({ assetConsents: [{ token: request.token }] }), ports);
     const notice = fundingNoticeView(given.simulation.fundingUtxo, { status: 'asset-notice' });
     expect({
-      code: refused.refusal?.code, userMessage: refused.refusal?.userMessage, statements: request.statements,
+      code: refused.refusal?.code, message: refused.refusal?.message, userMessage: refused.refusal?.userMessage, statements: request.statements,
       afterToken: { refusal: given.refusal, places: placesOf('Cat #7', given.simulation.landingInfo, notice, request.statements) },
     }).toEqual({
       code: 'funding-assets-leave',
+      message: `funding ${X}:0: carries Cat #7, leaving the wallet with this transaction, unconfirmed`,
       userMessage: 'The coin paying for this mint carries Cat #7, which leaves your wallet with this transaction. Confirm it below to use this coin.',
       statements: [nb('I know that Cat #7 goes to the miner as fee and is lost.')],
       afterToken: { refusal: null, places: 1 },
+    });
+  });
+
+  it('a confirmation that matches no request: the message names what leaves now, not the landing sat', async () => {
+    const ports = { utxos: coinsOf([X, 15_000]), scan: scanOf({ [`${X}:0`]: CAT_DETAIL }), catUtxoContent: reading({ [`${X}:0`]: [catAt(X, 14_454)] }) };
+    const { simulation } = await previewMint(mintParams(), ports);
+    const { refusal } = await previewMint(mintParams({ assetConsents: [{ token: `${simulation.assetConsentRequests[0].token}0` }] }), ports);
+    expect({ code: refusal?.code, message: refusal?.message }).toEqual({
+      code: 'asset-consent-stale',
+      message: `funding ${X}:0: carries Cat #7, leaving the wallet with this transaction, unconfirmed; a confirmation given matches no current request`,
     });
   });
 
@@ -93,8 +104,9 @@ describe('every asset on a funding coin goes where the build takes it', () => {
     const ports = { utxos: coinsOf([X, 60_000]), scan: scanOf({ [`${X}:0`]: detail }), catUtxoContent: reading({}) };
     const pin = { selectedFundingUtxo: { txid: X, vout: 0, value: 60_000, bucket: 'assets' as const, assets } };
     const { simulation, refusal } = await previewMint(mintParams(pin), ports);
-    expect({ code: refusal?.code, userMessage: refusal?.userMessage.replace(/\u00a0/g, ' '), statements: simulation.assetConsentRequests[0]?.statements }).toEqual({
+    expect({ code: refusal?.code, message: refusal?.message, userMessage: refusal?.userMessage.replace(/\u00a0/g, ' '), statements: simulation.assetConsentRequests[0]?.statements }).toEqual({
       code: 'funding-assets-leave',
+      message: `funding ${X}:0: carries ${what}, some of which can leave the wallet with this transaction, unconfirmed`,
       userMessage: `The coin paying for this mint carries ${what}, some of which can leave your wallet with this transaction. Confirm them below to use this coin.`,
       statements: [nb(`I know that this coin carries ${what}, and whatever of them leaves goes to the miner as fee, where it is lost.`)],
     });
@@ -121,8 +133,9 @@ describe('every asset on a funding coin goes where the build takes it', () => {
       catUtxoContent: reading({ [`${X}:0`]: [inscriptionAt(X, 0), catAt(X, 14_454)] }),
     };
     const { refusal, simulation } = await previewMint(mintParams({ recipientAddress: FOREIGN, ownAddresses: [] }), ports);
-    expect({ code: refusal?.code, userMessage: refusal?.userMessage.replace(/\u00a0/g, ' '), statements: simulation.assetConsentRequests[0]?.statements }).toEqual({
+    expect({ code: refusal?.code, message: refusal?.message, userMessage: refusal?.userMessage.replace(/\u00a0/g, ' '), statements: simulation.assetConsentRequests[0]?.statements }).toEqual({
       code: 'funding-sat-unconfirmed',
+      message: `funding ${X}:0: carries Inscription ${INSC} on the sat the new cat goes onto, and Cat #7, leaving the wallet with this transaction, unconfirmed`,
       userMessage: `The coin paying for this mint carries Inscription ${shortenIdentifier(INSC)} on the sat the new cat goes onto, and Cat #7, which leaves your wallet with this transaction. Confirm them below to use this coin.`,
       statements: [
         nb(`I know that Inscription ${INSC} goes to the recipient (${FOREIGN}), together with the new cat on its sat.`),

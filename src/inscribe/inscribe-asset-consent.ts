@@ -581,19 +581,19 @@ export function assertInscribeConsented(
     // A confirmation that matches none of the requests was given for one that
     // has since changed: said as such, with no cause guessed.
     const stale = consentStaleOf(requests, consents);
+    const fundingRequest = firstUnconfirmed.role === 'funding' && !firstUnconfirmed.unchecked ? unconfirmedRequest : null;
+    const told = fundingRequest ? fundingRefusalTexts(firstUnconfirmed, fundingRequest, ctx) : { message: r.message, sentence: sentenceOf(r) };
     if (stale) {
       throw new InscribeInputError(
         stale.code,
-        `${r.message}; a confirmation given matches no current request`,
+        `${told.message}; a confirmation given matches no current request`,
         stale.userMessage,
         { ...r.details, ...carried, refusedCode: r.code },
       );
     }
-    const fundingRequest = firstUnconfirmed.role === 'funding' && !firstUnconfirmed.unchecked ? unconfirmedRequest : null;
-    const userMessage = fundingRequest ? fundingRefusalSentence(firstUnconfirmed, fundingRequest, ctx) : sentenceOf(r);
     // Nothing on the landing sat is asked about: what leaves sits elsewhere on the coin.
     const code = fundingRequest && !landingAsked(fundingRequest) ? 'funding-assets-leave' : r.code;
-    throw new InscribeInputError(code, r.message, userMessage, { ...r.details, ...carried });
+    throw new InscribeInputError(code, told.message, told.sentence, { ...r.details, ...carried });
   }
   return requests;
 }
@@ -610,9 +610,10 @@ function landingAsked(request: AssetConsentRequest): boolean {
  * The sentence above the boxes for the funding coin, from what its request
  * names: what sits on the landing sat and leaves with the new inscription or
  * cat, and what leaves the wallet from elsewhere on the coin. Where each goes
- * is said by the statements below it.
+ * is said by the statements below it. `message` says the same with full names
+ * and without the way to confirm, for a log and for an agent.
  */
-function fundingRefusalSentence(leaving: InscribeLeaving, request: AssetConsentRequest, ctx: InscribeConsentContext): ToldSentence {
+function fundingRefusalTexts(leaving: InscribeLeaving, request: AssetConsentRequest, ctx: InscribeConsentContext): { message: string; sentence: ToldSentence } {
   const paying = ctx.action === 'mint' ? 'this mint' : 'this inscription';
   const subject = ctx.action === 'mint' ? 'cat' : 'inscription';
   const byId = new Map(leaving.placed.map((p) => [p.id, p]));
@@ -627,6 +628,13 @@ function fundingRefusalSentence(leaving: InscribeLeaving, request: AssetConsentR
   const away = request.items.filter((i) => i.carrying === undefined).map(shortOf);
   const moreRare = request.moreRareSats ? countAssets('rare-sat', request.moreRareSats.items, false) : null;
   const awayNames = joinAssetNames(away);
+  const fullNames = (mentions: AssetMention[]) => joinAssetNames(mentions.map((m) => ({ ...m, name: m.asset.name }))).text;
+  const facts = [
+    ...(landing.length > 0 ? [`${fullNames(landing)} on the sat the new ${subject} goes onto`] : []),
+    ...(away.length > 0 ? [`${fullNames(away)}, leaving the wallet with this transaction`] : []),
+    ...(moreRare ? [`${moreRare.text}, some of which can leave the wallet with this transaction`] : []),
+  ];
+  const message = facts.length > 0 ? `funding ${leaving.outpoint}: carries ${facts.join(', and ')}, unconfirmed` : leaving.refusal.message;
   // Of rare sats beyond the list only some may leave, which is said as such.
   const awayClause = joinTold([
     ...(away.length > 0 ? [tell`${awayNames}, which ${away.length > 1 ? 'leave' : 'leaves'} your wallet with this transaction`] : []),
@@ -634,12 +642,12 @@ function fundingRefusalSentence(leaving: InscribeLeaving, request: AssetConsentR
   ], ', and ');
   const several = away.length > 1 || moreRare !== null;
   if (landing.length > 0 && awayClause.text) {
-    return tell`The coin paying for ${paying} carries ${joinAssetNames(landing)} on the sat the new ${subject} goes onto, and ${awayClause}. Confirm them below to use this coin.`;
+    return { message, sentence: tell`The coin paying for ${paying} carries ${joinAssetNames(landing)} on the sat the new ${subject} goes onto, and ${awayClause}. Confirm them below to use this coin.` };
   }
   if (awayClause.text) {
-    return tell`The coin paying for ${paying} carries ${awayClause}. Confirm ${several ? 'them' : 'it'} below to use this coin.`;
+    return { message, sentence: tell`The coin paying for ${paying} carries ${awayClause}. Confirm ${several ? 'them' : 'it'} below to use this coin.` };
   }
-  return sentenceOf(leaving.refusal);
+  return { message, sentence: sentenceOf(leaving.refusal) };
 }
 
 /** The requests an inscribe refusal carries (every one of the action), or an empty list. */
@@ -921,7 +929,7 @@ export async function readFundingLanding(
     role: 'funding',
     outpoint,
     // The sentence for the person is told from the request once the build is
-    // known (`fundingRefusalSentence`); this one names the landing sat.
+    // known (`fundingRefusalTexts`); this one names the landing sat.
     refusal: refusal(
       `carries ${texts.join(' and ') || 'assets'}`,
       tell`carries ${joinAssetNames([...onLanding.map(shortNamed), ...rareSats.filter((r) => r.onChosenSat).map(rareSatMention)])}`,
