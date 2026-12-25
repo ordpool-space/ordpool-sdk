@@ -53,6 +53,7 @@ const CAT_NUMBERS = at('funding-scan-cat-numbers.spec.ts', 'lists both cats on t
 const AT_OUTPUT = { file: 'e2e/chain/cats-at-output.chain.spec.ts', title: 'reads each seeded cat on its output, numbered as cat21-ord numbers it at the owner address' };
 
 const esploraTest = (title: string) => ({ file: 'e2e/chain/server-calls-esplora.chain.spec.ts', title });
+const BLOCK_HEIGHT = esploraTest('esploraHistoryNode reads the height of the block a transaction is in');
 const ordTest = (title: string) => ({ file: 'e2e/chain/server-calls-ord.chain.spec.ts', title });
 
 /** The indexer's own controller over HTTP against a real MariaDB. */
@@ -152,6 +153,15 @@ export const SERVER_CALLS: ServerCall[] = [
       { when: 'the transaction is known', reads: 'its hex', test: esploraTest('esploraHistoryNode reads an unspent coin, the hex and the tip') },
       { when: 'the transaction is unknown', reads: 'throws', test: esploraTest('esploraHistoryNode of an unknown and of a malformed transaction') },
       { when: 'the text is no txid', reads: 'throws', test: esploraTest('esploraHistoryNode of an unknown and of a malformed transaction') },
+    ],
+  },
+  {
+    file: 'src/history/esplora-history-node.ts', by: 'esploraHistoryNode.blockHeightOf', server: 'electrs', method: 'GET', path: '/tx/*',
+    answers: [
+      { when: 'the transaction is in a block', reads: 'the height of the block', test: BLOCK_HEIGHT },
+      { when: 'the transaction is in the mempool', reads: 'no block', test: BLOCK_HEIGHT },
+      { when: 'the transaction is unknown', reads: 'throws', test: BLOCK_HEIGHT },
+      { when: 'the text is no txid', reads: 'throws', test: BLOCK_HEIGHT },
     ],
   },
   {

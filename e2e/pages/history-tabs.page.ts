@@ -21,6 +21,7 @@ const node: HistoryNodePorts = {
   spenderOf: async () => ({ by: null }),
   txHex: async () => { throw new Error('unknown'); },
   tipHeight: async () => 100,
+  blockHeightOf: async () => 1,
   refusalOf: async () => null,
   sendTransaction: async () => 'txid',
 };

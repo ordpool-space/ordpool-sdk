@@ -846,7 +846,7 @@ describe('what a sent transaction leaves in the list', () => {
     const sendTransaction = jest.fn(async () => reveal.txid);
     const { finding } = await checkHistoryEntry(entry, {
       txStatus: async (id) => (id === commit.txid ? 'mempool' : 'missing'), spenderOf: async () => ({ by: null }), txHex: async () => commit.hex,
-      tipHeight: async () => 1, refusalOf: async () => null, sendTransaction,
+      tipHeight: async () => 1, blockHeightOf: async () => 1, refusalOf: async () => null, sendTransaction,
     });
     expect([finding, sendTransaction.mock.calls]).toEqual(['commit-only', []]);
   });
@@ -854,7 +854,7 @@ describe('what a sent transaction leaves in the list', () => {
   /** Every way of sending, held up at one point; `tx` is one of the transactions it sends. */
   const node = (sendTransaction: () => Promise<string>) => ({
     txStatus: async (id: string): Promise<TxChainStatus> => (id === commit.txid ? 'mempool' : 'missing'), spenderOf: async () => ({ by: null }), txHex: async () => commit.hex,
-    tipHeight: async () => 1, refusalOf: async () => null, sendTransaction,
+    tipHeight: async () => 1, blockHeightOf: async () => 1, refusalOf: async () => null, sendTransaction,
   });
   const inscribed = { v: 2, kind: 'inscribe', createdAt: 1, recipients: ['bc1pto'], payer: 'bc1qpayer', inscriptionIds: [`${reveal.txid}i0`], commitInputs: null, status: 'commit-only', commit, reveal } as InscribeHistoryEntry;
   const minted = { v: 2, kind: 'cat-mint', createdAt: 1, recipients: ['bc1pto'], payer: 'bc1qpayer', status: 'missing', tx: commit } as CatMintHistoryEntry;
@@ -913,7 +913,7 @@ describe('what a sent transaction leaves in the list', () => {
     const entry = { v: 2, kind: 'inscribe', createdAt: 1, recipients: ['bc1pto'], payer: 'bc1qpayer', count: 1, status: 'commit-only', commit, reveal } as unknown as InscribeHistoryEntry;
     await checkHistoryEntry(entry, {
       txStatus: async (id) => (id === commit.txid ? 'mempool' : 'missing'), spenderOf: async () => ({ by: null }), txHex: async () => commit.hex,
-      tipHeight: async () => 1, refusalOf: async () => null, sendTransaction,
+      tipHeight: async () => 1, blockHeightOf: async () => 1, refusalOf: async () => null, sendTransaction,
     });
     expect(kept()[1]).toBe(isKept);
   });

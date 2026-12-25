@@ -11,7 +11,7 @@ import { errorMessage } from '../wallet/wallet-error.js';
 import { readInscribeHistory, unreadableInscribeEntries, type InscribeHistoryRecord, type InscribeHistoryStorage } from '../inscribe/inscribe-history.js';
 import { checkHistoryEntry, type CheckedHistoryEntry, type HistoryNodePorts } from './check-history-entry.js';
 import {
-  addToWalletHistory, historyEntryTxid, readWalletHistory, unreadableWalletHistoryEntries, type InscribeHistoryEntry, type WalletHistoryEntry,
+  addToWalletHistory, historyEntryTxid, isSettledEntry, readWalletHistory, unreadableWalletHistoryEntries, type InscribeHistoryEntry, type WalletHistoryEntry,
 } from './wallet-history.js';
 
 /** Where a page keeps the list. `browserInscribeHistory` makes one over a browser storage. */
@@ -26,7 +26,7 @@ export interface WalletHistoryStores {
 export interface WalletHistoryRefresh {
   /** Both lists as one, newest first. */
   entries: WalletHistoryEntry[];
-  /** What the node said, by `historyEntryTxid`. A confirmed entry is not asked for and has none. */
+  /** What the node said, by `historyEntryTxid`. A settled entry is not asked for and has none. */
   checked: Record<string, Pick<CheckedHistoryEntry, 'finding' | 'reason'>>;
   /** Stored values that are no entries; they stay stored. */
   unreadable: unknown[];
@@ -84,7 +84,7 @@ export async function removeFromWalletHistory(stores: WalletHistoryStores, txid:
 }
 
 /**
- * Ask the node about every unconfirmed entry of both lists, send what is
+ * Ask the node about every entry of both lists that is not settled, send what is
  * missing (`checkHistoryEntry`) and save the outcome.
  *
  * The checks take time and another tab may write meanwhile, so the outcome goes
@@ -95,7 +95,7 @@ export async function removeFromWalletHistory(stores: WalletHistoryStores, txid:
 export async function refreshWalletHistory(stores: WalletHistoryStores, ports: HistoryNodePorts): Promise<WalletHistoryRefresh> {
   const outcomes = new Map<string, { asked: WalletHistoryEntry; outcome: CheckedHistoryEntry }>();
   for (const asked of (await loadWalletHistory(stores)).entries) {
-    if (asked.status !== 'confirmed') outcomes.set(historyEntryTxid(asked), { asked, outcome: await checkHistoryEntry(asked, ports) });
+    if (!isSettledEntry(asked)) outcomes.set(historyEntryTxid(asked), { asked, outcome: await checkHistoryEntry(asked, ports) });
   }
   const checked = Object.fromEntries([...outcomes].map(([txid, { outcome: { finding, reason } }]) => [txid, { finding, ...(reason === undefined ? {} : { reason }) }]));
   /** The entry after its check, null when it is dropped. */
@@ -111,8 +111,8 @@ export async function refreshWalletHistory(stores: WalletHistoryStores, ports: H
     const old = await stores.earlier?.load();
     const unreadable = { own: unreadableWalletHistoryEntries(own), old: unreadableInscribeEntries(old) };
     const records = readInscribeHistory(old).map((record) => ({ record, entry: after(entryOfRecord(record)) }));
-    const moving = records.flatMap(({ entry }) => (entry?.status === 'confirmed' ? [entry] : []));
-    const staying = records.flatMap(({ record, entry }) => (entry && entry.status !== 'confirmed' ? [{ ...record, status: entry.status as InscribeHistoryRecord['status'] }] : []));
+    const moving = records.flatMap(({ entry }) => (entry && isSettledEntry(entry) ? [entry] : []));
+    const staying = records.flatMap(({ record, entry }) => (entry && !isSettledEntry(entry) ? [{ ...record, status: entry.status as InscribeHistoryRecord['status'] }] : []));
     let entries = moving.reduce(addToWalletHistory, readWalletHistory(own).flatMap((stored) => after(stored) ?? []));
     let saveError: string | null = null;
     try {
@@ -140,8 +140,8 @@ function joined(entries: readonly WalletHistoryEntry[], records: readonly Inscri
 /**
  * Save the entries and what could not be read, and return the entries saved.
  * When the storage refuses (a browser's is small and a reveal carries the whole
- * file), settled entries make room: the ones never sent, then the confirmed
- * ones, oldest first. Rejects with the storage's error once none is left.
+ * file), entries make room: the ones never sent, then the settled ones,
+ * oldest first. Rejects with the storage's error once none is left.
  */
 async function saveMakingRoom(storage: WalletHistoryStorage, entries: WalletHistoryEntry[], unreadable: readonly unknown[]): Promise<WalletHistoryEntry[]> {
   for (;;) {
@@ -149,8 +149,7 @@ async function saveMakingRoom(storage: WalletHistoryStorage, entries: WalletHist
       await storage.save([...entries, ...unreadable]);
       return entries;
     } catch (err) {
-      const oldest = (status: WalletHistoryEntry['status']) => entries.filter((e) => e.status === status).pop();
-      const dropped = oldest('not-sent') ?? oldest('confirmed');
+      const dropped = entries.filter((e) => e.status === 'not-sent').pop() ?? entries.filter(isSettledEntry).pop();
       if (!dropped) throw err;
       entries = entries.filter((e) => e !== dropped);
     }

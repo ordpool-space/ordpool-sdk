@@ -11,7 +11,7 @@ import { describe, expect, it } from '@jest/globals';
 import type { InscribeHistoryRecord } from '../inscribe/inscribe-history.js';
 import type { HistoryNodePorts } from './check-history-entry.js';
 import { HISTORY_PARENT_TXID, historyTx } from './history-tx.fixtures.js';
-import { confirmedHistoryEntry, type CatMintHistoryEntry, type InscribeHistoryEntry } from './wallet-history.js';
+import { settledHistoryEntry, type CatMintHistoryEntry, type InscribeHistoryEntry } from './wallet-history.js';
 import { entryOfRecord, loadWalletHistory, recordWalletHistory, refreshWalletHistory, removeFromWalletHistory } from './wallet-history-store.js';
 
 const [COMMIT, REVEAL, MINT, MINT_2] = [historyTx(1), historyTx(2), historyTx(3), historyTx(4)];
@@ -40,6 +40,7 @@ const node = (txs: Record<string, 'mempool' | 'confirmed'>, over: Partial<Histor
   spenderOf: async () => ({ by: null }),
   txHex: async () => { throw new Error('unknown'); },
   tipHeight: async () => 100,
+  blockHeightOf: async () => 95,
   refusalOf: async () => null,
   sendTransaction: async () => 'txid',
   ...over,
@@ -55,11 +56,16 @@ describe('recordWalletHistory', () => {
   });
 
   it('makes room with settled entries, never with one that is still needed', async () => {
-    const settled = confirmedHistoryEntry({ ...mint2, createdAt: 1 });
+    const settled = settledHistoryEntry({ ...mint2, createdAt: 1 });
     const limit = JSON.stringify([mint, exported]).length;
     const roomy = store([exported, settled], limit);
     await recordWalletHistory(roomy, mint);
     expect(roomy.list).toEqual([mint, exported]);
+
+    const waits: CatMintHistoryEntry = { ...mint, status: 'confirmed' };
+    const shallow = store([exported, waits], JSON.stringify([exported, waits]).length);
+    await expect(recordWalletHistory(shallow, mint2)).rejects.toThrow('quota');
+    expect(shallow.list).toEqual([exported, waits]);
 
     const full = store([mint, exported], limit);
     await expect(recordWalletHistory(full, mint2)).rejects.toThrow('quota');
@@ -86,9 +92,23 @@ describe('refreshWalletHistory', () => {
 
   it('a confirmed record moves over as a small entry and leaves the other list', async () => {
     const [storage, earlier] = [store(), store([record])];
-    const small = confirmedHistoryEntry(entryOfRecord(record));
+    const small = settledHistoryEntry(entryOfRecord(record));
     const r = await refreshWalletHistory({ storage, earlier }, node({ [REVEAL.txid]: 'confirmed' }));
     expect([storage.list, earlier.list, r.entries]).toEqual([[small], [], [small]]);
+  });
+
+  it('one block deep, then out of the chain: the kept reveal is sent again, from either list', async () => {
+    const pending: InscribeHistoryEntry = { ...entryOfRecord(record), status: 'pending' };
+    const run = async (stores: { storage: ReturnType<typeof store>; earlier: ReturnType<typeof store> }) => {
+      const sent: string[] = [];
+      const sendTransaction = async (h: string) => { sent.push(h); return 'txid'; };
+      const first = await refreshWalletHistory(stores, node({ [REVEAL.txid]: 'confirmed' }, { blockHeightOf: async () => 100, sendTransaction }));
+      const second = await refreshWalletHistory(stores, node({ [COMMIT.txid]: 'mempool' }, { sendTransaction }));
+      return { told: [first, second].map((r) => [r.entries[0].status, r.checked[COMMIT.txid].finding]), sent, stored: [stores.storage.list, stores.earlier.list] };
+    };
+    const told = [['confirmed', 'confirmed'], ['pending', 'waiting']];
+    expect(await run({ storage: store([pending]), earlier: store([]) })).toEqual({ told, sent: [REVEAL.hex], stored: [[pending], []] });
+    expect(await run({ storage: store([]), earlier: store([record]) })).toEqual({ told, sent: [REVEAL.hex], stored: [[], [{ ...record, status: 'pending' }]] });
   });
 
   it('the small entry cannot be saved: the record stays where it is, and the failure is told', async () => {
@@ -117,7 +137,7 @@ describe('refreshWalletHistory', () => {
       return s.list;
     };
     expect(await during('mempool')).toEqual([mint2, { ...mint, status: 'not-sent' }]);
-    expect(await during('confirmed')).toEqual([mint2, confirmedHistoryEntry(mint)]);
+    expect(await during('confirmed')).toEqual([mint2, settledHistoryEntry(mint)]);
   });
 });
 

@@ -55,6 +55,7 @@ export function esploraHistoryNode(endpoints: ReadonlyArray<string>, options: Es
     },
     txHex: (txid) => ask(`/tx/${txid}/hex`, (text) => (/^([0-9a-f]{2})+$/.test(text.trim()) ? text.trim() : null)),
     tipHeight: () => ask('/blocks/tip/height', (text) => (/^\d+$/.test(text.trim()) ? Number(text) : null)),
+    blockHeightOf: async (txid) => (await ask(`/tx/${txid}`, readBlock)).height,
     sendTransaction: esploraSendTransaction(endpoints, options),
   };
 }
@@ -67,4 +68,12 @@ function readSpender(text: string): CoinSpender | null {
   if (body.status?.confirmed === false) return { by: body.txid, height: null };
   const height = body.status?.confirmed === true ? body.status.block_height : null;
   return typeof height === 'number' && Number.isSafeInteger(height) ? { by: body.txid, height } : null;
+}
+
+/** `{ status: { confirmed, block_height } }`; null when the answer says neither. */
+function readBlock(text: string): { height: number | null } | null {
+  const status = (parseJson(text) as { status?: { confirmed?: unknown; block_height?: unknown } } | null | undefined)?.status;
+  if (status?.confirmed === false) return { height: null };
+  const height = status?.confirmed === true ? status.block_height : null;
+  return typeof height === 'number' && Number.isSafeInteger(height) ? { height } : null;
 }

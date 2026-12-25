@@ -368,6 +368,6 @@ describe('an exported inscription whose commit the wallet sent itself', () => {
     expect([once.findings, once.entries]).toEqual([{ [sent]: 'confirmed', [newer]: 'exported' }, [[newer, 'exported'], [sent, 'confirmed']]]);
     expect((await waitForOrdStockInscription(await inscriptionOf(store.open(), sent))).address).toBe(w.context.ordinalsAddress);
     await waitForElectrsSync(mineBlocks(5));
-    expect(await summary(store.open())).toEqual({ entries: [[sent, 'confirmed']], findings: { [newer]: 'exported-obsolete' }, saveError: null });
+    expect(await summary(store.open())).toEqual({ entries: [[sent, 'confirmed']], findings: { [sent]: 'confirmed', [newer]: 'exported-obsolete' }, saveError: null });
   });
 });

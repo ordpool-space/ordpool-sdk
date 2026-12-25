@@ -8,7 +8,7 @@
  * kept the commit on its own, which is the reason the dry run exists.
  */
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
-import { checkHistoryEntry, coinsOf } from '../../src/history/check-history-entry';
+import { checkHistoryEntry, coinsOf, EXPORT_OBSOLETE_CONFIRMATIONS } from '../../src/history/check-history-entry';
 import { esploraHistoryNode } from '../../src/history/esplora-history-node';
 import type { InscribeHistoryEntry } from '../../src/history/wallet-history';
 import { recordWalletHistory, refreshWalletHistory } from '../../src/history/wallet-history-store';
@@ -259,7 +259,10 @@ describe('inscribe package broadcast on regtest (bitcoind behind electrs)', () =
     await waitForElectrsSync(tip);
     expect(await states()).toEqual(['confirmed', 'confirmed']);
     expect(await refresh()).toEqual(['confirmed', 'confirmed']);
-    // From then on only the ids are kept.
+    // The signed pair stays until its block is deep enough, from then on only the ids.
+    expect(history.entries).toEqual([{ ...entry, status: 'confirmed' }]);
+    await waitForElectrsSync(mineBlocks(EXPORT_OBSOLETE_CONFIRMATIONS - 1));
+    expect(await refresh()).toEqual(['confirmed', 'confirmed']);
     expect(history.entries).toEqual([{ ...entry, status: 'confirmed', commit: { ...commit, hex: null }, reveal: { ...reveal, hex: null } }]);
   });
 

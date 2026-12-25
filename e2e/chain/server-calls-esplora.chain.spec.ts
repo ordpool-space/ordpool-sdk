@@ -239,6 +239,17 @@ describe.each(SERVERS)('esplora answers of $name', ({ url, mempoolApiUrl, own, s
     });
   });
 
+  it('esploraHistoryNode reads the height of the block a transaction is in', async () => {
+    const node = esploraHistoryNode([url]);
+    const { blockhash } = JSON.parse(wallet('gettransaction', inBlock)) as { blockhash: string };
+    const { height } = JSON.parse(rpc('getblockheader', blockhash)) as { height: number };
+    const waiting = wallet('sendtoaddress', newAddress(), '0.0003');
+    await answered<{ txid: string }, true>(`/tx/${waiting}`, (tx) => tx.txid === waiting || undefined, `${waiting} reaches the mempool`);
+    expect(await Promise.all([node.blockHeightOf(inBlock), node.blockHeightOf(waiting)])).toEqual([height, null]);
+    await expect(node.blockHeightOf(UNKNOWN_TXID)).rejects.toThrow('HTTP 404');
+    await expect(node.blockHeightOf('nonsense')).rejects.toThrow('unavailable');
+  });
+
   it('esploraHistoryNode reads an unspent coin, the hex and the tip', async () => {
     const node = esploraHistoryNode([url]);
     const before = Number(rpc('getblockcount'));

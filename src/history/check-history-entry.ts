@@ -24,7 +24,7 @@ import { txidOf } from '../inscribe/wire-txid.js';
 import { COIN_GONE_REASONS, describeTxFailure } from '../cat21-broadcast/tx-failure-message.js';
 import type { TxChainStatus } from '../inscribe/inscribe-history.js';
 import { whatRefusalSays } from './core-refusal.js';
-import { confirmedHistoryEntry, type CatMintHistoryEntry, type HistoryTx, type InscribeHistoryEntry, type WalletHistoryEntry } from './wallet-history.js';
+import { isSettledEntry, settledHistoryEntry, type CatMintHistoryEntry, type HistoryTx, type InscribeHistoryEntry, type WalletHistoryEntry } from './wallet-history.js';
 
 /** Who spends a coin, as the node sees it now. `height` is the block of the spender. */
 export type CoinSpender = { by: null } | { by: string; height: number | null };
@@ -36,6 +36,8 @@ export interface HistoryNodePorts {
   spenderOf(outpoint: string): Promise<CoinSpender>;
   txHex(txid: string): Promise<string>;
   tipHeight(): Promise<number>;
+  /** The height of the block a transaction is in, null when it is in none. */
+  blockHeightOf(txid: string): Promise<number | null>;
   /** Why the node would not take this signed transaction now, in Core's words (`testmempoolaccept`); null when it would. Sends nothing. */
   refusalOf(signedHex: string): Promise<string | null>;
   /** Resolves to the txid or rejects with the node's reason. */
@@ -68,16 +70,16 @@ export interface CheckedHistoryEntry {
   /** As it is stored from now on; null when it is dropped (`exported-obsolete`). */
   entry: WalletHistoryEntry | null;
   finding: HistoryFinding;
-  /** What the node or the connection said, on `unavailable` and `commit-only`. For a log, not for the page. */
+  /** What the node or the connection said, on `unavailable`, `commit-only` and a `confirmed` whose depth could not be read. For a log, not for the page. */
   reason?: string;
 }
 
-/** Blocks on top of a spender, its own included, before an exported pair counts as obsolete. */
+/** Blocks on top of a transaction, its own included, before what it did counts as final: a spent coin of an exported pair, a confirmed entry. */
 export const EXPORT_OBSOLETE_CONFIRMATIONS = 6;
 
-/** Ask the node about one entry. A confirmed one is not asked for. */
+/** Ask the node about one entry. A settled one is not asked for. */
 export async function checkHistoryEntry(entry: WalletHistoryEntry, ports: HistoryNodePorts): Promise<CheckedHistoryEntry> {
-  if (entry.status === 'confirmed') return { entry, finding: 'confirmed' };
+  if (isSettledEntry(entry)) return { entry, finding: 'confirmed' };
   try {
     return entry.kind === 'cat-mint' ? await checkMint(entry, ports) : await checkInscribe(entry, ports);
   } catch (err) {
@@ -87,15 +89,36 @@ export async function checkHistoryEntry(entry: WalletHistoryEntry, ports: Histor
 
 async function checkMint(entry: CatMintHistoryEntry, ports: HistoryNodePorts): Promise<CheckedHistoryEntry> {
   const status = await ports.txStatus(entry.tx.txid);
-  if (status === 'confirmed') return { entry: confirmedHistoryEntry(entry), finding: 'confirmed' };
+  if (status === 'confirmed') return confirmedEntry(entry, entry.tx.txid, ports);
   if (status === 'mempool') return { entry: { ...entry, status: 'pending' }, finding: 'waiting' };
   if (entry.status === 'not-sent') return { entry, finding: 'not-sent' };
   return { entry: { ...entry, status: 'missing' }, finding: await whyMissing(entry.tx, ports) };
 }
 
+/**
+ * An entry whose transaction is in a block. It keeps the signed transactions
+ * until the block is deep enough, because one that falls out of the chain
+ * needs them again; the same while the depth cannot be read. An export the
+ * node does not hand the commit of stays an export until then.
+ */
+async function confirmedEntry(entry: WalletHistoryEntry, txid: string, ports: HistoryNodePorts): Promise<CheckedHistoryEntry> {
+  const kept: WalletHistoryEntry = entry.status === 'exported' ? entry : entry.kind === 'inscribe' ? { ...entry, status: 'confirmed' } : { ...entry, status: 'confirmed' };
+  try {
+    const height = await ports.blockHeightOf(txid);
+    return { entry: height !== null && await isDeep(height, ports) ? settledHistoryEntry(entry) : kept, finding: 'confirmed' };
+  } catch (err) {
+    return { entry: kept, finding: 'confirmed', reason: errorMessage(err) };
+  }
+}
+
+/** Whether a block at `height` is deep enough that no usual reorganisation takes it back. */
+async function isDeep(height: number, ports: HistoryNodePorts): Promise<boolean> {
+  return await ports.tipHeight() - height + 1 >= EXPORT_OBSOLETE_CONFIRMATIONS;
+}
+
 async function checkInscribe(entry: InscribeHistoryEntry, ports: HistoryNodePorts): Promise<CheckedHistoryEntry> {
   const reveal = await ports.txStatus(entry.reveal.txid);
-  if (reveal === 'confirmed') return { entry: confirmedHistoryEntry(entry), finding: 'confirmed' };
+  if (reveal === 'confirmed') return confirmedEntry(entry.status === 'exported' ? await seenCommit(entry, ports) : entry, entry.reveal.txid, ports);
   const commit = reveal === 'mempool' ? 'mempool' : await ports.txStatus(entry.commit.txid);
   if (commit === 'missing') {
     if (entry.status === 'exported') return checkExported(entry, ports);
@@ -152,7 +175,7 @@ async function checkExported(entry: InscribeHistoryEntry, ports: HistoryNodePort
   const buried = await coinByCoin(entry.commitInputs ?? [], async (coin) => {
     const spender = await ports.spenderOf(coin);
     return spender.by !== null && spender.by !== entry.commit.txid && spender.height !== null
-      && await ports.tipHeight() - spender.height + 1 >= EXPORT_OBSOLETE_CONFIRMATIONS;
+      && await isDeep(spender.height, ports);
   });
   return buried.includes(true) ? { entry: null, finding: 'exported-obsolete' } : { entry, finding: 'exported' };
 }

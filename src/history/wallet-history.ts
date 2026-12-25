@@ -35,15 +35,15 @@ interface HistoryEntryBase {
  * - `commit-only`: the commit is out and the reveal is not;
  * - `commit-missing`: the node knows neither;
  * - `not-sent`: the node refused both, nothing went out;
- * - `confirmed`: the reveal is in a block.
+ * - `confirmed`: the reveal is in a block; settled once that block is deep enough (`isSettledEntry`).
  */
 export type InscribeEntryStatus = 'exported' | 'pending' | 'commit-only' | 'commit-missing' | 'not-sent' | 'confirmed';
 
 export interface InscribeHistoryEntry extends HistoryEntryBase {
   kind: 'inscribe';
-  /** `hex` is null while `exported` and once `confirmed`, otherwise the signed transaction. */
+  /** `hex` is null while `exported` and once settled, otherwise the signed transaction. */
   commit: HistoryTx;
-  /** `hex` is null once `confirmed`, otherwise the signed transaction. */
+  /** `hex` is null once settled, otherwise the signed transaction. */
   reveal: HistoryTx;
   /** `<revealTxId>i<n>`, one per inscription the reveal creates. */
   inscriptionIds: string[];
@@ -56,21 +56,21 @@ export interface InscribeHistoryEntry extends HistoryEntryBase {
  * - `pending`: sent, or sent with an unknown outcome;
  * - `missing`: the node does not know it any more;
  * - `not-sent`: the node clearly refused it, nothing went out;
- * - `confirmed`: it is in a block.
+ * - `confirmed`: it is in a block; settled once that block is deep enough (`isSettledEntry`).
  */
 export type CatMintEntryStatus = 'pending' | 'missing' | 'not-sent' | 'confirmed';
 
 /** A page draws a cat that waits for its block with the parser's own `MooncatParser.parsePlaceholder()`. */
 export interface CatMintHistoryEntry extends HistoryEntryBase {
   kind: 'cat-mint';
-  /** `hex` is null once `confirmed`, otherwise the signed transaction. */
+  /** `hex` is null once settled, otherwise the signed transaction. */
   tx: HistoryTx;
   status: CatMintEntryStatus;
 }
 
 export type WalletHistoryEntry = InscribeHistoryEntry | CatMintHistoryEntry;
 
-/** How many confirmed entries a history keeps. They hold no transaction, so they are small. */
+/** How many settled entries a history keeps. They hold no transaction, so they are small. */
 export const MAX_CONFIRMED_ENTRIES = 500;
 /** How many entries that were never sent a history keeps. */
 export const MAX_NOT_SENT_ENTRIES = 10;
@@ -147,8 +147,18 @@ export function historyEntryTxid(entry: WalletHistoryEntry): string {
   return entry.kind === 'inscribe' ? entry.commit.txid : entry.tx.txid;
 }
 
-/** The entry once its transaction is in a block: the ids stay, the signed transactions go. */
-export function confirmedHistoryEntry(entry: WalletHistoryEntry): WalletHistoryEntry {
+/**
+ * Whether nothing more can happen to an entry: its transaction is so deep in
+ * the chain that the signed one is not kept any more (`settledHistoryEntry`).
+ * A `confirmed` entry that still holds it can lose its block, and is asked
+ * about and kept like one that waits.
+ */
+export function isSettledEntry(entry: WalletHistoryEntry): boolean {
+  return entry.status === 'confirmed' && (entry.kind === 'inscribe' ? entry.reveal : entry.tx).hex === null;
+}
+
+/** The entry once its block is deep enough: the ids stay, the signed transactions go. */
+export function settledHistoryEntry(entry: WalletHistoryEntry): WalletHistoryEntry {
   const idOnly = ({ txid }: HistoryTx): HistoryTx => ({ txid, hex: null });
   return entry.kind === 'inscribe'
     ? { ...entry, status: 'confirmed', commit: idOnly(entry.commit), reveal: idOnly(entry.reveal) }
@@ -157,19 +167,17 @@ export function confirmedHistoryEntry(entry: WalletHistoryEntry): WalletHistoryE
 
 /**
  * The history with `entry` added: newest first, an entry for the same
- * transaction replaced. Only settled entries ever fall out, the oldest first
+ * transaction replaced. Only settled entries and those never sent fall out, the oldest first
  * (`MAX_CONFIRMED_ENTRIES`, `MAX_NOT_SENT_ENTRIES`); any other may hold the
  * only copy of a transaction that is still needed.
  */
 export function addToWalletHistory(history: readonly WalletHistoryEntry[], entry: WalletHistoryEntry): WalletHistoryEntry[] {
-  const room: Partial<Record<WalletHistoryEntry['status'], number>> = { 'confirmed': MAX_CONFIRMED_ENTRIES, 'not-sent': MAX_NOT_SENT_ENTRIES };
+  const room = { settled: MAX_CONFIRMED_ENTRIES, 'not-sent': MAX_NOT_SENT_ENTRIES };
   return [entry, ...history.filter((e) => historyEntryTxid(e) !== historyEntryTxid(entry))]
     .sort((a, b) => b.createdAt - a.createdAt)
-    .filter(({ status }) => {
-      const left = room[status];
-      if (left === undefined) return true;
-      room[status] = left - 1;
-      return left > 0;
+    .filter((e) => {
+      const of = isSettledEntry(e) ? 'settled' : e.status === 'not-sent' ? e.status : null;
+      return of === null || room[of]-- > 0;
     });
 }
 

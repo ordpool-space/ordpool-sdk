@@ -10,7 +10,7 @@ import { describe, expect, it } from '@jest/globals';
 import { HISTORY_PARENT_TXID, historyTx } from './history-tx.fixtures.js';
 import { checkHistoryEntry, coinsOf, type CoinSpender, type HistoryNodePorts } from './check-history-entry.js';
 import { CORE_REFUSALS } from './core-refusal.js';
-import { confirmedHistoryEntry, type CatMintHistoryEntry, type InscribeHistoryEntry } from './wallet-history.js';
+import { settledHistoryEntry, type CatMintHistoryEntry, type InscribeHistoryEntry } from './wallet-history.js';
 
 const PARENT = HISTORY_PARENT_TXID;
 const [COMMIT, REVEAL, MINT] = [historyTx(1), historyTx(2), historyTx(3, 4)];
@@ -29,6 +29,7 @@ function node(txs: Record<string, 'mempool' | 'confirmed' | 'down'> = {}, spent:
     spenderOf: async (coin) => read(spent[coin] ?? { by: null }),
     txHex: async (txid) => { if (txid !== COMMIT.txid) throw new Error('unknown'); return COMMIT.hex; },
     tipHeight: async () => 100,
+    blockHeightOf: async () => 95,
     refusalOf: async () => null,
     sendTransaction: async (h) => { sent.push(h); return 'txid'; },
     ...over,
@@ -117,8 +118,8 @@ describe('a cat mint', () => {
     expect([await check(refused, node()), await check(refused, node({ [MINT.txid]: 'mempool' }))]).toEqual([['not-sent', 'not-sent'], ['waiting', 'pending']]);
   });
 
-  it('a confirmed one is not asked for', async () => {
-    const done = confirmedHistoryEntry(mint);
+  it('a settled one is not asked for', async () => {
+    const done = settledHistoryEntry(mint);
     expect(await checkHistoryEntry(done, node({ [MINT.txid]: 'down' }).ports)).toEqual({ entry: done, finding: 'confirmed' });
   });
 });
@@ -145,6 +146,39 @@ describe('an inscribe', () => {
       });
     };
     expect([await check(inscribe, refuses('missing')), await check(inscribe, refuses('mempool'))]).toEqual([['commit-only', 'commit-only'], ['waiting', 'pending']]);
+  });
+});
+
+describe('in a block', () => {
+  const exportedKept = { ...exported, status: 'confirmed' as const, commit: COMMIT };
+  const heightOf = (height: number | null | 'down') => ({ blockHeightOf: async () => { if (height === 'down') throw new Error('no answer'); return height; } });
+  it.each<[string, Partial<HistoryNodePorts>, boolean, string | undefined]>([
+    ['six deep: settled', heightOf(95), true, undefined],
+    ['five deep: the signed transactions stay', heightOf(96), false, undefined],
+    ['one deep: they stay', heightOf(100), false, undefined],
+    ['above the tip the server names: they stay', heightOf(101), false, undefined],
+    ['in no block by the second answer: they stay', heightOf(null), false, undefined],
+    ['its height unreadable: they stay', heightOf('down'), false, 'no answer'],
+    ['the tip unreadable: they stay', { tipHeight: async () => { throw new Error('no tip'); } }, false, 'no tip'],
+  ])('%s', async (_, over, settled, reason) => {
+    const n = node({ [MINT.txid]: 'confirmed', [REVEAL.txid]: 'confirmed' }, {}, over);
+    const told = { finding: 'confirmed', ...(reason ? { reason } : {}) };
+    const kept = (entry: CatMintHistoryEntry | InscribeHistoryEntry) => ({ ...told, entry: settled ? settledHistoryEntry(entry) : { ...entry, status: 'confirmed' } });
+    expect(await Promise.all([mint, inscribe, exported].map((e) => checkHistoryEntry(e, n.ports))))
+      .toEqual([kept(mint), kept(inscribe), kept(exportedKept)]);
+    expect(n.sent).toEqual([]);
+  });
+
+  it('an export the node does not hand the commit of stays one until it is settled', async () => {
+    const over = { txHex: async () => { throw new Error('unknown'); } };
+    const at = async (height: number) => (await checkHistoryEntry(exported, node({ [REVEAL.txid]: 'confirmed' }, {}, { ...over, ...heightOf(height) }).ports)).entry;
+    expect([await at(100), await at(95)]).toEqual([exported, settledHistoryEntry(exported)]);
+  });
+
+  it('a block that is gone: a mint reads as missing and can be sent again, a reveal goes out', async () => {
+    const confirmed = { ...inscribe, status: 'confirmed' as const };
+    const n = node({ [COMMIT.txid]: 'mempool' });
+    expect([await check({ ...mint, status: 'confirmed' }, n), await check(confirmed, n), n.sent]).toEqual([['missing', 'missing'], ['waiting', 'pending'], [REVEAL.hex]]);
   });
 });
 

@@ -48,6 +48,7 @@ function watched() {
     spenderOf: outside('spenderOf', async () => ({ by: null })),
     txHex: outside('txHex', async () => { throw new Error('unknown'); }),
     tipHeight: outside('tipHeight', async () => 100),
+    blockHeightOf: outside('blockHeightOf', async () => 1),
     refusalOf: outside('refusalOf', async () => null),
     sendTransaction: outside('sendTransaction', async () => 'txid'),
   };

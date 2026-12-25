@@ -33,6 +33,7 @@ function fakeNode({ known = [] as string[], refuse = null as string | null, refu
     spenderOf: async () => ({ by: null }),
     txHex: async () => { throw new Error('unknown'); },
     tipHeight: async () => 100,
+    blockHeightOf: async () => 1,
     refusalOf: async (hex) => refuse ?? (mempool.has(txidOf(hex)) ? 'txn-already-in-mempool' : null),
     sendTransaction: async (hex) => {
       sent.push([hex]);

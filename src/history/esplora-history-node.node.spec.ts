@@ -50,6 +50,17 @@ it('txHex and tipHeight read their text, and nothing else', async () => {
   ]).toEqual(['02ab', 'rejected', 812, 'rejected']);
 });
 
+it.each<[string, number, string, unknown]>([
+  ['in a block', 200, '{"txid":"x","status":{"confirmed":true,"block_height":812}}', 812],
+  ['in the mempool', 200, '{"txid":"x","status":{"confirmed":false}}', null],
+  ['in a block without a height', 200, '{"status":{"confirmed":true}}', 'rejected'],
+  ['without a status', 200, '{}', 'rejected'],
+  ['unknown', 404, 'Transaction not found', 'rejected'],
+])('blockHeightOf a transaction %s', async (_, code, text, expected) => {
+  const n = node([code, text]);
+  expect([await told(n.ports.blockHeightOf(BY)), n.asked]).toEqual([expected, [`https://0/tx/${BY}`]]);
+});
+
 describe('refusalOf', () => {
   it.each<[string, number, unknown, unknown]>([
     ['would be taken', 200, [{ txid: BY, allowed: true }], null],

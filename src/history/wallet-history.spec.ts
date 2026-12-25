@@ -9,8 +9,8 @@ import { describe, expect, it } from '@jest/globals';
 
 import { historyTx } from './history-tx.fixtures.js';
 import {
-  addToWalletHistory, confirmedHistoryEntry, entryBelongsTo, historyEntryTxid, MAX_CONFIRMED_ENTRIES, MAX_NOT_SENT_ENTRIES,
-  readWalletHistory, readWalletHistoryEntry, unreadableWalletHistoryEntries, type CatMintHistoryEntry, type InscribeHistoryEntry,
+  addToWalletHistory, settledHistoryEntry, entryBelongsTo, historyEntryTxid, MAX_CONFIRMED_ENTRIES, MAX_NOT_SENT_ENTRIES,
+  readWalletHistory, readWalletHistoryEntry, unreadableWalletHistoryEntries, type CatMintHistoryEntry, type InscribeHistoryEntry, type WalletHistoryEntry,
 } from './wallet-history.js';
 
 const [COMMIT, REVEAL, MINT] = [historyTx(1), historyTx(2), historyTx(3)];
@@ -25,10 +25,10 @@ describe('reading an entry', () => {
     ['an inscribe', inscribe],
     ['an inscribe whose coins are not known', { ...inscribe, commitInputs: null }],
     ['an exported commit', exported],
-    ['a confirmed inscribe', confirmedHistoryEntry(inscribe)],
+    ['a confirmed inscribe', settledHistoryEntry(inscribe)],
     ['a cat mint', mint],
     ['a cat mint the node lost', { ...mint, status: 'missing' }],
-    ['a confirmed cat mint', confirmedHistoryEntry(mint)],
+    ['a confirmed cat mint', settledHistoryEntry(mint)],
     ['one without a known address', { ...mint, recipients: [], payer: null }],
   ])('%s comes back from JSON as it was', (_, entry) => {
     expect(readWalletHistoryEntry(JSON.parse(JSON.stringify(entry)))).toEqual(entry);
@@ -61,7 +61,7 @@ describe('reading an entry', () => {
 
 describe('keeping entries', () => {
   it('a confirmed entry keeps the ids and drops the transactions', () => {
-    expect([confirmedHistoryEntry(inscribe), confirmedHistoryEntry(mint)]).toEqual([
+    expect([settledHistoryEntry(inscribe), settledHistoryEntry(mint)]).toEqual([
       { ...inscribe, status: 'confirmed', commit: { txid: COMMIT.txid, hex: null }, reveal: { txid: REVEAL.txid, hex: null } },
       { ...mint, status: 'confirmed', tx: { txid: MINT.txid, hex: null } },
     ]);
@@ -76,9 +76,12 @@ describe('keeping entries', () => {
   it('only settled entries fall out, the oldest first', () => {
     const many = (count: number, status: 'confirmed' | 'not-sent' | 'missing') =>
       Array.from({ length: count }, (_, i): CatMintHistoryEntry => ({ ...mint, createdAt: i, status, tx: { txid: `${status.length}${i}`.padStart(64, '0'), hex: null } }));
-    const history = [...many(MAX_CONFIRMED_ENTRIES + 3, 'confirmed'), ...many(MAX_NOT_SENT_ENTRIES + 3, 'not-sent'), ...many(600, 'missing')];
+    const shallow = Array.from({ length: MAX_CONFIRMED_ENTRIES + 3 }, (_, i): CatMintHistoryEntry => ({ ...mint, createdAt: 10_000 + i, status: 'confirmed', tx: { txid: `9${i}`.padStart(64, '0'), hex: '00' } }));
+    const history = [...shallow, ...many(MAX_CONFIRMED_ENTRIES + 3, 'confirmed'), ...many(MAX_NOT_SENT_ENTRIES + 3, 'not-sent'), ...many(600, 'missing')];
     const kept = addToWalletHistory(history, inscribe);
-    const of = (status: string) => kept.filter((e) => e.status === status).map((e) => e.createdAt);
+    const isShallow = (e: WalletHistoryEntry) => e.kind === 'cat-mint' && e.tx.hex === '00';
+    expect(kept.filter(isShallow)).toHaveLength(shallow.length);
+    const of = (status: string) => kept.filter((e) => e.status === status && !isShallow(e)).map((e) => e.createdAt);
     expect([of('confirmed').length, Math.min(...of('confirmed')), of('not-sent').length, Math.min(...of('not-sent')), of('missing').length, kept.some((e) => historyEntryTxid(e) === COMMIT.txid)])
       .toEqual([MAX_CONFIRMED_ENTRIES, 3, MAX_NOT_SENT_ENTRIES, 3, 600, true]);
   });
