@@ -14,11 +14,12 @@ import { catReads, coinChecks } from '../../cat21-core/slots.js';
 import { OrdHttpStatusError } from '../../cat21-ord/ord-http-status-error.js';
 import { withinReadLimit } from '../../cat21-core/request-limit.js';
 import { CatOnOutpoint, UtxoAssetDetail, UtxoClassification } from '../../cat21-core/ports.js';
+import { esploraHistoryNode } from '../../history/esplora-history-node.js';
 import { readRuneBalances } from '../../cat21-mint/rune-amount.js';
 import type { ContentScanSetting } from '../../cat21-mint/content-scan-setting.js';
 import { catSatIn, lookupCatRecord, sharedCatSat } from '../../cat21-ord/cat-number.js';
 import type { ReadOptions } from '../../cat21-ord/cats-at-output.js';
-import { classifyUtxoContent, partialScan, scanOutcome, UtxoContentClassification } from '../../cat21-mint/utxo-content.classify.js';
+import { classifyUtxoContent, foundOnCoin, partialScan, scanOutcome, UtxoContentClassification } from '../../cat21-mint/utxo-content.classify.js';
 import {
   Cat21OrdOutputResponse,
   OrdOutputResponse,
@@ -128,4 +129,56 @@ export function contentScanVerdictOf(c: OutpointClassification): UtxoClassificat
   if (outcome.kind === 'clean') return { verdict: 'clean' };
   if (outcome.kind === 'unknown') throw new Error(`content of ${c.outpoint} is unknown: ${outcome.message}`);
   return { verdict: 'has-assets', assets: assetDetailOfClassification(c) };
+}
+
+export interface ClassifyReplacedInputOptions extends ClassifyOutpointOptions {
+  /** The Esplora server that says which transaction spends the coin. */
+  esploraApiUrl: string;
+  /** The pending transaction that is replaced: the only one that may spend the coin. */
+  replacedTxid: string;
+}
+
+/**
+ * The coin is no input of the pending transaction that was to be replaced,
+ * with what the server said about it. An answer that could not be read is
+ * another error, so "could not be checked" is told for that one alone.
+ */
+export class NotReplacedInputError extends Error {
+  /** Survives a realm or serialisation boundary where `instanceof` does not. */
+  readonly code = 'not-replaced-input';
+  constructor(
+    readonly outpoint: string,
+    readonly replacedTxid: string,
+    /** The transaction that spends the coin; null when nothing does. It is `replacedTxid` itself once that is in a block. */
+    readonly spentBy: string | null,
+    /** The block of `spentBy`; null while it is pending, and when nothing spends the coin. */
+    readonly height: number | null,
+  ) {
+    const found = spentBy === null ? 'nothing spends it' : `${spentBy} spends it${height === null ? '' : ` in block ${height}`}`;
+    super(`${outpoint} is no input of the pending ${replacedTxid}: ${found}`);
+  }
+}
+
+/**
+ * What sits on an input of a pending transaction that is about to be replaced,
+ * as a `ContentScanPort` answers it. That transaction spends the coin already,
+ * so `contentScanVerdictOf(classifyOutpoint(...))` never calls it clean. Here
+ * the spend does not count, and the content is judged by the same rule.
+ *
+ * Rejects with `NotReplacedInputError` unless the server names exactly
+ * `replacedTxid`, still in the mempool, as the spender: a coin that is unspent,
+ * spent by another transaction or spent in a block is no input of a
+ * replacement. Rejects with another error when an answer cannot be read, and
+ * when the content is unknown.
+ */
+export async function classifyReplacedInput(outpoint: string, options: ClassifyReplacedInputOptions): Promise<UtxoClassification> {
+  const { esploraApiUrl, replacedTxid, ...scan } = options;
+  const node = esploraHistoryNode([esploraApiUrl], { fetchImpl: scan.fetch, timeoutMs: scan.timeoutMs });
+  const spender = await node.spenderOf(outpoint);
+  scan.signal?.throwIfAborted();
+  const height = spender.by === null ? null : spender.height;
+  if (spender.by !== replacedTxid || height !== null) throw new NotReplacedInputError(outpoint, replacedTxid, spender.by, height);
+  const content = await classifyOutpoint(outpoint, scan);
+  // What an index could not read is judged there, whatever `clean` says (`scanOutcome`).
+  return contentScanVerdictOf({ ...content, spent: false, clean: !foundOnCoin(content) });
 }

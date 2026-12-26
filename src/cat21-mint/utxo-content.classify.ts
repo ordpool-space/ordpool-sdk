@@ -35,9 +35,14 @@ import {
 } from './utxo-content.types.js';
 
 export interface UtxoContentClassification {
-  /** No inscription, rune, cat, or rare sat: safe to spend as funding. */
+  /** No inscription, rune, cat, or rare sat, and not `spent`: safe to spend as funding. */
   clean: boolean;
-  /** True when either index reports the output spent (a block it has seen). */
+  /**
+   * True when either index reports the output spent, in a block or by a pending
+   * transaction: ord asks Core with the mempool included (`gettxout`). While
+   * the spender is pending the content is still there to read; once it is in a
+   * block the index has dropped the output's sat ranges.
+   */
   spent: boolean;
   /**
    * Whether BOTH indexes have actually INDEXED this output: the full ord
@@ -142,7 +147,8 @@ export async function classifyUtxoContent(
   const clean = indexed && rarityChecked && networkChecked
     && inscriptionIds.length === 0 && !runes && catIds.length === 0 && rareSats.length === 0;
 
-  // An output spent in a block either index has seen is never clean.
+  // An output either index calls spent is never clean. An input of a
+  // transaction that is being replaced has its own check (`classifyReplacedInput`).
   const spent = ord.spent === true || cat21Ord.spent === true;
 
   return { clean: clean && !spent, indexed, rarityChecked, networkChecked, inscriptionIds, runes, catIds, rareSat, rareSats, moreRareSats, spent, valueSats: sameValue(ord.value, cat21Ord.value) };
@@ -239,6 +245,11 @@ export function partialScan(c: Pick<UtxoContentClassification, 'indexed' | 'rari
   return !c.indexed || !c.rarityChecked || !c.networkChecked;
 }
 
+/** Whether the scan found anything on the output, however much of it was checked. */
+export function foundOnCoin(c: Pick<UtxoContentClassification, 'inscriptionIds' | 'runes' | 'catIds' | 'rareSat'>): boolean {
+  return c.inscriptionIds.length > 0 || c.runes !== null || c.catIds.length > 0 || c.rareSat !== null;
+}
+
 /** What one classification means for a spend, the rule every content scan applies. */
 export type ScanOutcome =
   | { kind: 'clean' }
@@ -250,9 +261,10 @@ export type ScanOutcome =
  * `UtxoContentScanner` and `contentScanVerdictOf` so they cannot drift:
  *
  *   - `clean`: indexed, rarity checked, nothing found.
- *   - `unknown`: nothing found, yet not clean. ord answers 200 with empty
- *     fields both for an output it has not indexed and for one that is empty,
- *     so "nothing found" here is no answer, never "no assets".
+ *   - `unknown`: nothing found, yet not clean: the output is already spent, or
+ *     its content could not be read. ord answers 200 with empty fields both
+ *     for an output it has not indexed and for one that is empty, so "nothing
+ *     found" here is no answer, never "no assets".
  *   - `assets`: something was found. A positive find stands even when an
  *     index lags, because cat21-ord reports cats on its own; `incomplete` says
  *     the rest of the output was not checked.
@@ -261,15 +273,16 @@ export function scanOutcome(c: UtxoContentClassification, outpoint: string): Sca
   // `clean` alone is not trusted: a classification built elsewhere could
   // say clean for an output an index has not read. Every check must agree.
   if (c.clean && !partialScan(c)) return { kind: 'clean' };
-  const foundSomething = c.inscriptionIds.length > 0 || c.runes !== null || c.catIds.length > 0 || c.rareSat !== null;
-  if (!foundSomething) {
+  if (!foundOnCoin(c)) {
     return {
       kind: 'unknown',
-      message: !c.indexed
-        ? `ord has not indexed ${outpoint} yet, so its content is unknown`
-        : !c.networkChecked
-          ? `the indexes gave no address for ${outpoint}, so its network cannot be checked and its content is unknown`
-          : `ord gave no sat ranges for ${outpoint}, so its rare sats are unknown`,
+      message: c.spent
+        ? `${outpoint} is already spent, by a pending transaction or in a block`
+        : !c.indexed
+          ? `ord has not indexed ${outpoint} yet, so its content is unknown`
+          : !c.networkChecked
+            ? `the indexes gave no address for ${outpoint}, so its network cannot be checked and its content is unknown`
+            : `ord gave no sat ranges for ${outpoint}, so its rare sats are unknown`,
     };
   }
   return { kind: 'assets', incomplete: partialScan(c) };

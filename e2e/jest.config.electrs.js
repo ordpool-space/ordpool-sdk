@@ -12,7 +12,7 @@ module.exports = {
   ...regtest,
   testPathIgnorePatterns: ['/node_modules/'],
   testMatch: [
-    ...['esplora-servers', 'server-calls-esplora', 'accepted-later', 'fresh-coins', 'core-actions'].map((name) => `<rootDir>/e2e/chain/${name}.chain.spec.ts`),
+    ...['esplora-servers', 'server-calls-esplora', 'accepted-later', 'fresh-coins', 'core-actions', 'replaced-input'].map((name) => `<rootDir>/e2e/chain/${name}.chain.spec.ts`),
     // electrs refuses a transaction of a block in other words than rbitcoin (esplora-differences.ts).
     ...['sent-by-own-wallet', 'inscribe-package-broadcast'].map((name) => `<rootDir>/e2e/regtest/${name}.spec.ts`),
   ],

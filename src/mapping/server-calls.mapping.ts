@@ -70,6 +70,7 @@ const UNKNOWN_OUTPUT_SCANNED: ServerAnswer = { when: 'the output is unknown', re
 const MEMPOOL_OUTPUT_SCANNED: ServerAnswer = { when: 'the output is in the mempool, not indexed yet', reads: 'unknown content, never clean', test: ordTest('an output in the mempool is never clean, and the sat picker does not call it scanned') };
 const MALFORMED_OUTPUT_SCANNED: ServerAnswer = { when: 'the text is no outpoint', reads: 'throws, never clean', test: ordTest('a malformed outpoint throws, and is unknown to the sat picker') };
 const SPENT_OUTPUT_CLASSIFIED: ServerAnswer = { when: 'a block spends it', reads: 'spent', test: SPENT_CAT };
+const PENDING_SPEND_CLASSIFIED: ServerAnswer = { when: 'a pending transaction spends it', reads: 'spent, with its content; for the input of a replaced transaction only the content counts', test: { file: 'e2e/chain/replaced-input.chain.spec.ts', title: 'is clean for that payment only, and the replacement takes its place in the mempool' } };
 const UNKNOWN_OUTPUT_CLASSIFIED: ServerAnswer = { when: 'the output is unknown', reads: 'throws, or not indexed', test: ordTest('an unknown output is never clean, and the sat picker does not call it scanned') };
 const MALFORMED_OUTPUT_CLASSIFIED: ServerAnswer = { when: 'the text is no outpoint', reads: 'throws', test: ordTest('a malformed outpoint throws, and is unknown to the sat picker') };
 
@@ -235,6 +236,7 @@ export const SERVER_CALLS: ServerCall[] = [
       { when: 'it carries a rune', reads: 'the rune as ord spells it', test: at(CLASSIFY, 'a coin really carrying a rune is refused, keyed by the rune ord spells') },
       { when: 'it carries a rare sat', reads: 'the sat', test: at(CLASSIFY, 'a coin really carrying a notable sat is refused, with the sat ord named') },
       SPENT_OUTPUT_CLASSIFIED,
+      PENDING_SPEND_CLASSIFIED,
       UNKNOWN_OUTPUT_CLASSIFIED,
       MALFORMED_OUTPUT_CLASSIFIED,
     ],
@@ -244,6 +246,7 @@ export const SERVER_CALLS: ServerCall[] = [
     answers: [
       { when: 'it carries a cat', reads: 'the cat id', test: at(CLASSIFY, 'a coin really carrying a cat is refused, and the cat id is a STRING from cat21-ord') },
       SPENT_OUTPUT_CLASSIFIED,
+      PENDING_SPEND_CLASSIFIED,
       UNKNOWN_OUTPUT_CLASSIFIED,
       MALFORMED_OUTPUT_CLASSIFIED,
     ],
