@@ -169,7 +169,8 @@ function pairRefusedBecause(pair: SignedCommitAndReveal, checks: readonly Packag
 
 /**
  * Validate, store, then send, the commit and reveal of one inscribe. Resolves once
- * both are in a mempool. Throws an {@link InscribeInputError} when nothing was
+ * both are in a mempool, with whether the pair is stored: a commit that was out
+ * already is followed by its reveal even when the browser cannot keep it. Throws an {@link InscribeInputError} when nothing was
  * sent by this page (`package-check-unavailable`, `package-rejected`, `pair-not-saved`,
  * `package-not-accepted`) or when that cannot be told (`commit-outcome-unknown`), and an {@link InscribeRevealPendingError} when the
  * commit may be out but the reveal could not be sent. `beforeSending`: see
@@ -179,7 +180,7 @@ export async function broadcastCommitAndReveal(
   transport: InscribeBroadcastTransport,
   pair: SignedCommitAndReveal,
   beforeSending: (commitIsOut: boolean) => void = () => {},
-): Promise<void> {
+): Promise<{ kept: boolean }> {
   const hexes = [pair.commitHex, pair.revealHex];
   const signedPair = signedPairOf(pair);
   const ids = Array.from({ length: pair.inscriptionCount }, (_, i) => `${pair.revealTxId}i${i}`);
@@ -225,7 +226,8 @@ export async function broadcastCommitAndReveal(
     beforeSending(true);
     rememberOwnSpend(pair.commitHex);
     const unsaved = await recordWalletHistory(storage, entry).then(() => '', (err: unknown) => `; the pair could not be stored: ${errText(err)}`);
-    return finishRevealAfterCommit(transport, pair, unsaved);
+    await finishRevealAfterCommit(transport, pair, unsaved);
+    return { kept: unsaved === '' };
   }
   const { taken, end } = startSending(pair.commitHex, pair.revealHex);
   if (taken !== null) {
@@ -275,7 +277,7 @@ export async function broadcastCommitAndReveal(
     if (state === 'both' || state === 'commit-only') rememberOwnSpend(pair.commitHex);
     if (state === 'both') {
       rememberOwnSpend(pair.revealHex);
-      return;
+      return { kept: true };
     }
     if (state === 'none') {
       // The kept entry says so too, so no page keeps waiting for a pair that never went out.
@@ -294,7 +296,8 @@ export async function broadcastCommitAndReveal(
       );
     }
 
-    return await resendReveal(transport, pair, describeOutcomes(outcomes));
+    await resendReveal(transport, pair, describeOutcomes(outcomes));
+    return { kept: true };
   } finally {
     end();
   }

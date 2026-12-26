@@ -230,6 +230,8 @@ export interface InscribeAndBroadcastResult {
   ephemeral: CreateInscribeTransactionsResult['ephemeral'];
   /** Final commit + reveal fees + vsizes (for UI display). */
   fees: CreateInscribeTransactionsResult['fees'];
+  /** The signed reveal when the browser could not keep the pair, otherwise null. Then this is the only copy. */
+  unsavedRevealHex: string | null;
 }
 
 /** The single inscribe's commit and reveal, built from the engine's args: what it signs, and what a preview checks. */

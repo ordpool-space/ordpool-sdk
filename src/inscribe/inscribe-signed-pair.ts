@@ -16,6 +16,8 @@ export interface SentInscribePair {
   commitAddress: string;
   ephemeral: CreateInscribeTransactionsResult['ephemeral'];
   fees: unknown;
+  /** The signed reveal when the browser could not keep the pair, otherwise null. Then this is the only copy. */
+  unsavedRevealHex: string | null;
 }
 
 /**
@@ -70,12 +72,13 @@ export function sendPair<B extends {
     ephemeral: built.ephemeral,
     ...whose,
   }, beforeSending)).pipe(
-    map(() => ({
+    map(({ kept }) => ({
       commitTxId,
       revealTxId,
       commitAddress: built.commitAddress,
       ephemeral: built.ephemeral,
       fees: built.fees,
+      unsavedRevealHex: kept ? null : revealHex,
     })),
   );
 }

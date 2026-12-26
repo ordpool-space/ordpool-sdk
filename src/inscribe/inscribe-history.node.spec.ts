@@ -418,7 +418,7 @@ describe('esploraTxStatus', () => {
   // confirmed one shortened to its first and status fields), and what it
   // answers on /tx/:txid/status for a txid it does not know, with HTTP 200.
   const CONFIRMED = '{"fee":0,"locktime":0,"status":{"block_hash":"000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f","block_height":0,"block_time":1231006505,"confirmed":true},"txid":"4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b"}';
-  const IN_MEMPOOL = '{"fee":0,"locktime":0,"status":{"confirmed":false}}';
+  const IN_MEMPOOL = `{"fee":0,"locktime":0,"status":{"confirmed":false},"txid":"${REVEAL_TXID}"}`;
   const STATUS_OF_UNKNOWN = '{"confirmed":false}';
   const answer = (status: number, body: string) => new Response(body, { status });
   const fetchFrom = (byBase: Record<string, Response | Error>) => {
@@ -433,11 +433,12 @@ describe('esploraTxStatus', () => {
     return { urls, fetchImpl };
   };
   const TXID = REVEAL_TXID;
+  const GENESIS_TX = '4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b';
 
   it('reads confirmed and mempool from the first endpoint that answers', async () => {
     const confirmed = fetchFrom({ 'https://a': answer(200, CONFIRMED) });
-    expect(await esploraTxStatus(['https://a/'], { fetchImpl: confirmed.fetchImpl })(TXID)).toBe('confirmed');
-    expect(confirmed.urls).toEqual([`https://a/tx/${TXID}`]);
+    expect(await esploraTxStatus(['https://a/'], { fetchImpl: confirmed.fetchImpl })(GENESIS_TX)).toBe('confirmed');
+    expect(confirmed.urls).toEqual([`https://a/tx/${GENESIS_TX}`]);
     const mempool = fetchFrom({ 'https://a': answer(200, IN_MEMPOOL) });
     expect(await esploraTxStatus(['https://a'], { fetchImpl: mempool.fetchImpl })(TXID)).toBe('mempool');
   });
@@ -456,6 +457,7 @@ describe('esploraTxStatus', () => {
     ['an unreachable endpoint next to a 404', { 'https://a': answer(404, 'Transaction not found'), 'https://b': new Error('ECONNREFUSED') }, 'https://b: ECONNREFUSED'],
     ['a 200 without a status', { 'https://a': answer(200, '<html>'), 'https://b': answer(404, 'Transaction not found') }, 'https://a: HTTP 200 <html>'],
     ['what /status says about an unknown transaction', { 'https://a': answer(200, STATUS_OF_UNKNOWN), 'https://b': answer(404, 'Transaction not found') }, 'https://a: HTTP 200 {"confirmed":false}'],
+    ['the answer about another transaction', { 'https://a': answer(200, CONFIRMED), 'https://b': answer(404, 'Transaction not found') }, 'https://a: HTTP 200 {"fee":0'],
     ['a 502', { 'https://a': answer(502, 'Bad Gateway'), 'https://b': answer(404, 'Transaction not found') }, 'https://a: HTTP 502 Bad Gateway'],
   ])('rejects instead of answering missing on %s', async (_label, byBase, named) => {
     const f = fetchFrom(byBase);

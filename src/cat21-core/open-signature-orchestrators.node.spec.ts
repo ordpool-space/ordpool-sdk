@@ -5,10 +5,13 @@
  * Proves: a wallet that is disconnected or switched while it signs leaves the page busy and told; its signature sends
  *         and stores nothing; switched back it counts; once sending began the result is reported; no answer locks no
  *         page; a wallet that does not know the site is told as such and forgotten, also in the storage, and what was
- *         kept to send stays
+ *         kept to send stays; what may be out stays on the page's list whatever the wallet does; the same content is not
+ *         inscribed again unasked, also after a reload
  */
 import { historyTx } from '../history/history-tx.fixtures.js';
 import { recordWalletHistory } from '../history/wallet-history-store.js';
+import { forgetOwnSpendsForTests } from '../cat21-core/own-spends.js';
+import type { InscribeHistoryEntry } from '../history/wallet-history.js';
 import { inscribeSentNothing } from '../inscribe/inscribe-errors.js';
 import { memoryWalletHistory } from '../testing/inscribe-transport.js';
 import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
@@ -35,6 +38,7 @@ import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { ONE_CAT_ID, oneCatUtxoPort, unreadCatUtxoPort } from './cat-utxo-content.fixtures.js';
 import { OpenSignature, REQUEST_LEFT_OPEN, WalletLeftError } from './open-signature.js';
 import { failureOutlivesWallet } from '../cat21-broadcast/tx-failure-message.js';
+import { KEEP_FIRST_FEE, OpenSends } from '../history/open-sends.js';
 import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 // Every flow that asks for a signature, with real keys: the watch-only signer
@@ -108,7 +112,7 @@ interface Flow {
   busy: string;
   sign(unsigned: string): string;
   published?: true;
-  start(out: Outside): { o: Orchestrator; fill(): Promise<void>; act(p: Prompt): Promise<unknown> };
+  start(out: Outside, open?: OpenSends): { o: Orchestrator; fill(): Promise<void>; act(p: Prompt): Promise<unknown> };
 }
 
 const until = (o: Orchestrator, pred: (s: never) => boolean) => new Promise<void>((resolve) => {
@@ -144,8 +148,8 @@ function bidOnTheCat(): string {
 const FLOWS: Flow[] = [
   {
     name: 'mint', busy: 'minting', sign: signWith([PAYMENT_KEY], 'final'),
-    start(out) {
-      const o = new Cat21MintOrchestrator({ openSends: openSendsWithoutNode(), txStatus: async () => 'missing', history: memoryWalletHistory(), ...common, catUtxoContent: unreadCatUtxoPort, broadcast: send(out) });
+    start(out, open = openSendsWithoutNode()) {
+      const o = new Cat21MintOrchestrator({ openSends: open, txStatus: async () => 'missing', history: memoryWalletHistory(), ...common, catUtxoContent: unreadCatUtxoPort, broadcast: send(out) });
       return {
         o,
         fill: async () => { o.setFeeRate(10); await until(o, (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.fundingRecommendation.status === 'auto'); },
@@ -155,8 +159,8 @@ const FLOWS: Flow[] = [
   },
   {
     name: 'transfer', busy: 'transferring', sign: signWith([PAYMENT_KEY, ORDINALS_KEY], 'final'),
-    start(out) {
-      const o = new Cat21TransferOrchestrator({ openSends: openSendsWithoutNode(), history: null, txStatus: async () => 'missing', ...common, catUtxoContent: oneCatUtxoPort, broadcast: send(out) });
+    start(out, open = openSendsWithoutNode()) {
+      const o = new Cat21TransferOrchestrator({ openSends: open, history: null, txStatus: async () => 'missing', ...common, catUtxoContent: oneCatUtxoPort, broadcast: send(out) });
       return {
         o,
         fill: async () => {
@@ -190,8 +194,8 @@ const FLOWS: Flow[] = [
   },
   {
     name: 'accept bid', busy: 'accepting', sign: signWith([ORDINALS_KEY], 'final'),
-    start(out) {
-      const o = new Cat21AcceptBidOrchestrator({ openSends: openSendsWithoutNode(), txStatus: async () => 'missing',
+    start(out, open = openSendsWithoutNode()) {
+      const o = new Cat21AcceptBidOrchestrator({ openSends: open, txStatus: async () => 'missing',
         catUtxoContent: oneCatUtxoPort, network: Network.Mainnet,
         broadcast: async (txHex) => ({ txid: await send(out)(txHex), channel: 'mempool' }),
       });
@@ -210,10 +214,10 @@ const FLOWS: Flow[] = [
   },
   ...(['single', 'batch'] as const).map((kind): Flow => ({
     name: `inscribe ${kind}`, busy: 'minting', sign: signWith([PAYMENT_KEY], 'final'),
-    start(out) {
+    start(out, open = openSendsWithoutNode()) {
       const transport = recordingInscribeTransport();
       const o = new InscribeMintOrchestrator({
-        openSends: openSendsWithoutNode(),
+        openSends: open,
         ...common, catUtxoContent: unreadCatUtxoPort,
         transport: {
           ...transport,
@@ -644,6 +648,210 @@ describe.each(FLOWS)('$name: what the page still says once the person disconnect
     expect(o.getSnapshot()).toMatchObject({ failureCode: null, userMessage: null });
     await connecting;
     expect(o.getSnapshot()).toMatchObject({ failureCode: null, userMessage: null });
+  });
+});
+
+describe.each(FLOWS.filter((flow) => !flow.published))('$name: what is open on the page', (flow) => {
+  const isInscribe = flow.name.startsWith('inscribe');
+  const action = isInscribe ? 'inscribe' : flow.name === 'accept bid' ? 'accept' : flow.name;
+
+  /** Clicked with the answer of the network held back; `answer` or `fail` gives it. */
+  async function sending() {
+    let answer!: () => void;
+    let fail!: () => void;
+    const out: Outside = { sent: [], beforeAnswer: new Promise((resolve, reject) => { answer = resolve; fail = () => reject(new Error('Failed to fetch')); }) };
+    const open = openSendsWithoutNode();
+    const { o, fill, act } = flow.start(out, open);
+    await o.setWallet(wallet);
+    await fill();
+    const result = act(async (unsigned) => flow.sign(unsigned.base64)).then(() => 'done', (err: unknown) => err);
+    while (!out.sent.some((x) => x !== 'stored')) await new Promise((resolve) => setTimeout(resolve, 1));
+    return { o, open, out, result, answer, fail };
+  }
+  const goAway: Array<[string, Wallet | null]> = [['disconnected', null], ['with another account', otherAccount], ['with another wallet', otherWallet], ['still connected', wallet]];
+
+  it.each(goAway)('no answer from the network, told %s: one entry with what may be out, which only the person closes', async (_, next) => {
+    const { o, open, out, result, fail } = await sending();
+    await o.setWallet(next);
+    fail();
+    await result;
+    const txid = txidOf(out.sent.find((x) => x !== 'stored')!);
+    const [entry] = open.list;
+    expect(open.list).toEqual([expect.objectContaining({
+      action, state: 'unclear', network: Network.Mainnet, sendingAddress: wallet.paymentAddress, txid, sentence: expect.stringMatching(/./),
+    })]);
+    expect(entry.coins).toContain(flow.name === 'accept bid' ? `${CAT.txid}:0` : `${coin.txid}:0`);
+    for (const w of [null, otherAccount, wallet]) await o.setWallet(w);
+    (o as unknown as { reset(): void }).reset();
+    expect(open.list).toEqual([entry]);
+    expect([open.close(entry.id), open.list]).toEqual([true, []]);
+  });
+
+  it.each(goAway)('sent, told %s: nothing is open while the flow shows it or the history has it', async (_, next) => {
+    const { o, open, result, answer } = await sending();
+    await o.setWallet(next);
+    answer();
+    expect(await result).toBe('done');
+    const keepsNoHistory = action === 'transfer' || action === 'accept';
+    const isShownByTheFlow = next === wallet;
+    expect(open.list.map((e) => e.state)).toEqual(keepsNoHistory && !isShownByTheFlow ? ['sent'] : []);
+    await o.setWallet(null);
+    expect(open.list.map((e) => e.state)).toEqual(keepsNoHistory ? ['sent'] : []);
+  });
+
+  it('declined after a wallet outside the browser was given it: one entry with the id it would have', async () => {
+    const open = openSendsWithoutNode();
+    const { o, fill, act } = flow.start({ sent: [], beforeAnswer: Promise.resolve() }, open);
+    await o.setWallet(wallet);
+    await fill();
+    let asked = '';
+    await act(async (unsigned) => { asked = unsigned.base64; throw new Error('User rejected request'); }).catch(() => undefined);
+    expect(open.list).toEqual([expect.objectContaining({ action, state: 'unclear', failureCode: 'wallet-declined' })]);
+    // For an inscribe the commit is what the wallet was given, and it pays the same coin.
+    expect(open.list[0].txid).toBe(txidOf(hex.encode(finalOf(flow.sign(asked)))));
+  });
+});
+
+/** The complete transaction inside a signed PSBT. */
+function finalOf(psbt: string): Uint8Array {
+  const tx = btc.Transaction.fromPSBT(base64.decode(psbt), { allowUnknownInputs: true, allowUnknownOutputs: true });
+  if (!tx.isFinal) tx.finalize();
+  return tx.extract();
+}
+
+describe('inscribe: the same content again while the last one may still go through', () => {
+  const fileOf = (text: string) => ({ source: { kind: 'file' as const, body: new TextEncoder().encode(text), contentType: 'text/plain' } });
+  const WARNING = 'Your last inscription of this file may still go through. If you inscribe it again now, you could pay twice.';
+  const SECOND_COIN: TxnOutput = { ...coin, txid: 'e'.repeat(64) };
+
+  /** A form on a page: `open` is the page's list, `transport` holds the stored history. */
+  function form(open: OpenSends, transport: ReturnType<typeof recordingInscribeTransport>, how: { down?: boolean } = {}) {
+    const asked: string[] = [];
+    const o = new InscribeMintOrchestrator({
+      openSends: open, ...common, getUtxos: async () => [coin, SECOND_COIN], catUtxoContent: unreadCatUtxoPort,
+      transport: how.down ? { ...transport, submitPackage: async () => { throw new Error('Failed to fetch'); }, sendTransaction: async () => { throw new Error('Failed to fetch'); } } : transport,
+    });
+    const ready = async (text: string) => {
+      await o.setWallet(wallet);
+      o.setContent(fileOf(text));
+      o.setFeeRate(10);
+      await until(o as unknown as Orchestrator, (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.fundingRecommendation.status === 'auto');
+    };
+    const mint = (repeats?: readonly string[], whileAsked = () => {}) => o.mint(async (unsigned) => { asked.push(unsigned.base64); whileAsked(); return signWith([PAYMENT_KEY], 'final')(unsigned.base64); }, { repeats })
+      .then(() => 'done', (err: unknown) => err as { code?: string; userMessage?: string; details?: unknown });
+    return { o, asked, ready, mint };
+  }
+  const REFUSED = { code: 'repeat-not-confirmed', userMessage: WARNING };
+
+  it('another form on the page says so, and refuses before the wallet is asked until that very one is confirmed', async () => {
+    const [open, transport] = [openSendsWithoutNode(), recordingInscribeTransport()];
+    const first = form(open, transport, { down: true });
+    await first.ready('hello');
+    await first.mint();
+    const second = form(open, transport);
+    await second.ready('hello');
+    const { openInscribes } = second.o.getSnapshot();
+    expect(openInscribes).toEqual([open.list[0].id]);
+    expect(await second.mint()).toMatchObject(REFUSED);
+    expect(await second.mint(['open-99'])).toMatchObject({ ...REFUSED, details: { openInscribes } });
+    expect(second.asked).toEqual([]);
+    expect(await second.mint(openInscribes)).toBe('done');
+    expect(second.asked).toHaveLength(1);
+  });
+
+  it('closing the entry leaves the warning', async () => {
+    const [open, transport] = [openSendsWithoutNode(), recordingInscribeTransport()];
+    const f = form(open, transport, { down: true });
+    await f.ready('hello');
+    await f.mint();
+    open.close(open.list[0].id);
+    expect(open.list).toEqual([]);
+    expect(f.o.getSnapshot().openInscribes).toHaveLength(1);
+    expect(await f.mint()).toMatchObject(REFUSED);
+  });
+
+  it('other content has no warning, and it follows the form', async () => {
+    const [open, transport] = [openSendsWithoutNode(), recordingInscribeTransport()];
+    const f = form(open, transport, { down: true });
+    await f.ready('hello');
+    await f.mint();
+    expect(f.o.getSnapshot().openInscribes).toHaveLength(1);
+    f.o.setContent(fileOf('hello!'));
+    expect(f.o.getSnapshot().openInscribes).toEqual([]);
+    f.o.setContent(fileOf('hello'));
+    expect(f.o.getSnapshot().openInscribes).toHaveLength(1);
+  });
+
+  it('one that comes while the click is worked on is not covered by the confirmation of another', async () => {
+    const [open, transport] = [openSendsWithoutNode(), recordingInscribeTransport()];
+    const first = form(open, transport, { down: true });
+    await first.ready('hello');
+    await first.mint();
+    const seen = first.o.getSnapshot().openInscribes;
+    const second = form(open, transport);
+    await second.ready('hello');
+    const clicked = second.mint(seen);
+    const contentId = (transport.history.entries[0] as InscribeHistoryEntry).contentId;
+    open.add({ action: 'inscribe', state: 'unclear', network: Network.Mainnet, sendingAddress: null, coins: [], txid: null, isTxidFixed: false, contentId });
+    expect(await clicked).toMatchObject(REFUSED);
+    expect(second.asked).toEqual([]);
+  });
+
+  it('after a reload, with a second coin there: warned once the coins are, and refused', async () => {
+    const transport = recordingInscribeTransport();
+    const before = form(openSendsWithoutNode(), transport, { down: true });
+    await before.ready('hello');
+    await before.mint();
+    expect(transport.history.entries).toHaveLength(1);
+
+    forgetOwnSpendsForTests();
+    const reloaded = form(openSendsWithoutNode(), transport);
+    const warnedWhenPayable: boolean[] = [];
+    reloaded.o.subscribe((s) => { if (s.content && s.fundingRecommendation.status === 'auto') warnedWhenPayable.push(s.openInscribes.length === 1); });
+    await reloaded.ready('hello');
+    expect(warnedWhenPayable.length).toBeGreaterThan(0);
+    expect(new Set(warnedWhenPayable)).toEqual(new Set([true]));
+    expect(await reloaded.mint()).toMatchObject(REFUSED);
+    expect(reloaded.asked).toEqual([]);
+  });
+
+  it.each<[string, (o: InscribeMintOrchestrator) => unknown]>([
+    ['a new form', (o) => o.reset()], ['another account', (o) => o.setWallet(otherAccount)], ['no wallet', (o) => o.setWallet(null)],
+  ])('out, but the browser could not keep the pair: listed with the result gone, for %s', async (_, goOn) => {
+    const [open, transport] = [openSendsWithoutNode(), recordingInscribeTransport()];
+    const f = form(open, {
+      ...transport,
+      // The wallet sent the first transaction by itself, and the browser has no room.
+      testPackage: async (hexes) => (hexes.length === 1 ? transport.testPackage(hexes) : hexes.map((h, i) => ({ txid: txidOf(h), allowed: false, 'reject-reason': i === 0 ? 'txn-already-in-mempool' : 'bad-txns-inputs-missingorspent' }))),
+      sendTransaction: async (h) => { sent.push(h); return txidOf(h); },
+      history: { earlier: null, entries: [], storage: { ...transport.history.storage, save: async (h) => { if (isFull) throw new Error('QuotaExceededError'); await transport.history.storage.save(h); } } },
+    });
+    let isFull = false;
+    const sent: string[] = [];
+    await f.ready('hello');
+    expect(await f.mint(undefined, () => { isFull = true; })).toBe('done');
+    expect([open.list, f.o.getSnapshot().successResult?.unsavedRevealHex]).toEqual([[], sent[0]]);
+    await goOn(f.o);
+    expect(open.list).toEqual([expect.objectContaining({ action: 'inscribe', state: 'sent', second: { txid: txidOf(sent[0]), onlyCopy: null } })]);
+  });
+
+  it('a success warns about the fee of the first transaction until that is in a block', async () => {
+    jest.useFakeTimers({ advanceTimers: true });
+    try {
+      let status: 'mempool' | 'confirmed' = 'mempool';
+      const open = new OpenSends(() => ({ txStatus: async () => status, spenderOf: async () => ({ by: null }), sendTransaction: async () => { throw new Error('not reached'); } }));
+      const f = form(open, recordingInscribeTransport());
+      f.o.subscribe(() => {});
+      await f.ready('hello');
+      expect(f.o.getSnapshot().feeWarning).toBeNull();
+      expect(await f.mint()).toBe('done');
+      expect(f.o.getSnapshot()).toMatchObject({ state: 'success', feeWarning: KEEP_FIRST_FEE, openInscribes: [] });
+      status = 'confirmed';
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(f.o.getSnapshot()).toMatchObject({ state: 'success', feeWarning: null });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 

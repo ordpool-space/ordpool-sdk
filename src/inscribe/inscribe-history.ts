@@ -408,7 +408,8 @@ export interface EsploraTxStatusOptions {
  * A `txStatus` port over Esplora-compatible base URLs (`GET /tx/:txid`). Not
  * `/tx/:txid/status`: electrs answers that with `200 {"confirmed":false}` for a
  * transaction it does not know. The first endpoint that answers `200` decides
- * (`status.confirmed: true` is `confirmed`, `false` is `mempool`). `missing` only when every endpoint answers
+ * (`status.confirmed: true` is `confirmed`, `false` is `mempool`), if it is
+ * about this very transaction. `missing` only when every endpoint answers
  * `404`; any other failure on an endpoint that did not answer rejects, so an
  * unreachable node is never read as a missing transaction. A text that is no
  * txid rejects before any request: electrs answers it `400`, a backend that
@@ -438,8 +439,9 @@ export function esploraTxStatus(
           continue;
         }
         if (res.ok) {
-          const confirmed = (parseJson(text) as { status?: { confirmed?: unknown } } | undefined)?.status?.confirmed;
-          if (typeof confirmed === 'boolean') return confirmed ? 'confirmed' : 'mempool';
+          const body = parseJson(text) as { txid?: unknown; status?: { confirmed?: unknown } } | null | undefined;
+          const confirmed = body?.status?.confirmed;
+          if (body?.txid === txid && typeof confirmed === 'boolean') return confirmed ? 'confirmed' : 'mempool';
         }
         failures.push(`${base}: HTTP ${res.status} ${text.slice(0, 200)}`);
       } catch (err) {

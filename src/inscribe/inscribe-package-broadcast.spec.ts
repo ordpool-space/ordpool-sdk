@@ -640,9 +640,9 @@ describe('the signed pair is kept before it is sent', () => {
   it('the commit is already out: kept before the reveal is sent, and sent also when it cannot be kept', async () => {
     const answers = () => { const queue = [COMMIT_OUT, [BOTH_ALLOWED[1]]]; return async () => queue.shift()!; };
     const kept = scripted({ test: answers() });
-    await broadcastCommitAndReveal(kept, PAIR);
+    expect(await broadcastCommitAndReveal(kept, PAIR)).toEqual({ kept: true });
     const unkept = scripted({ test: answers(), save: full });
-    await broadcastCommitAndReveal(unkept, PAIR);
+    expect(await broadcastCommitAndReveal(unkept, PAIR)).toEqual({ kept: false });
     const steps = ['test c0,e7', 'keep pending', 'test e7', 'send e7'];
     expect([kept.steps, unkept.steps]).toEqual([steps, steps]);
   });

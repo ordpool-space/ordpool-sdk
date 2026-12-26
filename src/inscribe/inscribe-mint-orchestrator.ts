@@ -1434,12 +1434,16 @@ export class InscribeMintOrchestrator {
     failInscribe('repeat-not-confirmed', `an inscribe of the same content may still go through and is not in \`repeats\`: ${open.join(', ')}`, warning, { openInscribes: open });
   }
 
+  /** The entry of a success the wallet history does not have: the list shows it when this flow forgets it. */
+  private unsavedSuccess: string | null = null;
+
   /** The pair is out. This flow shows that; the page's list follows it for `feeWarning` and takes it over when the node loses it. */
-  private reportSent(about: InscribeAttempt, { commitTxId, revealTxId }: InscribeAndBroadcastResult): void {
-    this.deps.openSends.add({
+  private reportSent(about: InscribeAttempt, { commitTxId, revealTxId, unsavedRevealHex }: InscribeAndBroadcastResult): void {
+    const id = this.deps.openSends.add({
       action: 'inscribe', state: 'sent', network: this.deps.network, sendingAddress: about.payer, contentId: about.contentId,
-      ...sentTx(about.commitHex), txid: commitTxId, second: { txid: revealTxId, hex: null }, isStored: true,
+      ...sentTx(about.commitHex), txid: commitTxId, second: { txid: revealTxId, hex: unsavedRevealHex }, isStored: unsavedRevealHex === null,
     }, { isShown: false });
+    this.unsavedSuccess = unsavedRevealHex === null ? null : id;
   }
 
   /**
@@ -2248,6 +2252,10 @@ export class InscribeMintOrchestrator {
    * (`InscribeFailurePatch`), and new `simulations` bring their `candidateFees`.
    */
   private patch(next: InscribePatch): void {
+    if (next.successResult === null && this.unsavedSuccess !== null) {
+      this.deps.openSends.show(this.unsavedSuccess);
+      this.unsavedSuccess = null;
+    }
     next = { ...next, ...this.openFields(next) };
     next = withInsufficientFunds(next, payerOf(this.wallet, this.deps.network, this.fundingTarget));
     // A sentence written without parts names no amount; it never keeps the parts of the last one.
