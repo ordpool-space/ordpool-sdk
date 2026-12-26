@@ -26,14 +26,18 @@ function page() {
   const asked: string[] = [];
   const sent: string[] = [];
   const refuse: { reason: string | null } = { reason: null };
+  /** The block of every confirmed transaction, and the tip. */
+  const chain: { block: number | null; tip: number } = { block: 100, tip: 104 };
   const node: OpenSendsNode = {
     txStatus: async (txid) => { asked.push(txid); const s = txs[txid] ?? 'missing'; if (s === 'down') throw new Error('no answer'); return s; },
     spenderOf: async (coin) => spent[coin] ?? { by: null },
     sendTransaction: async (h) => { if (refuse.reason) throw new Error(refuse.reason); sent.push(h); txs[SECOND.txid] = 'mempool'; return SECOND.txid; },
+    blockHeightOf: async () => { if (chain.block === null) throw new Error('no answer'); return chain.block; },
+    tipHeight: async () => chain.tip,
   };
   const networks: Network[] = [];
   const open = new OpenSends((network) => { networks.push(network); return node; });
-  return { open, txs, spent, asked, sent, refuse, networks, states: () => open.list.map((e) => e.state) };
+  return { open, txs, spent, asked, sent, refuse, chain, networks, states: () => open.list.map((e) => e.state) };
 }
 const wait = (ms: number) => jest.advanceTimersByTimeAsync(ms);
 
@@ -186,19 +190,51 @@ describe('an inscribe', () => {
     expect(p.open.close(id)).toBe(true);
   });
 
-  it('warns before the same content on the same network, closed too, until both are known', async () => {
+  it('warns before the same content on the same network, and goes on once it is out, until the person closes it as sent', async () => {
+    const p = page();
+    const warned = () => p.open.openInscribes('content', Network.Mainnet);
+    const id = p.open.add({ ...inscribe, isStored: true });
+    expect(warned()).toEqual([id]);
+    expect(p.open.openInscribes('content', Network.Testnet4)).toEqual([]);
+    expect(p.open.openInscribes('other', Network.Mainnet)).toEqual([]);
+    p.txs[FIRST.txid] = p.txs[SECOND.txid] = 'mempool';
+    await wait(ASK_FIRST_MS);
+    expect([p.states(), warned()]).toEqual([['sent'], [id]]);
+    p.txs[FIRST.txid] = p.txs[SECOND.txid] = 'confirmed';
+    await wait(MINUTE);
+    expect(warned()).toEqual([id]);
+    const heard = jest.fn();
+    p.open.subscribe(heard);
+    p.open.close(id);
+    expect(warned()).toEqual([]);
+    expect(heard).toHaveBeenCalledTimes(2);
+  });
+
+  it('closed while it was unclear, it goes on warning, also once it is in a block', async () => {
     const p = page();
     const id = p.open.add({ ...inscribe, isStored: true });
     p.open.close(id);
-    expect(p.open.openInscribes('content', Network.Mainnet)).toEqual([id]);
-    expect(p.open.openInscribes('content', Network.Testnet4)).toEqual([]);
-    expect(p.open.openInscribes('other', Network.Mainnet)).toEqual([]);
     p.txs[FIRST.txid] = 'mempool';
     await wait(ASK_FIRST_MS);
     expect(p.open.openInscribes('content', Network.Mainnet)).toEqual([id]);
-    p.txs[SECOND.txid] = 'mempool';
-    await wait(MINUTE);
+    p.txs[FIRST.txid] = p.txs[SECOND.txid] = 'confirmed';
+    await wait(10 * MINUTE);
+    expect([p.open.list, p.open.openInscribes('content', Network.Mainnet)]).toEqual([[], [id]]);
+  });
+
+  it('a success the person saw does not warn, one that turns unclear does, also after it came back', async () => {
+    const p = page();
+    p.txs[FIRST.txid] = p.txs[SECOND.txid] = 'mempool';
+    const id = p.open.add({ ...inscribe, state: 'sent', isStored: true }, { isShown: false });
+    await wait(ASK_FIRST_MS);
     expect(p.open.openInscribes('content', Network.Mainnet)).toEqual([]);
+    delete p.txs[FIRST.txid];
+    delete p.txs[SECOND.txid];
+    await wait(10 * MINUTE);
+    expect([p.states(), p.open.openInscribes('content', Network.Mainnet)]).toEqual([['unclear'], [id]]);
+    p.txs[FIRST.txid] = p.txs[SECOND.txid] = 'mempool';
+    await wait(5 * MINUTE);
+    expect([p.states(), p.open.openInscribes('content', Network.Mainnet)]).toEqual([['sent'], [id]]);
   });
 
   it('replaced: its own sentence, no warning before the next one', async () => {
@@ -251,18 +287,42 @@ describe('after a reload', () => {
     expect(p.states()).toEqual(['unclear']);
   });
 
-  it('what the node knows is left to the history', async () => {
+  it('what the node knows is left to the history, and an inscribe still warns', async () => {
     const p = page();
     p.txs[PLAIN.txid] = p.txs[SECOND.txid] = 'mempool';
     await reload(p, mint, pair);
     expect(p.open.list).toEqual([]);
-    expect(p.open.openInscribes('content', Network.Mainnet)).toEqual([]);
+    expect(p.open.openInscribes('content', Network.Mainnet)).toHaveLength(1);
   });
 
-  it('nothing comes from entries that were never sent or are confirmed', async () => {
+  it('an inscribe that goes out while the page is open stays in the list and warns until it is closed', async () => {
     const p = page();
-    await reload(p, { ...mint, status: 'not-sent' }, { ...pair, status: 'confirmed' });
-    expect([p.open.list, p.asked]).toEqual([[], []]);
+    await reload(p, pair);
+    expect(p.states()).toEqual(['unclear']);
+    p.txs[FIRST.txid] = p.txs[SECOND.txid] = 'mempool';
+    await wait(MINUTE);
+    expect([p.states(), p.open.openInscribes('content', Network.Mainnet)]).toEqual([['sent'], [p.open.list[0].id]]);
+    p.open.close(p.open.list[0].id);
+    expect([p.states(), p.open.openInscribes('content', Network.Mainnet)]).toEqual([[], []]);
+  });
+
+  it.each<[string, number | null, number, 'pending' | 'confirmed', number]>([
+    ['five confirmations', 100, 104, 'pending', 1], ['five, and the history knows its block', 100, 104, 'confirmed', 1],
+    ['six confirmations', 100, 105, 'pending', 0], ['six, and the history knows its block', 100, 105, 'confirmed', 0],
+    ['no answer about the depth', null, 105, 'pending', 1],
+  ])('in a block, an inscribe warns until that is deep enough: %s', async (_, block, tip, status, warnings) => {
+    const p = page();
+    Object.assign(p.chain, { block, tip });
+    p.txs[FIRST.txid] = p.txs[SECOND.txid] = 'confirmed';
+    await reload(p, { ...pair, status });
+    expect([p.open.list, p.open.openInscribes('content', Network.Mainnet).length]).toEqual([[], warnings]);
+  });
+
+  it('nothing comes from entries that were never sent, are settled, or are a mint in a block', async () => {
+    const p = page();
+    const idOnly = ({ txid }: { txid: string }) => ({ txid, hex: null });
+    await reload(p, { ...pair, status: 'not-sent' }, { ...mint, status: 'confirmed' }, { ...pair, commit: idOnly(SECOND), reveal: idOnly(FIRST), status: 'confirmed' });
+    expect([p.open.list, p.asked, p.open.openInscribes('content', Network.Mainnet)]).toEqual([[], [], []]);
   });
 
   it('an exported pair only warns', async () => {

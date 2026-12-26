@@ -67,7 +67,7 @@ export type InscribeErrorCode =
   | 'property-compression-ratio'
   | 'brotli-wasm-missing'
   | 'sat-utxo-must-be-selected'
-  /** An inscribe of the same content may still go through, and the person did not confirm a second one (`REPEAT_INSCRIBE`). */
+  /** An inscribe of the same content may have been sent, and the person did not confirm a second one (`REPEAT_INSCRIBE`). */
   | 'repeat-not-confirmed'
   | 'batch-empty'
   | 'batch-destination-not-allowed'

@@ -11,7 +11,7 @@ import { scriptOnNetwork } from '../cat21-core/own-spends.js';
 import { coinByCoin } from '../cat21-core/slots.js';
 import type { Network } from '../network.js';
 import { errorMessage } from '../wallet/wallet-error.js';
-import { coinsOf, sendReveal, type HistoryNodePorts } from './check-history-entry.js';
+import { coinsOf, isDeep, sendReveal, type HistoryNodePorts } from './check-history-entry.js';
 import { isSettledEntry, type HistoryTx, type WalletHistoryEntry } from './wallet-history.js';
 import { loadWalletHistory, type WalletHistoryStores } from './wallet-history-store.js';
 
@@ -61,9 +61,9 @@ export const KEEP_FIRST_FEE =
   'Don’t raise the fee of the first transaction in your wallet: the inscription could not go through any more, and the sats set aside for it would be lost.';
 /** Before the same content is inscribed again while `openInscribes` is not empty: the warning, and the label of its checkbox. */
 export const REPEAT_INSCRIBE = {
-  file: { warning: 'Your last inscription of this file may still go through. If you inscribe it again now, you could pay twice.', confirm: 'Inscribe it again anyway' },
-  files: { warning: 'Your last inscription of these files may still go through. If you inscribe them again now, you could pay twice.', confirm: 'Inscribe them again anyway' },
-  cube: { warning: 'Your last mint of this cube may still go through. If you mint it again now, you could pay twice.', confirm: 'Mint it again anyway' },
+  file: { warning: 'Your last inscription of this file may have been sent. If you inscribe it again now, you could pay twice.', confirm: 'Inscribe it again anyway' },
+  files: { warning: 'Your last inscription of these files may have been sent. If you inscribe them again now, you could pay twice.', confirm: 'Inscribe them again anyway' },
+  cube: { warning: 'Your last mint of this cube may have been sent. If you mint it again now, you could pay twice.', confirm: 'Mint it again anyway' },
 } as const;
 /** Asked before the entry with the only copy is closed. */
 export const ONLY_COPY_QUESTION = {
@@ -73,7 +73,7 @@ export const ONLY_COPY_QUESTION = {
 } as const;
 
 /** What the object asks a node. `esploraHistoryNode` implements it. */
-export type OpenSendsNode = Pick<HistoryNodePorts, 'txStatus' | 'spenderOf' | 'sendTransaction'>;
+export type OpenSendsNode = Pick<HistoryNodePorts, 'txStatus' | 'spenderOf' | 'sendTransaction' | 'blockHeightOf' | 'tipHeight'>;
 
 /** The first question about an entry comes this long after it, each further one after twice the time, up to `ASK_MAX_MS`. */
 export const ASK_FIRST_MS = 15_000;
@@ -113,6 +113,8 @@ interface Kept extends Required<Omit<NewOpenSend, 'failureCode'>> {
   isClosed: boolean;
   /** From the wallet history of an earlier page, which shows it once the node knows it. */
   isFromHistory: boolean;
+  /** Nobody could say whether it went out, and the person has not closed it as sent since. */
+  wasUnclear: boolean;
   isFirstConfirmed: boolean;
   isDone: boolean;
   missingSince: number | null;
@@ -161,16 +163,20 @@ export class OpenSends {
     if (!entry) return true;
     if (onlyCopyOf(entry) !== null && !losesOnlyCopy) return false;
     entry.isClosed = true;
+    if (entry.now === 'sent') entry.wasUnclear = false;
     this.changed();
     return true;
   }
 
   /**
-   * The open inscribes of this content, closed ones too, that may still go
-   * through. Not empty: inscribing it again can pay twice.
+   * The inscribes of this content that may have been sent without the person
+   * knowing it. Not empty: inscribing it again can pay twice. One that began
+   * unclear and then went out counts until the person closes it as sent; one
+   * closed before that counts until the page is left. One from the wallet
+   * history counts whatever its flow showed, which the history does not say.
    */
   openInscribes(contentId: string, network: Network): string[] {
-    return this.entries.filter((e) => e.contentId === contentId && e.network === network && e.now === 'unclear').map((e) => e.id);
+    return this.entries.filter((e) => e.contentId === contentId && e.network === network && mayPayTwice(e)).map((e) => e.id);
   }
 
   /** `KEEP_FIRST_FEE` while the first transaction of this inscribe waits for its block, otherwise null. */
@@ -199,7 +205,9 @@ export class OpenSends {
   /**
    * Take over what the wallet history of an earlier page leaves open, once per
    * loaded page and network. An entry does not name its network: one whose
-   * payer is no address of this network is not taken, one without a payer is. It resolves when the node was asked about each, so a page that
+   * payer is no address of this network is not taken, one without a payer is. An
+   * inscribe is taken until its block is deep enough for the history to settle
+   * it, because the same content could be paid for again. It resolves when the node was asked about each, so a page that
    * waits for it warns before it offers a second try. Never rejects: a history
    * that cannot be read is told by the page that shows it.
    */
@@ -212,17 +220,30 @@ export class OpenSends {
 
   private async takeOver(history: WalletHistoryStores, network: Network): Promise<void> {
     const stored = await loadWalletHistory(history).then((loaded) => loaded.entries, () => []);
-    const open = stored.filter((e) => !isSettledEntry(e) && e.status !== 'not-sent' && e.status !== 'confirmed'
+    const open = stored.filter((e) => !isSettledEntry(e) && e.status !== 'not-sent' && (e.status !== 'confirmed' || (e.kind === 'inscribe' && e.contentId !== undefined))
       && (e.payer === null || scriptOnNetwork(e.payer, network) !== null));
     const taken = open.map((e) => ({ of: e, send: sendOf(e, network) }))
       .filter(({ send }) => !this.entries.some((e) => e.txid === send.txid && e.network === network));
     await coinByCoin(taken, async ({ of, send }) => {
       const entry = this.put(send, { isShown: false, isFromHistory: true });
       await this.ask(entry);
-      // An export is told by the history; the person may never have sent it.
-      entry.isShown = of.status !== 'exported';
+      if (await this.isBuried(entry)) this.entries = this.entries.filter((e) => e !== entry);
+      // What the node knows is told by the history, and so is an export, which the person may never have sent.
+      entry.isShown = entry.now === 'unclear' && of.status !== 'exported' && of.status !== 'confirmed';
     });
     this.changed();
+  }
+
+  /** Whether the block of an entry is so deep that the history settles it. Not while that cannot be read. */
+  private async isBuried({ isDone, contentId, second, network }: Kept): Promise<boolean> {
+    if (!isDone || contentId === null || second === null) return false;
+    const node = this.node(network);
+    try {
+      const height = await node.blockHeightOf(second.txid);
+      return height !== null && await isDeep(height, node);
+    } catch {
+      return false;
+    }
   }
 
   private put(send: NewOpenSend, how: { isShown: boolean; isFromHistory: boolean }): Kept {
@@ -231,7 +252,7 @@ export class OpenSends {
       ...send, ...how,
       sentence: send.sentence ?? BROADCAST_OUTCOME_UNKNOWN_LEAD, failureCode: send.failureCode ?? null,
       second: send.second ?? null, isStored: send.isStored ?? false, contentId: send.contentId ?? null,
-      id: before?.id ?? `open-${++this.count}`, now: send.state, isClosed: false,
+      id: before?.id ?? `open-${++this.count}`, now: send.state, isClosed: false, wasUnclear: send.state === 'unclear',
       isFirstConfirmed: false, isDone: false, missingSince: null, asked: 0, nextAt: Date.now() + ASK_FIRST_MS, lastError: null,
     };
     this.entries = [entry, ...this.entries.filter((e) => e !== before)];
@@ -242,12 +263,12 @@ export class OpenSends {
   /** Drops what nobody needs any more, tells the listeners and sets the next question. */
   private changed(): void {
     this.entries = this.entries.filter((e) => {
-      if (e.isFromHistory && (e.now === 'sent' || e.now === 'replaced')) return false;
-      return !e.isClosed || (e.contentId !== null && e.now !== 'replaced' && !e.isDone);
+      if (e.isFromHistory && (e.now === 'replaced' || (e.now === 'sent' && e.contentId === null))) return false;
+      return !e.isClosed || (e.contentId !== null && e.now !== 'replaced' && (!e.isDone || e.wasUnclear));
     });
     const shown = this.entries.filter((e) => e.isShown && !e.isClosed).map(asShown);
     // A flow also follows what is not shown: whether its content is open and whether to warn about the fee.
-    const all = JSON.stringify([shown, this.entries.map((e) => [e.id, e.now, feeWarningOf(e)])]);
+    const all = JSON.stringify([shown, this.entries.map((e) => [e.id, mayPayTwice(e), feeWarningOf(e)])]);
     this.shown = shown;
     if (all !== this.told) {
       this.told = all;
@@ -316,6 +337,7 @@ export class OpenSends {
       entry.missingSince ??= Date.now();
       if (Date.now() - entry.missingSince < SENT_GONE_MS) return;
       entry.now = 'unclear';
+      entry.wasUnclear = true;
       entry.missingSince = null;
       // The flow showed a success, which does not hold any more.
       entry.isShown = true;
@@ -337,6 +359,8 @@ export class OpenSends {
 
 /** An entry nobody sees is asked about only for an inscribe, whose second transaction and repeat depend on it. */
 const isAskedAbout = (e: Kept): boolean => e.txid !== null && !e.isDone && e.now !== 'replaced' && ((e.isShown && !e.isClosed) || e.second !== null);
+
+const mayPayTwice = (e: Kept): boolean => e.now === 'unclear' || (e.now === 'sent' && e.wasUnclear);
 
 const onlyCopyOf = (e: Kept): string | null => (e.isStored || e.now !== 'unclear' ? null : e.second?.hex ?? null);
 

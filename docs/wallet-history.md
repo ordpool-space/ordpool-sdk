@@ -87,12 +87,20 @@ A success stands with its flow for as long as the flow shows it, and moves to th
 
 ### The same content again
 
-`openInscribes` on the inscribe snapshot names the inscribes of the present content that may still go through. While it is not empty:
+`openInscribes` on the inscribe snapshot names the inscribes of the present content that may have been sent without the person knowing it. While it is not empty:
 
 1. show the warning of `REPEAT_INSCRIBE` (`file`, `files` or `cube`) with its checkbox, and keep the button off until it is ticked;
 2. pass the ids the person saw: `mint(prompt, { repeats: openInscribes })`.
 
 Without them the call is refused as `repeat-not-confirmed` before the wallet is asked, also when another entry came up between the tick and the click. An inscribe that was handed to a wallet outside the browser counts as well, even after a declined signature: that wallet can send it at any time.
+
+An inscribe that began unclear goes on counting once the node knows it, because then a second one surely pays twice. It ends when
+
+- the person closes the entry while it says that it was sent. One closed before that counts until the page is left;
+- another transaction in a block spent its coin (`replaced`);
+- after a reload, its block has six confirmations. Until then every inscribe of this content in the wallet history counts, also one whose success the person saw, because the history does not keep what was shown.
+
+An inscribe that succeeded in front of the person does not count while that page is open.
 
 The content decides whether two inscribes are the same, not the fee, the coin, the postage or the recipient. A page that renders its file has to give the same bytes for the same thing.
 
@@ -104,7 +112,7 @@ One object asks for the whole page, and only while an entry is open and the page
 
 ### After a reload
 
-The list lives in the memory of the page. Afterwards it takes the open mints and inscribes from the wallet history. A transfer and an accepted bid are not in it any more, because the wallet history keeps neither.
+The list lives in the memory of the page. Afterwards it takes the open mints and inscribes from the wallet history. What the node knows by then is not listed, the history shows it; an inscribe still counts for `openInscribes`. A transfer and an accepted bid are not in it any more, because the wallet history keeps neither.
 
 ## Before a page goes back to an older version
 

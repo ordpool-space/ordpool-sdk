@@ -763,9 +763,9 @@ function finalOf(psbt: string): Uint8Array {
   return tx.extract();
 }
 
-describe('inscribe: the same content again while the last one may still go through', () => {
+describe('inscribe: the same content again while the last one may have been sent', () => {
   const fileOf = (text: string) => ({ source: { kind: 'file' as const, body: new TextEncoder().encode(text), contentType: 'text/plain' } });
-  const WARNING = 'Your last inscription of this file may still go through. If you inscribe it again now, you could pay twice.';
+  const WARNING = 'Your last inscription of this file may have been sent. If you inscribe it again now, you could pay twice.';
   const SECOND_COIN: TxnOutput = { ...coin, txid: 'e'.repeat(64) };
 
   /** A form on a page: `open` is the page's list, `transport` holds the stored history. */
@@ -827,7 +827,7 @@ describe('inscribe: the same content again while the last one may still go throu
     expect(f.o.getSnapshot().openInscribes).toHaveLength(1);
   });
 
-  it.each([[1, WARNING], [2, 'Your last inscription of these files may still go through. If you inscribe them again now, you could pay twice.']])('one that comes while the click is worked on is not covered by the confirmation of another: %i file(s)', async (files, userMessage) => {
+  it.each([[1, WARNING], [2, 'Your last inscription of these files may have been sent. If you inscribe them again now, you could pay twice.']])('one that comes while the click is worked on is not covered by the confirmation of another: %i file(s)', async (files, userMessage) => {
     const [open, transport] = [openSendsWithoutNode(), recordingInscribeTransport()];
     const first = form(open, transport, { down: true });
     await first.ready('hello', files);
@@ -888,7 +888,7 @@ describe('inscribe: the same content again while the last one may still go throu
     jest.useFakeTimers({ advanceTimers: true });
     try {
       let status: 'mempool' | 'confirmed' = 'mempool';
-      const open = new OpenSends(() => ({ txStatus: async () => status, spenderOf: async () => ({ by: null }), sendTransaction: async () => { throw new Error('not reached'); } }));
+      const open = new OpenSends(() => ({ txStatus: async () => status, spenderOf: async () => ({ by: null }), sendTransaction: async () => { throw new Error('not reached'); }, blockHeightOf: async () => null, tipHeight: async () => 0 }));
       const f = form(open, recordingInscribeTransport());
       f.o.subscribe(() => {});
       await f.ready('hello');

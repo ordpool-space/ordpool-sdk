@@ -27,7 +27,7 @@ import { esploraInscribeTransport } from '../../src/inscribe/inscribe-package-br
 import { InscribeMintOrchestrator } from '../../src/inscribe/inscribe-mint-orchestrator';
 import { esploraHistoryNode } from '../../src/history/esplora-history-node';
 import { refreshWalletHistory, type WalletHistoryStores } from '../../src/history/wallet-history-store';
-import { OPEN_SEND_REPLACED, OPEN_SEND_SENT, OpenSends, type OpenSend } from '../../src/history/open-sends';
+import { OPEN_SEND_REPLACED, OPEN_SEND_SENT, OpenSends, REPEAT_INSCRIBE, type OpenSend } from '../../src/history/open-sends';
 import { historyEntryTxid } from '../../src/history/wallet-history';
 import { Network, toScureNetwork } from '../../src/network';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
@@ -38,7 +38,7 @@ import { SPENT_ON_REFUSAL } from '../chain/esplora-differences';
 import { esploraServer } from '../stack-ports';
 import {
   esploraUrl, mempoolApiUrl, ordStockUrl, ordUrl,
-  cat21OrdKeyOfMint, fundCommonSats, getOrdInscription, getStockOrdContent, getUtxos, mineBlocks, postTx, seedInscribedCoin, seedListedCat, waitForCatAtAddress,
+  cat21OrdKeyOfMint, fundCommonSats, getOrdInscription, getStockOrdContent, getUtxos, mineBlocks, mineIndexed, postTx, seedInscribedCoin, seedListedCat, waitForCatAtAddress,
   waitForEsploraSync, waitForOrdReady, waitForOrdStockInscription, waitForOrdStockReady, waitForOrdStockSync, waitForOrdSync, waitForTxConfirmed, waitForUtxoAt,
 } from './regtest-helpers';
 import { openSendsWithoutNode } from '../../src/testing/open-sends';
@@ -332,13 +332,76 @@ describe('the connection broke before the answer', () => {
     expect(o.getSnapshot().openInscribes).toEqual([entry.id]);
 
     const { txid, second } = await entryIs(open, 'sent');
-    expect(o.getSnapshot().openInscribes).toEqual([]);
+    // It is out now, so the same content again would surely be paid for twice.
+    expect(o.getSnapshot().openInscribes).toEqual([entry.id]);
     if (txid === null || second === null) throw new Error('an inscribe has both ids');
     await mineAndIndex();
     await waitForTxConfirmed(txid);
     const id = `${second.txid}i0`;
     expect((await waitForOrdStockInscription(id)).address).toBe(w.context.ordinalsAddress);
     expect(new TextDecoder().decode((await getStockOrdContent(id)).bytes)).toBe(text);
+  });
+
+  it('inscribe: the pair reaches the node long after the failure; the same content is refused until it is confirmed, on this page and after a reload, up to six confirmations', async () => {
+    const w = newWallet();
+    // One coin for each try: the page would not offer the first one again.
+    await fundCommonSats(w.context.paymentAddress, 0.001);
+    await fundCommonSats(w.context.paymentAddress, 0.001);
+    const history = memoryWalletHistory();
+    const transport = esploraInscribeTransport([esploraUrl()], { history });
+    let pair: string[] = [];
+    const lost = async (): Promise<never> => { throw new Error('Failed to fetch'); };
+    const content = { source: { kind: 'file' as const, body: new TextEncoder().encode(`it came late, ${w.context.paymentAddress}`), contentType: 'text/plain;charset=utf-8' } };
+    /** The form is filled in and a click could pay. */
+    const fill = async (o: InscribeMintOrchestrator) => {
+      o.setContent(content);
+      o.setFeeRate(2);
+      await until(o, 'a coin for the inscription', (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.fundingRecommendation.status === 'auto');
+    };
+    /** A loaded page: its own list and form, over what the browser keeps. */
+    const load = async (over: Partial<typeof transport> = {}) => {
+      const open = page();
+      const o = new InscribeMintOrchestrator({ ...deps(), openSends: open, transport: { ...transport, ...over } });
+      await o.setWallet(w.context);
+      await fill(o);
+      return { open, o };
+    };
+    let asked = 0;
+    const again = (o: InscribeMintOrchestrator) => o.mint(async () => { asked++; throw new Error('the wallet was asked'); });
+    const REFUSED = { code: 'repeat-not-confirmed', userMessage: REPEAT_INSCRIBE.file.warning };
+
+    const { open, o } = await load({ submitPackage: async (hexes) => { pair = [...hexes]; return lost(); }, sendTransaction: lost });
+    await expect(o.mint(wallet(w, async () => {}))).rejects.toThrow();
+    o.reset();
+    await fill(o);
+    const [entry] = open.list;
+    expect(entry).toMatchObject({ action: 'inscribe', state: 'unclear' });
+    await expect(again(o)).rejects.toMatchObject(REFUSED);
+
+    expect(await transport.submitPackage(pair)).toEqual([expect.objectContaining({ result: expect.objectContaining({ package_msg: 'success' }) })]);
+    const { txid, second } = await entryIs(open, 'sent');
+    expect(o.getSnapshot().openInscribes).toEqual([entry.id]);
+    await expect(again(o)).rejects.toMatchObject(REFUSED);
+
+    /** What a page opened now says about this content. */
+    const afterReload = async () => {
+      const reloaded = await load();
+      return { listed: reloaded.open.list.length, warned: reloaded.o.getSnapshot().openInscribes.length, o: reloaded.o };
+    };
+    const inMempool = await afterReload();
+    expect([inMempool.listed, inMempool.warned]).toEqual([0, 1]);
+    await expect(again(inMempool.o)).rejects.toMatchObject(REFUSED);
+
+    if (txid === null || second === null) throw new Error('an inscribe has both ids');
+    await mineIndexed(5);
+    await waitForTxConfirmed(second.txid);
+    expect(await afterReload()).toMatchObject({ listed: 0, warned: 1 });
+    await mineIndexed();
+    expect(await afterReload()).toMatchObject({ listed: 0, warned: 0 });
+
+    open.close(entry.id);
+    expect(o.getSnapshot().openInscribes).toEqual([]);
+    expect(asked).toBe(0);
   });
 });
 

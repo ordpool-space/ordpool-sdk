@@ -112,7 +112,7 @@ async function confirmedEntry(entry: WalletHistoryEntry, txid: string, ports: Hi
 }
 
 /** Whether a block at `height` is deep enough that no usual reorganisation takes it back. */
-async function isDeep(height: number, ports: HistoryNodePorts): Promise<boolean> {
+export async function isDeep(height: number, ports: Pick<HistoryNodePorts, 'tipHeight'>): Promise<boolean> {
   return await ports.tipHeight() - height + 1 >= EXPORT_OBSOLETE_CONFIRMATIONS;
 }
 

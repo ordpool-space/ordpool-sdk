@@ -504,7 +504,7 @@ export interface InscribeSnapshot extends PreviewSnapshotFields, OpenSignatureFi
   failureCode: InscribeFailureCode | null;
   successResult: InscribeAndBroadcastResult | null;
   /**
-   * The inscribes of exactly this content that may still go through
+   * The inscribes of exactly this content that may have been sent
    * (`OpenSends.openInscribes`). While there is one, the page shows the
    * `warning` of `REPEAT_INSCRIBE` with its checkbox, and `mint()` needs these
    * ids as `repeats`.
@@ -1432,7 +1432,7 @@ export class InscribeMintOrchestrator {
     const open = this.deps.openSends.openInscribes(contentId, this.deps.network).filter((id) => !repeats.includes(id));
     if (open.length === 0) return;
     const { warning } = (this.snap.batch?.inscriptions.length ?? 1) > 1 ? REPEAT_INSCRIBE.files : REPEAT_INSCRIBE.file;
-    failInscribe('repeat-not-confirmed', `an inscribe of the same content may still go through and is not in \`repeats\`: ${open.join(', ')}`, warning, { openInscribes: open });
+    failInscribe('repeat-not-confirmed', `an inscribe of the same content may have been sent and is not in \`repeats\`: ${open.join(', ')}`, warning, { openInscribes: open });
   }
 
   /** The entry of a success the wallet history does not have: the list shows it when this flow forgets it. */
