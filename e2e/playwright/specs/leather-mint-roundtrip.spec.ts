@@ -8,6 +8,7 @@ import { waitForEsploraSync, waitForUtxoAt, waitForTxConfirmed, rpc, mineBlocks,
 import { clickApprovalAndRequireClose, waitForApprovalPopup, closeLeftoverExtensionPages } from '../approval-popup';
 import { onboardLeather } from '../onboard-leather';
 import { installLeatherOfflineRoutes } from '../leather-offline-routes';
+import { declineSignPopup } from '../decline-sign-popup';
 import { launchWalletContext } from '../launch-wallet-context';
 
 /**
@@ -126,7 +127,7 @@ test.afterAll(async () => {
   await context?.close();
 });
 
-test('mint a cat21 on regtest via Leather: build PSBT in SDK, sign in popup (mainnet wallet, regtest PSBT), broadcast via local esplora', async () => {
+test('mint a cat21 on regtest via Leather after a declined first try: build PSBT in SDK, sign in popup (mainnet wallet, regtest PSBT), broadcast via local esplora', async () => {
 
   const harness = await context.newPage();
   await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
@@ -174,19 +175,31 @@ test('mint a cat21 on regtest via Leather: build PSBT in SDK, sign in popup (mai
   // eslint-disable-next-line no-console
   console.log(`[leather-mint] using UTXO ${utxo.txid}:${utxo.vout} value=${utxo.value}`);
 
+  const mint = {
+    kind: 'mint' as const,
+    walletType: 'leather' as const,
+    utxo: { txid: utxo.txid, vout: utxo.vout, value: utxo.value },
+    paymentAddress: regtest.paymentAddress,
+    paymentPublicKey: wallet.paymentPublicKey,
+    recipientAddress: regtest.ordinalsAddress,
+    feeSats: 1500,
+  };
+
+  // ─── Declined in the wallet: nothing is sent, the button works again ───
+  const declineKnownPages = new Set(context.pages());
+  const declinedPromise = harness.evaluate((args) => window.ordpoolSdkHarness.runDeclinedMint(args), mint);
+  await declineSignPopup({ context, knownPages: declineKnownPages, wallet: 'leather' });
+  const { walletAnswer, ...declined } = await declinedPromise;
+  console.log(`[leather-mint] declined, the wallet answered ${JSON.stringify(walletAnswer)}`);
+  expect(declined).toEqual({
+    failureCode: 'wallet-declined',
+    userMessage: 'The signature was declined in the wallet. Nothing was sent.',
+    clickAgain: true,
+  });
+
+  // ─── The next try signs the same coin ──────────────────────────
   const signKnownPages = new Set(context.pages());
-  const signedHexPromise = harness.evaluate(
-    (args) => window.ordpoolSdkHarness.runOperation(args),
-    {
-      kind: 'mint' as const,
-      walletType: 'leather' as const,
-      utxo: { txid: utxo.txid, vout: utxo.vout, value: utxo.value },
-      paymentAddress: regtest.paymentAddress,
-      paymentPublicKey: wallet.paymentPublicKey,
-      recipientAddress: regtest.ordinalsAddress,
-      feeSats: 1500,
-    },
-  );
+  const signedHexPromise = harness.evaluate((args) => window.ordpoolSdkHarness.runOperation(args), mint);
   await approveSignPopup(context, signKnownPages);
   const signed = await signedHexPromise;
   // eslint-disable-next-line no-console

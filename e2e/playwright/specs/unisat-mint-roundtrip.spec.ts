@@ -8,6 +8,7 @@ import { waitForEsploraSync, waitForUtxoAt, waitForTxConfirmed, rpc, mineBlocks,
 import { clickApprovalAndRequireClose, approvalGate, closeLeftoverExtensionPages, waitForApprovalPopup } from '../approval-popup';
 import { onboardUnisat } from '../onboard-unisat';
 import { installUnisatOfflineRoutes } from '../unisat-offline-routes';
+import { declineSignPopup } from '../decline-sign-popup';
 import { launchWalletContext } from '../launch-wallet-context';
 
 /**
@@ -119,7 +120,7 @@ test.afterAll(async () => {
   await context?.close();
 });
 
-test('mint a cat21 on regtest via Unisat: build PSBT in SDK, sign in popup (mainnet wallet, regtest PSBT), broadcast via local esplora', async () => {
+test('mint a cat21 on regtest via Unisat after a declined first try: build PSBT in SDK, sign in popup (mainnet wallet, regtest PSBT), broadcast via local esplora', async () => {
 
   // ─── Connect via SDK harness, get mainnet pubkey ────────────────
   const harness = await context.newPage();
@@ -170,19 +171,31 @@ test('mint a cat21 on regtest via Unisat: build PSBT in SDK, sign in popup (main
   console.log(`[unisat-mint] using UTXO ${utxo.txid}:${utxo.vout} value=${utxo.value}`);
 
   // ─── Build + sign mint PSBT via SDK + Unisat popup ─────────────
+  const mint = {
+    kind: 'mint' as const,
+    walletType: 'unisat' as const,
+    utxo: { txid: utxo.txid, vout: utxo.vout, value: utxo.value },
+    paymentAddress: regtest.paymentAddress,
+    paymentPublicKey: wallet.paymentPublicKey,
+    recipientAddress: regtest.ordinalsAddress,
+    feeSats: 1500,
+  };
+
+  // ─── Declined in the wallet: nothing is sent, the button works again ───
+  const declineKnownPages = new Set(context.pages());
+  const declinedPromise = harness.evaluate((args) => window.ordpoolSdkHarness.runDeclinedMint(args), mint);
+  await declineSignPopup({ context, knownPages: declineKnownPages, wallet: 'unisat' });
+  const { walletAnswer, ...declined } = await declinedPromise;
+  console.log(`[unisat-mint] declined, the wallet answered ${JSON.stringify(walletAnswer)}`);
+  expect(declined).toEqual({
+    failureCode: 'wallet-declined',
+    userMessage: 'The signature was declined in the wallet. Nothing was sent.',
+    clickAgain: true,
+  });
+
+  // ─── The next try signs the same coin ──────────────────────────
   const signKnownPages = new Set(context.pages());
-  const signedHexPromise = harness.evaluate(
-    (args) => window.ordpoolSdkHarness.runOperation(args),
-    {
-      kind: 'mint' as const,
-      walletType: 'unisat' as const,
-      utxo: { txid: utxo.txid, vout: utxo.vout, value: utxo.value },
-      paymentAddress: regtest.paymentAddress,
-      paymentPublicKey: wallet.paymentPublicKey,
-      recipientAddress: regtest.ordinalsAddress,
-      feeSats: 1500,
-    },
-  );
+  const signedHexPromise = harness.evaluate((args) => window.ordpoolSdkHarness.runOperation(args), mint);
   await approveSignPopup(context, signKnownPages);
   const signed = await signedHexPromise;
   // eslint-disable-next-line no-console

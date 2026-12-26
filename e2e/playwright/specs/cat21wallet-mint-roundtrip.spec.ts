@@ -10,6 +10,7 @@ import { approveCat21WalletConnectPopup, approveCat21WalletSignPopup } from '../
 import { onboardCat21Wallet } from '../onboard-cat21wallet';
 import { installLeatherOfflineRoutes } from '../leather-offline-routes';
 import { installCat21WalletApiRoutes, installCat21WalletOrdRoutes } from '../cat21wallet-ord-routes';
+import { declineSignPopup } from '../decline-sign-popup';
 import { launchWalletContext } from '../launch-wallet-context';
 
 /**
@@ -91,7 +92,7 @@ test.afterAll(async () => {
   await context?.close();
 });
 
-test('mint a cat21 on regtest via Cat21 Wallet: build PSBT in SDK, sign in popup, broadcast via local esplora', async () => {
+test('mint a cat21 on regtest via Cat21 Wallet after a declined first try: build PSBT in SDK, sign in popup, broadcast via local esplora', async () => {
 
   const harness = await context.newPage();
   await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
@@ -123,19 +124,31 @@ test('mint a cat21 on regtest via Cat21 Wallet: build PSBT in SDK, sign in popup
   // eslint-disable-next-line no-console
   console.log(`[cat21wallet-mint] using UTXO ${utxo.txid}:${utxo.vout} value=${utxo.value}`);
 
+  const mint = {
+    kind: 'mint' as const,
+    walletType: 'cat21wallet' as const,
+    utxo: { txid: utxo.txid, vout: utxo.vout, value: utxo.value },
+    paymentAddress: wallet.paymentAddress,
+    paymentPublicKey: wallet.paymentPublicKey,
+    recipientAddress: wallet.ordinalsAddress,
+    feeSats: 1500,
+  };
+
+  // ─── Declined in the wallet: nothing is sent, the button works again ───
+  const declineKnownPages = new Set(context.pages());
+  const declinedPromise = harness.evaluate((args) => window.ordpoolSdkHarness.runDeclinedMint(args), mint);
+  await declineSignPopup({ context, knownPages: declineKnownPages, wallet: 'cat21wallet' });
+  const { walletAnswer, ...declined } = await declinedPromise;
+  console.log(`[cat21wallet-mint] declined, the wallet answered ${JSON.stringify(walletAnswer)}`);
+  expect(declined).toEqual({
+    failureCode: 'wallet-declined',
+    userMessage: 'The signature was declined in the wallet. Nothing was sent.',
+    clickAgain: true,
+  });
+
+  // ─── The next try signs the same coin ──────────────────────────
   const signKnownPages = new Set(context.pages());
-  const signedHexPromise = harness.evaluate(
-    (args) => window.ordpoolSdkHarness.runOperation(args),
-    {
-      kind: 'mint' as const,
-      walletType: 'cat21wallet' as const,
-      utxo: { txid: utxo.txid, vout: utxo.vout, value: utxo.value },
-      paymentAddress: wallet.paymentAddress,
-      paymentPublicKey: wallet.paymentPublicKey,
-      recipientAddress: wallet.ordinalsAddress,
-      feeSats: 1500,
-    },
-  );
+  const signedHexPromise = harness.evaluate((args) => window.ordpoolSdkHarness.runOperation(args), mint);
   await approveSignPopup(context, signKnownPages);
   const signed = await signedHexPromise;
   // eslint-disable-next-line no-console

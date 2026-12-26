@@ -708,6 +708,8 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
     tests: [
       { file: 'src/wallet/wallet-error.spec.ts', title: 'a JSON-RPC rejection becomes a WalletRequestError with its message and code' },
       { file: 'src/wallet/signers/cat21wallet.signer.browser.spec.ts', title: 'propagates a wallet-side rejection as an observable error' },
+      { file: 'e2e/playwright/specs/cat21wallet-mint-roundtrip.spec.ts', title: 'mint a cat21 on regtest via Cat21 Wallet after a declined first try: build PSBT in SDK, sign in popup, broadcast via local esplora' },
+      { file: 'e2e/playwright/specs/leather-mint-roundtrip.spec.ts', title: 'mint a cat21 on regtest via Leather after a declined first try: build PSBT in SDK, sign in popup (mainnet wallet, regtest PSBT), broadcast via local esplora' },
     ],
   },
   {
@@ -745,6 +747,8 @@ export const WALLET_PROVIDERS_MAPPING: readonly MappingRow[] = [
       { file: 'src/wallet/signers/wizz.signer.browser.spec.ts', title: 'when signPsbt rejects with a plain { code, message } object, the caller gets a WalletRequestError with both' },
       { file: 'src/wallet/signers/wizz.signer.browser.spec.ts', title: 'a refusal after 58 ms sends the same request again' },
       { file: 'src/wallet/signers/unisat.signer.browser.spec.ts', title: 'a refusal that arrives at once is not sent again' },
+      { file: 'e2e/playwright/specs/unisat-mint-roundtrip.spec.ts', title: 'mint a cat21 on regtest via Unisat after a declined first try: build PSBT in SDK, sign in popup (mainnet wallet, regtest PSBT), broadcast via local esplora' },
+      { file: 'e2e/playwright/specs/okx-mint-roundtrip.spec.ts', title: 'mint a cat21 on regtest via OKX after a declined first try: build PSBT in SDK, sign in popup (BIP-86 Taproot, regtest PSBT), broadcast via local esplora' },
     ],
   },
   {

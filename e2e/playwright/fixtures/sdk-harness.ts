@@ -29,6 +29,9 @@ import { createTransaction } from '../../../src/cat21-mint/cat21.service.helper'
 import { createInscribeTransactions, createChildInscribeTransactions } from '../../../src/inscribe/inscription.service.helper';
 import { buildCat21TransferPsbt } from '../../../src/cat21-transfer/cat21-transfer.helper';
 import { buildCat21BidPsbt } from '../../../src/cat21-bid/cat21-bid.helper';
+import { sendFailure } from '../../../src/cat21-broadcast/tx-failure-message';
+import { awaitsClick } from '../../../src/cat21-core/awaits-click';
+import { errorMessage, rpcErrorCodeOf } from '../../../src/wallet/wallet-error';
 import { Network, toScureNetwork } from '../../../src/network';
 import { KnownOrdinalWalletType } from '../../../src/wallet/wallet.service.types';
 import type { TxnOutput } from '../../../src/cat21-mint/cat21.service.types';
@@ -68,6 +71,13 @@ declare global {
       runOperation(input: RunOperationCreateBidInput): Promise<RunOperationCreateBidResult>;
       runOperation(input: RunOperationAcceptBidInput): Promise<RunOperationAcceptBidResult>;
       runOperation(input: RunOperationInput): Promise<RunOperationResult>;
+
+      /**
+       * The same mint, for a person who declines it in the wallet: what a page
+       * gets to show and whether its button may be clicked again. Throws when
+       * the wallet signs.
+       */
+      runDeclinedMint(input: RunOperationMintInput): Promise<DeclinedMint>;
 
       /**
        * Sign-message roundtrip: the connected wallet signs `message` under its
@@ -439,6 +449,14 @@ export type RunOperationInput =
   | RunOperationCreateBidInput
   | RunOperationAcceptBidInput;
 
+/** A mint the person declined, as a page sees it, with the wallet's own answer for the log. */
+export interface DeclinedMint {
+  failureCode: string;
+  userMessage: string;
+  clickAgain: boolean;
+  walletAnswer: { code: number | string | null; message: string };
+}
+
 export interface RunOperationMintResult {
   kind: 'mint';
   /** Wallet-signed, scure-finalized wire-tx hex. Spec broadcasts. */
@@ -529,6 +547,7 @@ window.ordpoolSdkHarness = {
   // rather than a literal patched afterwards: assigning the three later leaves
   // a window of frames where a spec can reach a harness that lacks them.
   runOperation,
+  runDeclinedMint,
   signMessage,
   deriveRegtestAddresses,
 
@@ -1115,6 +1134,18 @@ async function signMessage(input: { walletType: KnownOrdinalWalletType; address:
     reason: verify.ok === true ? null : verify.reason,
   };
 };
+
+async function runDeclinedMint(input: RunOperationMintInput): Promise<DeclinedMint> {
+  const outcome = await runOperation(input).then(() => null, (err: unknown) => ({ err }));
+  if (outcome === null) throw new Error('runDeclinedMint: the wallet signed the mint');
+  const { failureCode, userMessage, errorMessage: message } = sendFailure(errorMessage(outcome.err));
+  return {
+    failureCode,
+    userMessage,
+    clickAgain: awaitsClick({ state: 'error', failureCode }),
+    walletAnswer: { code: rpcErrorCodeOf(outcome.err), message },
+  };
+}
 
 async function runOperation(input: RunOperationMintInput): Promise<RunOperationMintResult>;
 async function runOperation(input: RunOperationInscribeInput): Promise<RunOperationInscribeResult>;

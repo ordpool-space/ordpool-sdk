@@ -10,6 +10,7 @@ import { extensionOnboardingPage } from '../wallet-onboarders';
 import { closeLeftoverExtensionPages, waitForApprovalByConfirmButton, clickApprovalAndRequireClose } from '../approval-popup';
 import { onboardOkx } from '../onboard-okx';
 import { installOkxOfflineRoutes } from '../okx-offline-routes';
+import { declineSignPopup } from '../decline-sign-popup';
 import { launchWalletContext } from '../launch-wallet-context';
 import { approveOkxConnectPopup } from '../okx-connect-popup';
 
@@ -114,7 +115,7 @@ test.afterAll(async () => {
 // connect on some runs, not at all on others), so approveSignPopup below
 // polls every extension page and playwright.config retries=2 covers residual
 // bridge-timing flake; a real regression still fails all attempts.
-test('mint a cat21 on regtest via OKX: build PSBT in SDK, sign in popup (BIP-86 Taproot, regtest PSBT), broadcast via local esplora', async () => {
+test('mint a cat21 on regtest via OKX after a declined first try: build PSBT in SDK, sign in popup (BIP-86 Taproot, regtest PSBT), broadcast via local esplora', async () => {
 
   const harness = await context.newPage();
   await harness.goto(harnessUrl(), { waitUntil: 'domcontentloaded' });
@@ -156,18 +157,30 @@ test('mint a cat21 on regtest via OKX: build PSBT in SDK, sign in popup (BIP-86 
   const utxo = await waitForUtxoAt(paymentBcrt1p, Math.round(FUND_AMOUNT_BTC * 1e8));
   console.log(`[okx-mint] using UTXO ${utxo.txid}:${utxo.vout} value=${utxo.value}`);
 
-  const signedHexPromise = harness.evaluate(
-    (args) => window.ordpoolSdkHarness.runOperation(args),
-    {
-      kind: 'mint' as const,
-      walletType: 'okx' as const,
-      utxo: { txid: utxo.txid, vout: utxo.vout, value: utxo.value },
-      paymentAddress: paymentBcrt1p,
-      paymentPublicKey: wallet.paymentPublicKey,
-      recipientAddress: paymentBcrt1p,
-      feeSats: 1500,
-    },
-  );
+  const mint = {
+    kind: 'mint' as const,
+    walletType: 'okx' as const,
+    utxo: { txid: utxo.txid, vout: utxo.vout, value: utxo.value },
+    paymentAddress: paymentBcrt1p,
+    paymentPublicKey: wallet.paymentPublicKey,
+    recipientAddress: paymentBcrt1p,
+    feeSats: 1500,
+  };
+
+  // ─── Declined in the wallet: nothing is sent, the button works again ───
+  const declineKnownPages = new Set(context.pages());
+  const declinedPromise = harness.evaluate((args) => window.ordpoolSdkHarness.runDeclinedMint(args), mint);
+  await declineSignPopup({ context, knownPages: declineKnownPages, wallet: 'okx' });
+  const { walletAnswer, ...declined } = await declinedPromise;
+  console.log(`[okx-mint] declined, the wallet answered ${JSON.stringify(walletAnswer)}`);
+  expect(declined).toEqual({
+    failureCode: 'wallet-declined',
+    userMessage: 'The signature was declined in the wallet. Nothing was sent.',
+    clickAgain: true,
+  });
+
+  // ─── The next try signs the same coin ──────────────────────────
+  const signedHexPromise = harness.evaluate((args) => window.ordpoolSdkHarness.runOperation(args), mint);
   // Race the popup-search against the harness promise so an early
   // signPsbt rejection (OKX validator throws, no popup ever opens)
   // surfaces its actual error instead of the misleading "popup never
