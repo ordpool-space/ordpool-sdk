@@ -60,6 +60,8 @@ class World {
   node: string | null = null;
   coinsFail = false;
   previewFails = false;
+  /** The wallet outside the browser declines. */
+  declines = false;
   sent: string[] = [];
   asked = 0;
   getUtxos = async () => { if (this.coinsFail) throw new Error('electrs is away'); return this.coins; };
@@ -81,7 +83,7 @@ interface Form {
 }
 interface Flow { name: string; refusedAs: string; start(world: World): { o: Form; fill(): void; act(outside: boolean): Promise<unknown>; changes: Record<string, () => void> } }
 
-const prompt = (world: World) => async (unsigned: { base64: string }) => { world.asked++; const tx = signed(base64.decode(unsigned.base64)); tx.finalize(); return base64.encode(tx.toPSBT()); };
+const prompt = (world: World) => async (unsigned: { base64: string }) => { world.asked++; if (world.declines) throw new Error('User rejected the request.'); const tx = signed(base64.decode(unsigned.base64)); tx.finalize(); return base64.encode(tx.toPSBT()); };
 const FLOWS: Flow[] = [
   { name: 'mint', refusedAs: 'fee-below-relay-minimum', start(world) {
     const o = new Cat21MintOrchestrator({ getUtxos: world.getUtxos, get scan() { return world.scan; }, network: Network.Mainnet, txStatus: async () => 'missing', history: memoryWalletHistory(), catUtxoContent: unreadCatUtxoPort, broadcast: world.send });
@@ -264,6 +266,22 @@ describe.each(FLOWS)('$name: a failure on screen', (flow) => {
     await o.refreshUtxos();
     await settle();
     expect(shown(o)).toEqual(READY);
+  });
+
+  it('declined outside the browser: the next click sends, and nothing of the first stays', async () => {
+    const world = new World();
+    const { o, act } = await filled(flow, world, true);
+    world.declines = true;
+    expect(String(await act())).toContain('User rejected the request');
+    expect(shown(o)).toMatchObject({ state: 'error', failureCode: 'wallet-declined', button: true });
+    o.setFeeRate(20);
+    await settle();
+    expect(shown(o)).toMatchObject({ failureCode: 'wallet-declined', button: true, previewUpToDate: true });
+    world.declines = false;
+    expect(await act()).toBe('done');
+    expect(shown(o)).toMatchObject({ state: 'success', failureCode: null, button: false });
+    expect(o.getSnapshot().userMessage).toBeNull();
+    expect(world.sent).toHaveLength(flow.name.startsWith('inscribe') ? 2 : 1);
   });
 
   it('coins that could not be read: reading them brings the button back without a sentence', async () => {
@@ -453,6 +471,51 @@ describe('accepting a bid whose answer got lost', () => {
     o.setWallet(outside);
     await settle();
     expect(o.getSnapshot()).toMatchObject({ state: 'parsed', failureCode: null, userMessage: null });
+  });
+
+  it.each([
+    ['is sent: the page says so and nothing of the first click stays', null],
+    ['ends unclear: that stays until an empty form', LOST],
+  ])('declined outside the browser, then a click that %s', async (_title, node) => {
+    const world = new World();
+    const { o, fill } = page(world);
+    o.setWallet(walletOf(KnownOrdinalWalletType.xpub));
+    fill();
+    await settle();
+    world.declines = true;
+    await expect(o.acceptBid(prompt(world))).rejects.toThrow('User rejected the request');
+    expect(o.getSnapshot()).toMatchObject({ state: 'error', failureCode: 'wallet-declined' });
+    expect(awaitsClick(o.getSnapshot())).toBe(true);
+    world.declines = false;
+    world.node = node;
+    const second = await o.acceptBid(prompt(world)).then(() => 'sent', () => 'failed');
+    if (node === null) {
+      expect(second).toBe('sent');
+      expect(world.sent).toHaveLength(1);
+      expect(o.getSnapshot()).toMatchObject({ state: 'success', failureCode: null, userMessage: null, successTxId: txidOf(world.sent[0]) });
+      expect(awaitsClick(o.getSnapshot())).toBe(false);
+      return;
+    }
+    o.setFloorPriceSats(20_000);
+    await settle();
+    expect(second).toBe('failed');
+    expect(o.getSnapshot()).toMatchObject({ state: 'error', failureCode: 'network-unreachable' });
+    expect(awaitsClick(o.getSnapshot())).toBe(false);
+    o.reset();
+    expect(o.getSnapshot()).toMatchObject({ state: 'idle', failureCode: null, userMessage: null });
+  });
+
+  it('declined outside the browser, then another floor: the coin is read again before the next click', async () => {
+    const world = new World();
+    const { o, fill } = page(world);
+    o.setWallet(walletOf(KnownOrdinalWalletType.xpub));
+    fill();
+    await settle();
+    world.declines = true;
+    await expect(o.acceptBid(prompt(world))).rejects.toThrow('User rejected the request');
+    o.setFloorPriceSats(20_000);
+    await settle();
+    expect(o.getSnapshot()).toMatchObject({ state: 'parsed', failureCode: null, catUtxoContent: { assets: [{ kind: 'cat', catId: ONE_CAT_ID }], spent: false } });
   });
 
   it('neither another floor nor the same bid pasted anew brings the button back; an empty form does', async () => {

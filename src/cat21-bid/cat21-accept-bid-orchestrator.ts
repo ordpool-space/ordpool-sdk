@@ -419,7 +419,7 @@ export class Cat21AcceptBidOrchestrator {
       return outcome;
     } catch (err) {
       this.patch({ state: 'error', ...preSignFailure(err, failure, errorMessage(err)) });
-      this.mayBeOut = failureOutlivesWallet(this.snap);
+      this.mayBeOut = failureOutlivesWallet(this.snap) && !awaitsClick(this.snap);
       throw err;
     }
   }
@@ -443,7 +443,9 @@ export class Cat21AcceptBidOrchestrator {
   /**
    * The last acceptance may be on its way. Until `reset()` or another wallet
    * the form is read as before, but its failure and `error` stay: another
-   * floor or bid does not answer whether the cat is already sold.
+   * floor or bid does not answer whether the cat is already sold. Never after
+   * a declined signature: the next click is open then, and it needs the form
+   * read in full, with what the coin carries.
    */
   private mayBeOut = false;
 
