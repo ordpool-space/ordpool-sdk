@@ -30,6 +30,7 @@ import {
   InscribeWalletContext,
 } from './inscribe-mint-orchestrator.js';
 import { unreadCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 const WASM = new Uint8Array(readFileSync(join(__dirname, '../../wasm/brotli_wasm_bg.wasm')));
 const pre = preConnectWallet(Network.Mainnet);
@@ -43,6 +44,7 @@ const preWallet: InscribeWalletContext = {
 };
 
 const deps = (): InscribeOrchestratorDeps => ({
+  openSends: openSendsWithoutNode(),
   catUtxoContent: unreadCatUtxoPort,
   getUtxos: async () => [pre.fundingUtxo],
   scan: { classify: async () => 'clean' },

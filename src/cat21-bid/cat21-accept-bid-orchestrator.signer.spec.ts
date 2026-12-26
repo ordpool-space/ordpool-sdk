@@ -28,6 +28,7 @@ import { ONE_CAT_ID, oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtu
 import { normalizeInscriptionId, parseCatId } from '../cat21-core/cat-utxo-content.js';
 import { keepNumbersOnOneLine as nb } from '../format/mempool-format.js';
 import { awaitsClick } from '../cat21-core/awaits-click.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 /**
  * A satpoint for a sat in these fixtures: one satpoint per sat, the same sat the same satpoint (`<txid>:<vout>:<offset>`).
@@ -85,6 +86,7 @@ const SAME_SAT_SET = {
   runeNames: [], runeBalances: null, spent: false, valueSats: 546,
 };
 const deps = (over: Partial<AcceptBidOrchestratorDeps> = {}): AcceptBidOrchestratorDeps => ({
+  openSends: openSendsWithoutNode(),
   catUtxoContent: oneCatUtxoPort,
   broadcast: async (txHex) => ({ txid: txidOf(txHex), channel: 'mempool' }),
   txStatus: async () => 'missing',

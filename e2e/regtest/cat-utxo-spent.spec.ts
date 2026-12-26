@@ -44,6 +44,7 @@ import {
   waitForOrdStockSync,
   waitForOrdSync,
 } from './regtest-helpers';
+import { openSendsWithoutNode } from '../../src/testing/open-sends';
 
 const scure = toScureNetwork(Network.Regtest);
 const port: CatUtxoContentPort = {
@@ -149,6 +150,7 @@ describe('a cat coin no server can be asked about', () => {
     const sent: string[] = [];
     const post = broadcastVia((body) => fetch(`${esploraUrl()}/tx`, { method: 'POST', body }));
     const o = new Cat21TransferOrchestrator({
+      openSends: openSendsWithoutNode(),
       history: null,
       getUtxos, scan: { classify: async () => 'clean' }, catUtxoContent: unreachable, network: Network.Regtest, fundingTopology: 'derive', txStatus: esploraTxStatus([esploraUrl()]),
       broadcast: (txHex) => { sent.push(btc.Transaction.fromRaw(hex.decode(txHex)).id); return post(txHex); },
@@ -216,6 +218,7 @@ describe('a cat that is on its way', () => {
     const transferTo = async (recipient: string, feeRate: number) => {
       forgetOwnSpendsForTests();
       const o = new Cat21TransferOrchestrator({
+        openSends: openSendsWithoutNode(),
         history: null, getUtxos, scan: { classify: async () => 'clean' }, catUtxoContent: port, network: Network.Regtest, fundingTopology: 'derive', txStatus: esploraTxStatus([esploraUrl()]),
         broadcast: async (txHex) => { const txid = await post(txHex); sent.push(txid); return txid; },
       });

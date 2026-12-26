@@ -27,6 +27,7 @@ import { InscribeInputError } from './inscribe-errors.js';
 import { InscribeMintOrchestrator, InscribeSnapshot } from './inscribe-mint-orchestrator.js';
 import { unreadCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 import { forgetOwnSpendsForTests } from '../cat21-core/own-spends.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 const PAYMENT_PRIV = new Uint8Array(32).fill(0xab);
 const PAYMENT_PUB = secp256k1.getPublicKey(PAYMENT_PRIV, true);
@@ -69,6 +70,7 @@ async function orchestratorWith(utxos: TxnOutput[]) {
   forgetOwnSpendsForTests();
   const transport = recordingInscribeTransport();
   const o = new InscribeMintOrchestrator({
+    openSends: openSendsWithoutNode(),
     catUtxoContent: unreadCatUtxoPort,
     getUtxos: async () => utxos,
     scan: { classify: async () => 'clean' },

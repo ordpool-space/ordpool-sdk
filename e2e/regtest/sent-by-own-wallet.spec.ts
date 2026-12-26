@@ -37,6 +37,7 @@ import {
   cat21OrdKeyOfMint, fundCommonSats, getOrdInscription, getStockOrdContent, getUtxos, mineBlocks, postTx, seedInscribedCoin, seedListedCat, waitForCatAtAddress,
   waitForEsploraSync, waitForOrdReady, waitForOrdStockInscription, waitForOrdStockReady, waitForOrdStockSync, waitForOrdSync, waitForTxConfirmed, waitForUtxoAt,
 } from './regtest-helpers';
+import { openSendsWithoutNode } from '../../src/testing/open-sends';
 
 const net = toScureNetwork(Network.Regtest);
 const PRICE_SATS = 50_000;
@@ -109,6 +110,7 @@ const scanner = new UtxoContentScanner({
 });
 const send = broadcastVia((body) => fetch(`${esploraUrl()}/tx`, { method: 'POST', body }));
 const deps = () => ({
+  openSends: openSendsWithoutNode(),
   getUtxos: (address: string) => getUtxos(address), scan: scanner, catUtxoContent: scanner, network: Network.Regtest,
   fundingTopology: 'derive' as const, broadcast: send, txStatus: esploraTxStatus([esploraUrl()]), history: memoryWalletHistory(),
 });

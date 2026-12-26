@@ -29,6 +29,7 @@ import { ONE_CAT_ID, oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
 import { createBid } from './create-bid.core.js';
 import { executeMint } from './mint.core.js';
 import { executeTransfer } from './transfer.core.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 const PUB = hex.decode('0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b');
 const XONLY = hex.decode('5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37');
@@ -69,6 +70,7 @@ interface Calls { asked: string[]; sent: string[] }
 
 const wallet = { type: KnownOrdinalWalletType.xpub, ordinalsAddress: ORDINALS.address!, ordinalsPublicKey: hex.encode(XONLY), paymentAddress: LEGACY.address!, paymentPublicKey: hex.encode(PUB) };
 const deps = (coin: TxnOutput, calls: Calls) => ({
+  openSends: openSendsWithoutNode(),
   getUtxos: async () => [coin], scan, network: Network.Mainnet, fundingTopology: 'derive' as const, catUtxoContent: oneCatUtxoPort,
   broadcast: async (raw: string) => { calls.sent.push(raw); return 'txid'; }, txStatus: async () => 'missing' as const, history: memoryWalletHistory(),
 });

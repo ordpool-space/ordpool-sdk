@@ -56,6 +56,7 @@ import {
   waitForOrdStockSync,
   waitForOrdStockInscription,
 } from './regtest-helpers';
+import { openSendsWithoutNode } from '../../src/testing/open-sends';
 
 const FEE_RATE = 5;
 const scureRegtest = toScureNetwork(Network.Regtest);
@@ -112,6 +113,7 @@ async function orchestratorFor(batch: Parameters<InscribeMintOrchestrator['setBa
   await waitForOrdSync(tip);
   const fundingOutpoint = `${f.utxo.txid}:${f.utxo.vout}`;
   const deps: InscribeOrchestratorDeps = {
+    openSends: openSendsWithoutNode(),
     getUtxos: async () => [{ ...f.utxo, status: { confirmed: true } }],
     scan: { classify: (outpoint) => (outpoint === fundingOutpoint ? Promise.resolve('clean' as const) : realScan.classify(outpoint)) },
     catUtxoContent: realScan,

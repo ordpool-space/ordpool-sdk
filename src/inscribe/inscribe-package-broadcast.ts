@@ -107,10 +107,12 @@ export interface SignedCommitAndReveal {
   payer: string;
   /** The wallet that signed. One outside the browser may have sent the commit by itself, whatever the node answers this page. */
   walletType: KnownOrdinalWalletType;
+  /** What is inscribed (`inscribeContentId`), kept with the pair so that a later page can warn before it is inscribed again. */
+  contentId?: string;
 }
 
 /** What a signed pair is for, known before it is signed. */
-export type SignedFor = Pick<SignedCommitAndReveal, 'inscriptionCount' | 'recipients' | 'payer' | 'walletType'>;
+export type SignedFor = Pick<SignedCommitAndReveal, 'inscriptionCount' | 'recipients' | 'payer' | 'walletType' | 'contentId'>;
 
 /** Said when the commit may have gone out by the wallet's own hand and the reveal is kept. */
 const IF_SENT_YOURSELF = 'If you sent the first transaction from your wallet, keep this page open or come back in this browser, so the second one can follow.';
@@ -184,6 +186,7 @@ export async function broadcastCommitAndReveal(
   const entry: InscribeHistoryEntry = {
     v: 2, kind: 'inscribe', createdAt: Date.now(), recipients: [...new Set(pair.recipients)], payer: pair.payer, ...signedPair,
     inscriptionIds: ids, commitInputs: coinsOf(signedPair.commit), status: 'pending',
+    ...(pair.contentId === undefined ? {} : { contentId: pair.contentId }),
   };
   const { storage } = transport.history;
   /** `otherwise` claims that nothing was sent, which no page can say of a wallet that can send by itself. */
@@ -314,14 +317,14 @@ async function finishRevealAfterCommit(
   try {
     [check] = await transport.testPackage([pair.revealHex]);
   } catch (err) {
-    throw new InscribeRevealPendingError({ ...pair, reason: `commit already in mempool; reveal check unavailable: ${errText(err)}${unsaved}` });
+    throw new InscribeRevealPendingError({ ...pair, reason: `commit already in mempool; reveal check unavailable: ${errText(err)}${unsaved}`, kept: unsaved === '' });
   }
   if (await isOut(transport, pair.revealTxId, check?.['reject-reason'])) {
     rememberOwnSpend(pair.revealHex);
     return;
   }
   if (check?.allowed !== true) {
-    throw new InscribeRevealPendingError({ ...pair, reason: `${check?.['reject-reason'] || 'reveal not validated'}${unsaved}` });
+    throw new InscribeRevealPendingError({ ...pair, reason: `${check?.['reject-reason'] || 'reveal not validated'}${unsaved}`, kept: unsaved === '' });
   }
   return resendReveal(transport, pair, 'commit already in mempool', unsaved);
 }
@@ -334,7 +337,7 @@ async function resendReveal(
   unsaved = '',
 ): Promise<void> {
   const { taken, end } = startSending(pair.revealHex);
-  if (taken !== null) throw new InscribeRevealPendingError({ ...pair, reason: `${taken} is spent by another transaction sent from this page${unsaved}` });
+  if (taken !== null) throw new InscribeRevealPendingError({ ...pair, reason: `${taken} is spent by another transaction sent from this page${unsaved}`, kept: unsaved === '' });
   let last = reason;
   try {
     for (let attempt = 0; attempt < REVEAL_RESENDS; attempt++) {
@@ -351,7 +354,7 @@ async function resendReveal(
   } finally {
     end();
   }
-  throw new InscribeRevealPendingError({ ...pair, reason: `${last}${unsaved}` });
+  throw new InscribeRevealPendingError({ ...pair, reason: `${last}${unsaved}`, kept: unsaved === '' });
 }
 
 /**

@@ -48,6 +48,7 @@ jest.mock('../wallet/signers', () => {
 });
 import { findSignerOrThrow } from '../wallet/signers/index.js';
 import { keepNumbersOnOneLine as nb } from '../format/mempool-format.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
 const PAYMENT_ADDR = btc.p2wpkh(hex.decode(PAYMENT_PUB), btc.NETWORK).address!;
@@ -87,6 +88,7 @@ const scanOf = (read: CatUtxoContentPort): ContentScanPort => ({
   },
 });
 const deps = (assets: CatUtxoAsset[]): InscribeOrchestratorDeps => ({
+  openSends: openSendsWithoutNode(),
   catUtxoContent: reading(assets),
   getUtxos: async () => [funding],
   scan: scanOf(reading(assets)),
@@ -242,7 +244,7 @@ describe('InscribeMintOrchestrator: a funding coin whose sat already carries an 
 describe('Cat21MintOrchestrator: the new cat goes onto the funding coin\'s first sat', () => {
   const cat = { kind: 'cat' as const, catId: parseCatId('d'.repeat(64)), number: 42, satpoint: `${FUNDING}:0`, sat: null };
   const mintDecided = (x: MintSnapshot) => x.assetConsentRequests.length > 0 || (x.resolvedFundingStatus !== null && x.resolvedFundingStatus !== 'scanning');
-  const orchestrator = (port: CatUtxoContentPort, onFunding?: UtxoClassification) => new Cat21MintOrchestrator({ txStatus: async () => 'missing', history: memoryWalletHistory(),
+  const orchestrator = (port: CatUtxoContentPort, onFunding?: UtxoClassification) => new Cat21MintOrchestrator({ openSends: openSendsWithoutNode(), txStatus: async () => 'missing', history: memoryWalletHistory(),
     catUtxoContent: port,
     getUtxos: async () => [funding],
     scan: onFunding ? { classify: async (outpoint) => (outpoint === FUNDING ? onFunding : 'clean') } : scanOf(port),
@@ -497,7 +499,7 @@ describe('an asset exchanged for another at the same count after the confirmatio
 
   it('mint, the funding coin\'s own assets, lost as fee: refused as stale, no wallet asked', async () => {
     let content = twelve(12, LAST_SAT);
-    const o = new Cat21MintOrchestrator({ txStatus: async () => 'missing', history: memoryWalletHistory(),
+    const o = new Cat21MintOrchestrator({ openSends: openSendsWithoutNode(), txStatus: async () => 'missing', history: memoryWalletHistory(),
       catUtxoContent: { inspectCatUtxo: async (outpoint) => reading(content).inspectCatUtxo(outpoint) },
       getUtxos: async () => [funding],
       scan: namesTheFirst,

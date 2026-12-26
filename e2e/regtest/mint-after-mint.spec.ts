@@ -26,6 +26,7 @@ import {
   cat21OrdKeyOfMint, esploraUrl, mempoolApiUrl, ordStockUrl, ordUrl, fundCommonSats, getUtxos, mineBlocks, postTx, waitForCatAtAddress, waitForEsploraSync,
   waitForOrdReady, waitForOrdStockReady, waitForOrdStockSync, waitForOrdSync,
 } from './regtest-helpers';
+import { openSendsWithoutNode } from '../../src/testing/open-sends';
 
 const net = toScureNetwork(Network.Regtest);
 const FEE_RATE = 2;
@@ -52,6 +53,7 @@ const scanner = new UtxoContentScanner({
   mempoolApiUrl: mempoolApiUrl(), cat21ApiUrl: '', ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(), contentScan: SCAN_WITHOUT_PALINDROMES,
 });
 const pageWith = (coinsOf: (address: string) => Promise<TxnOutput[]>, history: WalletHistoryStores = memoryWalletHistory()) => new Cat21MintOrchestrator({
+  openSends: openSendsWithoutNode(),
   getUtxos: coinsOf, scan: scanner, catUtxoContent: scanner, network: Network.Regtest, fundingTopology: 'derive',
   broadcast: broadcastVia((body) => fetch(`${esploraUrl()}/tx`, { method: 'POST', body })), txStatus: esploraTxStatus([esploraUrl()]), history,
 });

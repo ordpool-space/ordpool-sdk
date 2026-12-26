@@ -30,6 +30,7 @@ import { normalizeInscriptionId } from '../cat21-core/inscription-id.js';
 import { OUTPOINT_SPENT_SENTENCES } from '../cat21-core/cat-utxo-content.js';
 import { nothingOnCoinPort, unreadCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 import { keepNumbersOnOneLine as nb } from '../format/mempool-format.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 
 const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
@@ -123,6 +124,7 @@ describe('selectPaddingUtxo', () => {
 
 describe('InscribeMintOrchestrator: sourcing the padding coin', () => {
   const deps = (over: Partial<InscribeOrchestratorDeps> = {}): InscribeOrchestratorDeps => ({
+    openSends: openSendsWithoutNode(),
     catUtxoContent: unreadCatUtxoPort,
     getUtxos: async () => [coin('a', 100_000), coin('c', 250)],
     scan: { classify: async () => 'clean' },
@@ -273,6 +275,7 @@ describe('InscribeMintOrchestrator: resolving batch parents by id', () => {
   };
 
   const baseDeps: InscribeOrchestratorDeps = {
+    openSends: openSendsWithoutNode(),
     catUtxoContent: unreadCatUtxoPort,
     getUtxos: async () => [coin('a', 100_000)],
     scan: { classify: async () => 'clean' },
@@ -314,6 +317,7 @@ describe('InscribeMintOrchestrator: resolving batch parents by id', () => {
 
 describe('InscribeMintOrchestrator: the person-facing failure text', () => {
   const deps: InscribeOrchestratorDeps = {
+    openSends: openSendsWithoutNode(),
     catUtxoContent: unreadCatUtxoPort,
     getUtxos: async () => [coin('d', 150), coin('e', 20)],
     scan: { classify: async () => 'clean' },
@@ -374,6 +378,7 @@ describe('InscribeMintOrchestrator: a superseded recompute', () => {
     const gate = new Promise<void>((resolve) => { release = resolve; });
 
     const o = new InscribeMintOrchestrator({
+      openSends: openSendsWithoutNode(),
       catUtxoContent: unreadCatUtxoPort,
       getUtxos: async () => [coin('a', 100_000), paddingCandidate],
       scan: {
@@ -411,6 +416,7 @@ describe('InscribeMintOrchestrator: a superseded recompute', () => {
 
 describe('InscribeMintOrchestrator: a defect is not a message for the person', () => {
   const deps: InscribeOrchestratorDeps = {
+    openSends: openSendsWithoutNode(),
     catUtxoContent: unreadCatUtxoPort,
     getUtxos: async () => [coin('a', 100_000)],
     scan: { classify: async () => 'clean' },
@@ -457,6 +463,7 @@ describe('InscribeMintOrchestrator: a coin the inscription already spends never 
   const funding = coin('a', 100_000);
   const satCoin: TxnOutput = { txid: satSource.txid, vout: satSource.vout, value: satSource.value, status: { confirmed: true } };
   const deps = (utxos: TxnOutput[]): InscribeOrchestratorDeps => ({
+    openSends: openSendsWithoutNode(),
     catUtxoContent: unreadCatUtxoPort,
     getUtxos: async () => utxos,
     scan: { classify: async () => 'clean' },
@@ -521,6 +528,7 @@ describe('InscribeMintOrchestrator: a coin the inscription spends for its own sa
     inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false, ...over,
   } });
   const depsAnswering = (answers: Record<string, UtxoClassification>): InscribeOrchestratorDeps => ({
+    openSends: openSendsWithoutNode(),
     catUtxoContent: unreadCatUtxoPort,
     getUtxos: async () => [funding],
     scan: { classify: async (outpoint) => answers[outpoint] ?? 'clean' },

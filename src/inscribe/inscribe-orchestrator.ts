@@ -1,3 +1,4 @@
+import type { InscribeHistoryEntry } from '../history/wallet-history.js';
 import { Observable, defer, from, map, of, switchMap, throwError } from 'rxjs';
 import type { InscriptionPropertiesInput } from './inscription-properties.js';
 import { hex } from '@scure/base';
@@ -208,9 +209,12 @@ export interface InscribeAndBroadcastArgs {
   /**
    * Called when a wallet outside the browser is given the commit to sign. From
    * then on it can send it by itself, so nothing may be called unsent any more
-   * (`inscribeSentNothing`). Never called for a wallet in the browser.
+   * (`inscribeSentNothing`). Never called for a wallet in the browser. `kept`
+   * is the entry the wallet history holds from now on.
    */
-  onCommitHandedOut?(): void;
+  onCommitHandedOut?(kept: InscribeHistoryEntry): void;
+  /** What is inscribed (`inscribeContentId`), kept with the pair. */
+  contentId?: string;
   /**
    * Watch-only signers (psbt-export) bridge to user-mediated signing.
    * Browser-wallet signers ignore it.
@@ -330,7 +334,7 @@ function signMultiInputCommitAndBroadcast(
 /** What signing a commit needs beside the wallet when the reveal is signed already: where the signature goes, the export prompt, and sending both. */
 function signedCommitOf(built: CreateInscribeTransactionsResult, args: SignAndBroadcastArgs, recipients: readonly string[]) {
   const commit = holdSigned(args.onCommitSigned);
-  const whose = { inscriptionCount: recipients.length, recipients, payer: args.paymentAddress, walletType: args.walletType };
+  const whose = { inscriptionCount: recipients.length, recipients, payer: args.paymentAddress, walletType: args.walletType, contentId: args.contentId };
   return {
     commit,
     promptForSignedPsbt: keptBeforeExport(args, args.transport.history.storage, built, whose),
@@ -341,7 +345,7 @@ function signedCommitOf(built: CreateInscribeTransactionsResult, args: SignAndBr
 /** The funding, signing and broadcast inputs every inscribe orchestrator shares. */
 type SignAndBroadcastArgs = Pick<InscribeAndBroadcastArgs,
   'walletType' | 'paymentPublicKey' | 'paymentAddress' | 'network' | 'transport'
-  | 'beforeSending' | 'beforeNextRequest' | 'onCommitSigned' | 'onCommitHandedOut' | 'promptForSignedPsbt'>;
+  | 'beforeSending' | 'beforeNextRequest' | 'onCommitSigned' | 'onCommitHandedOut' | 'contentId' | 'promptForSignedPsbt'>;
 
 /**
  * Sign the commit's single funding input, then send it together with the

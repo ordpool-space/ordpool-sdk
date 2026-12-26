@@ -23,6 +23,7 @@ import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { acceptBid } from './accept-bid.core.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
 import type { CatUtxoContent, CatUtxoContentPort } from './cat-utxo-content.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 const SELLER = new Uint8Array(32).fill(2);
 const BUYER = new Uint8Array(32).fill(1);
@@ -82,7 +83,7 @@ const tick = () => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
 
 async function page(kind: Kind, bid: Bid, catUtxoContent: CatUtxoContentPort) {
   const { calls, prompt, send } = setUp();
-  const o = new Cat21AcceptBidOrchestrator({ catUtxoContent, broadcast: send, txStatus: async () => 'missing', network: Network.Mainnet });
+  const o = new Cat21AcceptBidOrchestrator({ openSends: openSendsWithoutNode(), catUtxoContent, broadcast: send, txStatus: async () => 'missing', network: Network.Mainnet });
   await o.setWallet({ type: KnownOrdinalWalletType.xpub, ordinalsAddress: COINS[kind].address!, ordinalsPublicKey: hex.encode(SELLER_PUB.slice(1)), paymentAddress: PAID_TO });
   o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
   o.setExpectedCatUtxo(bid.cat);

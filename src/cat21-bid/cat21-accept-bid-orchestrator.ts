@@ -30,6 +30,8 @@ import { Cat21BidValidation } from './cat21-bid.types.js';
 import { decodePastedPsbt } from './decode-pasted-psbt.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { handOut } from '../cat21-broadcast/hand-out.js';
+import { OneSend } from '../history/one-send.js';
+import type { OpenSends } from '../history/open-sends.js';
 import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, bidUnreadableFailure, bidValueDiffersFailure, failureOutlivesWallet, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { sameInput } from '../cat21-core/orchestrator-support.js';
 import { awaitsClick } from '../cat21-core/awaits-click.js';
@@ -59,6 +61,11 @@ export interface AcceptBidWalletContext {
 }
 
 export interface AcceptBidOrchestratorDeps {
+  /**
+   * What the page sent and still looks after: one object per loaded page,
+   * given to every flow on it and shown in one place that every view has.
+   */
+  openSends: OpenSends;
   broadcast(signedTxHex: string): Promise<BroadcastOutcome>;
   /** Where a transaction is (`esploraTxStatus`). Asked when a coin is already spent: a wallet outside the browser may have sent the transaction itself. */
   txStatus(txid: string): Promise<TxChainStatus>;
@@ -163,6 +170,7 @@ export class Cat21AcceptBidOrchestrator {
   static readonly MAX_PASTED_BID_BYTES = MAX_PASTED_BID_BYTES;
 
   private wallet: AcceptBidWalletContext | null = null;
+  private readonly send: OneSend;
   private readonly signature = new OpenSignature(() => this.wallet);
   /** Full identity, not one address: see `walletIdentity`. */
   private lastWalletIdentity: string | null = null;
@@ -192,7 +200,9 @@ export class Cat21AcceptBidOrchestrator {
   };
   private readonly listeners = new Set<(s: AcceptBidSnapshot) => void>();
 
-  constructor(private readonly deps: AcceptBidOrchestratorDeps) {}
+  constructor(private readonly deps: AcceptBidOrchestratorDeps) {
+    this.send = new OneSend(deps.openSends, { action: 'accept', network: deps.network });
+  }
 
   getSnapshot(): AcceptBidSnapshot {
     return this.snap;
@@ -220,6 +230,7 @@ export class Cat21AcceptBidOrchestrator {
     const identity = wallet ? walletIdentity(wallet) : null;
     if (!wallet) {
       if (this.lastWalletIdentity !== null) {
+        this.send.leave();
         const { state, errorMessage, userMessage, userMessageCounts, failureCode } = this.snap;
         const kept = failureOutlivesWallet(this.snap) ? { state, errorMessage, userMessage, userMessageCounts, failureCode } as TxFailurePatch : {};
         this.resetFormFields();
@@ -240,6 +251,7 @@ export class Cat21AcceptBidOrchestrator {
       return;
     }
     this.lastWalletIdentity = identity;
+    this.send.leave();
     this.resetFormFields();
   }
 
@@ -386,7 +398,8 @@ export class Cat21AcceptBidOrchestrator {
     if (!preview || !awaitsClick(this.snap)) throw new Error('No validated bid to accept');
     if (!expectedCat || !names || !expectedAddr || floor === null) throw new Error('Bid form incomplete');
 
-    const { prompt: ask, failure } = handOut(promptForSignedPsbt);
+    const { prompt: ask, failure, exported } = handOut(promptForSignedPsbt);
+    this.send.begin();
     this.patch({ state: 'accepting', ...NO_TX_FAILURE, successTxId: null, channel: null });
     try {
       const outcome = await this.signature.run(wallet, async (beforeSending) => {
@@ -407,6 +420,7 @@ export class Cat21AcceptBidOrchestrator {
           broadcast: {
             broadcast: async (txHex) => {
               beforeSending();
+              this.send.sending(txHex);
               const send = async (h: string) => (await this.deps.broadcast(h)).txid;
               return { txid: await sendUnlessOut(txHex, 'accept', { send, txStatus: (id) => this.deps.txStatus(id) }), channel: 'mempool' };
             },
@@ -415,10 +429,14 @@ export class Cat21AcceptBidOrchestrator {
           promptForSignedPsbt: ask,
         });
       });
+      const isGone = this.wallet === null || walletIdentity(this.wallet) !== walletIdentity(wallet);
+      this.send.succeeded(outcome.txid, wallet.paymentAddress, { isShown: isGone });
       this.patch({ state: 'success', successTxId: outcome.txid, channel: outcome.channel });
       return outcome;
     } catch (err) {
-      this.patch({ state: 'error', ...preSignFailure(err, failure, errorMessage(err)) });
+      const failed = preSignFailure(err, failure, errorMessage(err));
+      this.send.failed(err, failed, wallet.paymentAddress, exported());
+      this.patch({ state: 'error', ...failed });
       this.mayBeOut = failureOutlivesWallet(this.snap) && !awaitsClick(this.snap);
       throw err;
     }

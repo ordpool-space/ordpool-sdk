@@ -24,6 +24,7 @@ import { memoryWalletHistory } from '../testing/inscribe-transport.js';
 import { toPaymentAddress } from '../wallet/address-types.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { ONE_CAT_ID, oneCatUtxoPort, unreadCatUtxoPort } from './cat-utxo-content.fixtures.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 const PAYMENT_KEY = new Uint8Array(32).fill(0xab);
 const ORDINALS_KEY = new Uint8Array(32).fill(0xcd);
@@ -101,7 +102,7 @@ const until = <S>(o: { subscribe(l: (s: S) => void): () => void }, pred: (s: S) 
 const FLOWS: Record<'mint' | 'transfer' | 'accept', (node: Node) => Promise<{ out: ReturnType<typeof setUp>['out']; o: Orchestrator; act: () => Promise<unknown> }>> = {
   mint: async (node) => {
     const { out, deps } = setUp(node);
-    const o = new Cat21MintOrchestrator({ ...deps, catUtxoContent: unreadCatUtxoPort });
+    const o = new Cat21MintOrchestrator({ openSends: openSendsWithoutNode(), ...deps, catUtxoContent: unreadCatUtxoPort });
     await o.setWallet(wallet);
     o.setFeeRate(10);
     await until(o, (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.fundingRecommendation.status === 'auto');
@@ -109,7 +110,7 @@ const FLOWS: Record<'mint' | 'transfer' | 'accept', (node: Node) => Promise<{ ou
   },
   transfer: async (node) => {
     const { out, deps } = setUp(node);
-    const o = new Cat21TransferOrchestrator({ ...deps, catUtxoContent: oneCatUtxoPort });
+    const o = new Cat21TransferOrchestrator({ openSends: openSendsWithoutNode(), ...deps, catUtxoContent: oneCatUtxoPort });
     await o.setWallet(wallet);
     o.setCatUtxo({ ...CAT, catNumber: 42, catId: 'a'.repeat(64) });
     o.setRecipientAddress(RECIPIENT);
@@ -119,7 +120,7 @@ const FLOWS: Record<'mint' | 'transfer' | 'accept', (node: Node) => Promise<{ ou
   },
   accept: async (node) => {
     const { out, deps } = setUp(node);
-    const o = new Cat21AcceptBidOrchestrator({ ...deps, catUtxoContent: oneCatUtxoPort, broadcast: async (h) => ({ txid: await deps.broadcast(h), channel: 'mempool' }) });
+    const o = new Cat21AcceptBidOrchestrator({ openSends: openSendsWithoutNode(), ...deps, catUtxoContent: oneCatUtxoPort, broadcast: async (h) => ({ txid: await deps.broadcast(h), channel: 'mempool' }) });
     await o.setWallet(wallet);
     o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
     o.setExpectedCatUtxo({ txid: CAT.txid, vout: CAT.vout });

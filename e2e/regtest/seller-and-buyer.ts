@@ -13,6 +13,7 @@ import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import { toPaymentAddress } from '../../src/wallet/address-types';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import { esploraUrl, ordStockUrl, ordUrl, fundCommonSats, postTx, seedListedCat, waitForUtxoAt } from './regtest-helpers';
+import { openSendsWithoutNode } from '../../src/testing/open-sends';
 
 const net = toScureNetwork(Network.Regtest);
 export const VALUE_SATS = 100_000;
@@ -75,6 +76,7 @@ export async function sellerAndBuyer(coinAt: SellerCoin) {
   /** The seller's page with this bid pasted, once it has read the coin or refused the bid. */
   const pageWith = async (bid: string, { url, send }: SendsTo = { url: esploraUrl(), send: postTx }) => {
     const o = new Cat21AcceptBidOrchestrator({
+      openSends: openSendsWithoutNode(),
       catUtxoContent, network: Network.Regtest, txStatus: esploraTxStatus([url]),
       broadcast: async (h) => ({ txid: await send(h), channel: 'mempool' }),
     });

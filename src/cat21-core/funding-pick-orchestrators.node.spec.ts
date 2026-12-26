@@ -25,6 +25,7 @@ import { InscribeMintOrchestrator, InscribeSnapshot } from '../inscribe/inscribe
 import { Cat21MintOrchestrator, MintSnapshot } from '../cat21-mint/cat21-mint-orchestrator.js';
 import { UtxoAssetDetail, UtxoClassification } from './ports.js';
 import { inscriptionOffFirstSatPort, OFF_FIRST_SAT_ID } from './cat-utxo-content.fixtures.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 const PAYMENT_PRIV = new Uint8Array(32).fill(0xab);
 const PAYMENT_PUB = secp256k1.getPublicKey(PAYMENT_PRIV, true);
@@ -83,6 +84,7 @@ describe('InscribeMintOrchestrator.mint spends the recommended coin on asset-not
   const inscribeOrchestrator = (layout: 'separate' | 'one-address') => {
     const transport = recordingInscribeTransport();
     const o = new InscribeMintOrchestrator({
+      openSends: openSendsWithoutNode(),
       catUtxoContent: inscriptionOffFirstSatPort,
       getUtxos: async () => [ASSET_COIN],
       scan,
@@ -134,7 +136,7 @@ describe('InscribeMintOrchestrator.mint spends the recommended coin on asset-not
 describe('Cat21MintOrchestrator.mint spends the recommended coin on asset-notice', () => {
   const mintOrchestrator = (layout: 'separate' | 'one-address') => {
     const broadcast: string[] = [];
-    const o = new Cat21MintOrchestrator({ txStatus: async () => 'missing', history: memoryWalletHistory(),
+    const o = new Cat21MintOrchestrator({ openSends: openSendsWithoutNode(), txStatus: async () => 'missing', history: memoryWalletHistory(),
       catUtxoContent: inscriptionOffFirstSatPort,
       getUtxos: async () => [ASSET_COIN],
       scan,

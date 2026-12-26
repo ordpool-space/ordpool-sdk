@@ -173,7 +173,7 @@ describe('broadcastCommitAndReveal', () => {
     expect(err.revealHex).toBe(REVEAL.hex);
     expect(err.commitAddress).toBe('bcrt1pcommit');
     expect(err.ephemeral.privKey).toBe(PAIR.ephemeral.privKey);
-    expect(err.details).toEqual({ commitTxId: COMMIT_TXID, revealTxId: REVEAL_TXID, reason: 'min relay fee not met, 0 < 12' });
+    expect(err.details).toEqual({ commitTxId: COMMIT_TXID, revealTxId: REVEAL_TXID, reason: 'min relay fee not met, 0 < 12', kept: true });
     expect(t.log).toEqual(['test c0,e7', 'submit c0,e7', 'send e7', 'send e7', 'send e7']);
   });
 
@@ -461,7 +461,7 @@ describe('inscribeSentNothing', () => {
     ['the wallet declined', new Error('User rejected request'), true],
     ['a stale preview', Object.assign(new Error('changed'), { name: 'FundingPreviewStaleError' }), true],
     ['the check refused the pair', new InscribeInputError('package-rejected', 'x', 'y'), true],
-    ['the reveal is still to be sent', new InscribeRevealPendingError({ ...PAIR, reason: 'x' }), false],
+    ['the reveal is still to be sent', new InscribeRevealPendingError({ ...PAIR, reason: 'x', kept: true }), false],
     ['the connection broke', new Error('Failed to fetch'), false],
     ['a failure nobody has seen', new Error('something'), false],
     ['no error at all', undefined, false],

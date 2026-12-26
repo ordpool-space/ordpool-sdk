@@ -20,6 +20,7 @@ import { previewMint } from '../cat21-core/mint.core.js';
 import { coinCardView } from './coin-card.js';
 import { InscribeMintOrchestrator, type InscribeSnapshot } from '../inscribe/inscribe-mint-orchestrator.js';
 import { recordingInscribeTransport } from '../testing/inscribe-transport.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 const scure = toScureNetwork(Network.Mainnet);
 const PUB = secp256k1.getPublicKey(new Uint8Array(32).fill(0xab), true);
@@ -40,6 +41,7 @@ const badge = (recommendation: Parameters<typeof coinCardView>[1]['recommendatio
 
 async function snapshots(batch: boolean) {
   const o = new InscribeMintOrchestrator({
+    openSends: openSendsWithoutNode(),
     getUtxos: async () => [{ txid: X, vout: 0, value: 200_000, status: { confirmed: true } }],
     scan,
     catUtxoContent,

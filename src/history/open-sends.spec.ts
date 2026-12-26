@@ -17,7 +17,7 @@ import type { WalletHistoryEntry } from './wallet-history.js';
 const [FIRST, SECOND, PLAIN] = [historyTx(1), historyTx(2), historyTx(3)];
 const OTHER = 'ef'.repeat(32);
 const MINUTE = 60_000;
-const transfer: NewOpenSend = { action: 'transfer', state: 'unclear', sentence: 'May be out.', failureCode: 'network-unreachable', network: Network.Mainnet, sendingAddress: 'payer', coins: [`${HISTORY_PARENT_TXID}:3`], txid: PLAIN.txid };
+const transfer: NewOpenSend = { action: 'transfer', state: 'unclear', sentence: 'May be out.', failureCode: 'network-unreachable', network: Network.Mainnet, sendingAddress: 'payer', coins: [`${HISTORY_PARENT_TXID}:3`], txid: PLAIN.txid, isTxidFixed: true };
 const inscribe: NewOpenSend = { ...transfer, action: 'inscribe', coins: [`${HISTORY_PARENT_TXID}:1`], txid: FIRST.txid, second: SECOND, contentId: 'content' };
 
 function page() {
@@ -72,7 +72,8 @@ describe('one transaction', () => {
   it.each<[string, Partial<NewOpenSend>, CoinSpender, string]>([
     ['another one in a block spent its coin', {}, { by: OTHER, height: 9 }, 'replaced'],
     ['another one in the mempool spends its coin', {}, { by: OTHER, height: null }, 'unclear'],
-    ['its own id is not certain', { txid: null }, { by: OTHER, height: 9 }, 'unclear'],
+    ['its own id is not known', { txid: null }, { by: OTHER, height: 9 }, 'unclear'],
+    ['another signature can give it another id', { isTxidFixed: false }, { by: OTHER, height: 9 }, 'unclear'],
   ])('%s', async (_, over, spender, state) => {
     const p = page();
     p.spent[transfer.coins[0]] = spender;

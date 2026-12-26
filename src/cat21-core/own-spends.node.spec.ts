@@ -38,6 +38,7 @@ import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { oneCatUtxoPort, unreadCatUtxoPort } from './cat-utxo-content.fixtures.js';
 import type { CatUtxoContentPort } from './cat-utxo-content.js';
 import { forgetOwnSpendsForTests, isOwnSpend, OWN_SPEND_ASK_MS, OWN_SPEND_GONE_MS, ownChangeUnderway, PaymentCoins, rememberOwnSpend } from './own-spends.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
 const ORDINALS_XONLY = '5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37';
@@ -121,10 +122,10 @@ class Server {
   private get common() {
     return { getUtxos: this.getUtxos, txStatus: this.txStatus, scan: this.scan, network: Network.Mainnet, fundingTopology: 'derive' as const };
   }
-  mint = () => new Cat21MintOrchestrator({ ...this.common, broadcast: this.broadcast, catUtxoContent: unreadCatUtxoPort, history: this.history });
-  transfer = () => new Cat21TransferOrchestrator({ ...this.common, broadcast: this.broadcast, catUtxoContent: this.reading(oneCatUtxoPort), history: this.history });
+  mint = () => new Cat21MintOrchestrator({ openSends: openSendsWithoutNode(), ...this.common, broadcast: this.broadcast, catUtxoContent: unreadCatUtxoPort, history: this.history });
+  transfer = () => new Cat21TransferOrchestrator({ openSends: openSendsWithoutNode(), ...this.common, broadcast: this.broadcast, catUtxoContent: this.reading(oneCatUtxoPort), history: this.history });
   bid = () => new Cat21CreateBidOrchestrator({ ...this.common, catUtxoContent: oneCatUtxoPort, history: this.history });
-  inscribe = () => new InscribeMintOrchestrator({ ...this.common, catUtxoContent: this.reading(noAssetsPort), transport: { ...this.transport, txStatus: this.txStatus } });
+  inscribe = () => new InscribeMintOrchestrator({ openSends: openSendsWithoutNode(), ...this.common, catUtxoContent: this.reading(noAssetsPort), transport: { ...this.transport, txStatus: this.txStatus } });
 }
 
 /** Lets everything that waits for no clock finish. */

@@ -23,6 +23,7 @@ import { WalletRequestError } from './wallet-error.js';
 import { KnownOrdinalWalletType } from './wallet.service.types.js';
 import { captureXverseFailure } from './xverse-legacy-failure.js';
 import { awaitsClick } from '../cat21-core/awaits-click.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 const KEY = new Uint8Array(32).fill(0xab);
 const PAYMENT_PUB = secp256k1.getPublicKey(KEY, true);
@@ -79,6 +80,7 @@ describe('declined in Xverse', () => {
     const sent: string[] = [];
     const history = memoryWalletHistory();
     const o = new Cat21MintOrchestrator({
+      openSends: openSendsWithoutNode(),
       catUtxoContent: nothingOnCoinPort, getUtxos: async () => [COIN], scan: { classify: async () => 'clean' },
       broadcast: async (txHex) => { sent.push(txHex); return txidOf(txHex); },
       txStatus: async () => 'missing', history, network: Network.Mainnet,
@@ -96,6 +98,7 @@ describe('declined in Xverse', () => {
     xverse('cancel');
     const transport = recordingInscribeTransport();
     const o = new InscribeMintOrchestrator({
+      openSends: openSendsWithoutNode(),
       catUtxoContent: nothingOnCoinPort, getUtxos: async () => [COIN], scan: { classify: async () => 'clean' }, transport, network: Network.Mainnet,
     });
     await o.setWallet(WALLET);

@@ -67,6 +67,8 @@ export type InscribeErrorCode =
   | 'property-compression-ratio'
   | 'brotli-wasm-missing'
   | 'sat-utxo-must-be-selected'
+  /** An inscribe of the same content may still go through, and the person did not confirm a second one (`REPEAT_INSCRIBE`). */
+  | 'repeat-not-confirmed'
   | 'batch-empty'
   | 'batch-destination-not-allowed'
   | 'batch-satpoint-required'
@@ -96,7 +98,7 @@ const NOTHING_SENT: Record<InscribeErrorCode, boolean> = {
   'parent-not-found': true, 'parent-not-owned': true, 'parent-must-be-taproot': true, 'action-input-carries-assets': true,
   'action-input-unchecked': true, 'funding-sat-unconfirmed': true, 'funding-assets-leave': true, 'funding-sat-position-unknown': true,
   'funding-inscription-not-found': true, 'asset-consent-stale': true, 'outpoint-spent': true, 'reveal-too-heavy': true,
-  'properties-too-large': true, 'property-compression-ratio': true, 'brotli-wasm-missing': true, 'sat-utxo-must-be-selected': true,
+  'properties-too-large': true, 'property-compression-ratio': true, 'brotli-wasm-missing': true, 'sat-utxo-must-be-selected': true, 'repeat-not-confirmed': true,
   'batch-empty': true, 'batch-destination-not-allowed': true, 'batch-satpoint-required': true, 'batch-satpoint-not-allowed': true,
   'batch-duplicate-satpoint': true, 'batch-postage-not-allowed': true, 'batch-sat-offset-not-allowed': true,
   'unsupported-payment-address': true, 'export-not-saved': true, 'package-check-unavailable': true, 'package-rejected': true,
@@ -207,12 +209,14 @@ export class InscribeRevealPendingError extends InscribeInputError {
     revealHex: string;
     ephemeral: { privKey: Uint8Array; pubkeyXonly: Uint8Array };
     reason: string;
+    /** Whether the pair is in the wallet history. */
+    kept: boolean;
   }) {
     super(
       'reveal-pending',
       `commit ${recovery.commitTxId} may be in a mempool, reveal ${recovery.revealTxId} is not: ${recovery.reason}`,
       'Your payment may already be on its way, but the inscription transaction was not accepted. Nothing is lost while the signed transaction is kept: keep this page open and send it again.',
-      { commitTxId: recovery.commitTxId, revealTxId: recovery.revealTxId, reason: recovery.reason },
+      { commitTxId: recovery.commitTxId, revealTxId: recovery.revealTxId, reason: recovery.reason, kept: recovery.kept },
       {
         commit: { txid: recovery.commitTxId, hex: recovery.commitHex },
         reveal: { txid: recovery.revealTxId, hex: recovery.revealHex },

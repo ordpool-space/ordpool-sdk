@@ -21,6 +21,7 @@ import { recordingInscribeTransport } from '../testing/inscribe-transport.js';
 import { ContentScanPort } from './ports.js';
 import { oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
 import { unreadCatUtxoPort } from './cat-utxo-content.fixtures.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 const getUtxos = async (): Promise<TxnOutput[]> => [];
 const scan: ContentScanPort = { classify: async () => 'clean' };
@@ -32,9 +33,9 @@ interface FeeRateTarget {
 }
 
 const ORCHESTRATORS: Array<[string, () => FeeRateTarget]> = [
-  ['Cat21MintOrchestrator', () => new Cat21MintOrchestrator({ txStatus: async () => 'missing', history: memoryWalletHistory(), catUtxoContent: unreadCatUtxoPort, ...common, broadcast: async () => 'unused' })],
-  ['InscribeMintOrchestrator', () => new InscribeMintOrchestrator({ catUtxoContent: unreadCatUtxoPort,  ...common, transport: recordingInscribeTransport() })],
-  ['Cat21TransferOrchestrator', () => new Cat21TransferOrchestrator({ history: null, txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, ...common, broadcast: async () => 'unused' })],
+  ['Cat21MintOrchestrator', () => new Cat21MintOrchestrator({ openSends: openSendsWithoutNode(), txStatus: async () => 'missing', history: memoryWalletHistory(), catUtxoContent: unreadCatUtxoPort, ...common, broadcast: async () => 'unused' })],
+  ['InscribeMintOrchestrator', () => new InscribeMintOrchestrator({ openSends: openSendsWithoutNode(), catUtxoContent: unreadCatUtxoPort,  ...common, transport: recordingInscribeTransport() })],
+  ['Cat21TransferOrchestrator', () => new Cat21TransferOrchestrator({ openSends: openSendsWithoutNode(), history: null, txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, ...common, broadcast: async () => 'unused' })],
   ['Cat21CreateBidOrchestrator', () => new Cat21CreateBidOrchestrator({ history: null, txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, ...common })],
 ];
 

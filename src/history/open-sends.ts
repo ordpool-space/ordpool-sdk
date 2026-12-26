@@ -58,6 +58,12 @@ export const OPEN_INSCRIBE_REPLACED =
   'This inscription can no longer go through: another transaction spent the same coin. If you raised the fee in your wallet, your payment may have gone out without the inscription. Check your wallet before you try again.';
 export const KEEP_FIRST_FEE =
   'Don’t raise the fee of the first transaction in your wallet: the inscription could not go through any more, and the sats set aside for it would be lost.';
+/** Before the same content is inscribed again while `openInscribes` is not empty: the warning, and the label of its checkbox. */
+export const REPEAT_INSCRIBE = {
+  file: { warning: 'Your last inscription of this file may still go through. If you inscribe it again now, you could pay twice.', confirm: 'Inscribe it again anyway' },
+  files: { warning: 'Your last inscription of these files may still go through. If you inscribe them again now, you could pay twice.', confirm: 'Inscribe them again anyway' },
+  cube: { warning: 'Your last mint of this cube may still go through. If you mint it again now, you could pay twice.', confirm: 'Mint it again anyway' },
+} as const;
 /** Asked before the entry with the only copy is closed. */
 export const ONLY_COPY_QUESTION = {
   question: 'This page holds the only copy of the second transaction. If you close this, you can’t send it any more.',
@@ -86,8 +92,10 @@ export interface NewOpenSend {
   network: Network;
   sendingAddress: string | null;
   coins: readonly string[];
-  /** Null unless the id is certain: a signature that is still to come can change it. */
+  /** Null while it is not known: a signature that is still to come can be part of it. */
   txid: string | null;
+  /** Whether no other signature can give the transaction another id. Without that a spent coin says nothing: the same payment may be out under another id. */
+  isTxidFixed: boolean;
   second?: HistoryTx | null;
   /** Whether the signed second transaction is kept in the wallet history. */
   isStored?: boolean;
@@ -120,6 +128,7 @@ export class OpenSends {
   private isAsking = false;
   private lastAskAt = 0;
   private count = 0;
+  private told = '';
   private adopted: Promise<void> | null = null;
   private readonly onVisibility = () => this.arrange();
 
@@ -233,8 +242,11 @@ export class OpenSends {
       return !e.isClosed || (e.contentId !== null && e.now !== 'replaced' && !e.isDone);
     });
     const shown = this.entries.filter((e) => e.isShown && !e.isClosed).map(asShown);
-    if (JSON.stringify(shown) !== JSON.stringify(this.shown)) {
-      this.shown = shown;
+    // A flow also follows what is not shown: whether its content is open and whether to warn about the fee.
+    const all = JSON.stringify([shown, this.entries.map((e) => [e.id, e.now, feeWarningOf(e)])]);
+    this.shown = shown;
+    if (all !== this.told) {
+      this.told = all;
       for (const listener of this.listeners) listener(shown);
     }
     this.arrange();
@@ -306,7 +318,7 @@ export class OpenSends {
     }
     if (first === 'missing') {
       const spenders = (await coinByCoin(entry.coins, (coin) => Promise.allSettled([node.spenderOf(coin)]))).flat();
-      if (spenders.some((s) => s.status === 'fulfilled' && s.value.by !== null && s.value.by !== txid && s.value.height !== null)) entry.now = 'replaced';
+      if (entry.isTxidFixed && spenders.some((s) => s.status === 'fulfilled' && s.value.by !== null && s.value.by !== txid && s.value.height !== null)) entry.now = 'replaced';
       const unread = spenders.find((s) => s.status === 'rejected');
       if (unread && entry.now !== 'replaced') throw unread.reason;
       return;
@@ -336,7 +348,7 @@ const asShown = (e: Kept): OpenSend => ({
 
 /** An entry of the wallet history as an open one. */
 function sendOf(entry: WalletHistoryEntry, network: Network): NewOpenSend {
-  const from = { state: 'unclear' as const, network, sendingAddress: entry.payer, isStored: true };
+  const from = { state: 'unclear' as const, network, sendingAddress: entry.payer, isStored: true, isTxidFixed: true };
   return entry.kind === 'cat-mint'
     ? { ...from, action: 'mint', coins: coinsOf(entry.tx), txid: entry.tx.txid }
     : { ...from, action: 'inscribe', coins: entry.commitInputs ?? coinsOf(entry.commit), txid: entry.commit.txid, second: entry.reveal, contentId: entry.contentId ?? null };

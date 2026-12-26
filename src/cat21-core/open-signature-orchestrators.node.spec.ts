@@ -35,6 +35,7 @@ import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { ONE_CAT_ID, oneCatUtxoPort, unreadCatUtxoPort } from './cat-utxo-content.fixtures.js';
 import { OpenSignature, REQUEST_LEFT_OPEN, WalletLeftError } from './open-signature.js';
 import { failureOutlivesWallet } from '../cat21-broadcast/tx-failure-message.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 // Every flow that asks for a signature, with real keys: the watch-only signer
 // hands the unsigned PSBT to a prompt, and the test decides when the signed one
@@ -144,7 +145,7 @@ const FLOWS: Flow[] = [
   {
     name: 'mint', busy: 'minting', sign: signWith([PAYMENT_KEY], 'final'),
     start(out) {
-      const o = new Cat21MintOrchestrator({ txStatus: async () => 'missing', history: memoryWalletHistory(), ...common, catUtxoContent: unreadCatUtxoPort, broadcast: send(out) });
+      const o = new Cat21MintOrchestrator({ openSends: openSendsWithoutNode(), txStatus: async () => 'missing', history: memoryWalletHistory(), ...common, catUtxoContent: unreadCatUtxoPort, broadcast: send(out) });
       return {
         o,
         fill: async () => { o.setFeeRate(10); await until(o, (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.fundingRecommendation.status === 'auto'); },
@@ -155,7 +156,7 @@ const FLOWS: Flow[] = [
   {
     name: 'transfer', busy: 'transferring', sign: signWith([PAYMENT_KEY, ORDINALS_KEY], 'final'),
     start(out) {
-      const o = new Cat21TransferOrchestrator({ history: null, txStatus: async () => 'missing', ...common, catUtxoContent: oneCatUtxoPort, broadcast: send(out) });
+      const o = new Cat21TransferOrchestrator({ openSends: openSendsWithoutNode(), history: null, txStatus: async () => 'missing', ...common, catUtxoContent: oneCatUtxoPort, broadcast: send(out) });
       return {
         o,
         fill: async () => {
@@ -190,7 +191,7 @@ const FLOWS: Flow[] = [
   {
     name: 'accept bid', busy: 'accepting', sign: signWith([ORDINALS_KEY], 'final'),
     start(out) {
-      const o = new Cat21AcceptBidOrchestrator({ txStatus: async () => 'missing',
+      const o = new Cat21AcceptBidOrchestrator({ openSends: openSendsWithoutNode(), txStatus: async () => 'missing',
         catUtxoContent: oneCatUtxoPort, network: Network.Mainnet,
         broadcast: async (txHex) => ({ txid: await send(out)(txHex), channel: 'mempool' }),
       });
@@ -212,6 +213,7 @@ const FLOWS: Flow[] = [
     start(out) {
       const transport = recordingInscribeTransport();
       const o = new InscribeMintOrchestrator({
+        openSends: openSendsWithoutNode(),
         ...common, catUtxoContent: unreadCatUtxoPort,
         transport: {
           ...transport,
@@ -238,7 +240,8 @@ const FLOWS: Flow[] = [
           o.setFeeRate(10);
           await until(o as unknown as Orchestrator, (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.fundingRecommendation.status === 'auto');
         },
-        act: (p) => o.mint(p),
+        // The page shows what is open for this content and the person confirms it.
+        act: (p) => o.mint(p, { repeats: o.getSnapshot().openInscribes }),
       };
     },
   })),
@@ -356,6 +359,7 @@ describe('inscribe on a chosen sat: the wallet is asked twice', () => {
   async function askedForTheFirst(transport = recordingInscribeTransport()) {
     const sent: string[] = [];
     const o = new InscribeMintOrchestrator({
+      openSends: openSendsWithoutNode(),
       ...common, catUtxoContent: unreadCatUtxoPort,
       transport: { ...transport, submitPackage: async (hexes) => { sent.push(...hexes); return transport.submitPackage(hexes); } },
     });
@@ -372,7 +376,7 @@ describe('inscribe on a chosen sat: the wallet is asked twice', () => {
         closed.push(() => reject(new Error('User rejected request')));
         const key = prompts.length === before ? ORDINALS_KEY : PAYMENT_KEY;
         prompts.push(() => resolve(signWith([key], 'half-signed')(unsigned.base64)));
-      }))
+      }), { repeats: o.getSnapshot().openInscribes })
         .then(() => 'done', (err: unknown) => err);
       while (prompts.length === before) await tick();
       return { result };
@@ -459,7 +463,7 @@ describe('inscribe on a chosen sat: the wallet is asked twice', () => {
     o.setBatch(onAChosenSat());
     o.setFeeRate(10);
     await until(o as unknown as Orchestrator, (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.fundingRecommendation.status === 'auto');
-    const err = await o.mint().catch((e: unknown) => e);
+    const err = await o.mint(undefined, { repeats: o.getSnapshot().openInscribes }).catch((e: unknown) => e);
     delete (globalThis as unknown as { window?: unknown }).window;
     expect(err).toBeInstanceOf(WalletNotConnectedError);
     await o.setWallet(null);
@@ -644,7 +648,7 @@ describe.each(FLOWS)('$name: what the page still says once the person disconnect
 });
 
 it('accept bid: what is wrong with a bid pasted before connecting is still said after connecting', async () => {
-  const o = new Cat21AcceptBidOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, network: Network.Mainnet, broadcast: async () => { throw new Error('not reached'); } });
+  const o = new Cat21AcceptBidOrchestrator({ openSends: openSendsWithoutNode(), txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, network: Network.Mainnet, broadcast: async () => { throw new Error('not reached'); } });
   o.setPastedBid('not a bid');
   const pasted = o.getSnapshot();
   expect(pasted).toMatchObject({ state: 'invalid', failureCode: 'bid-unreadable' });

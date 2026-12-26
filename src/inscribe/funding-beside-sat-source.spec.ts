@@ -22,6 +22,7 @@ import { Network } from '../network.js';
 import { recordingInscribeTransport } from '../testing/inscribe-transport.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { InscribeMintOrchestrator, type InscribeSnapshot } from './inscribe-mint-orchestrator.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 const NETWORK = Network.Mainnet;
 const PRIV = new Uint8Array(32).fill(7);
@@ -66,6 +67,7 @@ interface Setup { on: OnCoin | null; read?: Read; txids?: string[]; recipient?: 
 
 function orchestrator(mode: Mode, { on, read, txids = [X], recipient = ORDINALS.address! }: Setup) {
   const o = new InscribeMintOrchestrator({
+    openSends: openSendsWithoutNode(),
     catUtxoContent: readOf(on, read), getUtxos: async () => coins(...txids), scan: scanOf(on),
     transport: recordingInscribeTransport(), network: NETWORK, fundingTopology: 'derive',
   });

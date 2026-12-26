@@ -11,13 +11,15 @@ type Prompt = (unsigned: { base64: string; hex: string }) => Promise<string>;
  * sent the transaction by itself, so no failure says any more that nothing was
  * sent (`handedOutFailure`). Before it the usual sentences hold (`sendFailure`).
  */
-export function handOut(prompt: Prompt | undefined): { prompt: Prompt | undefined; failure(raw: string): TxFailureFieldsSet } {
-  let handedOut = false;
+export function handOut(prompt: Prompt | undefined): { prompt: Prompt | undefined; failure(raw: string): TxFailureFieldsSet; exported(): string | null } {
+  let exported: string | null = null;
   return {
     prompt: prompt && ((unsigned) => {
-      handedOut = true;
+      exported = unsigned.hex;
       return prompt(unsigned);
     }),
-    failure: (raw) => failureAfter(handedOut)(raw),
+    failure: (raw) => failureAfter(exported !== null)(raw),
+    /** What the wallet was given, null before that. */
+    exported: () => exported,
   };
 }

@@ -26,6 +26,7 @@ import { InscribeMintOrchestrator, type InscribeSnapshot } from '../inscribe/ins
 import { recordingInscribeTransport } from '../testing/inscribe-transport.js';
 import { fundingNoticeView } from './funding-notice-view.js';
 import { readFundingLanding } from '../inscribe/inscribe-asset-consent.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 const NETWORK = Network.Mainnet;
 const scure = toScureNetwork(NETWORK);
@@ -128,6 +129,7 @@ describe('the funding notice leaves out what the landing information covers', ()
 
   it('the inscribe orchestrator\'s resolved coin carries the same: no notice for a reinscription that stays yours', async () => {
     const o = new InscribeMintOrchestrator({
+      openSends: openSendsWithoutNode(),
       getUtxos: async () => [{ txid: X, vout: 0, value: 200_000, status: { confirmed: true } }],
       scan: scanOf({ [`${X}:0`]: { inscriptionIds: [INSC] } }),
       catUtxoContent: reading({ [`${X}:0`]: [inscriptionAt(X, 0)] }),
@@ -150,6 +152,7 @@ describe('the funding notice leaves out what the landing information covers', ()
 /** The inscribe orchestrator on one 200,000-sat coin, settled once its funding is decided. */
 async function inscribeSnapshotOn(scan: ContentScanPort, port: CatUtxoContentPort, batch = false): Promise<InscribeSnapshot> {
   const o = new InscribeMintOrchestrator({
+    openSends: openSendsWithoutNode(),
     getUtxos: async () => [{ txid: X, vout: 0, value: 200_000, status: { confirmed: true } }],
     scan, catUtxoContent: port, transport: recordingInscribeTransport(), network: NETWORK, fundingTopology: 'derive',
   });

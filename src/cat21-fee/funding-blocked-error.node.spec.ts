@@ -39,6 +39,7 @@ import * as coreEntry from '../core.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 import { parseCatId } from '../cat21-core/cat-id.js';
 import { unreadCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 const CAT_CAFE = parseCatId('cafe'.repeat(16));
 
@@ -326,7 +327,7 @@ function settled<S>(o: { subscribe(fn: (s: S) => void): () => void }, pred: (s: 
 describe.each(SCENARIOS)('orchestrators throw FundingBlockedError, cause $cause', (s) => {
   it('Cat21MintOrchestrator.mint: typed error, nothing broadcast', async () => {
     const broadcast: string[] = [];
-    const o = new Cat21MintOrchestrator({ txStatus: async () => 'missing', history: memoryWalletHistory(),
+    const o = new Cat21MintOrchestrator({ openSends: openSendsWithoutNode(), txStatus: async () => 'missing', history: memoryWalletHistory(),
       catUtxoContent: unreadCatUtxoPort,
       getUtxos: txnPool,
       scan: s.scan,
@@ -348,7 +349,7 @@ describe.each(SCENARIOS)('orchestrators throw FundingBlockedError, cause $cause'
 
   it('Cat21TransferOrchestrator.transfer: typed error, nothing broadcast', async () => {
     const broadcast: string[] = [];
-    const o = new Cat21TransferOrchestrator({ history: null, txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort,
+    const o = new Cat21TransferOrchestrator({ openSends: openSendsWithoutNode(), history: null, txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort,
       getUtxos: txnPool,
       scan: s.scan,
       broadcast: async (h) => { broadcast.push(h); return 't'; },
@@ -396,6 +397,7 @@ describe.each(SCENARIOS)('orchestrators throw FundingBlockedError, cause $cause'
   it('InscribeMintOrchestrator.mint: typed error, nothing reaches the transport', async () => {
     const transport = recordingInscribeTransport();
     const o = new InscribeMintOrchestrator({
+      openSends: openSendsWithoutNode(),
       catUtxoContent: unreadCatUtxoPort,
       getUtxos: txnPool,
       scan: s.scan,

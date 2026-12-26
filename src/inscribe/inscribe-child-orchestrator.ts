@@ -1,3 +1,4 @@
+import type { InscribeHistoryEntry } from '../history/wallet-history.js';
 import { Observable, defer, map, throwError } from 'rxjs';
 
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
@@ -79,7 +80,9 @@ export interface InscribeChildAndBroadcastArgs {
   /** Fired with the wallet-signed commit hex, before anything is sent; see `InscribeAndBroadcastArgs.onCommitSigned`. */
   onCommitSigned?(signedCommitHex: string): void;
   /** See `InscribeAndBroadcastArgs.onCommitHandedOut`. */
-  onCommitHandedOut?(): void;
+  onCommitHandedOut?(kept: InscribeHistoryEntry): void;
+  /** See `InscribeAndBroadcastArgs.contentId`. */
+  contentId?: string;
   promptForSignedPsbt?(unsigned: { base64: string; hex: string }): Observable<string>;
 }
 

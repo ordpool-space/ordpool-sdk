@@ -15,6 +15,7 @@ import { recordingInscribeTransport } from '../testing/inscribe-transport.js';
 import { scanWithParents } from '../testing/parent-scan.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { InscribeMintOrchestrator, type InscribeSnapshot } from './inscribe-mint-orchestrator.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 const walletOf = (pub: string) => ({
   type: KnownOrdinalWalletType.xpub, paymentPublicKey: pub, ordinalsPublicKey: pub,
@@ -56,6 +57,7 @@ const batch = (parentIds?: string[]) => ({
 });
 const start = async () => {
   const o = new InscribeMintOrchestrator({
+    openSends: openSendsWithoutNode(),
     catUtxoContent: nothingOnCoinPort, getUtxos: async () => [{ txid: 'c'.repeat(64), vout: 0, value: 200_000, status: { confirmed: true } }],
     scan: scanWithParents([A, B]), transport: recordingInscribeTransport(), network: Network.Mainnet, ordBaseUrl: 'https://ord.test', fundingTopology: 'derive',
   });

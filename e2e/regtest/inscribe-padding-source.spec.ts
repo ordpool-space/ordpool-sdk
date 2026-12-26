@@ -39,6 +39,7 @@ import {
   waitForUtxoAt,
   mempoolApiUrl,
 } from './regtest-helpers';
+import { openSendsWithoutNode } from '../../src/testing/open-sends';
 
 const FEE_RATE = 5;
 /** The sat sits 100 into its coin; a taproot output's floor is 330. */
@@ -148,6 +149,7 @@ afterAll(() => {
 describe('a sat below the dust floor of its coin, padded by a coin the SDK sources', () => {
   it('sources the padding coin, builds the padded commit, and ord finds the inscription on that exact sat', async () => {
     const deps: InscribeOrchestratorDeps = {
+      openSends: openSendsWithoutNode(),
       getUtxos: async () => [
         { ...payment.utxo, status: { confirmed: true } },
         { ...paddingCoin, status: { confirmed: true } },

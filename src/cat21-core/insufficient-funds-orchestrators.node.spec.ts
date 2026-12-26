@@ -26,6 +26,7 @@ import { recordingInscribeTransport } from '../testing/inscribe-transport.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { ONE_CAT_ID, oneCatUtxoPort, unreadCatUtxoPort } from './cat-utxo-content.fixtures.js';
 import type { ContentScanPort } from './ports.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
 const ORDINALS_XONLY = '5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37';
@@ -57,9 +58,9 @@ const settled = (o: Driven): Promise<Answer> => new Promise((resolve) => {
 
 const content = { source: { kind: 'file' as const, body: new TextEncoder().encode('hello cat'), contentType: 'text/plain' } };
 const inscribe = (getUtxos: () => Promise<TxnOutput[]>) =>
-  new InscribeMintOrchestrator({ catUtxoContent: unreadCatUtxoPort, getUtxos, scan, transport: recordingInscribeTransport(), network: Network.Mainnet });
+  new InscribeMintOrchestrator({ openSends: openSendsWithoutNode(), catUtxoContent: unreadCatUtxoPort, getUtxos, scan, transport: recordingInscribeTransport(), network: Network.Mainnet });
 const transfer = (targetPostageSats?: number) => async (getUtxos: () => Promise<TxnOutput[]>): Promise<Driven> => {
-  const o = new Cat21TransferOrchestrator({ history: null, txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, getUtxos, scan, broadcast: async () => 'unused', network: Network.Mainnet });
+  const o = new Cat21TransferOrchestrator({ openSends: openSendsWithoutNode(), history: null, txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, getUtxos, scan, broadcast: async () => 'unused', network: Network.Mainnet });
   await o.setWallet(WALLET);
   o.setCatUtxo({ catNumber: 42, catId: 'a'.repeat(64), txid: 'f'.repeat(64), vout: 0, value: 546 });
   if (targetPostageSats) o.setTargetPostageSats(targetPostageSats);
@@ -70,7 +71,7 @@ const transfer = (targetPostageSats?: number) => async (getUtxos: () => Promise<
 /** Each one connected with every input but the fee rate. */
 const ACTIONS: Array<[string, string, (getUtxos: () => Promise<TxnOutput[]>) => Promise<Driven>]> = [
   ['a mint', 'this mint', async (getUtxos) => {
-    const o = new Cat21MintOrchestrator({ txStatus: async () => 'missing', history: memoryWalletHistory(), catUtxoContent: unreadCatUtxoPort, getUtxos, scan, broadcast: async () => 'unused', network: Network.Mainnet });
+    const o = new Cat21MintOrchestrator({ openSends: openSendsWithoutNode(), txStatus: async () => 'missing', history: memoryWalletHistory(), catUtxoContent: unreadCatUtxoPort, getUtxos, scan, broadcast: async () => 'unused', network: Network.Mainnet });
     await o.setWallet(WALLET);
     return o;
   }],

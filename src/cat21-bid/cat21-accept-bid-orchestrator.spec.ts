@@ -16,6 +16,7 @@ import {
 import { ONE_CAT_ID, oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 import { OUTPOINT_SPENT_SENTENCES } from '../cat21-core/cat-utxo-content.js';
 import { forgetOwnSpendsForTests, rememberOwnSpend, startSending } from '../cat21-core/own-spends.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 // Node unit test. Builds a REAL buyer-signed bid so the paste
 // reaches `parsed`. Pins the framework-agnostic accept-bid orchestration:
@@ -80,6 +81,7 @@ const wallet: AcceptBidWalletContext = {
 };
 
 const deps = (over: Partial<AcceptBidOrchestratorDeps> = {}): AcceptBidOrchestratorDeps => ({
+  openSends: openSendsWithoutNode(),
   catUtxoContent: oneCatUtxoPort,
   broadcast: async () => ({ txid: 'settle-txid', channel: 'mempool' }),
   txStatus: async () => 'missing',

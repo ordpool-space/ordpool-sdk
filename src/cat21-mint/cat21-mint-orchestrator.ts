@@ -41,6 +41,8 @@ import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { sendCatMint } from '../history/send-cat-mint.js';
 import type { WalletHistoryStores } from '../history/wallet-history-store.js';
 import { handOut } from '../cat21-broadcast/hand-out.js';
+import { OneSend } from '../history/one-send.js';
+import type { OpenSends } from '../history/open-sends.js';
 import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, failureOutlivesWallet, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { PreviewSnapshotFields, refuseStalePreview } from '../cat21-core/orchestrator-support.js';
 import { unfundedError } from '../cat21-core/coin-details.js';
@@ -97,6 +99,11 @@ export interface MintWalletContext {
 
 /** I/O the orchestrator delegates to the consumer's infra — all plain async. */
 export interface MintOrchestratorDeps {
+  /**
+   * What the page sent and still looks after: one object per loaded page,
+   * given to every flow on it and shown in one place that every view has.
+   */
+  openSends: OpenSends;
   /** Spendable UTXOs at the payment address (electrs). */
   getUtxos(paymentAddress: string): Promise<TxnOutput[]>;
   /** Content classification for the force-scan funding safety (ord + cat21-ord). */
@@ -258,6 +265,7 @@ export class Cat21MintOrchestrator {
   private wallet: MintWalletContext | null = null;
   private readonly signature = new OpenSignature(() => this.wallet);
   private readonly coins: PaymentCoins<TxnOutput>;
+  private readonly send: OneSend;
   private readonly watch: OwnSpendWatch;
   /** The coins that may pay. */
   private get utxos(): TxnOutput[] {
@@ -308,10 +316,11 @@ export class Cat21MintOrchestrator {
   }
 
   constructor(private readonly deps: MintOrchestratorDeps) {
+    this.send = new OneSend(deps.openSends, { action: 'mint', network: deps.network });
     this.coins = new PaymentCoins({
       getUtxos: (address) => deps.getUtxos(address),
       txStatus: (txid) => deps.txStatus(txid),
-      adoptKept: () => adoptKeptSpends(deps.history, deps.network),
+      adoptKept: async () => { await Promise.all([adoptKeptSpends(deps.history, deps.network), deps.openSends.adopt(deps.history, deps.network)]); },
     });
     this.watch = new OwnSpendWatch({ network: deps.network, txStatus: (txid) => deps.txStatus(txid), doubted: () => this.coins.doubted, reload: () => this.reloadCoins() });
   }
@@ -396,6 +405,8 @@ export class Cat21MintOrchestrator {
    */
   async setWallet(wallet: MintWalletContext | null): Promise<void> {
     if (sameWallet(this.wallet, wallet)) return;
+    // The history shows a mint it holds; one it could not keep would be forgotten here.
+    if (this.snap.historyError !== null) this.send.leave();
     this.wallet = wallet;
     this.recomputeSeq++; // invalidate any in-flight recompute from the old wallet
     const keepsFailure = !wallet && failureOutlivesWallet(this.snap);
@@ -537,7 +548,8 @@ export class Cat21MintOrchestrator {
     }
     const transactionFee = BigInt(row.finalFeeSats);
 
-    const { prompt: ask, failure } = handOut(promptForSignedPsbt);
+    const { prompt: ask, failure, exported } = handOut(promptForSignedPsbt);
+    this.send.begin();
     this.exit.clear();
     this.patch({ state: 'minting', ...NO_TX_FAILURE, successTxId: null, historyError: null });
     try {
@@ -565,6 +577,7 @@ export class Cat21MintOrchestrator {
             network: this.deps.network,
             broadcast: (txHex: string) => {
               beforeSending();
+              this.send.sending(txHex);
               const mint = { hex: txHex, recipient: wallet.ordinalsAddress, payer: wallet.paymentAddress, sentBefore: signsOutsideTheBrowser(wallet.type) };
               return from(sendCatMint(mint, this.deps.history.storage, (h) => sendUnlessOut(h, 'mint', { send: (x) => this.deps.broadcast(x), txStatus: (id) => this.deps.txStatus(id) }), (historyError) => this.patch({ historyError })));
             },
@@ -572,10 +585,13 @@ export class Cat21MintOrchestrator {
           }),
         );
       });
+      this.send.succeeded(txId, wallet.paymentAddress, { isShown: this.snap.historyError !== null && !sameWallet(this.wallet, wallet) });
       this.patch({ state: 'success', successTxId: txId });
       return { txId };
     } catch (err) {
-      this.patch({ state: 'error', ...executeFailure(err, failure) });
+      const failed = executeFailure(err, failure);
+      this.send.failed(err, failed, wallet.paymentAddress, exported());
+      this.patch({ state: 'error', ...failed });
       this.exit.attemptFailed({ mayBeOut: failureOutlivesWallet(this.snap), coinGone: this.snap.failureCode === 'outpoint-spent' });
       // Another form of the page may have spent a coin of this list meanwhile.
       if (this.coins.isOutdated) void this.recompute();

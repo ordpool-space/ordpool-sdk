@@ -27,6 +27,7 @@ import { parseCatId } from './cat-id.js';
 import type { CatUtxoAsset, CatUtxoContentPort } from './cat-utxo-content.js';
 import { normalizeInscriptionId } from './inscription-id.js';
 import type { ContentScanPort } from './ports.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 const PUBS = ['0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b', '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798'];
 const walletOf = (pub: string) => ({
@@ -54,6 +55,7 @@ const naming: ContentScanPort = {
   classify: async (outpoint) => ({ verdict: 'has-assets', assets: { inscriptionIds: [inscriptionOn(outpoint)], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false } }),
 };
 const deps = (scan: ContentScanPort, beside = 0) => ({
+  openSends: openSendsWithoutNode(),
   getUtxos: async () => [COIN, OTHER_COIN], scan, network: Network.Mainnet, fundingTopology: 'derive' as const, catUtxoContent: reading(beside),
   broadcast: async () => 'txid', txStatus: async () => 'missing' as const, history: memoryWalletHistory(), transport: recordingInscribeTransport(),
 });

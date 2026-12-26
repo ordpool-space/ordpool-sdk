@@ -42,6 +42,8 @@ import type { WalletHistoryStores } from '../history/wallet-history-store.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { handOut } from '../cat21-broadcast/hand-out.js';
+import { OneSend } from '../history/one-send.js';
+import type { OpenSends } from '../history/open-sends.js';
 import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, failureOutlivesWallet, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { PreviewSnapshotFields, refuseStalePreview, sameInput } from '../cat21-core/orchestrator-support.js';
 import { unfundedError } from '../cat21-core/coin-details.js';
@@ -74,6 +76,11 @@ export interface TransferWalletContext {
 }
 
 export interface TransferOrchestratorDeps {
+  /**
+   * What the page sent and still looks after: one object per loaded page,
+   * given to every flow on it and shown in one place that every view has.
+   */
+  openSends: OpenSends;
   getUtxos(paymentAddress: string): Promise<TxnOutput[]>;
   scan: ContentScanPort;
   /**
@@ -223,6 +230,7 @@ export class Cat21TransferOrchestrator {
   private wallet: TransferWalletContext | null = null;
   private readonly signature = new OpenSignature(() => this.wallet);
   private readonly coins: PaymentCoins<TxnOutput>;
+  private readonly send: OneSend;
   private readonly watch: OwnSpendWatch;
   /** The coins that may pay. */
   private get utxos(): TxnOutput[] {
@@ -270,10 +278,11 @@ export class Cat21TransferOrchestrator {
   }
 
   constructor(private readonly deps: TransferOrchestratorDeps) {
+    this.send = new OneSend(deps.openSends, { action: 'transfer', network: deps.network });
     this.coins = new PaymentCoins({
       getUtxos: (address) => deps.getUtxos(address),
       txStatus: (txid) => deps.txStatus(txid),
-      adoptKept: () => adoptKeptSpends(deps.history, deps.network),
+      adoptKept: async () => { await Promise.all([adoptKeptSpends(deps.history, deps.network), deps.openSends.adopt(deps.history, deps.network)]); },
     });
     this.watch = new OwnSpendWatch({ network: deps.network, txStatus: (txid) => deps.txStatus(txid), doubted: () => this.coins.doubted, reload: () => this.reloadCoins() });
   }
@@ -328,6 +337,7 @@ export class Cat21TransferOrchestrator {
     // lost. Identity is the FULL tuple: one address treats a real change as a
     // re-emission. To re-read for the connected wallet, call `refreshUtxos()`.
     if (sameWallet(this.wallet, wallet)) return;
+    this.send.leave();
     this.wallet = wallet;
     this.recomputeSeq++; // invalidate any in-flight recompute from the old wallet
     const keepsFailure = !wallet && failureOutlivesWallet(this.snap);
@@ -474,7 +484,8 @@ export class Cat21TransferOrchestrator {
     );
     await assertPinnedContentFresh(this.snap.selectedFundingUtxo, this.deps.scan, this.snap.fundingRecommendation, () => void this.recompute());
 
-    const { prompt: ask, failure } = handOut(promptForSignedPsbt);
+    const { prompt: ask, failure, exported } = handOut(promptForSignedPsbt);
+    this.send.begin();
     this.exit.clear();
     this.patch({ state: 'transferring', ...NO_TX_FAILURE, successTxId: null });
     try {
@@ -496,16 +507,20 @@ export class Cat21TransferOrchestrator {
             network: this.deps.network,
             broadcast: (txHex: string) => {
               beforeSending();
+              this.send.sending(txHex);
               return from(sendUnlessOut(txHex, 'transfer', { send: (h) => this.deps.broadcast(h), txStatus: (id) => this.deps.txStatus(id) }));
             },
             promptForSignedPsbt: ask && ((unsigned) => from(ask(unsigned))),
           }),
         );
       });
+      this.send.succeeded(txId, wallet.paymentAddress, { isShown: !sameWallet(this.wallet, wallet) });
       this.patch({ state: 'success', successTxId: txId });
       return { txId };
     } catch (err) {
-      this.patch({ state: 'error', ...executeFailure(err, failure) });
+      const failed = executeFailure(err, failure);
+      this.send.failed(err, failed, wallet.paymentAddress, exported());
+      this.patch({ state: 'error', ...failed });
       this.exit.attemptFailed({ mayBeOut: failureOutlivesWallet(this.snap), coinGone: this.snap.failureCode === 'outpoint-spent' });
       // Another form of the page may have spent a coin of this list meanwhile.
       if (this.coins.isOutdated) void this.recompute();

@@ -27,6 +27,7 @@ import { memoryWalletHistory, recordingInscribeTransport } from '../testing/insc
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { FundingNotReadyError, isFundingNotReadyError } from './funding-not-ready-error.js';
 import { recommendFunding } from './funding-safety.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 const PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
 const XONLY = '5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37';
@@ -75,14 +76,14 @@ const insufficient = (o: { subscribe(fn: (s: { resolvedFundingStatus: string | n
 
 const ORCHESTRATORS: Array<[string, string, () => Promise<unknown>]> = [
   ['mint', 'No UTXO selected', async () => {
-    const o = new Cat21MintOrchestrator({ ...deps, history: memoryWalletHistory() });
+    const o = new Cat21MintOrchestrator({ openSends: openSendsWithoutNode(), ...deps, history: memoryWalletHistory() });
     await o.setWallet(wallet);
     o.setFeeRate(10);
     await insufficient(o);
     return o.mint();
   }],
   ['transfer', 'Insufficient funds for transfer at the current fee rate', async () => {
-    const o = new Cat21TransferOrchestrator({ ...deps, history: null });
+    const o = new Cat21TransferOrchestrator({ openSends: openSendsWithoutNode(), ...deps, history: null });
     await o.setWallet(wallet);
     o.setCatUtxo({ catNumber: 42, catId: CAT.txid, ...CAT });
     o.setRecipientAddress(ORDINALS.address!);
@@ -102,7 +103,7 @@ const ORCHESTRATORS: Array<[string, string, () => Promise<unknown>]> = [
     return o.createBid();
   }],
   ['inscribe', 'No UTXO selected', async () => {
-    const o = new InscribeMintOrchestrator({ ...deps, transport: ports.transport });
+    const o = new InscribeMintOrchestrator({ openSends: openSendsWithoutNode(), ...deps, transport: ports.transport });
     await o.setWallet(wallet);
     o.setContent({ source: { kind: 'file', body: new TextEncoder().encode('hello cat'), contentType: 'text/plain' } });
     o.setFeeRate(10);

@@ -15,6 +15,7 @@ import { changeDustFloor } from '../cat21-script/address-format.js';
 import { outpointKey } from '../cat21-fee/candidate-fees.js';
 import { oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 import { parseCatId, normalizeInscriptionId, type CatUtxoContent } from '../cat21-core/cat-utxo-content.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 /**
  * A satpoint for a sat in these fixtures: one satpoint per sat, the same sat the same satpoint (`<txid>:<vout>:<offset>`).
@@ -61,6 +62,7 @@ const SAME_SAT_SET = {
   runeNames: [], runeBalances: null, spent: false,
 };
 const deps = (over: Partial<TransferOrchestratorDeps> = {}): TransferOrchestratorDeps => ({
+  openSends: openSendsWithoutNode(),
   history: null,
   catUtxoContent: oneCatUtxoPort,
   getUtxos: async () => [coin('c', 100_000)],

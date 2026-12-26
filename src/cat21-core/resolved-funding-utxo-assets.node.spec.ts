@@ -28,6 +28,7 @@ import { Cat21CreateBidOrchestrator } from '../cat21-bid/cat21-create-bid-orches
 import { ContentScanPort, UtxoAssetDetail, UtxoClassification } from './ports.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
 import { inscriptionOffFirstSat } from './cat-utxo-content.fixtures.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
 const ORDINALS_XONLY = '5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37';
@@ -121,6 +122,7 @@ function inscribeHarness(): Harness {
     name: 'InscribeMintOrchestrator',
     async start(utxos) {
       o = new InscribeMintOrchestrator({
+        openSends: openSendsWithoutNode(),
         catUtxoContent: coinRead,
         getUtxos: async () => utxos, scan, transport: recordingInscribeTransport(), network: Network.Mainnet,
         fundingTopology: 'derive',
@@ -139,7 +141,7 @@ function cat21MintHarness(): Harness {
   return {
     name: 'Cat21MintOrchestrator',
     async start(utxos) {
-      o = new Cat21MintOrchestrator({ txStatus: async () => 'missing', history: memoryWalletHistory(),
+      o = new Cat21MintOrchestrator({ openSends: openSendsWithoutNode(), txStatus: async () => 'missing', history: memoryWalletHistory(),
         catUtxoContent: coinRead,
         getUtxos: async () => utxos, scan, broadcast: async () => 'unused', network: Network.Mainnet,
         fundingTopology: 'derive',
@@ -157,7 +159,7 @@ function transferHarness(): Harness {
   return {
     name: 'Cat21TransferOrchestrator',
     async start(utxos) {
-      o = new Cat21TransferOrchestrator({ history: null, txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort,
+      o = new Cat21TransferOrchestrator({ openSends: openSendsWithoutNode(), history: null, txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort,
         getUtxos: async () => utxos, scan, broadcast: async () => 'unused', network: Network.Mainnet,
         fundingTopology: 'derive',
       });

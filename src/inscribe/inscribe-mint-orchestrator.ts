@@ -57,6 +57,10 @@ import type { InscribeBeforeConnectEstimate } from './inscribe-pre-connect-estim
 import type { InscribeBroadcastTransport } from './inscribe-package-broadcast.js';
 import { isOwnSpend, OwnSpendWatch, PaymentCoins } from '../cat21-core/own-spends.js';
 import { adoptKeptSpends } from '../history/kept-spends.js';
+import { inscribeBatchContentId, inscribeContentId } from '../history/inscribe-content-id.js';
+import { sentTx } from '../history/one-send.js';
+import { REPEAT_INSCRIBE, type OpenSends } from '../history/open-sends.js';
+import type { InscribeHistoryEntry } from '../history/wallet-history.js';
 import { coinByCoin } from '../cat21-core/slots.js';
 import { assertPickUnspent, assertPinnedContentFresh, sameSelection, scanWhile, SnapshotStore, withShownContent } from '../cat21-core/orchestrator-support.js';
 import {
@@ -318,6 +322,11 @@ export interface InscribeWalletContext {
 
 /** I/O the orchestrator delegates to the consumer's infra — all plain async. */
 export interface InscribeOrchestratorDeps {
+  /**
+   * What the page sent and still looks after: one object per loaded page,
+   * given to every flow on it and shown in one place that every view has.
+   */
+  openSends: OpenSends;
   /** Spendable UTXOs at the payment address (electrs). */
   getUtxos(paymentAddress: string): Promise<TxnOutput[]>;
   /** Content classification for the force-scan funding safety (ord + cat21-ord). */
@@ -356,6 +365,15 @@ export interface InscribeOrchestratorDeps {
    * `https://ord.ordpool.space`. Needed to resolve a batch's `parentIds`.
    */
   ordBaseUrl?: string;
+}
+
+/** One click, for the page's list of open sends. */
+interface InscribeAttempt {
+  contentId: string;
+  payer: string;
+  commitHex: string | null;
+  /** The entry kept when the commit was given to a wallet outside the browser. */
+  exported: InscribeHistoryEntry | null;
 }
 
 /** Everything a consumer template needs, emitted on every state change. */
@@ -485,6 +503,15 @@ export interface InscribeSnapshot extends PreviewSnapshotFields, OpenSignatureFi
    */
   failureCode: InscribeFailureCode | null;
   successResult: InscribeAndBroadcastResult | null;
+  /**
+   * The inscribes of exactly this content that may still go through
+   * (`OpenSends.openInscribes`). While there is one, the page shows the
+   * `warning` of `REPEAT_INSCRIBE` with its checkbox, and `mint()` needs these
+   * ids as `repeats`.
+   */
+  openInscribes: readonly string[];
+  /** To be shown with the result: `KEEP_FIRST_FEE` until the first transaction is in a block, otherwise null. */
+  feeWarning: string | null;
   /** Non-null while the wallet is being asked to sign; see `InscribeSigningStep`. */
   signing: InscribeSigningStep | null;
   /**
@@ -760,6 +787,8 @@ export class InscribeMintOrchestrator {
     ...NO_TX_FAILURE,
     userMessageParts: [],
     successResult: null,
+    openInscribes: [],
+    feeWarning: null,
     signing: null,
     commitHandedOut: false,
     compression: null,
@@ -767,7 +796,13 @@ export class InscribeMintOrchestrator {
     parents: null,
     revealWeight: null,
     preConnectEstimate: null,
-  }, (hasAudience) => this.watch.setAudience(hasAudience));
+  }, (hasAudience) => {
+    this.watch.setAudience(hasAudience);
+    this.unfollow?.();
+    this.unfollow = hasAudience ? this.deps.openSends.subscribe(() => this.followOpenSends()) : null;
+  });
+  /** Ends following the page's list of open sends, which goes on only while somebody listens here. */
+  private unfollow: (() => void) | null = null;
   /** Current snapshot; writes go only through `patch`. */
   private get snap(): InscribeSnapshot {
     return this.store.snapshot;
@@ -777,7 +812,7 @@ export class InscribeMintOrchestrator {
     this.coins = new PaymentCoins({
       getUtxos: (address) => deps.getUtxos(address),
       txStatus: (txid) => deps.transport.txStatus(txid),
-      adoptKept: () => adoptKeptSpends(deps.transport.history, deps.network),
+      adoptKept: async () => { await Promise.all([adoptKeptSpends(deps.transport.history, deps.network), deps.openSends.adopt(deps.transport.history, deps.network)]); },
     });
     this.watch = new OwnSpendWatch({ network: deps.network, txStatus: (txid) => deps.transport.txStatus(txid), doubted: () => this.coins.doubted, reload: () => this.reloadCoins() });
   }
@@ -969,6 +1004,7 @@ export class InscribeMintOrchestrator {
    */
   async mint(
     promptForSignedPsbt?: (unsigned: { base64: string; hex: string }) => Promise<string>,
+    { repeats = [] }: { repeats?: readonly string[] } = {},
   ): Promise<InscribeAndBroadcastResult> {
     // A sat inside the funding coin needs that coin chosen explicitly; with no
     // choice at all the answer is the same whatever the preview says, so it
@@ -977,6 +1013,7 @@ export class InscribeMintOrchestrator {
       this.refuseSatWithoutSelection();
     }
     refuseStalePreview(this.settledSeq, this.recomputeSeq, this.snap.selectedUtxo, (failure) => this.patch({ ...failure }), this.changedThisTick);
+    this.assertRepeatConfirmed(repeats);
     // What this mint finds out is shown only while the form is the one it was started from.
     const seq = this.recomputeSeq;
     // A refused coin stops the mint with its own reason, before any funding
@@ -1017,8 +1054,9 @@ export class InscribeMintOrchestrator {
       throw unfundedError(content || batch ? this.snap.resolvedFundingStatus : null, rec, 'No UTXO selected');
     }
     if (!content && !batch) throw new Error('No inscription content set');
-    if (batch) return this.mintBatch(seq, wallet, feeRate, batch, selected, promptForSignedPsbt);
+    if (batch) return this.mintBatch(seq, wallet, feeRate, batch, selected, repeats, promptForSignedPsbt);
     if (!content) throw new Error('No inscription content set');
+    const about: InscribeAttempt = { contentId: inscribeContentId(content), payer: wallet.paymentAddress, commitHex: null, exported: null };
     await this.ensureBrotli(content);
     // Compressing is cached per body, so this is the same bytes the preview
     // priced rather than a second run of the encoder.
@@ -1044,21 +1082,28 @@ export class InscribeMintOrchestrator {
       const result = await this.signature.run(wallet, async (beforeSending) => {
         const all = await this.withFundingSingle(leavings, ready, selected);
         this.assertCoinsUnspent(selected, singleActionInputs(ready));
+        this.assertRepeatConfirmed(repeats, about.contentId);
         return firstValueFrom(
           inscribeAndBroadcast({
             ...this.singleArgs(ready, wallet, feeRate, selected),
             actionInputs: { leavings: all, assetConsents: this.assetConsents, ownAddresses: [wallet.ordinalsAddress] },
             transport: this.deps.transport,
             beforeSending,
-            onCommitHandedOut: () => this.patch({ commitHandedOut: true }),
+            contentId: about.contentId,
+            onCommitSigned: (signedHex) => { about.commitHex = signedHex; },
+            onCommitHandedOut: (kept) => {
+              about.exported = kept;
+              this.patch({ commitHandedOut: true });
+            },
             promptForSignedPsbt: promptForSignedPsbt && ((unsigned) => from(promptForSignedPsbt(unsigned))),
           }),
         );
       });
+      this.reportSent(about, result);
       this.patch({ state: 'success', successResult: result, signing: null });
       return result;
     } catch (err) {
-      this.reportMintFailure(err);
+      this.reportMintFailure(err, about);
       throw err;
     }
   }
@@ -1070,11 +1115,12 @@ export class InscribeMintOrchestrator {
   }
 
   /** Shows why a mint failed, and prices anew when another form of the page has spent a coin of this list. */
-  private reportMintFailure(err: unknown): void {
+  private reportMintFailure(err: unknown, about: InscribeAttempt): void {
     if (this.reportMintRefusal(err)) return;
     const failure = isFundingSelectionChangedError(err)
       ? outpointSpentFailure(err.message, err.message)
       : inscribeFailure(err, failureAfter(this.snap.commitHandedOut));
+    this.reportOpen(err, failure.userMessage, failure.failureCode, about);
     this.patch({ state: 'error', ...failure, signing: null });
     this.exit.attemptFailed({ mayBeOut: !inscribeSentNothing(err, this.snap.commitHandedOut), coinGone: failure.failureCode === 'outpoint-spent' });
     if (this.coins.isOutdated) void this.recompute();
@@ -1228,8 +1274,10 @@ export class InscribeMintOrchestrator {
     feeRate: number,
     batch: InscribeBatchContent,
     selected: TxnOutput,
+    repeats: readonly string[],
     promptForSignedPsbt?: (unsigned: { base64: string; hex: string }) => Promise<string>,
   ): Promise<InscribeAndBroadcastResult> {
+    const about: InscribeAttempt = { contentId: inscribeBatchContentId(batch), payer: wallet.paymentAddress, commitHex: null, exported: null };
     const prompts = (batch.parents?.length ?? batch.parentIds?.length ?? 0) > 0 || batch.mode === 'satpoints' ? 2 : 1;
     const revealFirst = prompts === 2 && firstSignedBy(wallet.type) === 'reveal';
     const asked: ReadonlyArray<InscribeSigningStep['what']> = revealFirst ? [revealSignatureKind(batch), 'commit'] : ['commit', revealSignatureKind(batch)];
@@ -1251,6 +1299,7 @@ export class InscribeMintOrchestrator {
         const args = batchArgs(ready, wallet, feeRate, this.deps.network, selected);
         const all = await this.withFundingBatch(leavings, ready, selected);
         this.assertCoinsUnspent(selected, batchActionInputs(ready));
+        this.assertRepeatConfirmed(repeats, about.contentId);
         // A reveal that spends the wallet's own inputs is a second request;
         // nothing is sent until both are signed. Marking the step between them
         // works for every wallet, including those that sign without a prompt
@@ -1267,16 +1316,22 @@ export class InscribeMintOrchestrator {
               beforeNextRequest();
               this.patch({ signing: { step: 2, of: 2, what: asked[1] } });
             },
-            onCommitHandedOut: () => this.patch({ commitHandedOut: true }),
+            contentId: about.contentId,
+            onCommitSigned: (signedHex) => { about.commitHex = signedHex; },
+            onCommitHandedOut: (kept) => {
+              about.exported = kept;
+              this.patch({ commitHandedOut: true });
+            },
             promptForSignedPsbt: promptForSignedPsbt && ((unsigned) => from(promptForSignedPsbt(unsigned))),
           }),
         );
       });
       this.resolvedParents = new Map(); // the reveal moved every parent to a new coin
+      this.reportSent(about, result);
       this.patch({ state: 'success', successResult: result, signing: null });
       return result;
     } catch (err) {
-      this.reportMintFailure(err);
+      this.reportMintFailure(err, about);
       throw err;
     }
   }
@@ -1345,6 +1400,67 @@ export class InscribeMintOrchestrator {
   }
 
   /** A sat inside the funding coin, with that coin not chosen explicitly. */
+  /** What is on the form right now, as an id; computed once per content, because it reads the whole file. */
+  private contentIdOf(content: InscribeContent | null, batch: InscribeBatchContent | null): string | null {
+    const of = batch ?? content;
+    if (of === null) return null;
+    if (this.idOfContent?.of !== of) this.idOfContent = { of, id: batch ? inscribeBatchContentId(batch) : inscribeContentId(of as InscribeContent) };
+    return this.idOfContent.id;
+  }
+  private idOfContent: { of: InscribeContent | InscribeBatchContent; id: string } | null = null;
+
+  /** The fields that follow from the page's list of open sends. */
+  private openFields(next: InscribePatch): Pick<InscribeSnapshot, 'openInscribes' | 'feeWarning'> {
+    const { content, batch, successResult } = { ...this.snap, ...next };
+    const id = this.contentIdOf(content, batch);
+    return {
+      openInscribes: id === null ? [] : this.deps.openSends.openInscribes(id, this.deps.network),
+      feeWarning: successResult ? this.deps.openSends.feeWarningOf(successResult.commitTxId) : null,
+    };
+  }
+
+  /** The page's list changed; often that is nothing for this form, and then nobody is told. */
+  private followOpenSends(): void {
+    const { openInscribes, feeWarning } = this.openFields({});
+    if (feeWarning !== this.snap.feeWarning || openInscribes.join() !== this.snap.openInscribes.join()) this.patch({});
+  }
+
+  /** The person confirms the open inscribes they were shown; another one of the same content needs a new confirmation. */
+  private assertRepeatConfirmed(repeats: readonly string[], contentId = this.contentIdOf(this.snap.content, this.snap.batch)): void {
+    if (contentId === null) return;
+    const open = this.deps.openSends.openInscribes(contentId, this.deps.network).filter((id) => !repeats.includes(id));
+    if (open.length === 0) return;
+    const { warning } = (this.snap.batch?.inscriptions.length ?? 1) > 1 ? REPEAT_INSCRIBE.files : REPEAT_INSCRIBE.file;
+    failInscribe('repeat-not-confirmed', `an inscribe of the same content may still go through and is not in \`repeats\`: ${open.join(', ')}`, warning, { openInscribes: open });
+  }
+
+  /** The pair is out. This flow shows that; the page's list follows it for `feeWarning` and takes it over when the node loses it. */
+  private reportSent(about: InscribeAttempt, { commitTxId, revealTxId }: InscribeAndBroadcastResult): void {
+    this.deps.openSends.add({
+      action: 'inscribe', state: 'sent', network: this.deps.network, sendingAddress: about.payer, contentId: about.contentId,
+      ...sentTx(about.commitHex), txid: commitTxId, second: { txid: revealTxId, hex: null }, isStored: true,
+    }, { isShown: false });
+  }
+
+  /**
+   * An inscribe failed. That is an entry of the page's list unless surely
+   * nothing went out. Before the pair is signed or the commit is given to a
+   * wallet outside the browser, nothing can have.
+   */
+  private reportOpen(err: unknown, sentence: string, failureCode: string, about: InscribeAttempt): void {
+    const pair = err instanceof InscribeInputError ? err.signedPair : null;
+    const { exported } = about;
+    if ((pair === null && exported === null) || inscribeSentNothing(err, this.snap.commitHandedOut)) return;
+    const isStored = exported !== null || (err as InscribeInputError).details['kept'] === true;
+    this.deps.openSends.add({
+      action: 'inscribe', state: 'unclear', sentence, failureCode, network: this.deps.network, sendingAddress: about.payer, contentId: about.contentId, isStored,
+      ...(pair !== null
+        ? { ...sentTx(pair.commit.hex), txid: pair.commit.txid, second: pair.reveal }
+        // The reveal names the commit's id, so only an id that a signature cannot change is ever handed out.
+        : { coins: exported?.commitInputs ?? [], txid: exported?.commit.txid ?? null, isTxidFixed: true, second: exported?.reveal ?? null }),
+    });
+  }
+
   private refuseSatWithoutSelection(): never {
     return failInscribe('sat-utxo-must-be-selected',
       'Select the UTXO that holds the sat to inscribe onto (satOffset counts within it)',
@@ -2132,6 +2248,7 @@ export class InscribeMintOrchestrator {
    * (`InscribeFailurePatch`), and new `simulations` bring their `candidateFees`.
    */
   private patch(next: InscribePatch): void {
+    next = { ...next, ...this.openFields(next) };
     next = withInsufficientFunds(next, payerOf(this.wallet, this.deps.network, this.fundingTarget));
     // A sentence written without parts names no amount; it never keeps the parts of the last one.
     if (next.userMessage !== undefined && next.userMessageParts === undefined) next = { ...next, userMessageParts: next.userMessage === null ? [] : [next.userMessage] };

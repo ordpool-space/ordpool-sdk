@@ -28,6 +28,7 @@ import {
   InscribeWalletContext,
 } from './inscribe-mint-orchestrator.js';
 import { unreadCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 // The SUT is the orchestrator; `inscribe-orchestrator` is the build/sign/
 // broadcast boundary it delegates to. Mocking it makes the arguments mint()
@@ -72,6 +73,7 @@ const NOISE = (() => {
 const utxo: TxnOutput = { txid: 'c'.repeat(64), vout: 0, value: 200_000, status: { confirmed: true } };
 
 const deps = (over: Partial<InscribeOrchestratorDeps> = {}): InscribeOrchestratorDeps => ({
+  openSends: openSendsWithoutNode(),
   catUtxoContent: unreadCatUtxoPort,
   getUtxos: async () => [utxo],
   scan: { classify: async () => 'clean' },

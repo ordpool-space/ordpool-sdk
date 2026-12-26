@@ -237,6 +237,8 @@ export * from './history/esplora-history-node.js';
 export * from './history/send-cat-mint.js';
 export * from './history/history-sentences.js';
 export * from './history/resend-history-entry.js';
+export * from './history/open-sends.js';
+export { inscribeBatchContentId, inscribeContentId } from './history/inscribe-content-id.js';
 export * from './inscribe/envelope-spend.js';
 export * from './inscribe/inscribe-compression.helper.js';
 /* jscpd:ignore-end */

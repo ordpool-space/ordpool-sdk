@@ -1,6 +1,7 @@
 import { Observable, defer, switchMap } from 'rxjs';
 import { hex } from '@scure/base';
 
+import type { InscribeHistoryEntry } from '../history/wallet-history.js';
 import type { Network } from '../network.js';
 import { findSignerOrThrow } from '../wallet/signers/index.js';
 import { signsOutsideTheBrowser, type KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
@@ -38,7 +39,8 @@ export function signCommitAndRevealAndSend<F>(
     beforeSending?(commitIsOut: boolean): void;
     beforeNextRequest?(): void;
     onCommitSigned?(signedCommitHex: string): void;
-    onCommitHandedOut?(): void;
+    onCommitHandedOut?(kept: InscribeHistoryEntry): void;
+    contentId?: string;
     promptForSignedPsbt?(unsigned: { base64: string; hex: string }): Observable<string>;
   },
   /** The reveal's wallet inputs, 0..count-1, all Taproot key-path at the ordinals address, whose internal key is the ordinals x-only pubkey. */
@@ -49,7 +51,7 @@ export function signCommitAndRevealAndSend<F>(
   return defer(() => {
     const signer = findSignerOrThrow(args.walletType);
     const first = firstSignedBy(args.walletType);
-    const whose: SignedFor = { inscriptionCount: recipients.length, recipients, payer: args.paymentAddress, walletType: args.walletType };
+    const whose: SignedFor = { inscriptionCount: recipients.length, recipients, payer: args.paymentAddress, walletType: args.walletType, contentId: args.contentId };
     const commit = holdSigned(args.onCommitSigned, first === 'commit' ? args.beforeNextRequest : undefined);
     const reveal = holdSigned(undefined, first === 'reveal' ? args.beforeNextRequest : undefined);
 

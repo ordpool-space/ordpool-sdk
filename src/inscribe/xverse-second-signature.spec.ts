@@ -28,6 +28,7 @@ import { scanWithParents } from '../testing/parent-scan.js';
 import { REQUEST_SPACING_MS } from '../wallet/signers/request-spacing.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { InscribeMintOrchestrator } from './inscribe-mint-orchestrator.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 const PAYMENT_KEY = new Uint8Array(32).fill(0xab);
 const PARENT_KEY = new Uint8Array(32).fill(0xef);
@@ -63,6 +64,7 @@ function xverse(commit: Answer, reveal: Answer): void {
 async function readyBatch() {
   const transport = recordingInscribeTransport();
   const o = new InscribeMintOrchestrator({
+    openSends: openSendsWithoutNode(),
     catUtxoContent: nothingOnCoinPort,
     getUtxos: async () => [{ txid: 'c'.repeat(64), vout: 0, status: { confirmed: true }, value: 100_000 }],
     scan: scanWithParents([{ id: PARENT_ID, utxo: PARENT }]),

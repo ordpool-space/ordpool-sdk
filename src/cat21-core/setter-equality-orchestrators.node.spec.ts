@@ -29,6 +29,7 @@ import { ContentScanPort } from './ports.js';
 import { sameInput } from './orchestrator-support.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
 import { unreadCatUtxoPort } from './cat-utxo-content.fixtures.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 const PAYMENT_PUB = '0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b';
 const ORDINALS_XONLY = '5df12ac222a1cd78dd4681c7c7a56f3e273884a086b2b6100957d20c73be3c37';
@@ -89,13 +90,13 @@ type Case = [name: string, start: () => Promise<Observed>, same: (o: never) => v
 
 const CASES: Case[] = [
   ['Cat21MintOrchestrator.setFeeRate', async () => {
-    const o = new Cat21MintOrchestrator({ txStatus: async () => 'missing', history: memoryWalletHistory(), catUtxoContent: unreadCatUtxoPort, ...common, broadcast: async () => 'x' });
+    const o = new Cat21MintOrchestrator({ openSends: openSendsWithoutNode(), txStatus: async () => 'missing', history: memoryWalletHistory(), catUtxoContent: unreadCatUtxoPort, ...common, broadcast: async () => 'x' });
     await o.setWallet(wallet); o.setFeeRate(5); await current(o); return o;
   }, (o: Cat21MintOrchestrator) => o.setFeeRate(5), (o: Cat21MintOrchestrator) => o.setFeeRate(6)],
   ...(['setCatUtxo', 'setRecipientAddress', 'setFeeRate', 'setTargetPostageSats'] as const).map((setter): Case => [
     `Cat21TransferOrchestrator.${setter}`,
     async () => {
-      const o = new Cat21TransferOrchestrator({ history: null, txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, ...common, broadcast: async () => 'x' });
+      const o = new Cat21TransferOrchestrator({ openSends: openSendsWithoutNode(), history: null, txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, ...common, broadcast: async () => 'x' });
       await o.setWallet({ ...wallet, ordinalsPublicKey: ORDINALS_XONLY });
       o.setCatUtxo(catHolding()); o.setRecipientAddress(ORDINALS_ADDR); o.setTargetPostageSats(600); o.setFeeRate(5);
       await current(o); return o;
@@ -140,7 +141,7 @@ const CASES: Case[] = [
   ...(['setFeeRate', 'setContent'] as const).map((setter): Case => [
     `InscribeMintOrchestrator.${setter}`,
     async () => {
-      const o = new InscribeMintOrchestrator({ catUtxoContent: unreadCatUtxoPort,  ...common, transport: recordingInscribeTransport() });
+      const o = new InscribeMintOrchestrator({ openSends: openSendsWithoutNode(), catUtxoContent: unreadCatUtxoPort,  ...common, transport: recordingInscribeTransport() });
       await o.setWallet(wallet); o.setContent(content('hello')); o.setFeeRate(5);
       await current(o); return o;
     },
@@ -148,7 +149,7 @@ const CASES: Case[] = [
     (o: InscribeMintOrchestrator) => ({ setFeeRate: () => o.setFeeRate(6), setContent: () => o.setContent(content('hello!')) })[setter](),
   ]),
   ['InscribeMintOrchestrator.setBatch', async () => {
-    const o = new InscribeMintOrchestrator({ catUtxoContent: unreadCatUtxoPort,  ...common, transport: recordingInscribeTransport() });
+    const o = new InscribeMintOrchestrator({ openSends: openSendsWithoutNode(), catUtxoContent: unreadCatUtxoPort,  ...common, transport: recordingInscribeTransport() });
     await o.setWallet(wallet); o.setBatch(batch('one')); o.setFeeRate(5);
     await current(o); return o;
   }, (o: InscribeMintOrchestrator) => o.setBatch(batch('one')), (o: InscribeMintOrchestrator) => o.setBatch(batch('two'))],
