@@ -931,8 +931,8 @@ describe('inscribe: the same content again while the last one may have been sent
     }
   });
 
-  it.each<[string, number, 'sent' | 'unclear' | 'closed']>([
-    ['a success', 1, 'sent'], ['a batch', 2, 'sent'], ['an unclear one', 1, 'unclear'], ['an unclear batch', 2, 'unclear'], ['one whose dialog was closed', 1, 'closed'],
+  it.each<[string, number, 'sent' | 'unsaved' | 'unclear' | 'closed']>([
+    ['a success', 1, 'sent'], ['a batch', 2, 'sent'], ['a success, and the browser has no room for the new pair', 1, 'unsaved'], ['an unclear one', 1, 'unclear'], ['an unclear batch', 2, 'unclear'], ['one whose dialog was closed', 1, 'closed'],
   ])('%s (%i file(s)), replaced in the wallet by one with a higher fee: the second transaction is made again and sent', async (_, files, how) => {
     jest.useFakeTimers({ advanceTimers: true });
     try {
@@ -945,10 +945,17 @@ describe('inscribe: the same content again while the last one may have been sent
         blockHeightOf: async () => null,
         tipHeight: async () => 0,
       }));
-      const f = form(open, recordingInscribeTransport(), { down: how === 'unclear' });
+      const history = memoryWalletHistory();
+      const f = form(open, { ...recordingInscribeTransport(), history }, { down: how === 'unclear' });
+      const seen: (string | undefined)[] = [];
+      f.o.subscribe((s) => { seen.push(s.successResult?.commitTxId); });
       await f.ready('hello', files);
       const answer = await f.mint(undefined, () => { if (how === 'closed') throw new Error('the dialog was closed'); });
-      expect(answer === 'done').toBe(how === 'sent');
+      const isSuccess = how === 'sent' || how === 'unsaved';
+      expect(answer === 'done').toBe(isSuccess);
+      const before = f.o.getSnapshot().successResult;
+      if (how === 'unsaved') history.storage.save = async () => { throw new Error('QuotaExceededError'); };
+      expect(before !== null).toBe(isSuccess);
       const raised = btc.Transaction.fromPSBT(base64.decode(f.asked[0]), { allowUnknownInputs: true, allowUnknownOutputs: true });
       raised.updateOutput(1, { amount: (raised.getOutput(1).amount ?? 0n) - 5_000n });
       raised.signIdx(PAYMENT_KEY, 0, [btc.SigHash.ALL]);
@@ -957,6 +964,11 @@ describe('inscribe: the same content again while the last one may have been sent
       await jest.advanceTimersByTimeAsync(20_000);
       expect(sent).toHaveLength(1);
       expect(open.list).toMatchObject([{ state: 'sent', sentence: OPEN_INSCRIBE_REMADE, txid: raised.id, second: { txid: txidOf(sent[0]) } }]);
+      // The success follows the pair that counts now, and the page hears it.
+      const now = { commitTxId: raised.id, revealTxId: txidOf(sent[0]), unsavedRevealHex: how === 'unsaved' ? sent[0] : null };
+      expect(f.o.getSnapshot()).toMatchObject({ successResult: isSuccess ? { ...before, ...now } : null, feeWarning: isSuccess ? KEEP_FIRST_FEE : null });
+      expect(seen.at(-1)).toBe(isSuccess ? raised.id : undefined);
+      expect(open.list[0].replacedTxids).toEqual([expect.not.stringMatching(raised.id)]);
     } finally {
       jest.useRealTimers();
     }

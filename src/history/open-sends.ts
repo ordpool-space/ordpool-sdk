@@ -44,6 +44,12 @@ export interface OpenSend {
   /** The transaction, for an inscribe the first of the two. Null when it is not known. */
   readonly txid: string | null;
   /**
+   * The first transactions of this inscribe that `txid` took the place of, oldest
+   * first; empty until the wallet replaced one. A page that kept the id of its
+   * payment finds the entry by either.
+   */
+  readonly replacedTxids: readonly string[];
+  /**
    * The second transaction of an inscribe. `onlyCopy` is the signed transaction
    * while this page holds the only copy of it: to be offered for copying, and
    * asked about before the entry is closed (`ONLY_COPY_QUESTION`).
@@ -124,8 +130,8 @@ interface Kept extends Required<Omit<NewOpenSend, 'failureCode'>> {
   wasUnclear: boolean;
   isFirstConfirmed: boolean;
   isDone: boolean;
-  /** Its first transaction was replaced, and the second one was made again for the new one. */
-  isRemade: boolean;
+  /** The first transactions that were replaced, and for which the second one was made again. */
+  replacedTxids: readonly string[];
   missingSince: number | null;
   asked: number;
   nextAt: number;
@@ -192,6 +198,13 @@ export class OpenSends {
   feeWarningOf(commitTxid: string): string | null {
     const entry = this.entries.find((e) => e.txid === commitTxid);
     return entry ? feeWarningOf(entry) : null;
+  }
+
+  /** The pair that stands for an inscribe since its first transaction, `commitTxid`, was replaced. Null when it was not. */
+  pairInsteadOf(commitTxid: string): { commitTxId: string; revealTxId: string; unsavedRevealHex: string | null } | null {
+    const entry = this.entries.find((e) => e.replacedTxids.includes(commitTxid));
+    if (!entry || entry.txid === null || entry.second === null) return null;
+    return { commitTxId: entry.txid, revealTxId: entry.second.txid, unsavedRevealHex: entry.isStored ? null : entry.second.hex };
   }
 
   /**
@@ -262,7 +275,7 @@ export class OpenSends {
       sentence: send.sentence ?? BROADCAST_OUTCOME_UNKNOWN_LEAD, failureCode: send.failureCode ?? null,
       second: send.second ?? null, isStored: send.isStored ?? false, contentId: send.contentId ?? null, remaker: send.remaker ?? null,
       id: before?.id ?? `open-${++this.count}`, now: send.state, isClosed: false, wasUnclear: send.state === 'unclear',
-      isFirstConfirmed: false, isDone: false, isRemade: false, missingSince: null, asked: 0, nextAt: Date.now() + ASK_FIRST_MS, lastError: null,
+      isFirstConfirmed: false, isDone: false, replacedTxids: [], missingSince: null, asked: 0, nextAt: Date.now() + ASK_FIRST_MS, lastError: null,
     };
     this.entries = [entry, ...this.entries.filter((e) => e !== before)];
     this.changed();
@@ -389,7 +402,9 @@ export class OpenSends {
       if (isGivenUp(entry)) return false;
       const isStored = await remaker.keep(pair).then(() => true, () => false);
       if (isGivenUp(entry)) return false;
-      Object.assign(entry, sentTx(pair.commit.hex), { second: pair.reveal, isStored, now: 'unclear', wasUnclear: true, missingSince: null, isRemade: true, isShown: true, isClosed: false });
+      // One of them can come back and take the place of its own replacement.
+      const replacedTxids = [...entry.replacedTxids, entry.txid].filter((txid): txid is string => txid !== null && txid !== by);
+      Object.assign(entry, sentTx(pair.commit.hex), { second: pair.reveal, isStored, now: 'unclear', wasUnclear: true, missingSince: null, replacedTxids, isShown: true, isClosed: false });
       const refused = await sendReveal(pair.reveal, node);
       if (refused !== null) throw new Error(refused);
       Object.assign(entry, { now: 'sent', wasUnclear });
@@ -431,8 +446,8 @@ const feeWarningOf = (e: Kept): string | null => (e.second !== null && !e.isFirs
 
 const asShown = (e: Kept): OpenSend => ({
   id: e.id, action: e.action, state: e.now,
-  sentence: e.now === 'sent' ? (e.isRemade ? OPEN_INSCRIBE_REMADE : OPEN_SEND_SENT) : e.now === 'replaced' ? (e.action === 'inscribe' ? OPEN_INSCRIBE_REPLACED : OPEN_SEND_REPLACED) : e.sentence,
-  failureCode: e.failureCode, network: e.network, sendingAddress: e.sendingAddress, coins: [...e.coins], txid: e.txid,
+  sentence: e.now === 'sent' ? (e.replacedTxids.length > 0 ? OPEN_INSCRIBE_REMADE : OPEN_SEND_SENT) : e.now === 'replaced' ? (e.action === 'inscribe' ? OPEN_INSCRIBE_REPLACED : OPEN_SEND_REPLACED) : e.sentence,
+  failureCode: e.failureCode, network: e.network, sendingAddress: e.sendingAddress, coins: [...e.coins], txid: e.txid, replacedTxids: [...e.replacedTxids],
   second: e.second && { txid: e.second.txid, onlyCopy: onlyCopyOf(e) },
   feeWarning: feeWarningOf(e), lastError: e.lastError,
 });

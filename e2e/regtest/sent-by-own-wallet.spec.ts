@@ -456,7 +456,7 @@ describe('the wallet replaced the first transaction of an inscribe', () => {
       return tx.id;
     };
     const less = (sats: bigint): Out => ({ ...change, amount: change.amount - sats });
-    return { w, coin, further, open, history, text, result, amount, less, replaceBy };
+    return { w, o, coin, further, open, history, text, result, amount, less, replaceBy };
   }
 
   const remadeFor = async (open: OpenSends, txid: string): Promise<string> => {
@@ -472,11 +472,12 @@ describe('the wallet replaced the first transaction of an inscribe', () => {
   };
 
   it('twice, each time with a higher fee: the second one is made again each time, and the inscription arrives', async () => {
-    const { w, coin, open, history, text, result, amount, less, replaceBy } = await sentInscribe((o, t) => o.setContent({ source: file(t) }));
+    const { w, o, coin, open, history, text, result, amount, less, replaceBy } = await sentInscribe((o, t) => o.setContent({ source: file(t) }));
     const revealTxid = await remadeFor(open, replaceBy([coin], [amount, less(5_000n)]));
     const last = replaceBy([coin], [amount, less(12_000n)]);
     const lastReveal = await remadeFor(open, last);
     expect(new Set([result.revealTxId, revealTxid, lastReveal]).size).toBe(3);
+    expect(o.getSnapshot().successResult).toEqual({ ...result, commitTxId: last, revealTxId: lastReveal });
     await mineAndIndex();
     await waitForTxConfirmed(lastReveal);
     await arrives(`${lastReveal}i0`, w, text);

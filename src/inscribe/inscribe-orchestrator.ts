@@ -233,7 +233,7 @@ export interface InscribeAndBroadcastResult {
   commitTxId: string;
   revealTxId: string;
   commitAddress: string;
-  /** Final commit + reveal fees + vsizes (for UI display). */
+  /** Final commit + reveal fees + vsizes (for UI display), of the pair as this call sent it. */
   fees: CreateInscribeTransactionsResult['fees'];
   /** The signed reveal when the browser could not keep the pair, otherwise null. Then this is the only copy. */
   unsavedRevealHex: string | null;

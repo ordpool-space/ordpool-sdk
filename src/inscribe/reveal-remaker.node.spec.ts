@@ -217,7 +217,7 @@ describe('the page', () => {
     expect(isSignedFor({ commit: { txid: by, hex: p.hexes[by] }, reveal })).toBe(true);
     expect(p.open.list).toEqual([{
       id: p.id, action: 'inscribe', state: 'sent', sentence: OPEN_INSCRIBE_REMADE, failureCode: 'reveal-pending', network: Network.Mainnet, sendingAddress: paymentAddress,
-      coins: [outpoint], txid: by, second: { txid: reveal.txid, onlyCopy: null }, feeWarning: KEEP_FIRST_FEE, lastError: null,
+      coins: [outpoint], txid: by, replacedTxids: [p.built.commitTxid], second: { txid: reveal.txid, onlyCopy: null }, feeWarning: KEEP_FIRST_FEE, lastError: null,
     }]);
     expect(p.storedWhenSent).toEqual([[reveal.txid]]);
     expect(p.history.entries).toEqual([expect.objectContaining({
@@ -254,13 +254,28 @@ describe('the page', () => {
 
   it('replaced twice: made again each time, and every pair stays in the history', async () => {
     const p = page();
-    p.replace(p.raised(2_000n));
+    const between = p.replace(p.raised(2_000n));
     await wait(ASK_FIRST_MS);
     const by = p.replace(p.raised(5_000n));
     await wait(5 * 60_000);
     expect(p.sent).toHaveLength(2);
-    expect(p.open.list).toMatchObject([{ state: 'sent', txid: by, second: { txid: txidOf(p.sent[1]) } }]);
+    expect(p.open.list).toMatchObject([{ state: 'sent', txid: by, replacedTxids: [p.built.commitTxid, between], second: { txid: txidOf(p.sent[1]) } }]);
+    const now = { commitTxId: by, revealTxId: txidOf(p.sent[1]), unsavedRevealHex: null };
+    expect([p.built.commitTxid, between, by].map((txid) => p.open.pairInsteadOf(txid))).toEqual([now, now, null]);
     expect(p.stored().sort()).toEqual(p.sent.map(txidOf).sort());
+  });
+
+  it('the first one comes back after it was replaced: the entry names that one again', async () => {
+    const p = page();
+    const by = p.replace(p.raised());
+    await wait(ASK_FIRST_MS);
+    const first = btc.Transaction.fromPSBT(p.built.commitPsbt, PARSE);
+    first.sign(PAYMENT_KEY);
+    first.finalize();
+    expect(p.replace(first.hex, 9)).toBe(p.built.commitTxid);
+    await wait(5 * 60_000);
+    expect(p.open.list).toMatchObject([{ state: 'sent', txid: p.built.commitTxid, replacedTxids: [by], second: { txid: p.built.revealTxid } }]);
+    expect(p.open.pairInsteadOf(p.built.commitTxid)).toBeNull();
   });
 
   it('the replacement is in a block already, and the node takes the second one only later: it is tried until then', async () => {

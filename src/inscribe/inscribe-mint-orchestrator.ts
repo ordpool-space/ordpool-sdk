@@ -503,6 +503,7 @@ export interface InscribeSnapshot extends PreviewSnapshotFields, RetrySnapshotFi
    * same failure (`unknown` for a text no rule names).
    */
   failureCode: InscribeFailureCode | null;
+  /** What went out. Its ids are the ones that count now: they change when the wallet replaced the first transaction and the second one was made again. */
   successResult: InscribeAndBroadcastResult | null;
   /**
    * The inscribes of exactly this content that may have been sent
@@ -1419,19 +1420,22 @@ export class InscribeMintOrchestrator {
   private idOfContent: { of: InscribeContent | InscribeBatchContent; id: string } | null = null;
 
   /** The fields that follow from the page's list of open sends. */
-  private openFields(next: InscribePatch): Pick<InscribeSnapshot, 'openInscribes' | 'feeWarning'> {
-    const { content, batch, successResult } = { ...this.snap, ...next };
+  private openFields(next: InscribePatch): Pick<InscribeSnapshot, 'openInscribes' | 'feeWarning' | 'successResult'> {
+    const { content, batch, successResult: shown } = { ...this.snap, ...next };
+    const instead = shown && this.deps.openSends.pairInsteadOf(shown.commitTxId);
+    const successResult = instead ? { ...shown, ...instead } : shown;
     const id = this.contentIdOf(content, batch);
     return {
       openInscribes: id === null ? [] : this.deps.openSends.openInscribes(id, this.deps.network),
       feeWarning: successResult ? this.deps.openSends.feeWarningOf(successResult.commitTxId) : null,
+      successResult,
     };
   }
 
   /** The page's list changed; often that is nothing for this form, and then nobody is told. */
   private followOpenSends(): void {
-    const { openInscribes, feeWarning } = this.openFields({});
-    if (feeWarning !== this.snap.feeWarning || openInscribes.join() !== this.snap.openInscribes.join()) this.patch({});
+    const { openInscribes, feeWarning, successResult } = this.openFields({});
+    if (successResult !== this.snap.successResult || feeWarning !== this.snap.feeWarning || openInscribes.join() !== this.snap.openInscribes.join()) this.patch({});
   }
 
   /** The person confirms the open inscribes they were shown; another one of the same content needs a new confirmation. */

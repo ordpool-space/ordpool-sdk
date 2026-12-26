@@ -78,6 +78,7 @@ openSends.subscribe((open) => render(open));
 - `openSends` is required on the mint, transfer, accept-bid and inscribe orchestrators. All of a page share the same object. A bid needs none, the page sends nothing for it.
 - **Show the list in one place that every view has**, not inside the form that sent it. Somebody who goes from a transfer to the gallery still has to see it.
 - Show `sentence`, `sendingAddress` (shortened, with a tooltip) and, when it is known, `txid` as a link. The entry is there for every connected account, so without the address it reads as the present one's.
+- `replacedTxids` names the first transactions of an inscribe that the wallet replaced. A page that kept the id of its payment looks for it in `txid` and there. `successResult` on the snapshot follows by itself.
 - `state` is `unclear`, `sent` or `replaced`. `failureCode` and `lastError` are for logs.
 - `close(id)` answers `false` for an entry that holds the only copy of a second transaction (`second.onlyCopy`). Offer that text for copying, ask `ONLY_COPY_QUESTION`, and pass `{ losesOnlyCopy: true }` after "Close anyway".
 - `feeWarning`, on an entry and on the snapshot of an inscribe, is a sentence to show while it is not null.
