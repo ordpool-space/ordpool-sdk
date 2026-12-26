@@ -122,22 +122,33 @@ export function formatTold(told: ToldSentence, format: (text: string) => string)
   return { text: format(told.text), counts: told.counts.map((c) => ({ ...c, label: format(c.label) })) };
 }
 
+/** What `agentMessageOf` reads of an `AssetConsentRequest`. */
+interface AgentRequest {
+  statements: ReadonlyArray<string>;
+  unchecked: { unanswered?: true } | null;
+}
+
 /**
  * What an agent is told for a refusal. An agent confirms nothing and sees no
  * checkbox, so a refusal that a confirmation lifts says who has to confirm,
  * with the statements word for word; every other one reads as `userMessage`.
+ * Where every request is only about a coin nobody could read just now, the
+ * same request can go through later, so the agent may try again before it
+ * asks the person.
  * Every request is checked before anything is signed.
  */
 export function agentMessageOf(refusal: {
   userMessage: string;
   /** Code 'asset-consent-stale': a confirmation was given, for something that has since changed. */
   stale: boolean;
-  requests: ReadonlyArray<{ statements: ReadonlyArray<string> }>;
+  requests: ReadonlyArray<AgentRequest>;
 }): string {
   if (refusal.requests.length === 0) return refusal.userMessage;
   const statements = refusal.requests.flatMap((r) => r.statements).join(' ');
   return refusal.stale
     ? `What was confirmed has changed since, so nothing was signed. The person who owns the wallet has to confirm again: ${statements}`
+    : refusal.requests.every((r) => r.unchecked?.unanswered)
+    ? `The contents of a coin could not be read just now, so nothing was signed. Try the same request again later. If the coin still cannot be read then, stop: only the person who owns the wallet can decide. What they would have to confirm: ${statements}`
     : `This needs a confirmation by the person who owns the wallet, so nothing was signed. Do not send this again on your own. What has to be confirmed: ${statements}`;
 }
 

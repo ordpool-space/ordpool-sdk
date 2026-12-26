@@ -1,7 +1,9 @@
 import type { CatUtxoAsset, CatUtxoAssetPlacement, CatUtxoContent } from '../cat21-core/cat-utxo-content.js';
 import type { ContentScanSetting } from '../cat21-mint/content-scan-setting.js';
+import { afterSomethingFound } from '../cat21-core/unanswered-read.js';
 import { withinReadLimit } from '../cat21-core/request-limit.js';
 import { normalizeInscriptionId } from '../cat21-core/inscription-id.js';
+import { foundOnCoin } from '../cat21-mint/utxo-content.classify.js';
 import { readRuneBalances } from '../cat21-mint/rune-amount.js';
 import { classifyOutpoint } from '../wallet/xpub/classify-outpoint.js';
 import { cat21OrdKeyOfCat } from './cat21-ord-cat-key.js';
@@ -41,8 +43,8 @@ export async function inspectCatUtxoViaOrd(
     return { indexed: found?.indexed ?? false, assets: [], runeNames: [], runeBalances: null, spent: true, ...(outspend === 'mempool' ? { spentInMempool: true as const } : {}) };
   }
   if (output.status === 'rejected') throw output.reason;
-  if (spending.status === 'rejected') throw spending.reason;
   const c = output.value;
+  if (spending.status === 'rejected') throw foundOnCoin(c) ? afterSomethingFound(spending.reason) : spending.reason;
   const cat21Ord = cat21OrdFetchReader(options.cat21OrdApiUrl, { signal: options.signal, timeoutMs: options.timeoutMs, fetch: options.fetch });
   const ord = cat21OrdFetchReader(options.ordApiUrl, { signal: options.signal, timeoutMs: options.timeoutMs, fetch: options.fetch });
   const read = async (reader: typeof ord, path: string): Promise<CatUtxoAssetPlacement & { number: number | null }> => {
@@ -68,7 +70,7 @@ export async function inspectCatUtxoViaOrd(
   // Every asset is read, in order, a few at a time: a coin can carry hundreds.
   const assets: CatUtxoAsset[] = [];
   for (let i = 0; i < reads.length; i += INSCRIPTION_READS_AT_ONCE) {
-    assets.push(...await Promise.all(reads.slice(i, i + INSCRIPTION_READS_AT_ONCE).map((start) => start())));
+    assets.push(...await Promise.all(reads.slice(i, i + INSCRIPTION_READS_AT_ONCE).map((start) => start())).catch((err: unknown) => { throw afterSomethingFound(err); }));
   }
   return {
     indexed: c.indexed,

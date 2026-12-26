@@ -15,6 +15,7 @@ import {
   type CatUtxoContent, type CatUtxoLeaving, type CatUtxoRead,
 } from './cat-utxo-content.js';
 import { namedAssetOf, namedRuneOf } from './named-asset.js';
+import { isUnanswered } from './unanswered-read.js';
 
 /** How to build the request for a cat coin spent as input `inputIndex` of `tx`. */
 export interface CatUtxoConsentContext {
@@ -52,7 +53,7 @@ export function catUtxoConsentRequest(leaving: CatUtxoLeaving, content: CatUtxoC
     }
   }
   const unchecked = leaving.unchecked
-    ? { destinations: leavingDestinationsOfInput(ctx.tx, ctx.inputIndex, ctx.counterparty, ctx.ownScripts), known: [] }
+    ? { destinations: leavingDestinationsOfInput(ctx.tx, ctx.inputIndex, ctx.counterparty, ctx.ownScripts), known: [], ...(isUnanswered(leaving.refusal) ? { unanswered: true as const } : {}) }
     : null;
   const input = { network: ctx.network, action: ctx.action, role: ctx.role, outpoint: ctx.outpoint, reason: leaving.refusal.reason, items, unchecked, moreRareSats: null, reinscription: null };
   return needsConsent(input) ? assetConsentRequest(input) : null;

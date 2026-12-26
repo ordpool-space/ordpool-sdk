@@ -57,6 +57,7 @@ import { catUtxoRefusedFailure, outpointSpentFailure, previewFailure, type TxFai
 import { InscribeInputError } from '../inscribe/inscribe-errors.js';
 import type { RuneBalance } from '../cat21-mint/rune-amount.js';
 import { OrdHttpStatusError } from '../cat21-ord/ord-http-status-error.js';
+import { hadFoundSomething, isWithoutAnswer } from './unanswered-read.js';
 import { agentMessageOf, formatTold, joinAssetNames, mentionsOf, tell, toldOf, type AssetMention, type SentenceCount, type ToldSentence } from './asset-names.js';
 import { mentionOf, namedRuneOf } from './named-asset.js';
 import { canonicalCatIds, parseCatId, type CatId } from './cat-id.js';
@@ -212,12 +213,14 @@ export type CatUtxoRefusalReason =
 /**
  * Why the content is unknown, for `content-unknown` only. Each one is still a
  * refusal; they differ in what the person or agent should do next.
+ * `foundSomething`: the read broke off after an index had listed something on
+ * the coin.
  */
 export type CatUtxoUnknownCause =
   /** The read got no answer: network, abort, an unloaded page. Reading again may work. */
-  | { kind: 'read-failed'; detail: string }
+  | { kind: 'read-failed'; detail: string; foundSomething?: true }
   /** An index answered, with a status other than 2xx. */
-  | { kind: 'http-status'; status: number; detail: string }
+  | { kind: 'http-status'; status: number; detail: string; foundSomething?: true }
   /** ord or cat21-ord answered but has not indexed the output yet (`indexed: false`). */
   | { kind: 'not-indexed' }
   /** An asset is on the output, but its index names no satpoint on this output. */
@@ -660,8 +663,7 @@ export function catUtxoAwareFailure(err: unknown, otherwise: (raw: string) => Tx
  */
 export function preSignFailure(err: unknown, otherwise: (raw: string) => TxFailureFieldsSet, raw: string): TxFailureFieldsSet {
   if (err instanceof InscribeInputError && err.code === 'outpoint-spent') return outpointSpentFailure(err.message, err.userMessage);
-  const cause = err instanceof CatUtxoRefusedError ? err.unknownCause?.kind : undefined;
-  if (cause === 'read-failed' || cause === 'http-status' || cause === 'not-indexed') return previewFailure(raw);
+  if (err instanceof CatUtxoRefusedError && isWithoutAnswer(err.unknownCause)) return previewFailure(raw);
   return catUtxoAwareFailure(err, otherwise, raw);
 }
 
@@ -701,9 +703,10 @@ async function readOrUnknown(port: CatUtxoContentPort, outpoint: string): Promis
     // A spent coin is refused before any rule reads into what it carried.
     return content.spent ? refusal('spent', content) : content;
   } catch (err) {
+    const found = hadFoundSomething(err) ? { foundSomething: true as const } : {};
     const unknownCause: CatUtxoUnknownCause = err instanceof OrdHttpStatusError
-      ? { kind: 'http-status', status: err.status, detail: err.message }
-      : { kind: 'read-failed', detail: errorMessage(err) };
+      ? { kind: 'http-status', status: err.status, detail: err.message, ...found }
+      : { kind: 'read-failed', detail: errorMessage(err), ...found };
     return { ...refusal('content-unknown', null), unknownCause };
   }
 }

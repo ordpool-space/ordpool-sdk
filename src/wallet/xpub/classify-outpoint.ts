@@ -12,6 +12,7 @@
 
 import { catReads, coinChecks } from '../../cat21-core/slots.js';
 import { OrdHttpStatusError } from '../../cat21-ord/ord-http-status-error.js';
+import { afterSomethingFound } from '../../cat21-core/unanswered-read.js';
 import { withinReadLimit } from '../../cat21-core/request-limit.js';
 import { CatOnOutpoint, UtxoAssetDetail, UtxoClassification } from '../../cat21-core/ports.js';
 import { esploraHistoryNode } from '../../history/esplora-history-node.js';
@@ -70,10 +71,17 @@ export function classifyOutpoint(
 }
 
 async function readOutpoint(outpoint: string, options: ClassifyOutpointOptions): Promise<OutpointClassification> {
-  const [ord, cat21Ord] = await Promise.all([
+  const reads = [
     fetchOutput<OrdOutputResponse>(options.ordApiUrl, outpoint, options),
     fetchOutput<Cat21OrdOutputResponse>(options.cat21OrdApiUrl, outpoint, options),
-  ]);
+  ] as const;
+  const [ord, cat21Ord] = await Promise.all(reads).catch(async (err: unknown) => {
+    // One failed: what the other lists is known all the same.
+    const [fromOrd, fromCat21Ord] = await Promise.allSettled(reads);
+    const lists = (fromOrd.status === 'fulfilled' && ((fromOrd.value?.inscriptions ?? []).length > 0 || Object.keys(fromOrd.value?.runes ?? {}).length > 0))
+      || (fromCat21Ord.status === 'fulfilled' && (fromCat21Ord.value?.cats ?? []).length > 0);
+    throw lists ? afterSomethingFound(err) : err;
+  });
   const classification = await classifyUtxoContent(ord, cat21Ord, options.contentScan, options.signal);
   const lookUp = options.catNumbers ?? true;
   const cats = await Promise.all(classification.catIds.map(async (catId): Promise<CatOnOutpoint> => {

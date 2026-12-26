@@ -36,6 +36,7 @@ import { catUtxoAssetLabel, mentionOf, namedAssetOf, runeLine, type UnplacedAsse
 import {
   countAssets, formatTold, joinAssetNames, joinTold, landingInfoFields, tell, type AssetLink, type AssetMention, type LandingInfoFields, type NamedAsset, type ToldSentence,
 } from '../cat21-core/asset-names.js';
+import { hadFoundSomething, saysNothing } from '../cat21-core/unanswered-read.js';
 import { classificationAssets, type ContentScanPort, type RareSatOnCoin, type UtxoAssetDetail } from '../cat21-core/ports.js';
 import { rareSatGroupInSentence, shortenIdentifier } from '../cat21-fee/coin-card.js';
 import { toScureNetwork, type Network } from '../network.js';
@@ -90,6 +91,8 @@ export interface InscribeLeaving {
   known: NamedAsset[];
   /** True when the new inscription or cat goes onto another coin: no sat of this one is the landing sat. */
   nothingLandsHere?: true;
+  /** On an unchecked coin: true when no scan named anything on it and the read had no usable answer (`AssetConsentRequest.unchecked.unanswered`). */
+  unanswered?: true;
 }
 
 /**
@@ -293,7 +296,7 @@ export function inscribeConsentRequest(leaving: InscribeLeaving, flow: InscribeF
     if (destination !== 'home') for (const rune of leaving.runes) items.push(consentItem(runeAsset(rune), destination));
   }
   const satsTo = () => satEndsOfInput(flow.chain, at.step, at.inputIndex).map((end) => destinationOfEnd(flow, end, ctx));
-  const unchecked = leaving.unchecked ? { destinations: distinctDestinations([...satsTo(), ...runesTo]), known: leaving.known, ...(leaving.nothingLandsHere ? { nothingLandsHere: true as const } : {}) } : null;
+  const unchecked = leaving.unchecked ? { destinations: distinctDestinations([...satsTo(), ...runesTo]), known: leaving.known, ...(leaving.nothingLandsHere ? { nothingLandsHere: true as const } : {}), ...(leaving.unanswered ? { unanswered: true as const } : {}) } : null;
   const rareSatsLeaveTo = leaving.moreRareSats ? distinctDestinations(satsTo()) : [];
   const input = {
     network: ctx.network,
@@ -711,7 +714,13 @@ export async function readActionInputs(
   expected: ReadonlyArray<ActionInputExpectation>,
 ): Promise<ActionInputsRead> {
   expected.forEach(assertNotOwnSpend);
-  const answers = await scanActionInputs(scan, expected);
+  const brokeOffLater = new Set<string>();
+  const answers = await scanActionInputs({
+    classify: (outpoint) => scan.classify(outpoint).catch((err: unknown) => {
+      if (hadFoundSomething(err)) brokeOffLater.add(outpoint);
+      throw err;
+    }),
+  }, expected);
   const leavings: InscribeLeaving[] = [];
   let chosenRareSat: ChosenRareSat | null = null;
   for (const [i, e] of expected.entries()) {
@@ -735,7 +744,7 @@ export async function readActionInputs(
     const refusal = refusalOf(e, verdict);
     const read = await readInscribeLeaving({ ...e, role: e.role }, refusal, verdict.reason === 'carries-assets' ? verdict.others : null, chosenEntries, catUtxoContent);
     if (read instanceof InscribeInputError) throw read;
-    leavings.push(read);
+    leavings.push(scanned === 'failed' && !brokeOffLater.has(`${e.txid}:${e.vout}`) ? { ...read, unanswered: true } : read);
   }
   return { leavings, chosenRareSat };
 }
@@ -856,14 +865,16 @@ export async function readFundingLanding(
       ),
     }
     : { role: 'funding', outpoint, refusal: satOffset === null ? uncheckedElsewhere() : refusal('could not be checked for what sits'), placed: [], rareSats: [], moreRareSats: false, runes: runesNamedBy(scanned), unchecked: true, known: [], ...elsewhere });
+  // A scan that found something, named or not, already said more than that the coin could not be read.
+  const unanswered = funding.bucket !== 'assets' && !funding.assets ? { unanswered: true as const } : {};
   let content;
   try {
     content = await port.inspectCatUtxo(outpoint);
-  } catch {
+  } catch (err) {
     // Nothing says the sat is free: confirmed as unchecked, never assumed clean.
-    return unchecked();
+    return { ...unchecked(), ...(hadFoundSomething(err) ? {} : unanswered) };
   }
-  if (!content.indexed) return unchecked();
+  if (!content.indexed) return { ...unchecked(), ...(saysNothing(content) ? unanswered : {}) };
   // A coin already spent is never used: nothing on it is read further.
   if (content.spent) {
     throw new InscribeInputError('outpoint-spent', `funding ${outpoint}: already spent`, OUTPOINT_SPENT_SENTENCES.funding, { role: 'funding', outpoint });

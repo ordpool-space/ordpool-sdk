@@ -99,9 +99,12 @@ export interface AssetConsentRequest {
   /**
    * Set when the coin's content could not be checked: every destination its
    * sats go to, and what the scan named on the coin (`known`, full names) when
-   * it named something but not on which sat. Null otherwise.
+   * it named something but not on which sat. Null otherwise. `unanswered` is
+   * there when all that is known is that the read had no usable answer: none
+   * at all, a status other than 2xx, or an index that is behind. The same read
+   * may answer later. The token does not bind it.
    */
-  unchecked: { destinations: AssetDestination[]; known: NamedAsset[]; nothingLandsHere?: true } | null;
+  unchecked: { destinations: AssetDestination[]; known: NamedAsset[]; nothingLandsHere?: true; unanswered?: true } | null;
   /**
    * Set when the coin carries more rare sats than the scan lists and some of
    * its sats leave: the listed ones (`items`), and every destination the

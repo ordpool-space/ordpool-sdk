@@ -10,7 +10,8 @@
  *         position is refused outright, an inscription on the chosen sat is a
  *         reinscription); the engine signs nothing for an unread or
  *         unconfirmed coin; the core previews the request and executes only
- *         with its token.
+ *         with its token; an agent is told to try an unread coin again only
+ *         when every coin of the request is one nobody could read just now.
  */
 import { describe, expect, it, jest } from '@jest/globals';
 import { secp256k1, schnorr } from '@noble/curves/secp256k1';
@@ -23,6 +24,7 @@ import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { recordingInscribeTransport } from '../testing/inscribe-transport.js';
 import { normalizeInscriptionId, parseCatId, type CatUtxoContent, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import type { ContentScanPort, UtxoAssetDetail } from '../cat21-core/ports.js';
+import { afterSomethingFound } from '../cat21-core/unanswered-read.js';
 import { executeInscribe, simulateInscribe, type InscribeCoreParams } from '../cat21-core/inscribe.core.js';
 import { consentRequestsOf, readActionInputs } from './inscribe-asset-consent.js';
 import { inscribeAndBroadcast } from './inscribe-orchestrator.js';
@@ -188,6 +190,29 @@ describe('the core previews the request and executes only with its token', () =>
       .toEqual({ code: 'action-input-carries-assets', statements: [nb(`I know that Inscription ${OTHER} goes to the recipient (${FOREIGN}).`)] });
     const sim = await simulateInscribe(params({ assetConsents: [{ token: request.token }] }), ports);
     expect({ status: sim.status, requests: sim.assetConsentRequests }).toEqual({ status: 'ready', requests: [request] });
+  });
+
+  const NEEDED = 'This needs a confirmation by the person who owns the wallet, so nothing was signed. Do not send this again on your own. What has to be confirmed: ';
+  const AGAIN = 'The contents of a coin could not be read just now, so nothing was signed. Try the same request again later. If the coin still cannot be read then, stop: only the person who owns the wallet can decide. What they would have to confirm: ';
+  const FUNDING = { txid: 'd'.repeat(64), vout: 0, value: 100_000 };
+  const down = new Error('ord down');
+  it.each<[string, Error, Error | string, string]>([
+    ['neither can be read', down, down, AGAIN],
+    ['the chosen sat\'s coin cannot be read, the paying one carries an inscription', down, OTHER, NEEDED],
+    ['neither can be read, but something was found on the first', afterSomethingFound(new Error('ord down')) as Error, down, NEEDED],
+  ])('an agent, two coins to confirm: %s', async (_name, onSource, onFunding, sentence) => {
+    // Its last sat goes to the miner.
+    const placed = { ...inscriptionAt(OTHER, 0), satpoint: `${FUNDING.txid}:0:${FUNDING.value - 1}` };
+    const err = await simulateInscribe(params({ selectedFundingUtxo: { ...FUNDING, bucket: 'failed' } }), {
+      ...ports,
+      scan: { classify: async (outpoint) => { throw outpoint === OUTPOINT ? onSource : down; } },
+      catUtxoContent: { inspectCatUtxo: async () => {
+        if (onFunding instanceof Error) throw onFunding;
+        return { indexed: true, assets: [placed], runeNames: [], runeBalances: null, spent: false };
+      } },
+    }).then(() => null, (e: unknown) => e);
+    const statements = consentRequestsOf(err as InscribeInputError).flatMap((r) => r.statements);
+    expect([statements.length, (err as InscribeInputError).agentMessage]).toEqual([2, `${sentence}${statements.join(' ')}`]);
   });
 
   it('execute with the token reaches the wallet; without it, it does not', async () => {
