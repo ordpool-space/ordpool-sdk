@@ -22,6 +22,7 @@
  */
 
 import type { CatId } from '../cat21-core/cat-id.js';
+import { normalizeInscriptionId } from '../cat21-core/inscription-id.js';
 import { catIdOfCat21OrdKey } from '../cat21-ord/cat21-ord-cat-key.js';
 import type { RareSatKind, RareSatOnCoin } from '../cat21-core/ports.js';
 import { assertAddressOnScanNetwork, ContentScanSetting, rarePalindromesOn } from './content-scan-setting.js';
@@ -90,8 +91,9 @@ export interface UtxoContentClassification {
 /**
  * Merge the full-ord response (inscriptions + runes + sat_ranges) and the
  * cat21-ord response (cats) into one classification. No I/O. Rejects
- * when cat21-ord lists something that is not a cat key, so an answer the
- * SDK does not expect never reads as fewer cats.
+ * when an ord lists something that is not a cat key, an inscription id or a
+ * rune name, so an answer the SDK does not expect never reads as fewer assets,
+ * and no sentence that names an asset carries any other text.
  *
  * The rare-sat check runs in short slices (`runInSlices`), so a coin of
  * thousands of ranges does not hold up the page. The promise resolves with the
@@ -104,8 +106,9 @@ export async function classifyUtxoContent(
   contentScan: ContentScanSetting,
   signal?: AbortSignal,
 ): Promise<UtxoContentClassification> {
-  const inscriptionIds = ord.inscriptions ?? [];
+  const inscriptionIds = (ord.inscriptions ?? []).map((id) => normalizeInscriptionId(id));
   const runes = ord.runes && Object.keys(ord.runes).length > 0 ? ord.runes : null;
+  for (const name of Object.keys(runes ?? {})) assertRuneName(name);
   const catIds = (cat21Ord.cats ?? []).map(catIdOfCat21OrdKey);
   const palindromes = rarePalindromesOn(contentScan);
   // The chain says which network it is: an output's address is on exactly
@@ -243,6 +246,16 @@ export function detectRareSat(
  */
 export function partialScan(c: Pick<UtxoContentClassification, 'indexed' | 'rarityChecked' | 'networkChecked'>): boolean {
   return !c.indexed || !c.rarityChecked || !c.networkChecked;
+}
+
+/**
+ * A rune's name as ord writes it (`Display for SpacedRune`): 1 to 28 letters,
+ * the name of the largest u128, with at most one spacer between two of them.
+ */
+const SPACED_RUNE = /^[A-Z](?:•?[A-Z]){0,27}$/;
+
+function assertRuneName(name: string): void {
+  if (!SPACED_RUNE.test(name)) throw new TypeError(`ord answered ${JSON.stringify(name)}, not a rune name`);
 }
 
 /** Whether the scan found anything on the output, however much of it was checked. */

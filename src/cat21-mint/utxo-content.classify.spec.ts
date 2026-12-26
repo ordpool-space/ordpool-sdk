@@ -199,6 +199,32 @@ describe('classifyUtxoContent — the content-safety gate', () => {
     expect(emptyRunes.runes).toBeNull();
   });
 
+  // ord's own test vectors (`crates/ordinals/src/rune.rs`): 0 is the shortest name, u128::MAX the longest.
+  const LONGEST = 'BCGDENLQRQWDSLRUGSNLBTMFIJAV';
+  it.each([
+    ['the shortest', 'A'],
+    ['two letters', 'AZ'],
+    ['two letters with a spacer', 'A•Z'],
+    ['the one of rune 1:0', 'UNCOMMON•GOODS'],
+    ['several spacers', 'THE•RUNE•WITH•MANY•PARTS'],
+    ['the longest', LONGEST],
+    ['the longest with every spacer', [...LONGEST].join('•')],
+  ])('a rune name ord writes is named, never unknown: %s', async (_label, name) => {
+    const c = await classifyUtxoContent(ord({ runes: { [name]: { amount: 1, divisibility: 0, symbol: null } } }), cat21(), SCAN_WITHOUT_PALINDROMES);
+    expect([Object.keys(c.runes ?? {}), c.clean, scanOutcome(c, 'x:0')]).toEqual([[name], false, { kind: 'assets', incomplete: false }]);
+  });
+
+  it.each([
+    ['an inscription id', { inscriptions: ['some text'] }],
+    ['a rune name', { runes: { 'some text': { amount: 1, divisibility: 0, symbol: null } } }],
+    ['a rune name with a leading spacer', { runes: { '•UNCOMMON': { amount: 1, divisibility: 0, symbol: null } } }],
+    ['a rune name with a trailing spacer', { runes: { 'UNCOMMON•': { amount: 1, divisibility: 0, symbol: null } } }],
+    ['a rune name longer than ord has', { runes: { ['A'.repeat(29)]: { amount: 1, divisibility: 0, symbol: null } } }],
+    ['a rune name with an empty part', { runes: { 'UNCOMMON••GOODS': { amount: 1, divisibility: 0, symbol: null } } }],
+  ])('an answer that does not hold %s rejects, so it never reads as another asset', async (_label, over) => {
+    await expect(classifyUtxoContent(ord(over), cat21(), SCAN_WITHOUT_PALINDROMES)).rejects.toBeInstanceOf(TypeError);
+  });
+
   it('CAT present → NOT clean (where it sits comes from its own record, `catSatIn`)', async () => {
     const catKey = 'b'.repeat(64) + 'i0';
     const catId = 'b'.repeat(64);

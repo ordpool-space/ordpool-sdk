@@ -9,12 +9,15 @@
  *         inscription, a rune or a cat found, the wallet's port
  *         (`contentScanVerdictOf(classifyOutpoint(...))`) answers exactly as
  *         the scanner's port does: the same verdict and detail, or both
- *         reject. The rule cannot drift between them.
+ *         reject. The rule cannot drift between them. An answer with a rune
+ *         name ord never writes is a rejection of both, and a coin with it
+ *         is never picked to pay.
  */
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
 import { UtxoContentScanner } from '../../cat21-mint/utxo-content-scanner.service.js';
 import { SCAN_WITHOUT_PALINDROMES } from '../../testing/content-scan.js';
+import { selectFunding } from '../../cat21-core/select-funding.js';
 import { classifyOutpoint, contentScanVerdictOf } from './classify-outpoint.js';
 
 const ORD = 'https://ord.test';
@@ -79,5 +82,18 @@ describe('the wallet port and the scanner port answer the same', () => {
       kinds.add('rejected' in r ? 'rejected' : typeof r.ok === 'string' ? r.ok : `${r.ok.verdict}${r.ok.assets?.incomplete ? '+incomplete' : ''}`);
     }
     expect([...kinds].sort()).toEqual(['clean', 'has-assets', 'has-assets+incomplete', 'rejected']);
+  });
+
+  it('a rune name ord never writes: both reject, and the coin stays blocked instead of paying as an empty one', async () => {
+    const [name, coin] = ['not a rune name', { txid: 'a'.repeat(64), vout: 0, value: 10_000 }];
+    const body = { value: 10_000, inscriptions: [], cats: [], runes: { [name]: { amount: 1, divisibility: 0, symbol: null } }, sat_ranges: COMMON, address: 'bcrt1p4sd4g25lc6a5nxf73xuu2dughw5xs79dcfzpqvafg2x2nc9ta5pqq987la' };
+    globalThis.fetch = jest.fn(async () => new Response(JSON.stringify(body))) as unknown as typeof fetch;
+    const scanner = new UtxoContentScanner({ mempoolApiUrl: '', cat21ApiUrl: '', ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES });
+    const viaWallet = { classify: (o: string) => classifyOutpoint(o, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, contentScan: SCAN_WITHOUT_PALINDROMES }).then(contentScanVerdictOf) };
+    for (const port of [scanner, viaWallet]) {
+      expect(await settle(port.classify(OUTPOINT))).toEqual({ rejected: true });
+      const rec = await selectFunding([coin], 1_000, port, 1_000, 'separate-payment-address');
+      expect([rec.status, rec.candidates.map((c) => c.bucket)]).toEqual(['expert-required', ['failed']]);
+    }
   });
 });

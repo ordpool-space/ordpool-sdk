@@ -119,7 +119,7 @@ describe('UtxoContentScanner catSat', () => {
     const { scanner } = buildScanner(
       // A plain inscription still makes this "with assets", so the branch is
       // reached with an empty cat list rather than short-circuiting to clean.
-      { value: 546, inscriptions: ['abc123i0'], runes: null, sat_ranges: [[GENESIS_SAT, 1]] },
+      { value: 546, inscriptions: [`${'b'.repeat(64)}i0`], runes: null, sat_ranges: [[GENESIS_SAT, 1]] },
       { value: 546, cats: [] }
     );
 
