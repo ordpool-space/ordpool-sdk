@@ -1456,7 +1456,9 @@ export class InscribeMintOrchestrator {
     const pair = err instanceof InscribeInputError ? err.signedPair : null;
     const { exported } = about;
     if ((pair === null && exported === null) || inscribeSentNothing(err, this.snap.commitHandedOut)) return;
-    const isStored = exported !== null || (err as InscribeInputError).details['kept'] === true;
+    // What the failure says goes first: an export was kept once, and the browser can have lost it since.
+    const kept = err instanceof InscribeInputError ? err.details['kept'] : undefined;
+    const isStored = typeof kept === 'boolean' ? kept : exported !== null;
     this.deps.openSends.add({
       action: 'inscribe', state: 'unclear', sentence, failureCode, network: this.deps.network, sendingAddress: about.payer, contentId: about.contentId, isStored,
       ...(pair !== null

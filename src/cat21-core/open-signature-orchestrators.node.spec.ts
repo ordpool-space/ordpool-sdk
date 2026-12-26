@@ -775,8 +775,8 @@ describe('inscribe: the same content again while the last one may have been sent
       openSends: open, ...common, getUtxos: async () => [coin, SECOND_COIN], catUtxoContent: unreadCatUtxoPort,
       transport: how.down ? { ...transport, submitPackage: async () => { throw new Error('Failed to fetch'); }, sendTransaction: async () => { throw new Error('Failed to fetch'); } } : transport,
     });
-    const ready = async (text: string, files = 1) => {
-      await o.setWallet(wallet);
+    const ready = async (text: string, files = 1, payer = wallet) => {
+      await o.setWallet(payer);
       if (files === 1) o.setContent(fileOf(text)); else o.setBatch({ mode: 'separate-outputs', inscriptions: Array.from({ length: files }, () => fileOf(text)) });
       o.setFeeRate(10);
       await until(o as unknown as Orchestrator, (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.fundingRecommendation.status === 'auto');
@@ -862,6 +862,33 @@ describe('inscribe: the same content again while the last one may have been sent
     expect(new Set(warnedWhenPayable)).toEqual(new Set([true]));
     expect(await reloaded.mint()).toMatchObject(REFUSED);
     expect(reloaded.asked).toEqual([]);
+  });
+
+  /**
+   * The commit is exported, then the browser loses what it kept or takes nothing more, and the click ends in `failureCode`.
+   * The page then holds the only copy of the second transaction.
+   */
+  it.each<[string, { isEmptied: boolean; isFull: boolean; isRefused: boolean }, string, boolean]>([
+    ['the browser takes nothing more and the node says nothing about the first one', { isEmptied: false, isFull: true, isRefused: true }, 'commit-outcome-unknown', true],
+    ['the browser lost it, takes nothing more, and the node says nothing about the first one', { isEmptied: true, isFull: true, isRefused: true }, 'commit-outcome-unknown', true],
+    ['the browser takes nothing more', { isEmptied: false, isFull: true, isRefused: false }, 'pair-not-saved', true],
+    ['the browser keeps it', { isEmptied: false, isFull: false, isRefused: true }, 'commit-outcome-unknown', false],
+  ])('an exported commit, and %s: the list offers the copy exactly when the browser has none', async (_, how, failureCode, isOnlyCopy) => {
+    const [open, transport] = [openSendsWithoutNode(), recordingInscribeTransport()];
+    let hasSigned = false;
+    const { history } = transport;
+    const f = form(open, {
+      ...transport,
+      testPackage: async (hexes) => (how.isRefused ? hexes.map((h) => ({ txid: txidOf(h), allowed: false, 'reject-reason': 'bad-txns-inputs-missingorspent' })) : transport.testPackage(hexes)),
+      txStatus: async () => { throw new Error('no answer'); },
+      history: { ...history, storage: { ...history.storage, save: async (h) => { if (hasSigned && how.isFull) throw new Error('QuotaExceededError'); await history.storage.save(h); } } },
+    });
+    await f.ready('hello', 1, { ...wallet, type: KnownOrdinalWalletType.xpub });
+    expect(await f.mint(undefined, () => { hasSigned = true; if (how.isEmptied) history.entries.length = 0; })).toMatchObject({ code: failureCode });
+    const [entry] = open.list;
+    expect([entry.failureCode, entry.second?.onlyCopy ?? null]).toEqual([failureCode, isOnlyCopy ? expect.stringMatching(/^[0-9a-f]+$/) : null]);
+    if (isOnlyCopy) expect(txidOf(entry.second?.onlyCopy ?? '')).toBe(entry.second?.txid);
+    expect(open.close(entry.id)).toBe(!isOnlyCopy);
   });
 
   it.each<[string, (o: InscribeMintOrchestrator) => unknown]>([

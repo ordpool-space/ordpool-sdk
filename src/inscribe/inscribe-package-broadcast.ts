@@ -263,7 +263,7 @@ export async function broadcastCommitAndReveal(
           `Your browser could not save the signed transactions. ${IF_SENT_YOURSELF} If you did not, and you inscribed a lot in the last hour, wait until that has six confirmations, then try again. Do not clear the data of this site: it may hold transactions you still need.`,
           'Your browser could not save the second transaction, so nothing was sent. If you inscribed a lot in the last hour, wait until that has six confirmations. In a private window, use a normal one. Then try again. Do not clear the data of this site: it may hold transactions you still need.',
         ),
-        {},
+        { kept: false },
         signedPair,
       );
     }
