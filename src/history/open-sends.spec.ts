@@ -224,7 +224,9 @@ describe('an inscribe', () => {
 });
 
 describe('after a reload', () => {
-  const base = { v: 2 as const, createdAt: 5, recipients: [], payer: 'payer' };
+  /** BIP-173's example address and its testnet form. */
+  const [MAINNET, TESTNET] = ['bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4', 'tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx'];
+  const base = { v: 2 as const, createdAt: 5, recipients: [], payer: MAINNET };
   const mint: WalletHistoryEntry = { ...base, kind: 'cat-mint', tx: PLAIN, status: 'pending' };
   const pair: WalletHistoryEntry = { ...base, kind: 'inscribe', commit: FIRST, reveal: SECOND, inscriptionIds: [`${SECOND.txid}i0`], commitInputs: [`${HISTORY_PARENT_TXID}:1`], contentId: 'content', status: 'pending' };
   const reload = async (p: ReturnType<typeof page>, ...entries: WalletHistoryEntry[]) => {
@@ -237,7 +239,7 @@ describe('after a reload', () => {
     const p = page();
     await reload(p, mint, pair);
     expect(p.open.list.map((e) => [e.action, e.state, e.sentence, e.sendingAddress]).sort()).toEqual([
-      ['inscribe', 'unclear', BROADCAST_OUTCOME_UNKNOWN_LEAD, 'payer'], ['mint', 'unclear', BROADCAST_OUTCOME_UNKNOWN_LEAD, 'payer'],
+      ['inscribe', 'unclear', BROADCAST_OUTCOME_UNKNOWN_LEAD, MAINNET], ['mint', 'unclear', BROADCAST_OUTCOME_UNKNOWN_LEAD, MAINNET],
     ]);
     expect(p.open.openInscribes('content', Network.Mainnet)).toHaveLength(1);
   });
@@ -268,6 +270,26 @@ describe('after a reload', () => {
     await reload(p, { ...pair, commit: { txid: FIRST.txid, hex: null }, status: 'exported' });
     expect(p.open.list).toEqual([]);
     expect(p.open.openInscribes('content', Network.Mainnet)).toHaveLength(1);
+  });
+
+  it('each network takes its own: the warning is there on both, and only there', async () => {
+    const p = page();
+    const history = memoryWalletHistory();
+    const other: WalletHistoryEntry = { ...pair, commit: SECOND, reveal: PLAIN, contentId: 'other', payer: TESTNET };
+    await history.storage.save([pair, other]);
+    await p.open.adopt(history, Network.Mainnet);
+    await p.open.adopt(history, Network.Testnet3);
+    const warned = (id: string) => [Network.Mainnet, Network.Testnet3].map((n) => p.open.openInscribes(id, n).length);
+    expect([warned('content'), warned('other')]).toEqual([[1, 0], [0, 1]]);
+  });
+
+  it('one without a payer is taken by every network that is asked for', async () => {
+    const p = page();
+    const history = memoryWalletHistory();
+    await history.storage.save([{ ...pair, payer: null }]);
+    await p.open.adopt(history, Network.Mainnet);
+    await p.open.adopt(history, Network.Testnet3);
+    expect([Network.Mainnet, Network.Testnet3].map((n) => p.open.openInscribes('content', n).length)).toEqual([1, 1]);
   });
 
   it('is read once, and what this page sent itself stays its own', async () => {

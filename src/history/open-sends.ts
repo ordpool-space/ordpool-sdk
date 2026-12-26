@@ -7,6 +7,7 @@
  * and only while something is open and the page is visible.
  */
 import { BROADCAST_OUTCOME_UNKNOWN_LEAD } from '../cat21-broadcast/broadcast-leads.js';
+import { scriptOnNetwork } from '../cat21-core/own-spends.js';
 import { coinByCoin } from '../cat21-core/slots.js';
 import type { Network } from '../network.js';
 import { errorMessage } from '../wallet/wallet-error.js';
@@ -129,7 +130,7 @@ export class OpenSends {
   private lastAskAt = 0;
   private count = 0;
   private told = '';
-  private adopted: Promise<void> | null = null;
+  private readonly adopted = new Map<Network, Promise<void>>();
   private readonly onVisibility = () => this.arrange();
 
   /** `node` answers for one network; an entry is only ever asked about on its own. */
@@ -197,21 +198,24 @@ export class OpenSends {
 
   /**
    * Take over what the wallet history of an earlier page leaves open, once per
-   * loaded page. It resolves when the node was asked about each, so a page that
+   * loaded page and network. An entry does not name its network: one whose
+   * payer is no address of this network is not taken, one without a payer is. It resolves when the node was asked about each, so a page that
    * waits for it warns before it offers a second try. Never rejects: a history
    * that cannot be read is told by the page that shows it.
    */
   adopt(history: WalletHistoryStores | null, network: Network): Promise<void> {
     if (history === null) return Promise.resolve();
-    this.adopted ??= this.takeOver(history, network);
-    return this.adopted;
+    let adopted = this.adopted.get(network);
+    if (!adopted) this.adopted.set(network, adopted = this.takeOver(history, network));
+    return adopted;
   }
 
   private async takeOver(history: WalletHistoryStores, network: Network): Promise<void> {
     const stored = await loadWalletHistory(history).then((loaded) => loaded.entries, () => []);
-    const open = stored.filter((e) => !isSettledEntry(e) && e.status !== 'not-sent' && e.status !== 'confirmed');
+    const open = stored.filter((e) => !isSettledEntry(e) && e.status !== 'not-sent' && e.status !== 'confirmed'
+      && (e.payer === null || scriptOnNetwork(e.payer, network) !== null));
     const taken = open.map((e) => ({ of: e, send: sendOf(e, network) }))
-      .filter(({ send }) => !this.entries.some((e) => e.txid === send.txid));
+      .filter(({ send }) => !this.entries.some((e) => e.txid === send.txid && e.network === network));
     await coinByCoin(taken, async ({ of, send }) => {
       const entry = this.put(send, { isShown: false, isFromHistory: true });
       await this.ask(entry);
