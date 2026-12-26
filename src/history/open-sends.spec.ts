@@ -1,0 +1,279 @@
+/**
+ * @test-kind unit
+ * Real:   OpenSends, the wallet history format, transactions built here
+ * Faked:  the node, answering per transaction and coin; the clock
+ * Proves: when an entry comes, changes, warns and goes, how often the node is asked, and what is sent
+ */
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+
+import { BROADCAST_OUTCOME_UNKNOWN_LEAD } from '../cat21-broadcast/broadcast-leads.js';
+import { Network } from '../network.js';
+import { memoryWalletHistory } from '../testing/inscribe-transport.js';
+import type { CoinSpender } from './check-history-entry.js';
+import { HISTORY_PARENT_TXID, historyTx } from './history-tx.fixtures.js';
+import { ASK_FIRST_MS, KEEP_FIRST_FEE, OPEN_INSCRIBE_REPLACED, OPEN_SEND_REPLACED, OPEN_SEND_SENT, OpenSends, type NewOpenSend, type OpenSendsNode } from './open-sends.js';
+import type { WalletHistoryEntry } from './wallet-history.js';
+
+const [FIRST, SECOND, PLAIN] = [historyTx(1), historyTx(2), historyTx(3)];
+const OTHER = 'ef'.repeat(32);
+const MINUTE = 60_000;
+const transfer: NewOpenSend = { action: 'transfer', state: 'unclear', sentence: 'May be out.', failureCode: 'network-unreachable', network: Network.Mainnet, sendingAddress: 'payer', coins: [`${HISTORY_PARENT_TXID}:3`], txid: PLAIN.txid };
+const inscribe: NewOpenSend = { ...transfer, action: 'inscribe', coins: [`${HISTORY_PARENT_TXID}:1`], txid: FIRST.txid, second: SECOND, contentId: 'content' };
+
+function page() {
+  const txs: Record<string, 'mempool' | 'confirmed' | 'down'> = {};
+  const spent: Record<string, CoinSpender> = {};
+  const asked: string[] = [];
+  const sent: string[] = [];
+  const refuse: { reason: string | null } = { reason: null };
+  const node: OpenSendsNode = {
+    txStatus: async (txid) => { asked.push(txid); const s = txs[txid] ?? 'missing'; if (s === 'down') throw new Error('no answer'); return s; },
+    spenderOf: async (coin) => spent[coin] ?? { by: null },
+    sendTransaction: async (h) => { if (refuse.reason) throw new Error(refuse.reason); sent.push(h); txs[SECOND.txid] = 'mempool'; return SECOND.txid; },
+  };
+  const networks: Network[] = [];
+  const open = new OpenSends((network) => { networks.push(network); return node; });
+  return { open, txs, spent, asked, sent, refuse, networks, states: () => open.list.map((e) => e.state) };
+}
+const wait = (ms: number) => jest.advanceTimersByTimeAsync(ms);
+
+beforeEach(() => { jest.useFakeTimers(); });
+afterEach(() => { jest.useRealTimers(); });
+
+describe('one transaction', () => {
+  it('unclear until the node knows it, then sent, and it stays until it is closed', async () => {
+    const p = page();
+    const heard: string[][] = [];
+    p.open.subscribe((list) => heard.push(list.map((e) => e.state)));
+    const id = p.open.add(transfer);
+    expect(p.open.list).toEqual([{
+      id, action: 'transfer', state: 'unclear', sentence: 'May be out.', failureCode: 'network-unreachable', network: Network.Mainnet, sendingAddress: 'payer',
+      coins: transfer.coins, txid: PLAIN.txid, second: null, feeWarning: null, lastError: null,
+    }]);
+    p.txs[PLAIN.txid] = 'mempool';
+    await wait(ASK_FIRST_MS);
+    expect(p.open.list[0]).toMatchObject({ state: 'sent', sentence: OPEN_SEND_SENT });
+    p.txs[PLAIN.txid] = 'confirmed';
+    await wait(30 * MINUTE);
+    expect(p.states()).toEqual(['sent']);
+    expect(p.open.close(id)).toBe(true);
+    expect(p.open.list).toEqual([]);
+    expect(heard).toEqual([[], ['unclear'], ['sent'], []]);
+  });
+
+  it('no answer changes nothing, and says why in the log field', async () => {
+    const p = page();
+    p.open.add(transfer);
+    p.txs[PLAIN.txid] = 'down';
+    await wait(10 * MINUTE);
+    expect(p.open.list[0]).toMatchObject({ state: 'unclear', lastError: 'no answer' });
+  });
+
+  it.each<[string, Partial<NewOpenSend>, CoinSpender, string]>([
+    ['another one in a block spent its coin', {}, { by: OTHER, height: 9 }, 'replaced'],
+    ['another one in the mempool spends its coin', {}, { by: OTHER, height: null }, 'unclear'],
+    ['its own id is not certain', { txid: null }, { by: OTHER, height: 9 }, 'unclear'],
+  ])('%s', async (_, over, spender, state) => {
+    const p = page();
+    p.spent[transfer.coins[0]] = spender;
+    p.open.add({ ...transfer, ...over });
+    await wait(ASK_FIRST_MS);
+    expect(p.states()).toEqual([state]);
+    expect(p.open.list[0].sentence).toBe(state === 'replaced' ? OPEN_SEND_REPLACED : 'May be out.');
+  });
+
+  it('sent becomes unclear only after two answers a minute apart that the node does not know it', async () => {
+    const p = page();
+    p.txs[PLAIN.txid] = 'mempool';
+    p.open.add({ ...transfer, state: 'sent', sentence: undefined });
+    await wait(ASK_FIRST_MS);
+    expect(p.states()).toEqual(['sent']);
+    p.txs[PLAIN.txid] = 'down';
+    await wait(5 * MINUTE);
+    expect(p.states()).toEqual(['sent']);
+    delete p.txs[PLAIN.txid];
+    const before = p.asked.length;
+    while (p.asked.length === before) await wait(1_000);
+    expect(p.states()).toEqual(['sent']);
+    while (p.asked.length === before + 1) await wait(1_000);
+    expect(p.open.list[0]).toMatchObject({ state: 'unclear', sentence: BROADCAST_OUTCOME_UNKNOWN_LEAD });
+  });
+
+  it('asks after 15 s, 30 s, 1, 2 and then every 4 minutes, and not at all without a certain id', async () => {
+    const p = page();
+    p.open.add({ ...transfer, txid: null });
+    await wait(60 * MINUTE);
+    expect(p.asked).toEqual([]);
+    p.open.add(transfer);
+    const at: number[] = [];
+    for (let s = 0; s < 20 * 60; s++) { const before = p.asked.length; await wait(1_000); if (p.asked.length > before) at.push(s + 1); }
+    expect(at).toEqual([15, 45, 105, 225, 465, 705, 945, 1185]);
+  });
+
+  it('leaves five seconds between two entries', async () => {
+    const p = page();
+    [3, 4, 5].forEach((coin) => p.open.add({ ...transfer, txid: historyTx(coin).txid }));
+    await wait(ASK_FIRST_MS);
+    expect(p.asked).toHaveLength(1);
+    await wait(5_000);
+    expect(p.asked).toHaveLength(2);
+  });
+
+  it('a success its flow shows is no entry until the flow stops showing it', () => {
+    const p = page();
+    const id = p.open.add({ ...transfer, state: 'sent' }, { isShown: false });
+    expect(p.open.list).toEqual([]);
+    p.open.show(id);
+    expect(p.states()).toEqual(['sent']);
+  });
+
+  it('the same transaction again takes the place of its entry, and each network has its own', () => {
+    const p = page();
+    const id = p.open.add(transfer);
+    expect(p.open.add({ ...transfer, sentence: 'Again.' })).toBe(id);
+    expect(p.open.list.map((e) => e.sentence)).toEqual(['Again.']);
+    p.open.add({ ...transfer, network: Network.Testnet4 });
+    expect(p.open.list).toHaveLength(2);
+  });
+
+  it('is asked about on its own network', async () => {
+    const p = page();
+    p.open.add({ ...transfer, network: Network.Testnet4 });
+    await wait(ASK_FIRST_MS);
+    expect(p.networks).toEqual([Network.Testnet4]);
+  });
+});
+
+describe('an inscribe', () => {
+  it('is sent only when the node knows both, and the second goes out by itself once the first is known', async () => {
+    const p = page();
+    p.open.add(inscribe);
+    expect(p.open.list[0].second).toEqual({ txid: SECOND.txid, onlyCopy: SECOND.hex });
+    await wait(ASK_FIRST_MS);
+    expect([p.states(), p.sent]).toEqual([['unclear'], []]);
+    p.txs[FIRST.txid] = 'mempool';
+    await wait(MINUTE);
+    expect([p.states(), p.sent]).toEqual([['sent'], [SECOND.hex]]);
+    expect(p.open.list[0].second).toEqual({ txid: SECOND.txid, onlyCopy: null });
+  });
+
+  it('a refused second one stays to be copied', async () => {
+    const p = page();
+    p.txs[FIRST.txid] = 'mempool';
+    p.refuse.reason = 'min relay fee not met';
+    p.open.add(inscribe);
+    await wait(ASK_FIRST_MS);
+    expect(p.open.list[0]).toMatchObject({ state: 'unclear', second: { onlyCopy: SECOND.hex }, lastError: 'min relay fee not met' });
+  });
+
+  it('the only copy is closed only after the question, and then nothing is sent any more', async () => {
+    const p = page();
+    const id = p.open.add(inscribe);
+    expect(p.open.close(id)).toBe(false);
+    expect(p.states()).toEqual(['unclear']);
+    expect(p.open.close(id, { losesOnlyCopy: true })).toBe(true);
+    expect(p.open.list).toEqual([]);
+    p.txs[FIRST.txid] = 'mempool';
+    await wait(10 * MINUTE);
+    expect(p.sent).toEqual([]);
+  });
+
+  it('a pair the history keeps has no only copy', () => {
+    const p = page();
+    const id = p.open.add({ ...inscribe, isStored: true });
+    expect(p.open.list[0].second?.onlyCopy).toBeNull();
+    expect(p.open.close(id)).toBe(true);
+  });
+
+  it('warns before the same content on the same network, closed too, until both are known', async () => {
+    const p = page();
+    const id = p.open.add({ ...inscribe, isStored: true });
+    p.open.close(id);
+    expect(p.open.openInscribes('content', Network.Mainnet)).toEqual([id]);
+    expect(p.open.openInscribes('content', Network.Testnet4)).toEqual([]);
+    expect(p.open.openInscribes('other', Network.Mainnet)).toEqual([]);
+    p.txs[FIRST.txid] = 'mempool';
+    await wait(ASK_FIRST_MS);
+    expect(p.open.openInscribes('content', Network.Mainnet)).toEqual([id]);
+    p.txs[SECOND.txid] = 'mempool';
+    await wait(MINUTE);
+    expect(p.open.openInscribes('content', Network.Mainnet)).toEqual([]);
+  });
+
+  it('replaced: its own sentence, no warning before the next one', async () => {
+    const p = page();
+    p.spent[inscribe.coins[0]] = { by: OTHER, height: 9 };
+    p.open.add(inscribe);
+    await wait(ASK_FIRST_MS);
+    expect(p.open.list[0]).toMatchObject({ state: 'replaced', sentence: OPEN_INSCRIBE_REPLACED, feeWarning: null, second: { onlyCopy: null } });
+    expect(p.open.openInscribes('content', Network.Mainnet)).toEqual([]);
+  });
+
+  it('warns about the fee of the first one until that is in a block, also while its flow shows the success', async () => {
+    const p = page();
+    p.txs[FIRST.txid] = p.txs[SECOND.txid] = 'mempool';
+    p.open.add({ ...inscribe, state: 'sent' }, { isShown: false });
+    await wait(ASK_FIRST_MS);
+    expect(p.open.feeWarningOf(FIRST.txid)).toBe(KEEP_FIRST_FEE);
+    p.txs[FIRST.txid] = 'confirmed';
+    await wait(MINUTE);
+    expect(p.open.feeWarningOf(FIRST.txid)).toBeNull();
+    expect(p.open.feeWarningOf(PLAIN.txid)).toBeNull();
+  });
+});
+
+describe('after a reload', () => {
+  const base = { v: 2 as const, createdAt: 5, recipients: [], payer: 'payer' };
+  const mint: WalletHistoryEntry = { ...base, kind: 'cat-mint', tx: PLAIN, status: 'pending' };
+  const pair: WalletHistoryEntry = { ...base, kind: 'inscribe', commit: FIRST, reveal: SECOND, inscriptionIds: [`${SECOND.txid}i0`], commitInputs: [`${HISTORY_PARENT_TXID}:1`], contentId: 'content', status: 'pending' };
+  const reload = async (p: ReturnType<typeof page>, ...entries: WalletHistoryEntry[]) => {
+    const history = memoryWalletHistory();
+    await history.storage.save(entries);
+    await p.open.adopt(history, Network.Mainnet);
+  };
+
+  it('what the node does not know is there once the page is ready', async () => {
+    const p = page();
+    await reload(p, mint, pair);
+    expect(p.open.list.map((e) => [e.action, e.state, e.sentence, e.sendingAddress]).sort()).toEqual([
+      ['inscribe', 'unclear', BROADCAST_OUTCOME_UNKNOWN_LEAD, 'payer'], ['mint', 'unclear', BROADCAST_OUTCOME_UNKNOWN_LEAD, 'payer'],
+    ]);
+    expect(p.open.openInscribes('content', Network.Mainnet)).toHaveLength(1);
+  });
+
+  it('so is what the node gives no answer about', async () => {
+    const p = page();
+    p.txs[PLAIN.txid] = 'down';
+    await reload(p, mint);
+    expect(p.states()).toEqual(['unclear']);
+  });
+
+  it('what the node knows is left to the history', async () => {
+    const p = page();
+    p.txs[PLAIN.txid] = p.txs[SECOND.txid] = 'mempool';
+    await reload(p, mint, pair);
+    expect(p.open.list).toEqual([]);
+    expect(p.open.openInscribes('content', Network.Mainnet)).toEqual([]);
+  });
+
+  it('nothing comes from entries that were never sent or are confirmed', async () => {
+    const p = page();
+    await reload(p, { ...mint, status: 'not-sent' }, { ...pair, status: 'confirmed' });
+    expect([p.open.list, p.asked]).toEqual([[], []]);
+  });
+
+  it('an exported pair only warns', async () => {
+    const p = page();
+    await reload(p, { ...pair, commit: { txid: FIRST.txid, hex: null }, status: 'exported' });
+    expect(p.open.list).toEqual([]);
+    expect(p.open.openInscribes('content', Network.Mainnet)).toHaveLength(1);
+  });
+
+  it('is read once, and what this page sent itself stays its own', async () => {
+    const p = page();
+    p.open.add(transfer);
+    await reload(p, mint);
+    await reload(p, pair);
+    expect(p.open.list.map((e) => e.action)).toEqual(['transfer']);
+  });
+});

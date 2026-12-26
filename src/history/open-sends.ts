@@ -1,0 +1,343 @@
+/**
+ * What this page sent, or may have sent, and somebody still has to look after.
+ *
+ * One object per loaded page, created by the page and given to every flow on
+ * it. Changing the wallet, the view or the form leaves it alone: an entry goes
+ * when the person closes it. The node is asked here, once for the whole page,
+ * and only while something is open and the page is visible.
+ */
+import { BROADCAST_OUTCOME_UNKNOWN_LEAD } from '../cat21-broadcast/broadcast-leads.js';
+import { coinByCoin } from '../cat21-core/slots.js';
+import type { Network } from '../network.js';
+import { errorMessage } from '../wallet/wallet-error.js';
+import { coinsOf, sendReveal, type HistoryNodePorts } from './check-history-entry.js';
+import { isSettledEntry, type HistoryTx, type WalletHistoryEntry } from './wallet-history.js';
+import { loadWalletHistory, type WalletHistoryStores } from './wallet-history-store.js';
+
+export type OpenSendAction = 'mint' | 'transfer' | 'accept' | 'inscribe';
+
+/**
+ * - `unclear`: nobody can say yet whether it went out;
+ * - `sent`: the node knows it, for an inscribe both transactions;
+ * - `replaced`: another transaction in a block spent its coin.
+ */
+export type OpenSendState = 'unclear' | 'sent' | 'replaced';
+
+/** One entry as a page shows it. */
+export interface OpenSend {
+  readonly id: string;
+  readonly action: OpenSendAction;
+  readonly state: OpenSendState;
+  /** What to tell the person now. */
+  readonly sentence: string;
+  /** The code of the failure it began with, null when it began with a success. */
+  readonly failureCode: string | null;
+  readonly network: Network;
+  /** The address that paid. The entry is shown whichever account is connected, so it is shown with it. */
+  readonly sendingAddress: string | null;
+  /** The coins it spends, `<txid>:<vout>`. A page compares them before it lets the same coin or cat go again. */
+  readonly coins: readonly string[];
+  /** The transaction, for an inscribe the first of the two. Null when it is not known. */
+  readonly txid: string | null;
+  /**
+   * The second transaction of an inscribe. `onlyCopy` is the signed transaction
+   * while this page holds the only copy of it: to be offered for copying, and
+   * asked about before the entry is closed (`ONLY_COPY_QUESTION`).
+   */
+  readonly second: { readonly txid: string; readonly onlyCopy: string | null } | null;
+  /** `KEEP_FIRST_FEE` while the first transaction of an inscribe waits for its block, otherwise null. */
+  readonly feeWarning: string | null;
+  /** Why the last question had no readable answer, or why the node refused the second transaction. For a log, not for the page. */
+  readonly lastError: string | null;
+}
+
+export const OPEN_SEND_SENT = 'Your transaction was sent.';
+export const OPEN_SEND_REPLACED =
+  'This transaction can no longer go through: another transaction spent the same coin. If you raised the fee in your wallet, that one counts instead. Check your wallet before you try again.';
+export const OPEN_INSCRIBE_REPLACED =
+  'This inscription can no longer go through: another transaction spent the same coin. If you raised the fee in your wallet, your payment may have gone out without the inscription. Check your wallet before you try again.';
+export const KEEP_FIRST_FEE =
+  'Don’t raise the fee of the first transaction in your wallet: the inscription could not go through any more, and the sats set aside for it would be lost.';
+/** Asked before the entry with the only copy is closed. */
+export const ONLY_COPY_QUESTION = {
+  question: 'This page holds the only copy of the second transaction. If you close this, you can’t send it any more.',
+  keep: 'Keep it',
+  close: 'Close anyway',
+} as const;
+
+/** What the object asks a node. `esploraHistoryNode` implements it. */
+export type OpenSendsNode = Pick<HistoryNodePorts, 'txStatus' | 'spenderOf' | 'sendTransaction'>;
+
+/** The first question about an entry comes this long after it, each further one after twice the time, up to `ASK_MAX_MS`. */
+export const ASK_FIRST_MS = 15_000;
+export const ASK_MAX_MS = 240_000;
+/** Between two entries the page waits at least this long. */
+export const ASK_GAP_MS = 5_000;
+/** A sent transaction counts as unclear again after two answers that the node does not know it, this far apart. */
+export const SENT_GONE_MS = 60_000;
+
+/** What a flow reports. */
+export interface NewOpenSend {
+  action: OpenSendAction;
+  state: 'unclear' | 'sent';
+  /** The sentence of the failure, and its code. */
+  sentence?: string;
+  failureCode?: string;
+  network: Network;
+  sendingAddress: string | null;
+  coins: readonly string[];
+  /** Null unless the id is certain: a signature that is still to come can change it. */
+  txid: string | null;
+  second?: HistoryTx | null;
+  /** Whether the signed second transaction is kept in the wallet history. */
+  isStored?: boolean;
+  contentId?: string | null;
+}
+
+interface Kept extends Required<Omit<NewOpenSend, 'failureCode'>> {
+  failureCode: string | null;
+  id: string;
+  now: OpenSendState;
+  /** In the list of the page. A success is not, as long as its flow shows it. */
+  isShown: boolean;
+  /** Closed by the person. Nothing is sent for it any more. */
+  isClosed: boolean;
+  /** From the wallet history of an earlier page, which shows it once the node knows it. */
+  isFromHistory: boolean;
+  isFirstConfirmed: boolean;
+  isDone: boolean;
+  missingSince: number | null;
+  asked: number;
+  nextAt: number;
+  lastError: string | null;
+}
+
+export class OpenSends {
+  private entries: Kept[] = [];
+  private shown: readonly OpenSend[] = [];
+  private readonly listeners = new Set<(open: readonly OpenSend[]) => void>();
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private isAsking = false;
+  private lastAskAt = 0;
+  private count = 0;
+  private adopted: Promise<void> | null = null;
+  private readonly onVisibility = () => this.arrange();
+
+  /** `node` answers for one network; an entry is only ever asked about on its own. */
+  constructor(private readonly node: (network: Network) => OpenSendsNode) {}
+
+  /** The entries to show, newest first. */
+  get list(): readonly OpenSend[] {
+    return this.shown;
+  }
+
+  /** Hears the list at once and after every change. Returns the function that ends it. */
+  subscribe(listener: (open: readonly OpenSend[]) => void): () => void {
+    this.listeners.add(listener);
+    listener(this.shown);
+    return () => void this.listeners.delete(listener);
+  }
+
+  /**
+   * The person closes an entry. The one that holds the only copy of a signed
+   * transaction stays, and the answer is `false`, unless `losesOnlyCopy` says
+   * that the person was asked (`ONLY_COPY_QUESTION`).
+   *
+   * An inscribe that is still unclear goes on warning before the same content
+   * is inscribed again (`openInscribes`).
+   */
+  close(id: string, { losesOnlyCopy = false }: { losesOnlyCopy?: boolean } = {}): boolean {
+    const entry = this.entries.find((e) => e.id === id);
+    if (!entry) return true;
+    if (onlyCopyOf(entry) !== null && !losesOnlyCopy) return false;
+    entry.isClosed = true;
+    this.changed();
+    return true;
+  }
+
+  /**
+   * The open inscribes of this content, closed ones too, that may still go
+   * through. Not empty: inscribing it again can pay twice.
+   */
+  openInscribes(contentId: string, network: Network): string[] {
+    return this.entries.filter((e) => e.contentId === contentId && e.network === network && e.now === 'unclear').map((e) => e.id);
+  }
+
+  /** `KEEP_FIRST_FEE` while the first transaction of this inscribe waits for its block, otherwise null. */
+  feeWarningOf(commitTxid: string): string | null {
+    const entry = this.entries.find((e) => e.txid === commitTxid);
+    return entry ? feeWarningOf(entry) : null;
+  }
+
+  /**
+   * A flow reports what it sent or may have sent. `isShown: false` is for a
+   * success the flow itself shows, until `show`. The same transaction again
+   * takes the place of its entry. Returns the id.
+   */
+  add(send: NewOpenSend, { isShown = true }: { isShown?: boolean } = {}): string {
+    return this.put(send, { isShown, isFromHistory: false }).id;
+  }
+
+  /** The flow that reported it no longer shows it. */
+  show(id: string): void {
+    const entry = this.entries.find((e) => e.id === id);
+    if (!entry || entry.isShown) return;
+    entry.isShown = true;
+    this.changed();
+  }
+
+  /**
+   * Take over what the wallet history of an earlier page leaves open, once per
+   * loaded page. It resolves when the node was asked about each, so a page that
+   * waits for it warns before it offers a second try. Never rejects: a history
+   * that cannot be read is told by the page that shows it.
+   */
+  adopt(history: WalletHistoryStores | null, network: Network): Promise<void> {
+    if (history === null) return Promise.resolve();
+    this.adopted ??= this.takeOver(history, network);
+    return this.adopted;
+  }
+
+  private async takeOver(history: WalletHistoryStores, network: Network): Promise<void> {
+    const stored = await loadWalletHistory(history).then((loaded) => loaded.entries, () => []);
+    const open = stored.filter((e) => !isSettledEntry(e) && e.status !== 'not-sent' && e.status !== 'confirmed');
+    const taken = open.map((e) => ({ of: e, send: sendOf(e, network) }))
+      .filter(({ send }) => !this.entries.some((e) => e.txid === send.txid));
+    await coinByCoin(taken, async ({ of, send }) => {
+      const entry = this.put(send, { isShown: false, isFromHistory: true });
+      await this.ask(entry);
+      // An export is told by the history; the person may never have sent it.
+      entry.isShown = of.status !== 'exported';
+    });
+    this.changed();
+  }
+
+  private put(send: NewOpenSend, how: { isShown: boolean; isFromHistory: boolean }): Kept {
+    const before = send.txid === null ? undefined : this.entries.find((e) => e.txid === send.txid && e.network === send.network);
+    const entry: Kept = {
+      ...send, ...how,
+      sentence: send.sentence ?? BROADCAST_OUTCOME_UNKNOWN_LEAD, failureCode: send.failureCode ?? null,
+      second: send.second ?? null, isStored: send.isStored ?? false, contentId: send.contentId ?? null,
+      id: before?.id ?? `open-${++this.count}`, now: send.state, isClosed: false,
+      isFirstConfirmed: false, isDone: false, missingSince: null, asked: 0, nextAt: Date.now() + ASK_FIRST_MS, lastError: null,
+    };
+    this.entries = [entry, ...this.entries.filter((e) => e !== before)];
+    this.changed();
+    return entry;
+  }
+
+  /** Drops what nobody needs any more, tells the listeners and sets the next question. */
+  private changed(): void {
+    this.entries = this.entries.filter((e) => {
+      if (e.isFromHistory && (e.now === 'sent' || e.now === 'replaced')) return false;
+      return !e.isClosed || (e.contentId !== null && e.now !== 'replaced' && !e.isDone);
+    });
+    const shown = this.entries.filter((e) => e.isShown && !e.isClosed).map(asShown);
+    if (JSON.stringify(shown) !== JSON.stringify(this.shown)) {
+      this.shown = shown;
+      for (const listener of this.listeners) listener(shown);
+    }
+    this.arrange();
+  }
+
+  private arrange(): void {
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
+    const waiting = this.entries.filter(isAskedAbout);
+    const page = globalThis.document as Document | undefined;
+    if (waiting.length === 0) {
+      page?.removeEventListener('visibilitychange', this.onVisibility);
+      return;
+    }
+    // Adding a listener that is there already does nothing.
+    page?.addEventListener('visibilitychange', this.onVisibility);
+    if (page?.visibilityState === 'hidden' || this.isAsking) return;
+    const at = Math.max(this.lastAskAt + ASK_GAP_MS, Math.min(...waiting.map((e) => e.nextAt)));
+    this.timer = setTimeout(() => void this.tick(), Math.max(0, at - Date.now()));
+    // A script that has nothing else to do may end.
+    (this.timer as { unref?: () => void }).unref?.();
+  }
+
+  private async tick(): Promise<void> {
+    const [next] = this.entries.filter(isAskedAbout).sort((a, b) => a.nextAt - b.nextAt);
+    if (!next) return;
+    this.isAsking = true;
+    try {
+      await this.ask(next);
+    } finally {
+      this.isAsking = false;
+      this.lastAskAt = Date.now();
+      this.changed();
+    }
+  }
+
+  /** One round of questions about an entry. Without a readable answer nothing changes. */
+  private async ask(entry: Kept): Promise<void> {
+    const before = entry.now;
+    try {
+      await this.look(entry, this.node(entry.network));
+      entry.lastError = null;
+    } catch (err) {
+      entry.lastError = errorMessage(err);
+    }
+    entry.asked = entry.now === before ? entry.asked + 1 : 0;
+    entry.nextAt = Date.now() + Math.min(ASK_FIRST_MS * 2 ** entry.asked, ASK_MAX_MS);
+  }
+
+  private async look(entry: Kept, node: OpenSendsNode): Promise<void> {
+    const { txid, second } = entry;
+    if (txid === null) return;
+    const last = await node.txStatus(second?.txid ?? txid);
+    const first = second === null || last === 'confirmed' ? last : await node.txStatus(txid);
+    entry.isFirstConfirmed = first === 'confirmed';
+    if (last !== 'missing') {
+      entry.now = 'sent';
+      entry.missingSince = null;
+      entry.isDone = last === 'confirmed';
+      return;
+    }
+    if (entry.now === 'sent') {
+      entry.missingSince ??= Date.now();
+      if (Date.now() - entry.missingSince < SENT_GONE_MS) return;
+      entry.now = 'unclear';
+      entry.missingSince = null;
+      // The flow showed a success, which does not hold any more.
+      entry.isShown = true;
+    }
+    if (first === 'missing') {
+      const spenders = (await coinByCoin(entry.coins, (coin) => Promise.allSettled([node.spenderOf(coin)]))).flat();
+      if (spenders.some((s) => s.status === 'fulfilled' && s.value.by !== null && s.value.by !== txid && s.value.height !== null)) entry.now = 'replaced';
+      const unread = spenders.find((s) => s.status === 'rejected');
+      if (unread && entry.now !== 'replaced') throw unread.reason;
+      return;
+    }
+    // The first one is out and the second is not: nothing asks the person for that.
+    if (second === null || second.hex === null || entry.isClosed) return;
+    const refused = await sendReveal(second, node);
+    if (refused !== null) throw new Error(refused);
+    entry.now = 'sent';
+  }
+}
+
+/** An entry nobody sees is asked about only for an inscribe, whose second transaction and repeat depend on it. */
+const isAskedAbout = (e: Kept): boolean => e.txid !== null && !e.isDone && e.now !== 'replaced' && ((e.isShown && !e.isClosed) || e.second !== null);
+
+const onlyCopyOf = (e: Kept): string | null => (e.isStored || e.now !== 'unclear' ? null : e.second?.hex ?? null);
+
+const feeWarningOf = (e: Kept): string | null => (e.second !== null && !e.isFirstConfirmed && e.now !== 'replaced' ? KEEP_FIRST_FEE : null);
+
+const asShown = (e: Kept): OpenSend => ({
+  id: e.id, action: e.action, state: e.now,
+  sentence: e.now === 'sent' ? OPEN_SEND_SENT : e.now === 'replaced' ? (e.action === 'inscribe' ? OPEN_INSCRIBE_REPLACED : OPEN_SEND_REPLACED) : e.sentence,
+  failureCode: e.failureCode, network: e.network, sendingAddress: e.sendingAddress, coins: [...e.coins], txid: e.txid,
+  second: e.second && { txid: e.second.txid, onlyCopy: onlyCopyOf(e) },
+  feeWarning: feeWarningOf(e), lastError: e.lastError,
+});
+
+/** An entry of the wallet history as an open one. */
+function sendOf(entry: WalletHistoryEntry, network: Network): NewOpenSend {
+  const from = { state: 'unclear' as const, network, sendingAddress: entry.payer, isStored: true };
+  return entry.kind === 'cat-mint'
+    ? { ...from, action: 'mint', coins: coinsOf(entry.tx), txid: entry.tx.txid }
+    : { ...from, action: 'inscribe', coins: entry.commitInputs ?? coinsOf(entry.commit), txid: entry.commit.txid, second: entry.reveal, contentId: entry.contentId ?? null };
+}

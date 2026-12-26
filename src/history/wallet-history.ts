@@ -49,6 +49,8 @@ export interface InscribeHistoryEntry extends HistoryEntryBase {
   inscriptionIds: string[];
   /** The coins the commit spends, `<txid>:<vout>`. Null when not known; an `exported` entry always names them. */
   commitInputs: string[] | null;
+  /** What is inscribed (`inscribeContentId`). Missing when the page that stored it did not say. */
+  contentId?: string;
   status: InscribeEntryStatus;
 }
 
@@ -117,12 +119,14 @@ export function readWalletHistoryEntry(value: unknown): WalletHistoryEntry | nul
   const exported = status === 'exported';
   const commit = readTx(value['commit'], confirmed || exported);
   const reveal = readTx(value['reveal'], confirmed);
-  const { inscriptionIds, commitInputs } = value;
+  const { inscriptionIds, commitInputs, contentId } = value;
   if (!commit || !reveal || !isListOf(inscriptionIds, INSCRIPTION_ID)) return null;
   if (commitInputs === null ? exported : !isListOf(commitInputs, OUTPOINT) || commitInputs.length === 0) return null;
   return {
     ...base, kind: 'inscribe', commit, reveal, inscriptionIds: [...inscriptionIds],
     commitInputs: commitInputs === null ? null : [...commitInputs as string[]], status: status as InscribeEntryStatus,
+    // Only a hint for a warning: a value that is none does not make the entry unreadable.
+    ...(typeof contentId === 'string' ? { contentId } : {}),
   };
 }
 
