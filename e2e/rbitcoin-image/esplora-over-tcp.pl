@@ -43,10 +43,13 @@ if ($node == 0) {
 $SIG{PIPE} = 'IGNORE';
 $SIG{$_} = sub { kill TERM => $node } for qw(TERM INT);
 my $ended;
-$SIG{CHLD} = sub {
+my $reap = sub {
   local ($!, $?);
   while ((my $pid = waitpid(-1, WNOHANG)) > 0) { $ended = $? if $pid == $node }
 };
+$SIG{CHLD} = $reap;
+# A program that ended before this line has sent its signal already.
+$reap->();
 
 # One direction. Its end is passed on; an error closes both sides.
 sub carry {

@@ -54,12 +54,15 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-async function start(program: string[], waitFor: string, leaveBehind = false) {
+/** Runs the script with a fork that returns to the parent only after a new child had time to end. */
+const LATE_PARENT = ['-e', 'BEGIN { *CORE::GLOBAL::fork = sub { my $pid = CORE::fork(); select(undef, undef, undef, 0.5) if $pid; $pid } } do shift or die $@'];
+
+async function start(program: string[], waitFor: string, leaveBehind = false, perlArguments: string[] = []) {
   const dir = mkdtempSync(join(tmpdir(), 'eot-'));
   const path = join(dir, 's');
   if (leaveBehind) writeFileSync(path, '');
   const port = await freePort();
-  const child = spawn('perl', [SCRIPT, path, ...program.map((part) => (part === 'SOCKET' ? path : part))], { env: { ...process.env, ESPLORA_TCP_PORT: String(port) } });
+  const child = spawn('perl', [...perlArguments, SCRIPT, path, ...program.map((part) => (part === 'SOCKET' ? path : part))], { env: { ...process.env, ESPLORA_TCP_PORT: String(port) } });
   started.push({ child, dir });
   let output = '';
   const said = (text: string) => new Promise<void>((resolve, reject) => {
@@ -165,5 +168,11 @@ describe('the TCP port in front of the Esplora socket', () => {
     const { child } = await start(program as string[], 'ended with status');
     if (child.exitCode === null) await once(child, 'exit');
     expect(child.exitCode).toBe(status);
+  });
+
+  it('a node that ends before the script watches it ends the container', async () => {
+    const { child } = await start(['/no/such/node'], 'ended with status', false, LATE_PARENT);
+    if (child.exitCode === null) await once(child, 'exit');
+    expect(child.exitCode).toBe(127);
   });
 });
