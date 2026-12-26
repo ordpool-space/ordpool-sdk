@@ -1,6 +1,5 @@
 import { Observable, from, map, of } from 'rxjs';
 
-import type { CreateInscribeTransactionsResult } from './inscription.service.helper.js';
 import { type InscribeBroadcastTransport, type SignedFor, broadcastCommitAndReveal } from './inscribe-package-broadcast.js';
 import { txidOf } from './wire-txid.js';
 
@@ -9,12 +8,11 @@ import { txidOf } from './wire-txid.js';
  * collect signed transactions without sending them, and then send the pair.
  */
 
-/** What every inscribe orchestrator reports once the pair is out. */
+/** What every inscribe orchestrator reports once the pair is out. Never the key of the commit output: a page stores and shows this. */
 export interface SentInscribePair {
   commitTxId: string;
   revealTxId: string;
   commitAddress: string;
-  ephemeral: CreateInscribeTransactionsResult['ephemeral'];
   fees: unknown;
   /** The signed reveal when the browser could not keep the pair, otherwise null. Then this is the only copy. */
   unsavedRevealHex: string | null;
@@ -51,7 +49,6 @@ export function holdSigned(onSigned?: (signedHex: string) => void, beforeNextReq
 /** Keep and send an inscribe's signed commit and reveal, then report both txids. */
 export function sendPair<B extends {
   commitAddress: string;
-  ephemeral: CreateInscribeTransactionsResult['ephemeral'];
   fees: unknown;
 }>(
   transport: InscribeBroadcastTransport,
@@ -69,14 +66,12 @@ export function sendPair<B extends {
     commitTxId,
     revealTxId,
     commitAddress: built.commitAddress,
-    ephemeral: built.ephemeral,
     ...whose,
   }, beforeSending)).pipe(
     map(({ kept }) => ({
       commitTxId,
       revealTxId,
       commitAddress: built.commitAddress,
-      ephemeral: built.ephemeral,
       fees: built.fees,
       unsavedRevealHex: kept ? null : revealHex,
     })),

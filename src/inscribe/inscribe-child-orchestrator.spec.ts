@@ -152,7 +152,7 @@ describe('inscribeChildAndBroadcast orchestrator', () => {
     // The reveal spends the commit it was sent with.
     expect(hex.encode(revealTx.getInput(1).txid!)).toBe(commitTx.id);
     expect(result.commitAddress.startsWith('bc1p')).toBe(true);
-    expect(result.ephemeral.privKey.length).toBe(32);
+    expect(Object.keys(result).sort()).toEqual(['childInscriptionId', 'commitAddress', 'commitTxId', 'fees', 'revealTxId', 'unsavedRevealHex']);
     expect(result.fees.totalFeeSats).toBeGreaterThan(0);
   });
 

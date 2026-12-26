@@ -64,7 +64,7 @@ function watched() {
 
 const PAIR = {
   commitHex: COMMIT.hex, revealHex: REVEAL.hex, commitTxId: COMMIT.txid, revealTxId: REVEAL.txid, commitAddress: 'bcrt1pcommit',
-  ephemeral: { privKey: new Uint8Array(32), pubkeyXonly: new Uint8Array(32) }, inscriptionCount: 1, recipients: ['bcrt1pto'], payer: 'bcrt1qpayer',
+  inscriptionCount: 1, recipients: ['bcrt1pto'], payer: 'bcrt1qpayer',
   walletType: KnownOrdinalWalletType.xpub,
 };
 

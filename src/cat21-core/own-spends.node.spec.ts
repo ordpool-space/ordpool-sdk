@@ -979,7 +979,6 @@ describe('what a sent transaction leaves in the list', () => {
 
   const pair = {
     commitHex: commit.hex, revealHex: reveal.hex, commitTxId: commit.txid, revealTxId: reveal.txid, commitAddress: 'bc1pcommit',
-    ephemeral: { privKey: new Uint8Array(32).fill(7), pubkeyXonly: new Uint8Array(32).fill(8) },
     inscriptionCount: 1, recipients: ['bc1pto'], payer: 'bc1qpayer', walletType: KnownOrdinalWalletType.xverse,
   };
   const answer = (commitError: string | null, revealError: string | null): PackageSubmitOutcome[] => [{ endpoint: 'x', kind: 'result', result: {

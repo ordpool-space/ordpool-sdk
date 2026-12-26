@@ -7,7 +7,6 @@ import { findSignerOrThrow } from '../wallet/signers/index.js';
 import { signsOutsideTheBrowser, type KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import type { InscribeBroadcastTransport, SignedFor } from './inscribe-package-broadcast.js';
 import { type SentInscribePair, holdSigned, sendPair } from './inscribe-signed-pair.js';
-import type { CreateInscribeTransactionsResult } from './inscription.service.helper.js';
 import { keptBeforeExport } from './keep-before-export.js';
 
 /** What the wallet is asked for first when a reveal needs its signature too. */
@@ -28,7 +27,7 @@ export function firstSignedBy(walletType: KnownOrdinalWalletType): FirstSigned {
 /** Has the wallet sign the commit and its own inputs of the reveal (parents, satpoints), then sends both. Cancelling either request leaves nothing on the network. */
 export function signCommitAndRevealAndSend<F>(
   built: {
-    commitPsbt: Uint8Array; commitTxid: string; commitAddress: string; ephemeral: CreateInscribeTransactionsResult['ephemeral']; fees: F;
+    commitPsbt: Uint8Array; commitTxid: string; commitAddress: string; fees: F;
     revealPsbt: Uint8Array;
     /** The reveal without the envelope leaf, which some wallets refuse; their signatures are merged into `revealPsbt`. */
     revealPsbtForWallet: Uint8Array;

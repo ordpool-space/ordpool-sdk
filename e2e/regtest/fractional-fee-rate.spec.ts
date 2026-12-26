@@ -189,7 +189,6 @@ describe('fractional fee rates on regtest (bitcoind v30.2)', () => {
         commitTxId: built.commitTxid,
         revealTxId: built.revealTxid,
         commitAddress: built.commitAddress,
-        ephemeral: built.ephemeral,
         inscriptionCount: 1,
         recipients: [],
         payer: built.commitAddress,

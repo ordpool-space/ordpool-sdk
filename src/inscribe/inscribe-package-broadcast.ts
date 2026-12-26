@@ -98,7 +98,6 @@ export interface SignedCommitAndReveal {
   commitTxId: string;
   revealTxId: string;
   commitAddress: string;
-  ephemeral: { privKey: Uint8Array; pubkeyXonly: Uint8Array };
   /** How many inscriptions the reveal creates: `<revealTxId>i0` and up. */
   inscriptionCount: number;
   /** Where the inscriptions go. */

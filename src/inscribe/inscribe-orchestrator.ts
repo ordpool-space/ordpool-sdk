@@ -35,7 +35,7 @@ import { InscribeInputError } from './inscribe-errors.js';
  * Public orchestrator for the inscribe operation. Build commit +
  * reveal, ask the user's wallet to sign the commit's funding input
  * via the operation-named `signSingleFundingInput`, then send both
- * txs together, return the ephemeral key + txids.
+ * txs together and return the txids.
  *
  * # Why one entry point, no signingMap
  *
@@ -46,14 +46,13 @@ import { InscribeInputError } from './inscribe-errors.js';
  *
  * # Bearer key
  *
- * The ephemeral private key is returned on `result.ephemeral.privKey`.
- * Anyone holding it controls the commit output (redirect, RBF,
- * recover-to-self, bundle) until the commit output is spent. Persist
- * with whatever security posture matches the inscription value;
- * localStorage keyed by `commitTxId` is fine for typical low-value
- * inscriptions, encrypt-at-rest with the wallet password for
- * higher-value flows. See `inscription.service.helper.ts` module
- * doc for the full bearer-key semantic.
+ * Anyone holding the ephemeral private key controls the commit output,
+ * and with it the inscribed sat, until that output is spent. So neither
+ * the result nor an error carries it: both end up in page state, logs
+ * and the answer to an agent. The signed reveal needs no key to be sent
+ * again. Only the pure builders (`createInscribeTransactions` and its
+ * siblings) return the key; see the module doc of
+ * `inscription.service.helper.ts`.
  *
  * # Broadcast model
  *
@@ -226,8 +225,6 @@ export interface InscribeAndBroadcastResult {
   commitTxId: string;
   revealTxId: string;
   commitAddress: string;
-  /** Ephemeral bearer key — persist or forfeit reveal-side flexibility. */
-  ephemeral: CreateInscribeTransactionsResult['ephemeral'];
   /** Final commit + reveal fees + vsizes (for UI display). */
   fees: CreateInscribeTransactionsResult['fees'];
   /** The signed reveal when the browser could not keep the pair, otherwise null. Then this is the only copy. */
@@ -444,7 +441,7 @@ export interface InscribeBatchAndBroadcastResult extends InscribeAndBroadcastRes
  * Public orchestrator for a batch inscribe (`ord wallet batch`): build the
  * batch commit and reveal, have the wallet sign the commit's single funding
  * input via `signSingleFundingInput`, send commit and reveal together. Same
- * signing topology, bearer-key semantics and broadcast model as
+ * signing topology, handling of the key and broadcast model as
  * {@link inscribeAndBroadcast}.
  */
 export function inscribeBatchAndBroadcast(

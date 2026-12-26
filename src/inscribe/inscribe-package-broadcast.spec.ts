@@ -41,7 +41,6 @@ const PAIR: SignedCommitAndReveal = {
   commitTxId: COMMIT_TXID,
   revealTxId: REVEAL_TXID,
   commitAddress: 'bcrt1pcommit',
-  ephemeral: { privKey: new Uint8Array(32).fill(7), pubkeyXonly: new Uint8Array(32).fill(8) },
   inscriptionCount: 2,
   recipients: ['bcrt1pto', 'bcrt1pto'],
   payer: 'bcrt1qpayer',
@@ -172,7 +171,7 @@ describe('broadcastCommitAndReveal', () => {
     expect(err.revealTxId).toBe(REVEAL_TXID);
     expect(err.revealHex).toBe(REVEAL.hex);
     expect(err.commitAddress).toBe('bcrt1pcommit');
-    expect(err.ephemeral.privKey).toBe(PAIR.ephemeral.privKey);
+    expect(err).not.toHaveProperty('ephemeral');
     expect(err.details).toEqual({ commitTxId: COMMIT_TXID, revealTxId: REVEAL_TXID, reason: 'min relay fee not met, 0 < 12', kept: true });
     expect(t.log).toEqual(['test c0,e7', 'submit c0,e7', 'send e7', 'send e7', 'send e7']);
   });

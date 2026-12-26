@@ -120,7 +120,6 @@ describe('a fee bump of an inscribe commit built for cat21wallet (regtest)', () 
       commitTxId: built.commitTxid,
       revealTxId: built.revealTxid,
       commitAddress: built.commitAddress,
-      ephemeral: built.ephemeral,
       inscriptionCount: 1,
       recipients: [],
       payer: built.commitAddress,
