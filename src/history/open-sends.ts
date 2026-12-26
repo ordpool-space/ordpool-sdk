@@ -403,6 +403,7 @@ export class OpenSends {
  * Whether an entry whose transaction the node does not know still counts as
  * sent: until the second such answer, `SENT_GONE_MS` after the first. Then it
  * is unclear and shown, because the success its flow showed does not hold.
+ * That holds for a closed one too: the person closed a success.
  */
 function countsAsSent(entry: Kept): boolean {
   if (entry.now !== 'sent') return false;
@@ -412,6 +413,7 @@ function countsAsSent(entry: Kept): boolean {
   entry.wasUnclear = true;
   entry.missingSince = null;
   entry.isShown = true;
+  entry.isClosed = false;
   return false;
 }
 
