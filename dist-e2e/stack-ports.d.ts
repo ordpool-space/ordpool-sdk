@@ -146,6 +146,8 @@ export interface ChainStack {
  * a connection.
  */
 export declare function chainStack(env?: NodeJS.ProcessEnv): ChainStack;
+/** Base URL of the stack's Esplora server, whichever one it chose. Like every chain service it needs the whole chain named (`chainStack`). */
+export declare function esploraUrl(env?: NodeJS.ProcessEnv): string;
 /** `http://localhost:<port>` of `service`, from `env`. */
 export declare function stackUrl(service: StackService, env?: NodeJS.ProcessEnv): string;
 export {};

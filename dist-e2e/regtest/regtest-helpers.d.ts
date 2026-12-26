@@ -1,3 +1,4 @@
+import { esploraUrl } from '../stack-ports';
 import type { RpcAddressInfo, RpcRawTransaction, RpcUnspent } from './rpc-types';
 import * as btc from '@scure/btc-signer';
 /** The base URLs of the regtest stack's HTTP services. */
@@ -30,8 +31,7 @@ export interface RegtestServiceUrls {
  * loading this file needs no stack, and reading one that is not set throws.
  */
 export declare function regtestServiceUrls(env?: NodeJS.ProcessEnv): RegtestServiceUrls;
-/** Base URL of the stack's Esplora server, as the specs and helpers reach it. */
-export declare const esploraUrl: () => string;
+export { esploraUrl };
 /**
  * The `mempoolApiUrl` an SDK reader takes on regtest: the fees stub, which
  * answers esplora under /api like api.ordpool.space (it hands /api/* to

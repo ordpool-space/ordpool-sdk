@@ -33,6 +33,7 @@ exports.slotEnv = slotEnv;
 exports.unnamedStack = unnamedStack;
 exports.stackPort = stackPort;
 exports.chainStack = chainStack;
+exports.esploraUrl = esploraUrl;
 exports.stackUrl = stackUrl;
 /**
  * Slot 0's host port per service: the ports a single CI runner publishes.
@@ -266,6 +267,10 @@ function chainStack(env = process.env) {
     const urls = Object.fromEntries(chain.map(([service, url]) => [service, env[url] || localUrl(CHAIN_PORT_ENV[service], env)]));
     const containers = Object.fromEntries(Object.entries(CONTAINER_ENV).map(([service, name]) => [service, env[name]]));
     return { containers, urls };
+}
+/** Base URL of the stack's Esplora server, whichever one it chose. Like every chain service it needs the whole chain named (`chainStack`). */
+function esploraUrl(env = process.env) {
+    return chainStack(env).urls.esplora;
 }
 /** `http://localhost:<port>` of `service`, from `env`. */
 function stackUrl(service, env = process.env) {

@@ -39,7 +39,7 @@ function loadInFreshProcess(specifier: string): { loadedPlaywright: string[]; wa
       wallet: m.regtestWallet(),
       esploraUrl: m.stackUrl('rbitcoin'),
       bound: m.e2eTimeoutMs(),
-      exported: ['regtestWallet', 'DEFAULT_REGTEST_WALLET', 'REGTEST_WALLET_ENV', 'stackPort', 'stackUrl', 'slotEnv', 'e2eTimeoutMs']
+      exported: ['regtestWallet', 'DEFAULT_REGTEST_WALLET', 'REGTEST_WALLET_ENV', 'stackPort', 'stackUrl', 'esploraUrl', 'slotEnv', 'e2eTimeoutMs']
         .filter((k) => k in m),
       boundedHelpers: ['e2eExpect', 'boundByE2eTimeout'].filter((k) => typeof m[k] === 'function'),
     }));
@@ -54,7 +54,7 @@ function loadInFreshProcess(specifier: string): { loadedPlaywright: string[]; wa
 }
 
 describe('the ordpool-sdk/e2e/stack subpath', () => {
-  const all = ['regtestWallet', 'DEFAULT_REGTEST_WALLET', 'REGTEST_WALLET_ENV', 'stackPort', 'stackUrl', 'slotEnv', 'e2eTimeoutMs'];
+  const all = ['regtestWallet', 'DEFAULT_REGTEST_WALLET', 'REGTEST_WALLET_ENV', 'stackPort', 'stackUrl', 'esploraUrl', 'slotEnv', 'e2eTimeoutMs'];
 
   it('serves the wallet name, the slot ports and the wait bound without loading Playwright', () => {
     expect(loadInFreshProcess('ordpool-sdk/e2e/stack')).toEqual({

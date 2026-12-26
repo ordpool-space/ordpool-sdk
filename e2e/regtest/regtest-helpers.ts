@@ -10,7 +10,7 @@ import { e2eTimeoutMs } from '../e2e-timeout';
 import { waitForEsploraBlock } from './esplora-synced';
 import { esploraMempoolTxids, waitForNodeMempool } from './node-mempool';
 import { regtestWallet } from '../regtest-wallet';
-import { chainStack, stackUrl } from '../stack-ports';
+import { chainStack, esploraUrl, stackUrl } from '../stack-ports';
 import type { RpcAddressInfo, RpcRawTransaction, RpcUnspent } from './rpc-types';
 import { randomBytes } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -54,7 +54,7 @@ export interface RegtestServiceUrls {
  */
 export function regtestServiceUrls(env: NodeJS.ProcessEnv = process.env): RegtestServiceUrls {
   return {
-    get esplora() { return chainStack(env).urls.esplora; },
+    get esplora() { return esploraUrl(env); },
     get ord() { return chainStack(env).urls.ord; },
     get ordStock() { return chainStack(env).urls.ordStock; },
     get ordpoolBackend() { return stackUrl('ordpoolBackend', env); },
@@ -65,8 +65,7 @@ export function regtestServiceUrls(env: NodeJS.ProcessEnv = process.env): Regtes
   };
 }
 
-/** Base URL of the stack's Esplora server, as the specs and helpers reach it. */
-export const esploraUrl = (): string => regtestServiceUrls().esplora;
+export { esploraUrl };
 /**
  * The `mempoolApiUrl` an SDK reader takes on regtest: the fees stub, which
  * answers esplora under /api like api.ordpool.space (it hands /api/* to

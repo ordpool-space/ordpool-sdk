@@ -302,6 +302,11 @@ export function chainStack(env: NodeJS.ProcessEnv = process.env): ChainStack {
   return { containers, urls } as ChainStack;
 }
 
+/** Base URL of the stack's Esplora server, whichever one it chose. Like every chain service it needs the whole chain named (`chainStack`). */
+export function esploraUrl(env: NodeJS.ProcessEnv = process.env): string {
+  return chainStack(env).urls.esplora;
+}
+
 /** `http://localhost:<port>` of `service`, from `env`. */
 export function stackUrl(service: StackService, env: NodeJS.ProcessEnv = process.env): string {
   return localUrl(SLOT_PORT_ENV[service], env);

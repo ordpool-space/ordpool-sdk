@@ -20,6 +20,7 @@ import {
   slotPrefix,
   chainStack,
   esploraServer,
+  esploraUrl,
   stackContainers,
   stackPort,
   type StackService,
@@ -203,6 +204,12 @@ describe('chainStack', () => {
   it.each(Object.entries(PARTS))('all but %s: half a stack is none', (name, told) => {
     expect(() => chainStack({ ...whole, [name]: undefined })).toThrow(`No regtest stack named: ${told} is not set.`);
     expect(() => regtestServiceUrls({ ...whole, [name]: undefined }).esplora).toThrow('No regtest stack named');
+  });
+
+  it.each([['rbitcoin', 'http://localhost:3031'], ['electrs', 'http://localhost:3030']] as const)('esploraUrl is the address of the chosen server: %s', (server, url) => {
+    expect(esploraUrl(slotEnv(2, 'regtest', server))).toBe(url);
+    expect(esploraUrl({ ...slotEnv(2, 'regtest', server), REGTEST_ESPLORA_URL: 'http://esplora.regtest.test:1' })).toBe('http://esplora.regtest.test:1');
+    expect(() => esploraUrl({ ...slotEnv(2, 'regtest', server), REGTEST_ORD_CONTAINER: undefined })).toThrow('No regtest stack named');
   });
 
   it('a whole URL stands in for the port', () => {
