@@ -204,7 +204,7 @@ describe('inscribe package broadcast on regtest (bitcoind behind esplora)', () =
     await transport.sendTransaction(pair.revealHex);
     if (inABlock) await waitForEsploraSync(mineBlocks(1));
     if (flush) rpc('gettxoutsetinfo', 'none');
-    await expect(broadcastCommitAndReveal(transport, pair)).resolves.toBeUndefined();
+    await expect(broadcastCommitAndReveal(transport, pair)).resolves.toEqual({ kept: true });
     if (!inABlock) await waitForEsploraSync(mineBlocks(1));
   });
 
