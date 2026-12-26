@@ -99,6 +99,7 @@ interface Orchestrator {
   getSnapshot(): Snapshot;
 }
 interface Snapshot {
+  canRetryAsIs: boolean;
   state: string;
   requestLeftOpen: string | null;
   failureCode: string | null;

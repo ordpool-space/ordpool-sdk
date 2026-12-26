@@ -87,10 +87,10 @@ const scanner = new UtxoContentScanner({
 interface Form {
   setFeeRate(rate: number): void;
   refreshUtxos(): Promise<void>;
-  getSnapshot(): { state: string; failureCode: string | null; previewUpToDate: boolean; resolvedFundingStatus: string | null; userMessage: string | null };
+  getSnapshot(): { state: string; failureCode: string | null; previewUpToDate: boolean; canRetryAsIs: boolean; resolvedFundingStatus: string | null; userMessage: string | null };
   subscribe(l: () => void): () => void;
 }
-const shown = (o: Form) => { const { state, failureCode } = o.getSnapshot(); return { state, failureCode, button: awaitsClick({ state, failureCode }) }; };
+const shown = (o: Form) => { const { state, failureCode, canRetryAsIs } = o.getSnapshot(); return { state, failureCode, button: awaitsClick({ state, failureCode, canRetryAsIs }) }; };
 
 async function priced(o: Form): Promise<void> {
   await new Promise<void>((resolve, reject) => {

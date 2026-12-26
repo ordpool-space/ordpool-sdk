@@ -3,7 +3,8 @@
  * Real:   the mint, transfer, create-bid, accept-bid and inscribe orchestrators, the CAT-21 wallet's signer and the watch-only one, keys and signatures
  * Faked:  the coins, the scan, the node's answer, the wallet's window object, the person at the wallet
  * Proves: a refused fee, a preview that failed and coins that were not read each give the button back in the way
- *         `ErrorExit` says, and the second click sends one transaction; what comes in by itself leaves a refusal on
+ *         `ErrorExit` says, and the second click sends one transaction; where only waiting or room in the browser helps,
+ *         the same form can be sent again at once, unless something may be out; what comes in by itself leaves a refusal on
  *         screen; after an unclear answer nothing gives the button back
  */
 import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
@@ -44,6 +45,9 @@ const CAT = { txid: 'a'.repeat(64), vout: 0, value: 546 };
 const REFUSED = 'sendrawtransaction RPC error: {"code":-26,"message":"min relay fee not met, 100 < 141"}';
 /** The same refusal, as `testmempoolaccept` gives it for a pair. */
 const PAIR_REFUSED = 'min relay fee not met';
+/** Only waiting helps here. */
+const TOO_LONG = 'sendrawtransaction RPC error: {"code":-26,"message":"too-long-mempool-chain, too many unconfirmed ancestors [limit: 25]"}';
+const PAIR_REASONS: Record<string, string> = { [REFUSED]: PAIR_REFUSED, [TOO_LONG]: 'too-long-mempool-chain' };
 const LOST = 'Failed to fetch';
 
 function signed(psbt: Uint8Array): btc.Transaction {
@@ -73,7 +77,7 @@ class World {
   send = async (txHex: string) => { if (this.node !== null) throw new Error(this.node); this.sent.push(txHex); return txidOf(txHex); };
 }
 
-interface Shown { state: string; failureCode: string | null; userMessage: string | null; previewUpToDate: boolean; feeRate: number | null }
+interface Shown { state: string; failureCode: string | null; userMessage: string | null; previewUpToDate: boolean; canRetryAsIs: boolean; feeRate: number | null }
 interface Form {
   setWallet(w: ReturnType<typeof walletOf>): Promise<void> | void;
   refreshUtxos(): Promise<void>;
@@ -103,7 +107,7 @@ const FLOWS: Flow[] = [
     const transport = recordingInscribeTransport();
     const o = new InscribeMintOrchestrator({ openSends: openSendsWithoutNode(), getUtxos: world.getUtxos, get scan() { return world.scan; }, network: Network.Mainnet, catUtxoContent: unreadCatUtxoPort,
       transport: { ...transport,
-        testPackage: async (hexes) => (await transport.testPackage(hexes)).map((check) => (world.node === REFUSED ? { ...check, allowed: false, 'reject-reason': PAIR_REFUSED } : check)),
+        testPackage: async (hexes) => (await transport.testPackage(hexes)).map((check) => (world.node !== null && world.node in PAIR_REASONS ? { ...check, allowed: false, 'reject-reason': PAIR_REASONS[world.node] } : check)),
         submitPackage: async (hexes) => { if (world.node !== null) throw new Error(world.node); world.sent.push(...hexes); return transport.submitPackage(hexes); },
         sendTransaction: async (txHex) => { await world.send(txHex); return transport.sendTransaction(txHex); } } });
     const file = { source: { kind: 'file' as const, body: new TextEncoder().encode('hello cat'), contentType: 'text/plain' } };
@@ -115,7 +119,7 @@ const FLOWS: Flow[] = [
 ];
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
-const shown = (o: Form) => { const { state, failureCode, previewUpToDate } = o.getSnapshot(); return { state, failureCode, button: awaitsClick({ state, failureCode }), previewUpToDate }; };
+const shown = (o: Form) => { const { state, failureCode, previewUpToDate, canRetryAsIs } = o.getSnapshot(); return { state, failureCode, button: awaitsClick({ state, failureCode, canRetryAsIs }), previewUpToDate }; };
 const READY = { state: 'ready', failureCode: null, button: true, previewUpToDate: true };
 
 async function filled(flow: Flow, world: World, outside = false) {
@@ -188,6 +192,42 @@ describe.each(FLOWS)('$name: a failure on screen', (flow) => {
     o.setFeeRate(20);
     await settle();
     expect(shown(o)).toMatchObject({ state: 'error', button: false });
+  });
+
+  it('refused because too many transactions wait: the button stays, what comes in by itself changes nothing, and the same form is sent', async () => {
+    const world = new World();
+    const { o, act } = await filled(flow, world);
+    world.node = TOO_LONG;
+    await act();
+    await settle();
+    const waits = { state: 'error', failureCode: flow.name.startsWith('inscribe') ? 'package-rejected' : 'unconfirmed-chain-too-long', button: true, previewUpToDate: true };
+    expect(shown(o)).toEqual(waits);
+    await o.refreshUtxos();
+    await settle();
+    expect(shown(o)).toEqual(waits);
+    world.node = null;
+    expect(await act()).toBe('done');
+    expect([world.sent.length, world.asked]).toEqual([flow.name.startsWith('inscribe') ? 2 : 1, 2]);
+  });
+
+  it('the same refusal after a wallet outside the browser was asked: it may be out, so the button is off', async () => {
+    const world = new World();
+    const { o, act } = await filled(flow, world, true);
+    world.node = TOO_LONG;
+    await act();
+    await settle();
+    expect(shown(o)).toMatchObject({ state: 'error', button: false });
+  });
+
+  it('refused because too many wait, then for its fee: the button of the first refusal does not stay', async () => {
+    const world = new World();
+    const { o, act } = await filled(flow, world);
+    world.node = TOO_LONG;
+    await act();
+    world.node = REFUSED;
+    await act();
+    await settle();
+    expect(shown(o)).toEqual({ state: 'error', failureCode: flow.refusedAs, button: false, previewUpToDate: true });
   });
 
   it('refused: every input of the form answers it, a withdrawn confirmation does not', async () => {
@@ -339,6 +379,60 @@ describe.each(FLOWS)('$name: a failure on screen', (flow) => {
     await settle();
     // The other form moved the cat itself, and no other coin brings it back.
     expect(shown(second.o)).toEqual(flow.name === 'transfer' ? { state: 'error', failureCode: 'outpoint-spent', button: false, previewUpToDate: true } : READY);
+  });
+});
+
+describe('an inscribe that stopped before anything was sent', () => {
+  type Broken = { check: boolean; storage: boolean; submit: boolean };
+  /** One orchestrator with a wallet in the browser or outside it, and what can fail on the way. */
+  async function started(outside: boolean) {
+    const world = new World();
+    const broken: Broken = { check: false, storage: false, submit: false };
+    const transport = recordingInscribeTransport();
+    const { storage } = transport.history;
+    const flow: Flow = { name: 'inscribe', refusedAs: '', start: () => {
+      const o = new InscribeMintOrchestrator({ openSends: openSendsWithoutNode(), getUtxos: world.getUtxos, scan: world.scan, network: Network.Mainnet, catUtxoContent: unreadCatUtxoPort,
+        transport: { ...transport,
+          history: { ...transport.history, storage: { ...storage, save: async (value) => { if (broken.storage) throw new Error('QuotaExceededError'); return storage.save(value); } } },
+          testPackage: async (hexes) => { if (broken.check) throw new Error(LOST); return transport.testPackage(hexes); },
+          submitPackage: async (hexes) => {
+            if (!broken.submit) { world.sent.push(...hexes); return transport.submitPackage(hexes); }
+            return [{ endpoint: 'node', kind: 'result', result: { package_msg: 'transaction failed', 'tx-results': Object.fromEntries(hexes.map((h) => [txidOf(h), { txid: txidOf(h), error: 'min relay fee not met' }])) } }];
+          } } });
+      return { o: o as unknown as Form, fill: () => o.setContent({ source: { kind: 'file', body: new TextEncoder().encode('hello cat'), contentType: 'text/plain' } }),
+        act: (isOutside) => o.mint(isOutside ? prompt(world) : undefined), changes: {} };
+    } };
+    return { world, broken, ...await filled(flow, world, outside) };
+  }
+
+  it.each<[string, keyof Broken]>([['pair-not-saved', 'storage'], ['package-check-unavailable', 'check'], ['package-not-accepted', 'submit']])('%s: the same form is sent with the next click', async (failureCode, what) => {
+    const { world, broken, o, act } = await started(false);
+    broken[what] = true;
+    await act();
+    await settle();
+    expect([shown(o), world.sent]).toEqual([{ state: 'error', failureCode, button: true, previewUpToDate: true }, []]);
+    broken[what] = false;
+    expect(await act()).toBe('done');
+    expect([o.getSnapshot().state, world.sent.length]).toEqual(['success', 2]);
+  });
+
+  it.each<[string, keyof Broken]>([['package-check-unavailable', 'check'], ['package-not-accepted', 'submit']])('%s, with a wallet outside the browser: the first one may be out, so the button is off', async (failureCode, what) => {
+    const { broken, o, act } = await started(true);
+    broken[what] = true;
+    await act();
+    await settle();
+    expect(shown(o)).toMatchObject({ state: 'error', failureCode, button: false });
+  });
+
+  it('export-not-saved: the wallet outside the browser got nothing, so the same form is given out with the next click', async () => {
+    const { world, broken, o, act } = await started(true);
+    broken.storage = true;
+    await act();
+    await settle();
+    expect([shown(o), world.asked]).toEqual([{ state: 'error', failureCode: 'export-not-saved', button: true, previewUpToDate: true }, 0]);
+    broken.storage = false;
+    expect(await act()).toBe('done');
+    expect([world.asked, world.sent.length]).toEqual([1, 2]);
   });
 });
 

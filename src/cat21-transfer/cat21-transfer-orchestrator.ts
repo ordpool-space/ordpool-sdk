@@ -47,7 +47,7 @@ import type { OpenSends } from '../history/open-sends.js';
 import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, failureOutlivesWallet, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { PreviewSnapshotFields, refuseStalePreview, sameInput } from '../cat21-core/orchestrator-support.js';
 import { unfundedError } from '../cat21-core/coin-details.js';
-import { awaitsClick } from '../cat21-core/awaits-click.js';
+import { awaitsClick, retryAsIs, type RetrySnapshotFields } from '../cat21-core/awaits-click.js';
 
 /**
  * FRAMEWORK-AGNOSTIC high-level transfer API. Plain class. Owns
@@ -123,7 +123,7 @@ export interface TransferSimulationView {
   catOutputSats: number;
 }
 
-export interface TransferSnapshot extends TxFailureSnapshotFields, PreviewSnapshotFields, OpenSignatureFields {
+export interface TransferSnapshot extends TxFailureSnapshotFields, RetrySnapshotFields, PreviewSnapshotFields, OpenSignatureFields {
   state: TransferOrchestratorState;
   catUtxo: Cat21Holding | null;
   recipientAddress: string | null;
@@ -272,6 +272,7 @@ export class Cat21TransferOrchestrator {
     userMessage: null,
     userMessageCounts: [],
     failureCode: null,
+    canRetryAsIs: false,
     successTxId: null,
   }, (hasAudience) => this.watch.setAudience(hasAudience));
   /** Current snapshot; writes go only through `patch`. */
@@ -521,7 +522,8 @@ export class Cat21TransferOrchestrator {
     } catch (err) {
       const failed = executeFailure(err, failure);
       this.send.failed(err, failed, wallet.paymentAddress, exported());
-      this.patch({ state: 'error', ...failed });
+      const nothingSent = exported() === null && !failureOutlivesWallet(failed);
+      this.patch({ state: 'error', ...failed, canRetryAsIs: retryAsIs({ failureCode: failed.failureCode, nothingSent }) });
       this.exit.attemptFailed({ mayBeOut: failureOutlivesWallet(this.snap), coinGone: this.snap.failureCode === 'outpoint-spent' });
       // Another form of the page may have spent a coin of this list meanwhile.
       if (this.coins.isOutdated) void this.recompute();

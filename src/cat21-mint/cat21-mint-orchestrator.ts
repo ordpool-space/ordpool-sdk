@@ -46,7 +46,7 @@ import type { OpenSends } from '../history/open-sends.js';
 import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, failureOutlivesWallet, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { PreviewSnapshotFields, refuseStalePreview } from '../cat21-core/orchestrator-support.js';
 import { unfundedError } from '../cat21-core/coin-details.js';
-import { awaitsClick } from '../cat21-core/awaits-click.js';
+import { awaitsClick, retryAsIs, type RetrySnapshotFields } from '../cat21-core/awaits-click.js';
 import { ErrorExit } from '../cat21-core/error-exit.js';
 
 /**
@@ -135,7 +135,7 @@ export interface MintOrchestratorDeps {
 }
 
 /** Everything a consumer template needs, emitted on every state change. */
-export interface MintSnapshot extends TxFailureSnapshotFields, PreviewSnapshotFields, OpenSignatureFields {
+export interface MintSnapshot extends TxFailureSnapshotFields, RetrySnapshotFields, PreviewSnapshotFields, OpenSignatureFields {
   state: MintOrchestratorState;
   feeRate: number | null;
   /**
@@ -308,6 +308,7 @@ export class Cat21MintOrchestrator {
     userMessage: null,
     userMessageCounts: [],
     failureCode: null,
+    canRetryAsIs: false,
     successTxId: null,
     historyError: null,
     preConnectEstimate: null,
@@ -591,7 +592,8 @@ export class Cat21MintOrchestrator {
     } catch (err) {
       const failed = executeFailure(err, failure);
       this.send.failed(err, failed, wallet.paymentAddress, exported());
-      this.patch({ state: 'error', ...failed });
+      const nothingSent = exported() === null && !failureOutlivesWallet(failed);
+      this.patch({ state: 'error', ...failed, canRetryAsIs: retryAsIs({ failureCode: failed.failureCode, nothingSent }) });
       this.exit.attemptFailed({ mayBeOut: failureOutlivesWallet(this.snap), coinGone: this.snap.failureCode === 'outpoint-spent' });
       // Another form of the page may have spent a coin of this list meanwhile.
       if (this.coins.isOutdated) void this.recompute();

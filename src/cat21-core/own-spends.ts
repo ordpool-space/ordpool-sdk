@@ -19,7 +19,7 @@ import { txidOf } from '../inscribe/wire-txid.js';
 import { Network, toScureNetwork } from '../network.js';
 import { checkedUtxos } from './dedupe-utxos.js';
 import { beingSent, byOutpoint, byTxid, isOwnSpend, type OwnSpend } from './own-spent-coins.js';
-import { awaitsClick } from './awaits-click.js';
+import { awaitsClick, type RetrySnapshotFields } from './awaits-click.js';
 
 export { isOwnSpend };
 
@@ -274,8 +274,8 @@ export class OwnSpendWatch {
    * person is told to wait for, and about the transactions that keep out a coin
    * the server calls free. One the node lost gives its coin back.
    */
-  follow({ state, failureCode, insufficientFunds: shortfall }: { state: string; failureCode: string | null; insufficientFunds: InsufficientFunds | null }): void {
-    if (shortfall === null || !awaitsClick({ state, failureCode })) return this.waitFor([]);
+  follow({ state, failureCode, canRetryAsIs, insufficientFunds: shortfall }: { state: string; failureCode: string | null; insufficientFunds: InsufficientFunds | null } & RetrySnapshotFields): void {
+    if (shortfall === null || !awaitsClick({ state, failureCode, canRetryAsIs })) return this.waitFor([]);
     const change = shortfall.kind === 'waiting-for-block' ? ownChangeUnderway(shortfall.paymentAddress, this.deps.network, shortfall.requiredSats) : [];
     this.waitFor([...new Set([...change, ...this.deps.doubted()])]);
   }

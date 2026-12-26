@@ -34,7 +34,7 @@ import { OneSend } from '../history/one-send.js';
 import type { OpenSends } from '../history/open-sends.js';
 import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, bidUnreadableFailure, bidValueDiffersFailure, failureOutlivesWallet, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { sameInput } from '../cat21-core/orchestrator-support.js';
-import { awaitsClick } from '../cat21-core/awaits-click.js';
+import { awaitsClick, retryAsIs, type RetrySnapshotFields } from '../cat21-core/awaits-click.js';
 
 /**
  * FRAMEWORK-AGNOSTIC seller-side accept-bid API. Plain class.
@@ -96,7 +96,7 @@ export interface AcceptBidPreview {
   sellerInputValueSats: number;
 }
 
-export interface AcceptBidSnapshot extends TxFailureSnapshotFields, OpenSignatureFields {
+export interface AcceptBidSnapshot extends TxFailureSnapshotFields, RetrySnapshotFields, OpenSignatureFields {
   state: AcceptBidOrchestratorState;
   pastedBid: string | null;
   floorPriceSats: number | null;
@@ -195,6 +195,7 @@ export class Cat21AcceptBidOrchestrator {
     userMessage: null,
     userMessageCounts: [],
     failureCode: null,
+    canRetryAsIs: false,
     successTxId: null,
     channel: null,
   };
@@ -434,7 +435,8 @@ export class Cat21AcceptBidOrchestrator {
     } catch (err) {
       const failed = preSignFailure(err, failure, errorMessage(err));
       this.send.failed(err, failed, wallet.paymentAddress, exported());
-      this.patch({ state: 'error', ...failed });
+      const nothingSent = exported() === null && !failureOutlivesWallet(failed);
+      this.patch({ state: 'error', ...failed, canRetryAsIs: retryAsIs({ failureCode: failed.failureCode, nothingSent }) });
       this.mayBeOut = failureOutlivesWallet(this.snap) && !awaitsClick(this.snap);
       throw err;
     }

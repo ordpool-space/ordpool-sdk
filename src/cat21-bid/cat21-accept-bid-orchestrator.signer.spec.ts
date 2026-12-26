@@ -1,7 +1,7 @@
 import { secp256k1 } from '@noble/curves/secp256k1';
 import { base64, hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
-import { map, throwError } from 'rxjs';
+import { map, type Observable, of, switchMap, throwError } from 'rxjs';
 
 // Restores the sign+broadcast coverage (deleted spec mocked
 // Cat21Service): mock the signer so acceptBid() reaches a controllable
@@ -163,6 +163,26 @@ describe('Cat21AcceptBidOrchestrator — seller sign + broadcast (signer mocked)
       expect([mockSignBidAccept.mock.calls.length, awaitsClick(o.getSnapshot()), sent]).toEqual([1, false, []]);
       await expect(o.acceptBid()).rejects.toThrow('No validated bid to accept');
     });
+  });
+
+  it.each([['in the browser', false], ['outside it, which got the transaction', true]])('too many transactions wait, with a wallet %s: the button stays only when nothing can be out', async (_where, isHandedOut) => {
+    let refused = true;
+    const sent: string[] = [];
+    mockSignBidAccept.mockImplementation((input: { psbtBytes: Uint8Array; broadcast: (h: string) => any; promptForSignedPsbt?: (u: { base64: string; hex: string }) => any }) =>
+      (input.promptForSignedPsbt ? input.promptForSignedPsbt({ base64: 'cHNidA==', hex: hex.encode(input.psbtBytes) }) : of(null)).pipe(
+        switchMap(() => input.broadcast(settleHex(input.psbtBytes)) as Observable<string>), map((txid: string) => ({ txId: txid }))));
+    const o = new Cat21AcceptBidOrchestrator(deps({ broadcast: async (txHex) => {
+      if (refused) throw new Error('sendrawtransaction RPC error: {"code":-26,"message":"too-long-mempool-chain"}');
+      sent.push(txHex);
+      return { txid: txidOf(txHex), channel: 'mempool' };
+    } }));
+    parsed(o);
+    await expect(o.acceptBid(isHandedOut ? async () => 'signed' : undefined)).rejects.toThrow('too-long-mempool-chain');
+    expect([o.getSnapshot().state, o.getSnapshot().failureCode, awaitsClick(o.getSnapshot())]).toEqual(['error', 'unconfirmed-chain-too-long', !isHandedOut]);
+    if (isHandedOut) return;
+    refused = false;
+    const { txid } = await o.acceptBid();
+    expect([o.getSnapshot().state, sent.map(txidOf)]).toEqual(['success', [txid]]);
   });
 
   describe('the cat already moves in another transaction of this page', () => {

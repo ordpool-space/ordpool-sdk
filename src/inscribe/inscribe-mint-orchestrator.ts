@@ -54,7 +54,7 @@ import { synthesizeEnvelopeFields, type CreateInscribeTransactionsArgs } from '.
 import { prepareInscribeFundingInput } from './inscription-input-adapter.js';
 import { preConnectWallet } from '../cat21-fee/pre-connect-funding.js';
 import type { InscribeBeforeConnectEstimate } from './inscribe-pre-connect-estimate.js';
-import type { InscribeBroadcastTransport } from './inscribe-package-broadcast.js';
+import type { InscribeBroadcastTransport, PackageAcceptResult } from './inscribe-package-broadcast.js';
 import { isOwnSpend, OwnSpendWatch, PaymentCoins } from '../cat21-core/own-spends.js';
 import { adoptKeptSpends } from '../history/kept-spends.js';
 import { inscribeBatchContentId, inscribeContentId } from '../history/inscribe-content-id.js';
@@ -113,7 +113,7 @@ import { assertInscribeConsented, consentedLanding, consentRequestsOf, type Chos
 import { consentsStillAsked, type AssetConsent, type AssetConsentRequest } from '../cat21-core/asset-consent.js';
 import type { CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import { unfundedError } from '../cat21-core/coin-details.js';
-import { awaitsClick } from '../cat21-core/awaits-click.js';
+import { awaitsClick, retryAsIs, type RetrySnapshotFields } from '../cat21-core/awaits-click.js';
 
 /**
  * What is being inscribed: a file, or a delegate that points at another
@@ -380,7 +380,7 @@ interface InscribeAttempt {
 /** Mirrors mint.core's three outcomes for the resolved funding answer. */
 export type InscribeFundingStatus = FundingStatus;
 
-export interface InscribeSnapshot extends PreviewSnapshotFields, OpenSignatureFields {
+export interface InscribeSnapshot extends PreviewSnapshotFields, RetrySnapshotFields, OpenSignatureFields {
   state: InscribeMintState;
   feeRate: number | null;
   /**
@@ -787,6 +787,7 @@ export class InscribeMintOrchestrator {
     resolvedFundingStatus: 'scanning', insufficientFunds: null, resolvedFundingCause: null, actionInputRefusal: null, assetConsentRequests: [], assetConsentGiven: true, ...landingInfoFields([]),
     droppedSelection: null,
     ...NO_TX_FAILURE,
+    canRetryAsIs: false,
     userMessageParts: [],
     successResult: null,
     openInscribes: [],
@@ -1123,8 +1124,12 @@ export class InscribeMintOrchestrator {
       ? outpointSpentFailure(err.message, err.message)
       : inscribeFailure(err, failureAfter(this.snap.commitHandedOut));
     this.reportOpen(err, failure.userMessage, failure.failureCode, about);
-    this.patch({ state: 'error', ...failure, signing: null });
-    this.exit.attemptFailed({ mayBeOut: !inscribeSentNothing(err, this.snap.commitHandedOut), coinGone: failure.failureCode === 'outpoint-spent' });
+    const nothingSent = inscribeSentNothing(err, this.snap.commitHandedOut);
+    // The commit's reason goes first: a reveal is refused for a refused commit alone.
+    const checks = failure.failureCode === 'package-rejected' && err instanceof InscribeInputError ? err.details['checks'] as readonly PackageAcceptResult[] : [];
+    const refusedFor = checks.flatMap((check) => check['reject-reason'] ?? [])[0];
+    this.patch({ state: 'error', ...failure, signing: null, canRetryAsIs: retryAsIs({ failureCode: failure.failureCode, nothingSent, refusedFor }) });
+    this.exit.attemptFailed({ mayBeOut: !nothingSent, coinGone: failure.failureCode === 'outpoint-spent' });
     if (this.coins.isOutdated) void this.recompute();
   }
 

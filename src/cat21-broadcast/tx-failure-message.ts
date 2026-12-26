@@ -235,7 +235,7 @@ const SHORT_REASONS: Partial<Record<TxFailureCode, RegExp>> = {
 };
 
 /** Every kind of failure a raw text names, in the order of the table. */
-function failureCodesIn(detail: string): TxFailureCode[] {
+export function failureCodesIn(detail: string): TxFailureCode[] {
   const text = detail.toLowerCase();
   return PATTERNS
     .filter(([code, needles]) => needles.some((n) => text.includes(n)) || SHORT_REASONS[code]?.test(text))

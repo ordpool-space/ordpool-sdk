@@ -46,7 +46,7 @@ import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, failureOutlivesWallet, previewFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { PreviewSnapshotFields, refuseStalePreview, sameInput } from '../cat21-core/orchestrator-support.js';
 import { unfundedError } from '../cat21-core/coin-details.js';
-import { awaitsClick } from '../cat21-core/awaits-click.js';
+import { awaitsClick, retryAsIs, type RetrySnapshotFields } from '../cat21-core/awaits-click.js';
 import { ErrorExit } from '../cat21-core/error-exit.js';
 
 /**
@@ -117,7 +117,7 @@ export interface BidArtifact {
   hex: string;
 }
 
-export interface CreateBidSnapshot extends TxFailureSnapshotFields, PreviewSnapshotFields, OpenSignatureFields {
+export interface CreateBidSnapshot extends TxFailureSnapshotFields, RetrySnapshotFields, PreviewSnapshotFields, OpenSignatureFields {
   state: CreateBidOrchestratorState;
   targetCat: BidTargetCat | null;
   priceSats: number | null;
@@ -255,6 +255,7 @@ export class Cat21CreateBidOrchestrator {
     userMessage: null,
     userMessageCounts: [],
     failureCode: null,
+    canRetryAsIs: false,
   }, (hasAudience) => this.watch.setAudience(hasAudience));
   /** Current snapshot; writes go only through `patch`. */
   private get snap(): CreateBidSnapshot {
@@ -505,7 +506,8 @@ export class Cat21CreateBidOrchestrator {
       this.patch({ state: 'success', bid });
       return bid;
     } catch (err) {
-      this.patch({ state: 'error', ...executeFailure(err, sendFailure) });
+      const failed = executeFailure(err, sendFailure);
+      this.patch({ state: 'error', ...failed, canRetryAsIs: retryAsIs({ failureCode: failed.failureCode, nothingSent: true }) });
       // The SDK sends no bid, so nothing of it can be out.
       this.exit.attemptFailed({ mayBeOut: false, coinGone: this.snap.failureCode === 'outpoint-spent' });
       // Another form of the page may have spent a coin of this list meanwhile.
