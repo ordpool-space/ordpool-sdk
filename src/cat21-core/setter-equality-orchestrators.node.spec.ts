@@ -95,7 +95,7 @@ const CASES: Case[] = [
   ...(['setCatUtxo', 'setRecipientAddress', 'setFeeRate', 'setTargetPostageSats'] as const).map((setter): Case => [
     `Cat21TransferOrchestrator.${setter}`,
     async () => {
-      const o = new Cat21TransferOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, ...common, broadcast: async () => 'x' });
+      const o = new Cat21TransferOrchestrator({ history: null, txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, ...common, broadcast: async () => 'x' });
       await o.setWallet({ ...wallet, ordinalsPublicKey: ORDINALS_XONLY });
       o.setCatUtxo(catHolding()); o.setRecipientAddress(ORDINALS_ADDR); o.setTargetPostageSats(600); o.setFeeRate(5);
       await current(o); return o;
@@ -116,7 +116,7 @@ const CASES: Case[] = [
   ...(['setTargetCat', 'setPriceSats', 'setSellerPaymentAddress', 'setBuyerReceiveAddress', 'setFeeRate'] as const).map((setter): Case => [
     `Cat21CreateBidOrchestrator.${setter}`,
     async () => {
-      const o = new Cat21CreateBidOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, ...common });
+      const o = new Cat21CreateBidOrchestrator({ history: null, txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, ...common });
       await o.setWallet(wallet);
       o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
       o.setTargetCat(targetCat()); o.setSellerPaymentAddress(PAYMENT_ADDR); o.setPriceSats(21_000); o.setFeeRate(5);

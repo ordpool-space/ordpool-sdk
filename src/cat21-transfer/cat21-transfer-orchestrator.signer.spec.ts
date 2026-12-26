@@ -43,6 +43,7 @@ const cat: Cat21Holding = { catNumber: 42, catId: 'a'.repeat(64), txid: 'a'.repe
 const coin = (value: number): TxnOutput => ({ txid: 'c'.repeat(64), vout: 0, status: { confirmed: true }, value });
 
 const deps = (over: Partial<TransferOrchestratorDeps> = {}): TransferOrchestratorDeps => ({
+  history: null,
   catUtxoContent: oneCatUtxoPort,
   getUtxos: async () => [coin(100_000)],
   scan: { classify: async () => 'clean' },

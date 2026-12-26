@@ -44,6 +44,7 @@ const targetCat: BidTargetCat = { catNumber: 42, txid: 'a'.repeat(64), vout: 0, 
 const coin = (value: number): TxnOutput => ({ txid: 'c'.repeat(64), vout: 0, status: { confirmed: true }, value });
 
 const deps = (over: Partial<CreateBidOrchestratorDeps> = {}): CreateBidOrchestratorDeps => ({
+  history: null,
   txStatus: async () => 'missing',
   catUtxoContent: oneCatUtxoPort,
   getUtxos: async () => [coin(100_000)],

@@ -59,7 +59,7 @@ const content = { source: { kind: 'file' as const, body: new TextEncoder().encod
 const inscribe = (getUtxos: () => Promise<TxnOutput[]>) =>
   new InscribeMintOrchestrator({ catUtxoContent: unreadCatUtxoPort, getUtxos, scan, transport: recordingInscribeTransport(), network: Network.Mainnet });
 const transfer = (targetPostageSats?: number) => async (getUtxos: () => Promise<TxnOutput[]>): Promise<Driven> => {
-  const o = new Cat21TransferOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, getUtxos, scan, broadcast: async () => 'unused', network: Network.Mainnet });
+  const o = new Cat21TransferOrchestrator({ history: null, txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, getUtxos, scan, broadcast: async () => 'unused', network: Network.Mainnet });
   await o.setWallet(WALLET);
   o.setCatUtxo({ catNumber: 42, catId: 'a'.repeat(64), txid: 'f'.repeat(64), vout: 0, value: 546 });
   if (targetPostageSats) o.setTargetPostageSats(targetPostageSats);
@@ -89,7 +89,7 @@ const ACTIONS: Array<[string, string, (getUtxos: () => Promise<TxnOutput[]>) => 
   ['a transfer', 'this transfer', transfer()],
   ['a transfer that grows the cat coin', 'this transfer', transfer(10_000)],
   ['a bid', 'this bid', async (getUtxos) => {
-    const o = new Cat21CreateBidOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, getUtxos, scan, network: Network.Mainnet });
+    const o = new Cat21CreateBidOrchestrator({ history: null, txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, getUtxos, scan, network: Network.Mainnet });
     await o.setWallet(WALLET);
     o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
     o.setTargetCat({ catNumber: 42, txid: 'f'.repeat(64), vout: 0, value: 546, scriptPubKey: btc.p2tr(hex.decode(SELLER_XONLY), undefined, btc.NETWORK).script });
