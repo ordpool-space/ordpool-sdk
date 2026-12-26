@@ -3,7 +3,8 @@
  * Real:   bitcoind 30, ordpool-electrs, rbitcoin, transactions made on regtest by a wallet of its own
  * Faked:  nothing
  * Proves: electrs and rbitcoin give the same answers about the same coins: received and spent over several blocks,
- *         received and spent within one block, waiting in the mempool, and a history of more than one page
+ *         received and spent within one block, waiting in the mempool, and a history of more than one page; who spent
+ *         the outputs of up to 50 transactions, answered in the order of the request
  */
 import { randomBytes } from 'node:crypto';
 
@@ -107,7 +108,8 @@ describe('electrs and rbitcoin answer alike', () => {
 
     // More transactions than one page holds, in two blocks.
     for (let i = 0; i < PAGE + 5; i++) {
-      pay(at.paged);
+      const coin = pay(at.paged);
+      if (i === 0) Object.assign(at, { open: coin.txid, openVout: String(coin.vout) });
       if (i === 9) await mineForBoth();
     }
     await mineForBoth();
@@ -115,6 +117,8 @@ describe('electrs and rbitcoin answer alike', () => {
     // One coin on its way in, one on its way out.
     at.arriving = pay(at.active).txid;
     at.leaving = spend(third, at.next);
+    at.leavingFrom = third.txid;
+    at.leavingFromVout = String(third.vout);
     await waitingAtBoth(at.active, at.arriving);
     await waitingAtBoth(at.active, at.leaving);
     await waitingAtBoth(at.next, at.leaving);
@@ -133,6 +137,58 @@ describe('electrs and rbitcoin answer alike', () => {
     const { electrs, rbitcoin } = await both(fill(path));
     expect(electrs.status).toBe(200);
     expect(rbitcoin).toEqual(electrs);
+  });
+
+  // cat21-wallet asks this for the coins of every request it signs, and reads `spent`, `txid` and `status.confirmed`.
+  describe('who spent the outputs of several transactions', () => {
+    type Outspend = { spent: boolean; txid?: string; status?: { confirmed: boolean } };
+    /** A transaction no server knows, a different one per `n`. */
+    const unknown = (n: number) => (n + 1).toString(16).padStart(64, '0');
+    const outspends = (txids: string[]) => both(`/txs/outspends?txids=${txids.join(',')}`);
+
+    /** What both servers have to say about each known transaction: one coin still open, one spent in the mempool, one in a block. */
+    const known = () => [
+      { txid: at.open, vout: Number(at.openVout), says: { spent: false } },
+      { txid: at.leavingFrom, vout: Number(at.leavingFromVout), says: { spent: true, txid: at.leaving, status: { confirmed: false } } },
+      { txid: at.spentLater, vout: Number(at.spentLaterVout), says: { spent: true, txid: at.spend, status: { confirmed: true } } },
+    ];
+
+    /** Asks both for `coins` in the given order (`null`: an unknown transaction) and checks each answer at its own place. */
+    async function expectInOrder(coins: Array<ReturnType<typeof known>[number] | null>): Promise<void> {
+      const { electrs, rbitcoin } = await outspends(coins.map((coin, i) => coin?.txid ?? unknown(i)));
+      expect(electrs.status).toBe(200);
+      expect(rbitcoin).toEqual(electrs);
+      const answers = electrs.body as Outspend[][];
+      expect(answers).toHaveLength(coins.length);
+      coins.forEach((coin, i) => {
+        if (coin === null) expect(answers[i]).toEqual([]);
+        else expect(answers[i][coin.vout]).toMatchObject(coin.says);
+      });
+    }
+
+    it('open, spent in the mempool and spent in a block, with an unknown one between them', async () => {
+      const [open, waiting, mined] = known();
+      await expectInOrder([open, null, waiting, mined]);
+    });
+
+    it('the same in another order: the answers follow the request', async () => {
+      const [open, waiting, mined] = known();
+      await expectInOrder([mined, waiting, null, open]);
+    });
+
+    it('an unknown transaction alone', () => expectInOrder([null]));
+
+    it('50 transactions in one request', async () => {
+      const [open, waiting, mined] = known();
+      const coins = Array.from({ length: 50 }, (_, i) => (i === 0 ? mined : i === 24 ? open : i === 49 ? waiting : null));
+      await expectInOrder(coins);
+    });
+
+    it('51 are refused', async () => {
+      const { electrs, rbitcoin } = await outspends(Array.from({ length: 51 }, (_, i) => unknown(i)));
+      expect(electrs.status).toBe(400);
+      expect(rbitcoin).toEqual(electrs);
+    });
   });
 
   it.each(['active', 'next', 'paged', 'empty'])('the unspent coins of the address "%s", in any order', async (name) => {
