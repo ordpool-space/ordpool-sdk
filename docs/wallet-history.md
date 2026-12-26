@@ -63,6 +63,49 @@ An inscribe can reject with `commit-outcome-unknown`. The error carries both sig
 
 "Nothing was sent" is only true when `inscribeSentNothing(error, orchestrator.getSnapshot().commitHandedOut)` says so.
 
+## What may still be on its way
+
+`OpenSends` holds what this page sent, or may have sent, and somebody still has to look after. An entry survives a disconnect, another account, another view, `reset()` and an empty form. It goes when the person closes it.
+
+```ts
+// One per loaded page, never one per view.
+const openSends = new OpenSends((network) => esploraHistoryNode([apiOf(network)]));
+
+const transfer = new Cat21TransferOrchestrator({ openSends, history /* and the rest */ });
+openSends.subscribe((open) => render(open));
+```
+
+- `openSends` is required on the mint, transfer, accept-bid and inscribe orchestrators. All of a page share the same object. A bid needs none, the page sends nothing for it.
+- **Show the list in one place that every view has**, not inside the form that sent it. Somebody who goes from a transfer to the gallery still has to see it.
+- Show `sentence`, `sendingAddress` (shortened, with a tooltip) and, when it is known, `txid` as a link. The entry is there for every connected account, so without the address it reads as the present one's.
+- `state` is `unclear`, `sent` or `replaced`. `failureCode` and `lastError` are for logs.
+- `close(id)` answers `false` for an entry that holds the only copy of a second transaction (`second.onlyCopy`). Offer that text for copying, ask `ONLY_COPY_QUESTION`, and pass `{ losesOnlyCopy: true }` after "Close anyway".
+- `feeWarning`, on an entry and on the snapshot of an inscribe, is a sentence to show while it is not null.
+- Before the same coin or cat is sent again, compare it with `coins`.
+
+A success stands with its flow for as long as the flow shows it, and moves to the list when the flow forgets it.
+
+### The same content again
+
+`openInscribes` on the inscribe snapshot names the inscribes of the present content that may still go through. While it is not empty:
+
+1. show the warning of `REPEAT_INSCRIBE` (`file`, `files` or `cube`) with its checkbox, and keep the button off until it is ticked;
+2. pass the ids the person saw: `mint(prompt, { repeats: openInscribes })`.
+
+Without them the call is refused as `repeat-not-confirmed` before the wallet is asked, also when another entry came up between the tick and the click. An inscribe that was handed to a wallet outside the browser counts as well, even after a declined signature: that wallet can send it at any time.
+
+The content decides whether two inscribes are the same, not the fee, the coin, the postage or the recipient. A page that renders its file has to give the same bytes for the same thing.
+
+### What the node is asked
+
+One object asks for the whole page, and only while an entry is open and the page is visible: 15 seconds after an entry came up, then after twice the time each, up to every 4 minutes, and never two entries within 5 seconds. A state that changes starts again at 15 seconds. It ends once the transaction is in a block, was replaced, or the person closed the entry. A closed inscribe is still asked about, because it goes on warning before a repeat; nothing is sent for it.
+
+`sent` falls back to `unclear` only after the node said twice, at least a minute apart, that it does not know the transaction. An error or a timeout changes nothing.
+
+### After a reload
+
+The list lives in the memory of the page. Afterwards it takes the open mints and inscribes from the wallet history. A transfer and an accepted bid are not in it any more, because the wallet history keeps neither.
+
 ## Before a page goes back to an older version
 
 A version that knows only the records under the other key sees neither the entries kept here nor the exported ones. Check first that nobody waits for a second transaction that only this list holds.
