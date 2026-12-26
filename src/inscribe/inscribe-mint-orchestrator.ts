@@ -512,7 +512,7 @@ export interface InscribeSnapshot extends PreviewSnapshotFields, RetrySnapshotFi
    * ids as `repeats`.
    */
   openInscribes: readonly string[];
-  /** To be shown with the result: `KEEP_FIRST_FEE` until the first transaction is in a block, otherwise null. */
+  /** To be shown with the result until the first transaction is in a block, otherwise null: the `feeWarning` of its entry in `OpenSends`. */
   feeWarning: string | null;
   /** Non-null while the wallet is being asked to sign; see `InscribeSigningStep`. */
   signing: InscribeSigningStep | null;

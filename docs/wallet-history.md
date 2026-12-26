@@ -81,7 +81,7 @@ openSends.subscribe((open) => render(open));
 - `replacedTxids` names the first transactions of an inscribe that the wallet replaced. A page that kept the id of its payment looks for it in `txid` and there. `successResult` on the snapshot follows by itself.
 - `state` is `unclear`, `sent` or `replaced`. `failureCode` and `lastError` are for logs.
 - `close(id)` answers `false` for an entry that holds the only copy of a second transaction (`second.onlyCopy`). Offer that text for copying, ask `ONLY_COPY_QUESTION`, and pass `{ losesOnlyCopy: true }` after "Close anyway".
-- `feeWarning`, on an entry and on the snapshot of an inscribe, is a sentence to show while it is not null.
+- `feeWarning`, on an entry and on the snapshot of an inscribe, is a sentence to show while it is not null. It changes once the second transaction was made again, so show the field and never a sentence of your own.
 - Before the same coin or cat is sent again, compare it with `coins`.
 
 A success stands with its flow for as long as the flow shows it, and moves to the list when the flow forgets it.

@@ -39,7 +39,7 @@ import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { ONE_CAT_ID, oneCatUtxoPort, unreadCatUtxoPort } from './cat-utxo-content.fixtures.js';
 import { OpenSignature, REQUEST_LEFT_OPEN, WalletLeftError } from './open-signature.js';
 import { failureOutlivesWallet } from '../cat21-broadcast/tx-failure-message.js';
-import { KEEP_FIRST_FEE, OPEN_INSCRIBE_REMADE, OpenSends } from '../history/open-sends.js';
+import { FEE_RAISED_KEEP_PAGE, KEEP_FIRST_FEE, OPEN_INSCRIBE_REMADE, OpenSends } from '../history/open-sends.js';
 import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 // Every flow that asks for a signature, with real keys: the watch-only signer
@@ -966,7 +966,7 @@ describe('inscribe: the same content again while the last one may have been sent
       expect(open.list).toMatchObject([{ state: 'sent', sentence: OPEN_INSCRIBE_REMADE, txid: raised.id, second: { txid: txidOf(sent[0]) } }]);
       // The success follows the pair that counts now, and the page hears it.
       const now = { commitTxId: raised.id, revealTxId: txidOf(sent[0]), unsavedRevealHex: how === 'unsaved' ? sent[0] : null };
-      expect(f.o.getSnapshot()).toMatchObject({ successResult: isSuccess ? { ...before, ...now } : null, feeWarning: isSuccess ? KEEP_FIRST_FEE : null });
+      expect(f.o.getSnapshot()).toMatchObject({ successResult: isSuccess ? { ...before, ...now } : null, feeWarning: isSuccess ? FEE_RAISED_KEEP_PAGE : null });
       expect(seen.at(-1)).toBe(isSuccess ? raised.id : undefined);
       expect(open.list[0].replacedTxids).toEqual([expect.not.stringMatching(raised.id)]);
     } finally {

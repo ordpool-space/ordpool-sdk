@@ -13,7 +13,7 @@ import { firstValueFrom, of } from 'rxjs';
 
 import { forgetOwnSpendsForTests } from '../cat21-core/own-spends.js';
 import type { CoinSpender } from '../history/check-history-entry.js';
-import { ASK_FIRST_MS, KEEP_FIRST_FEE, OPEN_INSCRIBE_REMADE, OPEN_INSCRIBE_REPLACED, OpenSends, SENT_GONE_MS, type NewOpenSend } from '../history/open-sends.js';
+import { ASK_FIRST_MS, FEE_RAISED_KEEP_PAGE, KEEP_FIRST_FEE, OPEN_INSCRIBE_REMADE, OPEN_INSCRIBE_REPLACED, OpenSends, SENT_GONE_MS, type NewOpenSend } from '../history/open-sends.js';
 import { Network } from '../network.js';
 import { memoryWalletHistory, recordingInscribeTransport } from '../testing/inscribe-transport.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
@@ -217,7 +217,7 @@ describe('the page', () => {
     expect(isSignedFor({ commit: { txid: by, hex: p.hexes[by] }, reveal })).toBe(true);
     expect(p.open.list).toEqual([{
       id: p.id, action: 'inscribe', state: 'sent', sentence: OPEN_INSCRIBE_REMADE, failureCode: 'reveal-pending', network: Network.Mainnet, sendingAddress: paymentAddress,
-      coins: [outpoint], txid: by, replacedTxids: [p.built.commitTxid], second: { txid: reveal.txid, onlyCopy: null }, feeWarning: KEEP_FIRST_FEE, lastError: null,
+      coins: [outpoint], txid: by, replacedTxids: [p.built.commitTxid], second: { txid: reveal.txid, onlyCopy: null }, feeWarning: FEE_RAISED_KEEP_PAGE, lastError: null,
     }]);
     expect(p.storedWhenSent).toEqual([[reveal.txid]]);
     expect(p.history.entries).toEqual([expect.objectContaining({
@@ -288,6 +288,84 @@ describe('the page', () => {
     await wait(5 * 60_000);
     expect(p.open.list).toMatchObject([{ state: 'sent', sentence: OPEN_INSCRIBE_REMADE, lastError: null }]);
     expect(p.sent).toHaveLength(1);
+  });
+
+  describe('the warning about the fee', () => {
+    const warning = (p: ReturnType<typeof page>) => p.open.feeWarningOf(p.open.list[0]?.txid ?? p.built.commitTxid);
+    /** The person raised the fee once, and the second transaction went out again. */
+    async function raisedOnce() {
+      const p = page();
+      expect(warning(p)).toBe(KEEP_FIRST_FEE);
+      p.replace(p.raised(2_000n));
+      await wait(ASK_FIRST_MS);
+      expect([p.sent.length, warning(p)]).toEqual([1, 'If you raise the fee again, keep this page open until your inscription is in a block. If you close it earlier, the inscription may not go through any more, and then the sats set aside for it are lost.']);
+      return p;
+    }
+
+    it('made again, and the node refuses it: only once it went out does the page say that it can be raised', async () => {
+      const p = page();
+      p.refuse.reason = 'mempool min fee not met';
+      p.replace(p.raised());
+      await wait(ASK_FIRST_MS);
+      expect([p.open.list[0].replacedTxids.length, warning(p)]).toEqual([1, KEEP_FIRST_FEE]);
+      p.refuse.reason = null;
+      await wait(5 * 60_000);
+      expect([p.sent.length, warning(p)]).toEqual([1, FEE_RAISED_KEEP_PAGE]);
+    });
+
+    it('raised another time, and the node refuses the new second one: the page still has to stay open', async () => {
+      const p = await raisedOnce();
+      p.refuse.reason = 'mempool min fee not met';
+      p.replace(p.raised(5_000n));
+      await wait(5 * 60_000);
+      expect([p.open.list[0].state, warning(p)]).toEqual(['unclear', FEE_RAISED_KEEP_PAGE]);
+    });
+
+    it.each<[string, (p: ReturnType<typeof page>) => string]>([
+      ['one sat less', (p) => pay([coin], [{ ...p.amount, amount: p.amount.amount - 1n }, p.lower(5_000n)])],
+      ['other sats', (p) => pay([other, coin], [p.amount, p.change])],
+    ])('then replaced by one with %s: this page cannot make it again, so it does not say so', async (_, replacementOf) => {
+      const p = await raisedOnce();
+      p.replace(replacementOf(p));
+      await wait(ASK_FIRST_MS * 2);
+      expect(warning(p)).toBe(KEEP_FIRST_FEE);
+      await wait(10 * 60_000);
+      expect([p.open.list[0].state, p.sent.length, warning(p)]).toEqual(['unclear', 1, KEEP_FIRST_FEE]);
+    });
+
+    it('closed as unclear: nothing is made again any more', async () => {
+      const p = await raisedOnce();
+      const txid = p.open.list[0].txid ?? '';
+      delete p.txs[txid];
+      for (const h of p.sent) delete p.txs[txidOf(h)];
+      p.spent.by = { by: null };
+      await wait(5 * 60_000);
+      expect([p.open.list[0].state, p.open.feeWarningOf(txid)]).toEqual(['unclear', FEE_RAISED_KEEP_PAGE]);
+      p.open.close(p.id);
+      expect(p.open.feeWarningOf(txid)).toBe(KEEP_FIRST_FEE);
+    });
+
+    it('after the page was loaded again: the key is gone, so the fee stays as it is', async () => {
+      const p = await raisedOnce();
+      const { txid } = p.open.list[0];
+      const later = new OpenSends(() => ({
+        txStatus: async () => 'mempool', spenderOf: async () => ({ by: null }), txHex: async () => { throw new Error('not reached'); },
+        sendTransaction: async () => { throw new Error('not reached'); }, blockHeightOf: async () => null, tipHeight: async () => 0,
+      }));
+      await later.adopt({ earlier: null, storage: p.history.storage }, Network.Mainnet);
+      expect(later.feeWarningOf(txid ?? '')).toBe(KEEP_FIRST_FEE);
+    });
+
+    it('from the block of the first transaction on: none, also when the replacement was in one before the page looked', async () => {
+      const p = await raisedOnce();
+      p.txs[p.open.list[0].txid ?? ''] = 'confirmed';
+      await wait(5 * 60_000);
+      expect(p.open.list).toMatchObject([{ state: 'sent', feeWarning: null }]);
+      const q = page();
+      q.replace(q.raised(), 9);
+      await wait(ASK_FIRST_MS);
+      expect(q.open.list).toMatchObject([{ state: 'sent', sentence: OPEN_INSCRIBE_REMADE, feeWarning: null }]);
+    });
   });
 
   it('a browser that cannot keep it: it is sent all the same, and until then the page offers the only copy', async () => {

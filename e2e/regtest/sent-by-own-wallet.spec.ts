@@ -28,7 +28,7 @@ import { esploraInscribeTransport } from '../../src/inscribe/inscribe-package-br
 import { InscribeMintOrchestrator } from '../../src/inscribe/inscribe-mint-orchestrator';
 import { esploraHistoryNode } from '../../src/history/esplora-history-node';
 import { refreshWalletHistory, type WalletHistoryStores } from '../../src/history/wallet-history-store';
-import { OPEN_INSCRIBE_REMADE, OPEN_INSCRIBE_REPLACED, OPEN_SEND_REPLACED, OPEN_SEND_SENT, OpenSends, REPEAT_INSCRIBE, SENT_GONE_MS, type OpenSend } from '../../src/history/open-sends';
+import { FEE_RAISED_KEEP_PAGE, KEEP_FIRST_FEE, OPEN_INSCRIBE_REMADE, OPEN_INSCRIBE_REPLACED, OPEN_SEND_REPLACED, OPEN_SEND_SENT, OpenSends, REPEAT_INSCRIBE, SENT_GONE_MS, type OpenSend } from '../../src/history/open-sends';
 import { historyEntryTxid } from '../../src/history/wallet-history';
 import { Network, toScureNetwork } from '../../src/network';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
@@ -473,11 +473,13 @@ describe('the wallet replaced the first transaction of an inscribe', () => {
 
   it('twice, each time with a higher fee: the second one is made again each time, and the inscription arrives', async () => {
     const { w, o, coin, open, history, text, result, amount, less, replaceBy } = await sentInscribe((o, t) => o.setContent({ source: file(t) }));
+    expect(o.getSnapshot().feeWarning).toBe(KEEP_FIRST_FEE);
     const revealTxid = await remadeFor(open, replaceBy([coin], [amount, less(5_000n)]));
+    expect(o.getSnapshot().feeWarning).toBe(FEE_RAISED_KEEP_PAGE);
     const last = replaceBy([coin], [amount, less(12_000n)]);
     const lastReveal = await remadeFor(open, last);
     expect(new Set([result.revealTxId, revealTxid, lastReveal]).size).toBe(3);
-    expect(o.getSnapshot().successResult).toEqual({ ...result, commitTxId: last, revealTxId: lastReveal });
+    expect(o.getSnapshot()).toMatchObject({ successResult: { ...result, commitTxId: last, revealTxId: lastReveal }, feeWarning: FEE_RAISED_KEEP_PAGE });
     await mineAndIndex();
     await waitForTxConfirmed(lastReveal);
     await arrives(`${lastReveal}i0`, w, text);

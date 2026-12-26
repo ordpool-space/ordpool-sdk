@@ -55,7 +55,7 @@ export interface OpenSend {
    * asked about before the entry is closed (`ONLY_COPY_QUESTION`).
    */
   readonly second: { readonly txid: string; readonly onlyCopy: string | null } | null;
-  /** `KEEP_FIRST_FEE` while the first transaction of an inscribe waits for its block, otherwise null. */
+  /** While the first transaction of an inscribe waits for its block: `KEEP_FIRST_FEE`, or `FEE_RAISED_KEEP_PAGE` once this page made the second one again. Otherwise null. */
   readonly feeWarning: string | null;
   /** Why the last question had no readable answer, or why the node refused the second transaction. For a log, not for the page. */
   readonly lastError: string | null;
@@ -70,6 +70,9 @@ export const OPEN_INSCRIBE_REMADE =
   'The first transaction was replaced by one with a higher fee, so the second one was made again and sent. Your inscription is on its way.';
 export const KEEP_FIRST_FEE =
   'Don’t raise the fee of the first transaction in your wallet: the inscription could not go through any more, and the sats set aside for it would be lost.';
+/** In place of `KEEP_FIRST_FEE` once the second transaction was made again and sent: only this page holds the key to do that another time. */
+export const FEE_RAISED_KEEP_PAGE =
+  'If you raise the fee again, keep this page open until your inscription is in a block. If you close it earlier, the inscription may not go through any more, and then the sats set aside for it are lost.';
 /** Before the same content is inscribed again while `openInscribes` is not empty: the warning, and the label of its checkbox. */
 export const REPEAT_INSCRIBE = {
   file: { warning: 'Your last inscription of this file may have been sent. If you inscribe it again now, you could pay twice.', confirm: 'Inscribe it again anyway' },
@@ -132,6 +135,8 @@ interface Kept extends Required<Omit<NewOpenSend, 'failureCode'>> {
   isDone: boolean;
   /** The first transactions that were replaced, and for which the second one was made again. */
   replacedTxids: readonly string[];
+  /** The second one that was made again went out, and no replacement since was one it cannot be made for. */
+  isRemadeSent: boolean;
   missingSince: number | null;
   asked: number;
   nextAt: number;
@@ -194,7 +199,7 @@ export class OpenSends {
     return this.entries.filter((e) => e.contentId === contentId && e.network === network && mayPayTwice(e)).map((e) => e.id);
   }
 
-  /** `KEEP_FIRST_FEE` while the first transaction of this inscribe waits for its block, otherwise null. */
+  /** The `feeWarning` of the entry with this first transaction, null without one. */
   feeWarningOf(commitTxid: string): string | null {
     const entry = this.entries.find((e) => e.txid === commitTxid);
     return entry ? feeWarningOf(entry) : null;
@@ -275,7 +280,7 @@ export class OpenSends {
       sentence: send.sentence ?? BROADCAST_OUTCOME_UNKNOWN_LEAD, failureCode: send.failureCode ?? null,
       second: send.second ?? null, isStored: send.isStored ?? false, contentId: send.contentId ?? null, remaker: send.remaker ?? null,
       id: before?.id ?? `open-${++this.count}`, now: send.state, isClosed: false, wasUnclear: send.state === 'unclear',
-      isFirstConfirmed: false, isDone: false, replacedTxids: [], missingSince: null, asked: 0, nextAt: Date.now() + ASK_FIRST_MS, lastError: null,
+      isFirstConfirmed: false, isDone: false, replacedTxids: [], isRemadeSent: false, missingSince: null, asked: 0, nextAt: Date.now() + ASK_FIRST_MS, lastError: null,
     };
     this.entries = [entry, ...this.entries.filter((e) => e !== before)];
     this.changed();
@@ -350,8 +355,7 @@ export class OpenSends {
     const first = second === null || last === 'confirmed' ? last : await node.txStatus(txid);
     entry.isFirstConfirmed = first === 'confirmed';
     if (last !== 'missing') {
-      entry.now = 'sent';
-      entry.missingSince = null;
+      markSent(entry);
       entry.isDone = last === 'confirmed';
       return;
     }
@@ -376,7 +380,7 @@ export class OpenSends {
     if (second === null || second.hex === null || entry.isClosed) return;
     const refused = await sendReveal(second, node);
     if (refused !== null) throw new Error(refused);
-    entry.now = 'sent';
+    markSent(entry);
   }
 
   /**
@@ -393,7 +397,8 @@ export class OpenSends {
     const { remaker, wasUnclear } = entry;
     if (remaker === null || isGivenUp(entry)) return false;
     const spenders = await coinByCoin(entry.coins, (coin) => node.spenderOf(coin));
-    for (const by of new Set(spenders.flatMap((s) => (s.by === null || s.by === entry.txid ? [] : [s.by])))) {
+    const others = new Map(spenders.flatMap((s) => (s.by === null || s.by === entry.txid ? [] : [[s.by, s.height] as const])));
+    for (const [by, height] of others) {
       const replacementHex = await node.txHex(by);
       if (txidOf(replacementHex) !== by) throw new Error(`the node answered ${by} with another transaction`);
       const pair = remaker.remakeFor(replacementHex);
@@ -404,14 +409,23 @@ export class OpenSends {
       if (isGivenUp(entry)) return false;
       // One of them can come back and take the place of its own replacement.
       const replacedTxids = [...entry.replacedTxids, entry.txid].filter((txid): txid is string => txid !== null && txid !== by);
-      Object.assign(entry, sentTx(pair.commit.hex), { second: pair.reveal, isStored, now: 'unclear', wasUnclear: true, missingSince: null, replacedTxids, isShown: true, isClosed: false });
+      Object.assign(entry, sentTx(pair.commit.hex), { second: pair.reveal, isStored, now: 'unclear', wasUnclear: true, missingSince: null, isFirstConfirmed: height !== null, replacedTxids, isShown: true, isClosed: false });
       const refused = await sendReveal(pair.reveal, node);
       if (refused !== null) throw new Error(refused);
-      Object.assign(entry, { now: 'sent', wasUnclear });
+      markSent(entry);
+      entry.wasUnclear = wasUnclear;
       return true;
     }
+    if (others.size > 0) entry.isRemadeSent = false;
     return false;
   }
+}
+
+/** The node has it, for an inscribe the second transaction. */
+function markSent(entry: Kept): void {
+  entry.now = 'sent';
+  entry.missingSince = null;
+  entry.isRemadeSent = entry.replacedTxids.length > 0;
 }
 
 /**
@@ -442,7 +456,10 @@ const mayPayTwice = (e: Kept): boolean => e.now === 'unclear' || (e.now === 'sen
 
 const onlyCopyOf = (e: Kept): string | null => (e.isStored || e.now !== 'unclear' ? null : e.second?.hex ?? null);
 
-const feeWarningOf = (e: Kept): string | null => (e.second !== null && !e.isFirstConfirmed && e.now !== 'replaced' ? KEEP_FIRST_FEE : null);
+const feeWarningOf = (e: Kept): string | null => {
+  if (e.second === null || e.isFirstConfirmed || e.now === 'replaced') return null;
+  return e.isRemadeSent && !isGivenUp(e) ? FEE_RAISED_KEEP_PAGE : KEEP_FIRST_FEE;
+};
 
 const asShown = (e: Kept): OpenSend => ({
   id: e.id, action: e.action, state: e.now,
