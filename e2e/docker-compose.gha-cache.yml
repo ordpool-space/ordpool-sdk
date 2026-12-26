@@ -53,8 +53,8 @@ services:
         - type=gha,scope=cat21-ord,mode=max
 
   # ordpool-backend: the mempool-fork build (rust-gbt compile + npm install
-  # + package) is expensive, so cache it in its own scope. Only the genesis
-  # cubes regtest builds this service.
+  # + package) is expensive, so cache it in its own scope. This repo's
+  # e2e-regtest and the genesis cubes regtest build it.
   ordpool-backend:
     build:
       cache_from:

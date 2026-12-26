@@ -116,6 +116,7 @@ describe('slotPrefix and slotEnv', () => {
       E2E_RBITCOIN_HEALTH_HOST_PORT: '9352',
       ESPLORA_SERVER: 'rbitcoin',
       E2E_ESPLORA_HOST_PORT: '3031',
+      E2E_ESPLORA_SOCKET: '/run/esplora/esplora.sock',
       E2E_ORD_HOST_PORT: '8100',
       E2E_ORD_STOCK_HOST_PORT: '8101',
       E2E_ORDPOOL_BACKEND_HOST_PORT: '9019',
@@ -140,7 +141,7 @@ describe('esploraServer', () => {
 
   it('a slot that chose electrs hands its port to everything that asks the chain', () => {
     const env = slotEnv(2, 'regtest', 'electrs');
-    expect([env.ESPLORA_SERVER, env.E2E_ESPLORA_HOST_PORT, chainStack(env).urls.esplora]).toEqual(['electrs', '3030', 'http://localhost:3030']);
+    expect([env.ESPLORA_SERVER, env.E2E_ESPLORA_HOST_PORT, env.E2E_ESPLORA_SOCKET, chainStack(env).urls.esplora]).toEqual(['electrs', '3030', '', 'http://localhost:3030']);
   });
 });
 
@@ -247,9 +248,10 @@ describe('the compose files and scripts', () => {
     expect(published.filter((p) => !p.entry.startsWith('- "127.0.0.1:${'))).toEqual([]);
   });
 
+  /** `?` instead of `:?`: the socket is empty on purpose with electrs, and only a value that is not set stops compose. */
   it.each(files)('%s has no default for a variable of the slot', (file) => {
     const text = fs.readFileSync(path.join(e2eDir, file), 'utf8');
-    expect(text.match(/\$\{E2E_[A-Z0-9_]+(?!:\?)[^A-Z0-9_].*/g)).toBeNull();
+    expect(text.replace('${E2E_ESPLORA_SOCKET?no slot, use scripts/e2e-slots.mjs run}', '').match(/\$\{E2E_[A-Z0-9_]+(?!:\?)[^A-Z0-9_].*/g)).toBeNull();
     expect(/^name: (.*)$/m.exec(text)?.[1]).toMatch(/^\$\{E2E_PREFIX:\?no slot, use scripts\/e2e-slots\.mjs run\}-(regtest|consumer)$/);
   });
 

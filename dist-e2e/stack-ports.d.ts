@@ -50,6 +50,12 @@ export declare const ESPLORA_SERVER_ENV = "ESPLORA_SERVER";
 /** The host port of that server, for whatever asks it without caring which one it is. */
 export declare const ESPLORA_PORT_ENV = "E2E_ESPLORA_HOST_PORT";
 /**
+ * The unix socket the ordpool backend reads that server over, inside its
+ * container: rbitcoin serves the routes the backend needs on its socket only.
+ * Empty for electrs, which serves them over HTTP.
+ */
+export declare const ESPLORA_SOCKET_ENV = "E2E_ESPLORA_SOCKET";
+/**
  * The server `env` chooses: rbitcoin, unless it
  * says electrs, which stands by as its fallback. Any other value throws, so a
  * misspelt name never runs a lane against the wrong server.
@@ -105,7 +111,7 @@ export declare function stackProjects(prefix: string): string[];
  * The environment of a stack in slot `slot`: `E2E_SLOT`, `E2E_PREFIX`, one
  * variable per host port, and the container names the regtest helpers
  * `docker exec` into (`REGTEST_BITCOIND_CONTAINER` and its siblings), and the
- * chosen Esplora server with its port.
+ * chosen Esplora server with its port and socket.
  */
 export declare function slotEnv(slot: number, kind?: StackKind, server?: EsploraServer): Record<string, string>;
 /**

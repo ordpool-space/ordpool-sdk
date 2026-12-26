@@ -61,6 +61,15 @@ jobs:
           ref: ${{ env.CAT21_ORD_SHA }}
           path: cat21-ord
 
+      # The ordpool backend, for backend-reads-esplora.spec.ts.
+      - name: Checkout ordpool (sibling)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          repository: ordpool-space/ordpool
+          ref: ${{ env.ORDPOOL_SHA }}
+          path: ordpool
+
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 26
@@ -116,6 +125,16 @@ jobs:
       - name: Stabilise the build contexts for layer caching
         run: |
           printf '.git\ntarget\n' > cat21-ord/.dockerignore
+          printf '.git\nnode_modules\ndist\npackage\n' > ordpool/backend/.dockerignore
+          printf '.git\ntarget\n' > ordpool/rust/.dockerignore
+
+      # The backend's Dockerfile copies /build/GeoIP, the location data for the
+      # lightning map, which ordpool does not check in. The stack never reads
+      # it, so an empty directory will do.
+      - name: Give the backend image its GeoIP directory
+        run: |
+          mkdir -p ordpool/docker/backend/GeoIP
+          touch ordpool/docker/backend/GeoIP/.gitkeep
 
       # The rbitcoin release build-pins.env names: downloaded without a login,
       # its checksums compared before and after unpacking.
@@ -139,10 +158,10 @@ jobs:
           docker compose
           -f e2e/docker-compose.regtest.yml
           -f e2e/docker-compose.gha-cache.yml
-          --profile cat21-ord --profile ord-stock
+          --profile cat21-ord --profile ord-stock --profile ordpool-backend
           build
 
-      - name: Start bitcoind + rbitcoin + cat21-ord + ord-stock (regtest)
+      - name: Start bitcoind + rbitcoin + cat21-ord + ord-stock + ordpool-backend (regtest)
         # regtest-bootstrap.sh polls readiness itself, so no --wait.
         # Images are pre-built by the buildx step above (--no-build), so
         # the base compose is enough here (no gha overlay at up time).
@@ -156,7 +175,7 @@ jobs:
         # Both run from the same cat21-ord image, one build, two
         # containers.
         working-directory: ordpool-sdk
-        run: docker compose -f e2e/docker-compose.regtest.yml --profile cat21-ord --profile ord-stock up -d --no-build
+        run: docker compose -f e2e/docker-compose.regtest.yml --profile cat21-ord --profile ord-stock --profile ordpool-backend up -d --no-build
 
       - name: Bootstrap regtest funds (101 blocks, emit funder keypair)
         id: bootstrap
@@ -185,6 +204,8 @@ jobs:
           docker logs "$E2E_PREFIX-cat21-ord" || true
           echo "=== ord-stock ==="
           docker logs "$E2E_PREFIX-ord-stock" || true
+          echo "=== ordpool-backend ==="
+          docker logs "$E2E_PREFIX-ordpool-backend" || true
 
       # Tears the slot's compose projects down by name and releases the slot.
       - name: Tear down

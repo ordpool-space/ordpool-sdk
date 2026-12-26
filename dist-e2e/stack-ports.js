@@ -21,7 +21,7 @@
  * all read the same answer.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.CHAIN_URL_ENV = exports.MAX_SLOTS_SUPPORTED = exports.PREFIX_ENV = exports.SLOT_ENV = exports.ESPLORA_PORT_ENV = exports.ESPLORA_SERVER_ENV = exports.ESPLORA_SERVERS = exports.SLOT_PORT_ENV = exports.SLOT_PORT_STRIDE = exports.SLOT_PORT_BASES = void 0;
+exports.CHAIN_URL_ENV = exports.MAX_SLOTS_SUPPORTED = exports.PREFIX_ENV = exports.SLOT_ENV = exports.ESPLORA_SOCKET_ENV = exports.ESPLORA_PORT_ENV = exports.ESPLORA_SERVER_ENV = exports.ESPLORA_SERVERS = exports.SLOT_PORT_ENV = exports.SLOT_PORT_STRIDE = exports.SLOT_PORT_BASES = void 0;
 exports.esploraServer = esploraServer;
 exports.assertSlotNumber = assertSlotNumber;
 exports.slotPorts = slotPorts;
@@ -95,6 +95,13 @@ exports.ESPLORA_SERVERS = ['rbitcoin', 'electrs'];
 exports.ESPLORA_SERVER_ENV = 'ESPLORA_SERVER';
 /** The host port of that server, for whatever asks it without caring which one it is. */
 exports.ESPLORA_PORT_ENV = 'E2E_ESPLORA_HOST_PORT';
+/**
+ * The unix socket the ordpool backend reads that server over, inside its
+ * container: rbitcoin serves the routes the backend needs on its socket only.
+ * Empty for electrs, which serves them over HTTP.
+ */
+exports.ESPLORA_SOCKET_ENV = 'E2E_ESPLORA_SOCKET';
+const ESPLORA_SOCKET = { rbitcoin: '/run/esplora/esplora.sock', electrs: '' };
 /**
  * The server `env` chooses: rbitcoin, unless it
  * says electrs, which stands by as its fallback. Any other value throws, so a
@@ -191,7 +198,7 @@ function stackProjects(prefix) {
  * The environment of a stack in slot `slot`: `E2E_SLOT`, `E2E_PREFIX`, one
  * variable per host port, and the container names the regtest helpers
  * `docker exec` into (`REGTEST_BITCOIND_CONTAINER` and its siblings), and the
- * chosen Esplora server with its port.
+ * chosen Esplora server with its port and socket.
  */
 function slotEnv(slot, kind = 'regtest', server = 'rbitcoin') {
     const ports = slotPorts(slot);
@@ -209,6 +216,7 @@ function slotEnv(slot, kind = 'regtest', server = 'rbitcoin') {
     }
     env[exports.ESPLORA_SERVER_ENV] = server;
     env[exports.ESPLORA_PORT_ENV] = String(ports[server]);
+    env[exports.ESPLORA_SOCKET_ENV] = ESPLORA_SOCKET[server];
     return env;
 }
 /**

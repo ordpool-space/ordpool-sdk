@@ -11,15 +11,18 @@ gives slot 0's.
 | `electrs` | `electrs` | 3010 | our ordpool-electrs, the same API as the fallback |
 | `cat21-ord` | `ord` | 8080 | cat21-ord with `--index-cat21 --index-sats --index-addresses`: answers cats |
 | `ord-stock` | `ord-stock` | 8081 | the same binary without `--index-cat21`, with `--index-sats --index-runes --index-addresses`: answers inscriptions, runes and sat ranges |
-| `ordpool-backend` | `ordpool-backend` | 8999 | the real ordpool backend (`/content`, `/preview` decoded from bitcoind) |
+| `ordpool-backend` | `ordpool-backend` | 8999 | the real ordpool backend (`/content`, `/preview`), reading from the stack's Esplora server as in production |
 
 ```bash
-# a slot, the stack (both ords), the chain specs, the teardown, in one command:
-COMPOSE_PROFILES=cat21-ord,ord-stock node scripts/e2e-slots.mjs run -- bash -c '
+# a slot, the stack (both ords and the ordpool backend), the chain specs, the teardown, in one command:
+COMPOSE_PROFILES=cat21-ord,ord-stock,ordpool-backend node scripts/e2e-slots.mjs run -- bash -c '
   BOOT=$(./e2e/regtest-bootstrap.sh)
   export REGTEST_FUNDED_ADDR=$(echo "$BOOT" | jq -r .address) REGTEST_FUNDED_WIF=$(echo "$BOOT" | jq -r .wif)
   npm run test:e2e:regtest'
 ```
+
+Building the backend image needs a directory `docker/backend/GeoIP` in the
+ordpool checkout (`ORDPOOL_SRC`); an empty one will do.
 
 The whole suite needs a fresh chain. Some specs spend 50-BTC coinbases, and
 regtest halves the subsidy every 150 blocks, so a chain has only so many of them.
@@ -72,6 +75,7 @@ fixed; only the host side of each mapping moves.
 | `E2E_SLOT`, `E2E_PREFIX` | the slot | slot number and prefix |
 | `E2E_BITCOIND_RPC_HOST_PORT`, `E2E_BITCOIND_P2P_HOST_PORT`, `E2E_ZMQ_RAWBLOCK_HOST_PORT`, `E2E_ZMQ_RAWTX_HOST_PORT`, `E2E_ELECTRS_HOST_PORT`, `E2E_RBITCOIN_HOST_PORT`, `E2E_RBITCOIN_HEALTH_HOST_PORT`, `E2E_ORD_HOST_PORT`, `E2E_ORD_STOCK_HOST_PORT`, `E2E_ORDPOOL_BACKEND_HOST_PORT`, `E2E_MARIADB_HOST_PORT`, `E2E_REDIS_HOST_PORT` | the slot | the compose files' host ports |
 | `ESPLORA_SERVER`, `E2E_ESPLORA_HOST_PORT` | you, or the slot (`rbitcoin`) | which Esplora server the stack asks, and its host port |
+| `E2E_ESPLORA_SOCKET` | the slot | the socket the ordpool backend reads rbitcoin over; empty with electrs |
 | `E2E_FEES_STUB_PORT`, `E2E_HARNESS_PORT`, `E2E_APP_PORT`, `E2E_APP_BACKEND_PORT` | the slot | ports of what runs beside the stack: the fees stub, the SDK harness page, a consumer's static app server and its own backend |
 | `REGTEST_BITCOIND_CONTAINER`, `REGTEST_ORD_CONTAINER`, `REGTEST_ORD_STOCK_CONTAINER` | the slot (`--kind consumer` names the consumer compose's containers) | what the helpers `docker exec` into |
 
@@ -128,6 +132,13 @@ throws. Both bootstraps print the chosen server and prove it, and end with an
 error when another one answers. rbitcoin is the pinned release, fetched and
 compared with its checksums by `e2e/fetch-rbitcoin.sh`, which the bootstraps run
 when `RBITCOIN_DIR` is not set.
+
+rbitcoin listens on a unix socket, as in production, because it serves the
+routes the ordpool backend needs (`/internal/*`) there only. The backend reads
+the socket (`E2E_ESPLORA_SOCKET`, set by the slot); everybody else asks port
+3000, which `rbitcoin-image/esplora-over-tcp.pl` in the same container carries to
+it. `/internal/*` answers on that port too; no app may use it, in production it is
+not public. With `ESPLORA_SERVER=electrs` the backend asks electrs over HTTP.
 
 The electrs lane needs a checkout of ordpool-electrs (`ELECTRS_SRC`):
 

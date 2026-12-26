@@ -104,6 +104,13 @@ export type EsploraServer = (typeof ESPLORA_SERVERS)[number];
 export const ESPLORA_SERVER_ENV = 'ESPLORA_SERVER';
 /** The host port of that server, for whatever asks it without caring which one it is. */
 export const ESPLORA_PORT_ENV = 'E2E_ESPLORA_HOST_PORT';
+/**
+ * The unix socket the ordpool backend reads that server over, inside its
+ * container: rbitcoin serves the routes the backend needs on its socket only.
+ * Empty for electrs, which serves them over HTTP.
+ */
+export const ESPLORA_SOCKET_ENV = 'E2E_ESPLORA_SOCKET';
+const ESPLORA_SOCKET: Readonly<Record<EsploraServer, string>> = { rbitcoin: '/run/esplora/esplora.sock', electrs: '' };
 
 /**
  * The server `env` chooses: rbitcoin, unless it
@@ -213,7 +220,7 @@ export function stackProjects(prefix: string): string[] {
  * The environment of a stack in slot `slot`: `E2E_SLOT`, `E2E_PREFIX`, one
  * variable per host port, and the container names the regtest helpers
  * `docker exec` into (`REGTEST_BITCOIND_CONTAINER` and its siblings), and the
- * chosen Esplora server with its port.
+ * chosen Esplora server with its port and socket.
  */
 export function slotEnv(slot: number, kind: StackKind = 'regtest', server: EsploraServer = 'rbitcoin'): Record<string, string> {
   const ports = slotPorts(slot);
@@ -231,6 +238,7 @@ export function slotEnv(slot: number, kind: StackKind = 'regtest', server: Esplo
   }
   env[ESPLORA_SERVER_ENV] = server;
   env[ESPLORA_PORT_ENV] = String(ports[server]);
+  env[ESPLORA_SOCKET_ENV] = ESPLORA_SOCKET[server];
   return env;
 }
 

@@ -128,14 +128,23 @@ services:
   # when it is not set. The program is the pinned release (build-pins.env),
   # nothing is compiled.
   #
+  # It has one Esplora listener and serves /internal/* on a unix socket only, so
+  # it listens on the socket the ordpool backend reads, and
+  # rbitcoin-image/esplora-over-tcp.pl carries port 3000 to it for everybody
+  # else. A failure of either is in this container's log.
+  #
   # It follows bitcoind over p2p and answers over HTTP. /healthz says that it
   # runs, not that it has caught up: a spec waits for the block it needs.
   rbitcoin:
     build:
       context: ${RBITCOIN_DIR:-./rbitcoin-not-fetched}
+      additional_contexts:
+        tcp: ./rbitcoin-image
       dockerfile_inline: |
         FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
         COPY rbitcoin-node /usr/local/bin/rbitcoin-node
+        COPY --from=tcp esplora-over-tcp.pl /usr/local/bin/esplora-over-tcp.pl
+        RUN mkdir /run/esplora
     image: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-rbitcoin:local
     container_name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-rbitcoin
     depends_on:
@@ -144,6 +153,9 @@ services:
     environment:
       - RBITCOIN_IO=pread
     command:
+      - perl
+      - /usr/local/bin/esplora-over-tcp.pl
+      - /run/esplora/esplora.sock
       - rbitcoin-node
       - --network
       - regtest
@@ -158,16 +170,24 @@ services:
       - --sh-spend-index
       - --sh-unspent
       - --esplora-listen
-      - 0.0.0.0:3000
+      - /run/esplora/esplora.sock
       - --health-listen
       - 0.0.0.0:9332
       - --log-level
       - info
     volumes:
       - rbitcoin-data:/data
+      - rbitcoin-esplora:/run/esplora
     ports:
       - "127.0.0.1:${E2E_RBITCOIN_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:3000"   # Esplora HTTP API
       - "127.0.0.1:${E2E_RBITCOIN_HEALTH_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:9332"   # /healthz, /readyz
+    healthcheck:
+      # Asked over port 3000, so the answer has come through the socket.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3000 && printf 'GET /blocks/tip/height HTTP/1.0\\r\\n\\r\\n' >&3 && read -r answer <&3 && [[ $$answer == *' 200 '* ]]"]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+      start_period: 30s
 
   # cat21-ord. The cat21 fork of ord (https://github.com/ordpool-space/cat21-ord)
   # with --index-cat21 active. Two roles in the regtest spec:
@@ -303,13 +323,15 @@ services:
 
   # ordpool-backend — the REAL mempool.space fork (Express + ordpool-parser),
   # not a stub. Serves GET /content/:id and GET /preview/:id by decoding the
-  # inscription from the parent tx's witness, resolved over bitcoind RPC, and
+  # inscription from the parent tx's witness, read from the Esplora server, and
   # reads the mempool first — so an UNCONFIRMED cube renders before any block
   # is mined, exactly what prod api.ordpool.space/preview/<id> does.
   #
-  # DATABASE_ENABLED=false + MEMPOOL_BACKEND=none => needs ONLY bitcoind (no
-  # MariaDB, no electrs, no redis). Multi-context buildx build (the backend
-  # source + the rust/ workspace), the same shape as ordpool's own docker CI.
+  # MEMPOOL_BACKEND=esplora, as in production: it reads mempool, blocks and
+  # transactions from the server the page asks, so what the page sees there the
+  # backend knows as well. DATABASE_ENABLED=false: no MariaDB, no redis.
+  # Multi-context buildx build (the backend source + the rust/ workspace), the
+  # same shape as ordpool's own docker CI.
   # Profile-gated so the default stack stays lean:
   #     docker compose --profile ordpool-backend up -d ordpool-backend
   ordpool-backend:
@@ -332,9 +354,15 @@ services:
     depends_on:
       bitcoind:
         condition: service_healthy
+      rbitcoin:
+        condition: service_healthy
+      electrs:
+        condition: service_healthy
+        required: false
     environment:
-      # Bitcoin Core RPC only; no electrum/esplora client is constructed.
-      - MEMPOOL_BACKEND=none
+      - MEMPOOL_BACKEND=esplora
+      # A failed round of its main loop is logged at debug first.
+      - MEMPOOL_STDOUT_LOG_MIN_PRIORITY=debug
       - MEMPOOL_NETWORK=regtest
       - MEMPOOL_ENABLED=true
       - CORE_RPC_HOST=bitcoind
@@ -346,8 +374,14 @@ services:
       - STATISTICS_ENABLED=false
       - FIAT_PRICE_ENABLED=false
       - MEMPOOL_AUTOMATIC_POOLS_UPDATE=false
-      # Only used by the backend's /api/* esplora-proxy middleware; harmless.
       - ESPLORA_REST_API_URL=http://${ESPLORA_SERVER:?no slot, use scripts/e2e-slots.mjs run}:3000
+      # rbitcoin's socket; empty with electrs, which serves /internal/* over HTTP.
+      - ESPLORA_UNIX_SOCKET_PATH=${E2E_ESPLORA_SOCKET?no slot, use scripts/e2e-slots.mjs run}
+    # The socket belongs to root's group (mode 0660), the backend runs as user 1000.
+    group_add:
+      - "0"
+    volumes:
+      - rbitcoin-esplora:/run/esplora
     ports:
       - "127.0.0.1:${E2E_ORDPOOL_BACKEND_HOST_PORT:?no slot, use scripts/e2e-slots.mjs run}:8999"
     healthcheck:
@@ -361,5 +395,6 @@ volumes:
   bitcoind-data:
   electrs-data:
   rbitcoin-data:
+  rbitcoin-esplora:
   ord-data:
   ord-stock-data:
