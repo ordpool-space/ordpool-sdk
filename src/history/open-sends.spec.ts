@@ -13,6 +13,7 @@ import type { CoinSpender } from './check-history-entry.js';
 import { HISTORY_PARENT_TXID, historyTx } from './history-tx.fixtures.js';
 import { ASK_FIRST_MS, KEEP_FIRST_FEE, OPEN_INSCRIBE_REPLACED, OPEN_SEND_REPLACED, OPEN_SEND_SENT, OpenSends, type NewOpenSend, type OpenSendsNode } from './open-sends.js';
 import type { WalletHistoryEntry } from './wallet-history.js';
+import { refreshWalletHistory } from './wallet-history-store.js';
 
 const [FIRST, SECOND, PLAIN] = [historyTx(1), historyTx(2), historyTx(3)];
 const OTHER = 'ef'.repeat(32);
@@ -37,7 +38,7 @@ function page() {
   };
   const networks: Network[] = [];
   const open = new OpenSends((network) => { networks.push(network); return node; });
-  return { open, txs, spent, asked, sent, refuse, chain, networks, states: () => open.list.map((e) => e.state) };
+  return { open, node, txs, spent, asked, sent, refuse, chain, networks, states: () => open.list.map((e) => e.state) };
 }
 const wait = (ms: number) => jest.advanceTimersByTimeAsync(ms);
 
@@ -330,6 +331,54 @@ describe('after a reload', () => {
     await reload(p, { ...pair, commit: { txid: FIRST.txid, hex: null }, status: 'exported' });
     expect(p.open.list).toEqual([]);
     expect(p.open.openInscribes('content', Network.Mainnet)).toHaveLength(1);
+  });
+
+  describe('the first one went out from elsewhere, and the history asks at the same moment', () => {
+    /** Both readers start in the same step; the node answers a send only when it is told to. */
+    const bothAsk = async () => {
+      const p = page();
+      p.txs[FIRST.txid] = 'mempool';
+      const posted: string[] = [];
+      const answers: ((refusal: string | null) => void)[] = [];
+      p.node.sendTransaction = (h) => new Promise((resolve, reject) => {
+        posted.push(h);
+        answers.push((refusal) => {
+          if (refusal !== null) return reject(new Error(refusal));
+          p.txs[SECOND.txid] = 'mempool';
+          resolve(SECOND.txid);
+        });
+      });
+      const history = memoryWalletHistory();
+      await history.storage.save([pair]);
+      const ports = { ...p.node, txHex: async () => FIRST.hex!, refusalOf: async () => null }; // why: the fixture always holds its bytes
+      const adopted = p.open.adopt(history, Network.Mainnet);
+      const refreshed = refreshWalletHistory(history, ports);
+      await wait(0);
+      return { p, posted, answers, adopted, refreshed, history, ports };
+    };
+
+    it('the second one goes out once, and both know it is out', async () => {
+      const { p, posted, answers, adopted, refreshed } = await bothAsk();
+      answers.forEach((answer) => answer(null));
+      await adopted;
+      expect(posted).toEqual([SECOND.hex]);
+      expect((await refreshed).entries).toMatchObject([{ status: 'pending' }]);
+      expect(p.open.list).toEqual([]);
+    });
+
+    it('refused: both hear why, and the next question sends it again', async () => {
+      const { p, posted, answers, adopted, refreshed, history, ports } = await bothAsk();
+      answers.forEach((answer) => answer('min relay fee not met'));
+      await adopted;
+      expect(posted).toEqual([SECOND.hex]);
+      expect((await refreshed).entries).toMatchObject([{ status: 'commit-only' }]);
+      expect(p.open.list).toMatchObject([{ state: 'unclear', lastError: 'min relay fee not met' }]);
+      const again = refreshWalletHistory(history, ports);
+      await wait(0);
+      expect(posted).toEqual([SECOND.hex, SECOND.hex]);
+      answers[1](null);
+      expect((await again).entries).toMatchObject([{ status: 'pending' }]);
+    });
   });
 
   it('each network takes its own: the warning is there on both, and only there', async () => {

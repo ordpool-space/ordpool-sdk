@@ -135,14 +135,32 @@ async function checkInscribe(entry: InscribeHistoryEntry, ports: HistoryNodePort
   };
 }
 
-/** Sends the kept reveal. Null once the node has it, also when it had it before; otherwise why it refused. Rejects when that cannot be told. */
+/** Reveals on their way to a node, by their hex. */
+const revealsOnTheirWay = new Map<string, Promise<string | null>>();
+
+/**
+ * Sends the kept reveal. Null once the node has it, also when it had it before;
+ * otherwise why it refused. Rejects when that cannot be told.
+ *
+ * After a reload the history and the open sends both find the same reveal
+ * missing. A call while it is on its way sends nothing and gets the same answer.
+ */
 export async function sendReveal(reveal: HistoryTx, ports: Pick<HistoryNodePorts, 'txStatus' | 'sendTransaction'>): Promise<string | null> {
-  if (reveal.hex === null) throw new Error('an unconfirmed entry holds its reveal');
-  const { taken, end } = startSending(reveal.hex);
+  const { hex: signedHex, txid } = reveal;
+  if (signedHex === null) throw new Error('an unconfirmed entry holds its reveal');
+  const onItsWay = revealsOnTheirWay.get(signedHex);
+  if (onItsWay) return onItsWay;
+  const sending = sendOnce(signedHex, txid, ports).finally(() => revealsOnTheirWay.delete(signedHex));
+  revealsOnTheirWay.set(signedHex, sending);
+  return sending;
+}
+
+async function sendOnce(signedHex: string, txid: string, ports: Pick<HistoryNodePorts, 'txStatus' | 'sendTransaction'>): Promise<string | null> {
+  const { taken, end } = startSending(signedHex);
   if (taken !== null) return `${taken} is spent by another transaction sent from this page`;
   try {
-    const refused = await refusalOfReveal(reveal.hex, reveal.txid, ports);
-    if (refused === null) rememberOwnSpend(reveal.hex);
+    const refused = await refusalOfReveal(signedHex, txid, ports);
+    if (refused === null) rememberOwnSpend(signedHex);
     return refused;
   } finally {
     end();
