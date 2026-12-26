@@ -7,6 +7,9 @@
  *
  * A coin no server can be asked about is confirmed as unread and signed; when
  * a block already spent it, the node refuses the transfer and nothing goes out.
+ *
+ * A cat on its way to somebody is not sent a second time by a page that was
+ * loaded again: the coin read says that it is spent, and nothing is signed.
  */
 
 import { beforeAll, describe, expect, it } from '@jest/globals';
@@ -19,6 +22,7 @@ import { randomBytes } from 'node:crypto';
 import { assertCatUtxoMovable, OUTPOINT_SPENT_SENTENCES, readBidAcceptContent, type CatUtxoContentPort } from '../../src/cat21-core/cat-utxo-content';
 import { broadcastVia } from '../../src/cat21-broadcast/broadcast-response';
 import { COIN_SPENT_SENTENCES } from '../../src/cat21-broadcast/tx-failure-message';
+import { forgetOwnSpendsForTests } from '../../src/cat21-core/own-spends';
 import { esploraTxStatus } from '../../src/inscribe/inscribe-history';
 import { Cat21TransferOrchestrator } from '../../src/cat21-transfer/cat21-transfer-orchestrator';
 import { inspectCatUtxoViaOrd } from '../../src/cat21-ord/inspect-cat-utxo';
@@ -145,6 +149,7 @@ describe('a cat coin no server can be asked about', () => {
     const sent: string[] = [];
     const post = broadcastVia((body) => fetch(`${esploraUrl()}/tx`, { method: 'POST', body }));
     const o = new Cat21TransferOrchestrator({
+      history: null,
       getUtxos, scan: { classify: async () => 'clean' }, catUtxoContent: unreachable, network: Network.Regtest, fundingTopology: 'derive', txStatus: esploraTxStatus([esploraUrl()]),
       broadcast: (txHex) => { sent.push(btc.Transaction.fromRaw(hex.decode(txHex)).id); return post(txHex); },
     });
@@ -186,5 +191,63 @@ describe('a cat coin no server can be asked about', () => {
     expect(sent).toHaveLength(1);
     expect((await fetch(`${esploraUrl()}/tx/${sent[0]}`)).status).toBe(404);
     expect(await getUtxos(recipient)).toEqual([]);
+  }, 600_000);
+});
+
+describe('a cat that is on its way', () => {
+  beforeAll(async () => {
+    await waitForOrdReady();
+    await waitForOrdStockReady();
+  });
+
+  it('a page loaded again does not send it a second time, at a higher fee rate either', async () => {
+    const [payKey, catKey] = [sha256(randomBytes(32)), sha256(randomBytes(32))];
+    const newAddress = () => btc.p2wpkh(secp256k1.getPublicKey(sha256(randomBytes(32)), true), scure).address!;
+    const payment = btc.p2wpkh(secp256k1.getPublicKey(payKey, true), scure);
+    const catPublicKey = schnorr.getPublicKey(catKey);
+    const holder = btc.p2tr(catPublicKey, undefined, scure);
+    const seeded = await seedCatCoin({ ordinalsAddress: holder.address!, valueSats: 10_000 });
+    await fundCommonSats(payment.address!, 0.001);
+    await fundCommonSats(payment.address!, 0.0012);
+
+    const sent: string[] = [];
+    let signatures = 0;
+    const post = broadcastVia((body) => fetch(`${esploraUrl()}/tx`, { method: 'POST', body }));
+    const transferTo = async (recipient: string, feeRate: number) => {
+      forgetOwnSpendsForTests();
+      const o = new Cat21TransferOrchestrator({
+        history: null, getUtxos, scan: { classify: async () => 'clean' }, catUtxoContent: port, network: Network.Regtest, fundingTopology: 'derive', txStatus: esploraTxStatus([esploraUrl()]),
+        broadcast: async (txHex) => { const txid = await post(txHex); sent.push(txid); return txid; },
+      });
+      await o.setWallet({
+        type: KnownOrdinalWalletType.xpub, paymentAddress: payment.address!, paymentPublicKey: hex.encode(secp256k1.getPublicKey(payKey, true)),
+        ordinalsAddress: holder.address!, ordinalsPublicKey: hex.encode(catPublicKey),
+      });
+      o.setCatUtxo({ txid: seeded.txid, vout: seeded.vout, value: seeded.value, catNumber: seeded.cat.catNumber, catId: seeded.txid });
+      o.setRecipientAddress(recipient);
+      o.setFeeRate(feeRate);
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`no answer; last state ${JSON.stringify(o.getSnapshot(), (_, v) => (typeof v === 'bigint' ? String(v) : v))}`)), 60_000);
+        o.subscribe((s) => { if (s.previewUpToDate && (s.simulation !== null || s.userMessage !== null)) { clearTimeout(timer); resolve(); } });
+      });
+      const { state, failureCode, userMessage } = o.getSnapshot();
+      const done = await o.transfer(async (unsigned) => {
+        signatures++;
+        const tx = btc.Transaction.fromPSBT(base64.decode(unsigned.base64));
+        for (let i = 0; i < tx.inputsLength; i++) {
+          if (hex.encode(tx.getInput(i).witnessUtxo!.script) === hex.encode(holder.script)) tx.updateInput(i, { tapInternalKey: catPublicKey }, true);
+        }
+        for (const key of [payKey, catKey]) tx.sign(key, [btc.SigHash.DEFAULT, btc.SigHash.ALL]);
+        tx.finalize();
+        return base64.encode(tx.toPSBT());
+      }).then(() => true, () => false);
+      return { state, failureCode, userMessage, done };
+    };
+
+    const [first, other] = [newAddress(), newAddress()];
+    expect(await transferTo(first, 2)).toMatchObject({ state: 'ready', userMessage: null, done: true });
+    expect(await transferTo(other, 20)).toEqual({ state: 'error', failureCode: 'outpoint-spent', userMessage: OUTPOINT_SPENT_SENTENCES.transfer, done: false });
+    await waitForEsploraSync(mineBlocks(1));
+    expect({ signatures, sent: sent.length, first: (await getUtxos(first)).map((c) => c.value), other: await getUtxos(other) }).toEqual({ signatures: 1, sent: 1, first: [seeded.value], other: [] });
   }, 600_000);
 });

@@ -3,7 +3,8 @@
  * Real:   the mint orchestrator, the content scan against stock ord and cat21-ord, the watch-only signer, bitcoind, esplora
  * Faked:  the person at the wallet, who signs with a throwaway key; in the first case the coin list is the one from before the first mint
  * Proves: two mints in a row from one page are two transactions beside each other, and both cats exist; a wallet
- *         with one coin is told to wait, and the block that brings its change frees the second mint without a click
+ *         with one coin is told to wait, and the block that brings its change frees the second mint without a click;
+ *         a page that is loaded again knows from its history what it has spent, and stops waiting for a mint that was replaced
  */
 import { beforeAll, describe, expect, it } from '@jest/globals';
 import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
@@ -14,13 +15,15 @@ import { broadcastVia } from '../../src/cat21-broadcast/broadcast-response';
 import type { TxnOutput } from '../../src/cat21-mint/cat21.service.types';
 import { Cat21MintOrchestrator, type MintSnapshot } from '../../src/cat21-mint/cat21-mint-orchestrator';
 import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.service';
+import { forgetOwnSpendsForTests } from '../../src/cat21-core/own-spends';
+import type { WalletHistoryStores } from '../../src/history/wallet-history-store';
 import { esploraTxStatus } from '../../src/inscribe/inscribe-history';
 import { Network, toScureNetwork } from '../../src/network';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import { memoryWalletHistory } from '../../src/testing/inscribe-transport';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
-  cat21OrdKeyOfMint, esploraUrl, mempoolApiUrl, ordStockUrl, ordUrl, fundCommonSats, getUtxos, mineBlocks, waitForCatAtAddress, waitForEsploraSync,
+  cat21OrdKeyOfMint, esploraUrl, mempoolApiUrl, ordStockUrl, ordUrl, fundCommonSats, getUtxos, mineBlocks, postTx, waitForCatAtAddress, waitForEsploraSync,
   waitForOrdReady, waitForOrdStockReady, waitForOrdStockSync, waitForOrdSync,
 } from './regtest-helpers';
 
@@ -48,9 +51,9 @@ function newWallet() {
 const scanner = new UtxoContentScanner({
   mempoolApiUrl: mempoolApiUrl(), cat21ApiUrl: '', ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(), contentScan: SCAN_WITHOUT_PALINDROMES,
 });
-const pageWith = (coinsOf: (address: string) => Promise<TxnOutput[]>) => new Cat21MintOrchestrator({
+const pageWith = (coinsOf: (address: string) => Promise<TxnOutput[]>, history: WalletHistoryStores = memoryWalletHistory()) => new Cat21MintOrchestrator({
   getUtxos: coinsOf, scan: scanner, catUtxoContent: scanner, network: Network.Regtest, fundingTopology: 'derive',
-  broadcast: broadcastVia((body) => fetch(`${esploraUrl()}/tx`, { method: 'POST', body })), txStatus: esploraTxStatus([esploraUrl()]), history: memoryWalletHistory(),
+  broadcast: broadcastVia((body) => fetch(`${esploraUrl()}/tx`, { method: 'POST', body })), txStatus: esploraTxStatus([esploraUrl()]), history,
 });
 
 /** Resolves with the first snapshot that fits; fails with the last one seen. */
@@ -113,5 +116,51 @@ describe('a second mint right after the first', () => {
     const second = await o.mint(w.sign);
     await mineAndIndex();
     for (const { txId } of [first, second]) await waitForCatAtAddress(cat21OrdKeyOfMint(txId), w.context.ordinalsAddress);
+  }, 300_000);
+
+  it('the page is loaded again, the coin list has not moved on: another coin, two cats', async () => {
+    const w = newWallet();
+    await fundCommonSats(w.context.paymentAddress, 0.001);
+    await fundCommonSats(w.context.paymentAddress, 0.0012);
+    const before = await getUtxos(w.context.paymentAddress);
+    const history = memoryWalletHistory();
+    const mintOnFreshPage = async () => {
+      forgetOwnSpendsForTests();
+      const o = pageWith(async () => before, history);
+      await o.setWallet(w.context);
+      o.setFeeRate(FEE_RATE);
+      await until(o, 'a mint', canMint);
+      return o.mint(w.sign);
+    };
+    const [first, second] = [await mintOnFreshPage(), await mintOnFreshPage()];
+    await mineAndIndex();
+    expect(second.txId).not.toBe(first.txId);
+    for (const { txId } of [first, second]) await waitForCatAtAddress(cat21OrdKeyOfMint(txId), w.context.ordinalsAddress);
+  }, 300_000);
+
+  it('the page is loaded again after its mint was replaced: it stops waiting for the change that will not come', async () => {
+    const w = newWallet();
+    await fundCommonSats(w.context.paymentAddress, 0.001);
+    const [coin] = await getUtxos(w.context.paymentAddress);
+    const history = memoryWalletHistory();
+    const o = pageWith(getUtxos, history);
+    await o.setWallet(w.context);
+    o.setFeeRate(FEE_RATE);
+    await until(o, 'the mint', canMint);
+    await o.mint(w.sign);
+
+    const other = new btc.Transaction();
+    other.addInput({ txid: coin.txid, index: coin.vout, witnessUtxo: { script: btc.OutScript.encode(btc.Address(net).decode(w.context.paymentAddress)), amount: BigInt(coin.value) } });
+    other.addOutputAddress(newWallet().context.paymentAddress, BigInt(coin.value - 10_000), net);
+    const replacement = btc.Transaction.fromPSBT(base64.decode(await w.sign({ base64: base64.encode(other.toPSBT()) })));
+    await postTx(replacement.hex);
+
+    forgetOwnSpendsForTests();
+    const loadedAgain = pageWith(getUtxos, history);
+    await loadedAgain.setWallet(w.context);
+    loadedAgain.setFeeRate(FEE_RATE);
+    await until(loadedAgain, 'the wait for a block', (s) => s.insufficientFunds?.kind === 'waiting-for-block');
+    const after = await until(loadedAgain, 'the end of the wait', (s) => s.insufficientFunds?.kind === 'no-coins', 180_000);
+    expect([after.resolvedFundingUtxo, after.fundingRecommendation.candidates]).toEqual([null, []]);
   }, 300_000);
 });

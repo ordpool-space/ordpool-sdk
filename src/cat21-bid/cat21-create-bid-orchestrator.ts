@@ -39,6 +39,8 @@ import { BidTargetCat } from './cat21-bid.types.js';
 import { finalizeBidBuyerInputs } from './finalize-bid-buyer-inputs.js';
 import type { TxChainStatus } from '../inscribe/inscribe-history.js';
 import { OwnSpendWatch, PaymentCoins } from '../cat21-core/own-spends.js';
+import { adoptKeptSpends } from '../history/kept-spends.js';
+import type { WalletHistoryStores } from '../history/wallet-history-store.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, failureOutlivesWallet, previewFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
@@ -91,6 +93,11 @@ export interface CreateBidOrchestratorDeps {
    * caller who forgot rather than expressing anything about agents.
    */
   fundingTopology?: FundingTopologySetting;
+  /**
+   * Where the page keeps what was minted and inscribed: a coin spent there
+   * before the page was loaded is not offered again. Null when it keeps nothing.
+   */
+  history: WalletHistoryStores | null;
   network: Network;
 }
 
@@ -253,8 +260,12 @@ export class Cat21CreateBidOrchestrator {
   }
 
   constructor(private readonly deps: CreateBidOrchestratorDeps) {
-    this.coins = new PaymentCoins(deps);
-    this.watch = new OwnSpendWatch({ network: deps.network, txStatus: (txid) => deps.txStatus(txid), isOutdated: () => this.coins.isOutdated, reload: () => this.reloadCoins() });
+    this.coins = new PaymentCoins({
+      getUtxos: (address) => deps.getUtxos(address),
+      txStatus: (txid) => deps.txStatus(txid),
+      adoptKept: () => adoptKeptSpends(deps.history, deps.network),
+    });
+    this.watch = new OwnSpendWatch({ network: deps.network, txStatus: (txid) => deps.txStatus(txid), doubted: () => this.coins.doubted, reload: () => this.reloadCoins() });
   }
 
   getSnapshot(): CreateBidSnapshot {

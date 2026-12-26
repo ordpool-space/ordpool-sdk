@@ -82,7 +82,7 @@ const ORCHESTRATORS: Array<[string, string, () => Promise<unknown>]> = [
     return o.mint();
   }],
   ['transfer', 'Insufficient funds for transfer at the current fee rate', async () => {
-    const o = new Cat21TransferOrchestrator(deps);
+    const o = new Cat21TransferOrchestrator({ ...deps, history: null });
     await o.setWallet(wallet);
     o.setCatUtxo({ catNumber: 42, catId: CAT.txid, ...CAT });
     o.setRecipientAddress(ORDINALS.address!);
@@ -91,7 +91,7 @@ const ORCHESTRATORS: Array<[string, string, () => Promise<unknown>]> = [
     return o.transfer();
   }],
   ['bid', 'Insufficient funds for bid at the current price + fee rate', async () => {
-    const o = new Cat21CreateBidOrchestrator(deps);
+    const o = new Cat21CreateBidOrchestrator({ ...deps, history: null });
     await o.setWallet(wallet);
     o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
     o.setTargetCat({ catNumber: 42, ...CAT, scriptPubKey: ORDINALS.script });

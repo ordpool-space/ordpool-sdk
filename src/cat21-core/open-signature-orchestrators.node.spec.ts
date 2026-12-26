@@ -155,7 +155,7 @@ const FLOWS: Flow[] = [
   {
     name: 'transfer', busy: 'transferring', sign: signWith([PAYMENT_KEY, ORDINALS_KEY], 'final'),
     start(out) {
-      const o = new Cat21TransferOrchestrator({ txStatus: async () => 'missing', ...common, catUtxoContent: oneCatUtxoPort, broadcast: send(out) });
+      const o = new Cat21TransferOrchestrator({ history: null, txStatus: async () => 'missing', ...common, catUtxoContent: oneCatUtxoPort, broadcast: send(out) });
       return {
         o,
         fill: async () => {
@@ -171,7 +171,7 @@ const FLOWS: Flow[] = [
   {
     name: 'create bid', busy: 'creating', sign: signWith([PAYMENT_KEY], 'half-signed'), published: true,
     start(out) {
-      const o = new Cat21CreateBidOrchestrator({ txStatus: async () => 'missing', ...common, catUtxoContent: oneCatUtxoPort });
+      const o = new Cat21CreateBidOrchestrator({ history: null, txStatus: async () => 'missing', ...common, catUtxoContent: oneCatUtxoPort });
       return {
         o,
         fill: async () => {

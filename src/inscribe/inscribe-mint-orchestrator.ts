@@ -56,6 +56,7 @@ import { preConnectWallet } from '../cat21-fee/pre-connect-funding.js';
 import type { InscribeBeforeConnectEstimate } from './inscribe-pre-connect-estimate.js';
 import type { InscribeBroadcastTransport } from './inscribe-package-broadcast.js';
 import { isOwnSpend, OwnSpendWatch, PaymentCoins } from '../cat21-core/own-spends.js';
+import { adoptKeptSpends } from '../history/kept-spends.js';
 import { coinByCoin } from '../cat21-core/slots.js';
 import { assertPickUnspent, assertPinnedContentFresh, sameSelection, scanWhile, SnapshotStore, withShownContent } from '../cat21-core/orchestrator-support.js';
 import {
@@ -773,8 +774,12 @@ export class InscribeMintOrchestrator {
   }
 
   constructor(private readonly deps: InscribeOrchestratorDeps) {
-    this.coins = new PaymentCoins({ getUtxos: (address) => deps.getUtxos(address), txStatus: (txid) => deps.transport.txStatus(txid) });
-    this.watch = new OwnSpendWatch({ network: deps.network, txStatus: (txid) => deps.transport.txStatus(txid), isOutdated: () => this.coins.isOutdated, reload: () => this.reloadCoins() });
+    this.coins = new PaymentCoins({
+      getUtxos: (address) => deps.getUtxos(address),
+      txStatus: (txid) => deps.transport.txStatus(txid),
+      adoptKept: () => adoptKeptSpends(deps.transport.history, deps.network),
+    });
+    this.watch = new OwnSpendWatch({ network: deps.network, txStatus: (txid) => deps.transport.txStatus(txid), doubted: () => this.coins.doubted, reload: () => this.reloadCoins() });
   }
 
   getSnapshot(): InscribeSnapshot {

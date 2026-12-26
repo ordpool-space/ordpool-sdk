@@ -35,6 +35,7 @@ import { createTransaction } from './cat21.service.helper.js';
 import { MintBeforeConnectEstimate, estimateMintBeforeConnect } from './mint-pre-connect-estimate.js';
 import { TxnOutput } from './cat21.service.types.js';
 import { OwnSpendWatch, PaymentCoins } from '../cat21-core/own-spends.js';
+import { adoptKeptSpends } from '../history/kept-spends.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { sendCatMint } from '../history/send-cat-mint.js';
@@ -307,8 +308,12 @@ export class Cat21MintOrchestrator {
   }
 
   constructor(private readonly deps: MintOrchestratorDeps) {
-    this.coins = new PaymentCoins(deps);
-    this.watch = new OwnSpendWatch({ network: deps.network, txStatus: (txid) => deps.txStatus(txid), isOutdated: () => this.coins.isOutdated, reload: () => this.reloadCoins() });
+    this.coins = new PaymentCoins({
+      getUtxos: (address) => deps.getUtxos(address),
+      txStatus: (txid) => deps.txStatus(txid),
+      adoptKept: () => adoptKeptSpends(deps.history, deps.network),
+    });
+    this.watch = new OwnSpendWatch({ network: deps.network, txStatus: (txid) => deps.txStatus(txid), doubted: () => this.coins.doubted, reload: () => this.reloadCoins() });
   }
 
   /** Synchronous snapshot read. */

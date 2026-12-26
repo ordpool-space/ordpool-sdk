@@ -348,7 +348,7 @@ describe.each(SCENARIOS)('orchestrators throw FundingBlockedError, cause $cause'
 
   it('Cat21TransferOrchestrator.transfer: typed error, nothing broadcast', async () => {
     const broadcast: string[] = [];
-    const o = new Cat21TransferOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort,
+    const o = new Cat21TransferOrchestrator({ history: null, txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort,
       getUtxos: txnPool,
       scan: s.scan,
       broadcast: async (h) => { broadcast.push(h); return 't'; },
@@ -371,7 +371,7 @@ describe.each(SCENARIOS)('orchestrators throw FundingBlockedError, cause $cause'
   });
 
   it('Cat21CreateBidOrchestrator.createBid: typed error, no bid', async () => {
-    const o = new Cat21CreateBidOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort,
+    const o = new Cat21CreateBidOrchestrator({ history: null, txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort,
       getUtxos: txnPool,
       scan: s.scan,
       network: Network.Mainnet,

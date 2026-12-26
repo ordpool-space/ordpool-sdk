@@ -61,6 +61,7 @@ const SAME_SAT_SET = {
   runeNames: [], runeBalances: null, spent: false,
 };
 const deps = (over: Partial<TransferOrchestratorDeps> = {}): TransferOrchestratorDeps => ({
+  history: null,
   catUtxoContent: oneCatUtxoPort,
   getUtxos: async () => [coin('c', 100_000)],
   scan: { classify: async () => 'clean' },

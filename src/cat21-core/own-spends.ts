@@ -48,6 +48,32 @@ export function rememberOwnSpend(signedHex: string): void {
   for (const coin of spend.spends) byOutpoint.set(coin, spend);
 }
 
+/** The takeover from the wallet history, null until the page has begun it. */
+let takeover: Promise<void> | null = null;
+
+/**
+ * Take over from the wallet history, once per loaded page and before its first
+ * list of coins. Later the history also holds what the page itself sent, and
+ * an entry stands there before the node has answered: after an unclear answer
+ * the coin has to stay in the list, so that a second try spends the same one.
+ */
+export function takeOverOnce(adopt: () => Promise<void>): Promise<void> {
+  takeover ??= adopt();
+  return takeover;
+}
+
+/**
+ * Take over a transaction that the wallet history holds, sent before this page
+ * was loaded. A coin that another transaction already holds stays with it.
+ */
+export function adoptOwnSpend(signedHex: string, { bringsChange }: { bringsChange: boolean }): void {
+  const spend = readSpend(signedHex);
+  if (spend === null || byTxid.has(spend.txid)) return;
+  if (!bringsChange) spend.outputs = [];
+  byTxid.set(spend.txid, spend);
+  for (const coin of spend.spends) if (!byOutpoint.has(coin)) byOutpoint.set(coin, spend);
+}
+
 /**
  * Start sending signed transactions that belong together. `taken` is a coin
  * that another transaction of this page spends or is being sent with; then
@@ -135,7 +161,12 @@ export class PaymentCoins<T extends { txid: string; vout: number; value: number 
   private turn = 0;
   private read = false;
 
-  constructor(private readonly deps: { getUtxos(address: string): Promise<T[]>; txStatus(txid: string): Promise<TxChainStatus> }) {}
+  constructor(private readonly deps: {
+    getUtxos(address: string): Promise<T[]>;
+    txStatus(txid: string): Promise<TxChainStatus>;
+    /** Takes over what was sent before the page was loaded (`adoptKeptSpends`). Never rejects. */
+    adoptKept(): Promise<void>;
+  }) {}
 
   get list(): T[] {
     return withoutOwnSpends(this.held);
@@ -146,9 +177,14 @@ export class PaymentCoins<T extends { txid: string; vout: number; value: number 
     return this.read;
   }
 
+  /** The own transactions that spend a coin which the server still listed as free. */
+  get doubted(): string[] {
+    return [...new Set(this.held.flatMap((coin) => byOutpoint.get(outpointOf(coin))?.txid ?? []))];
+  }
+
   /** Whether a transaction sent from this page spends one of the coins read. */
   get isOutdated(): boolean {
-    return this.held.some((coin) => isOwnSpend(outpointOf(coin)));
+    return this.doubted.length > 0;
   }
 
   clear(): void {
@@ -169,7 +205,8 @@ export class PaymentCoins<T extends { txid: string; vout: number; value: number 
     const isNewest = () => turn === this.turn;
     const lostBefore = new Set([...byTxid.values()].filter((spend) => spend.isLost));
     try {
-      let coins = checkedUtxos(await this.deps.getUtxos(address));
+      const [read] = await Promise.all([this.deps.getUtxos(address), this.deps.adoptKept()]);
+      let coins = checkedUtxos(read);
       const doubted = new Set(coins.flatMap((coin) => byOutpoint.get(outpointOf(coin)) ?? []));
       for (const spend of doubted) if (!lostBefore.has(spend)) await ask(spend, this.deps.txStatus);
       const lost = [...doubted].filter((spend) => spend.isLost);
@@ -187,6 +224,15 @@ export class PaymentCoins<T extends { txid: string; vout: number; value: number 
   }
 }
 
+/** The script of an address, or null when it is none on this network. */
+export function scriptOnNetwork(address: string, network: Network): string | null {
+  try {
+    return hex.encode(btc.OutScript.encode(btc.Address(toScureNetwork(network)).decode(address)));
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The transactions sent from this page that will bring the wallet a coin of at
  * least `requiredSats` (any coin while the price is not known) once they are in
@@ -197,12 +243,8 @@ export class PaymentCoins<T extends { txid: string; vout: number; value: number 
  */
 export function ownChangeUnderway(paymentAddress: string, network: Network, requiredSats: number | null): string[] {
   if (byTxid.size === 0) return [];
-  let script: string;
-  try {
-    script = hex.encode(btc.OutScript.encode(btc.Address(toScureNetwork(network)).decode(paymentAddress)));
-  } catch {
-    return [];
-  }
+  const script = scriptOnNetwork(paymentAddress, network);
+  if (script === null) return [];
   return [...byTxid.values()].filter((spend) => !spend.isLost
     && (spend.confirmedAt === null || Date.now() - spend.confirmedAt < INDEX_CATCH_UP_MS)
     && spend.outputs.slice(1).some((o) => o.script === script && o.value >= (requiredSats ?? 1))).map((spend) => spend.txid);
@@ -211,7 +253,7 @@ export function ownChangeUnderway(paymentAddress: string, network: Network, requ
 /**
  * Follows the transactions a waiting person waits for, and calls `reload` once
  * one of them is in a block or lost, and before that while the list held still
- * names a coin this page has spent (`isOutdated`): the server answered from
+ * names a coin this page has spent (`doubted`): the server answered from
  * before the transaction, so its change is missing from the list. It asks about one transaction every
  * `OWN_SPEND_ASK_MS`, in turn, and only while somebody listens to the
  * orchestrator and the page is visible. A page that comes back is served at
@@ -225,12 +267,17 @@ export class OwnSpendWatch {
   private turn = 0;
   private readonly onVisibility = () => this.arrange();
 
-  constructor(private readonly deps: { network: Network; txStatus(txid: string): Promise<TxChainStatus>; isOutdated(): boolean; reload(): Promise<void> }) {}
+  constructor(private readonly deps: { network: Network; txStatus(txid: string): Promise<TxChainStatus>; doubted(): string[]; reload(): Promise<void> }) {}
 
-  /** Asks only while the snapshot tells the person to wait for the change of an own transaction. */
+  /**
+   * Asks only while no coin covers: for the change of an own transaction the
+   * person is told to wait for, and about the transactions that keep out a coin
+   * the server calls free. One the node lost gives its coin back.
+   */
   follow({ state, failureCode, insufficientFunds: shortfall }: { state: string; failureCode: string | null; insufficientFunds: InsufficientFunds | null }): void {
-    const waits = awaitsClick({ state, failureCode }) && shortfall?.kind === 'waiting-for-block';
-    this.waitFor(waits ? ownChangeUnderway(shortfall.paymentAddress, this.deps.network, shortfall.requiredSats) : []);
+    if (shortfall === null || !awaitsClick({ state, failureCode })) return this.waitFor([]);
+    const change = shortfall.kind === 'waiting-for-block' ? ownChangeUnderway(shortfall.paymentAddress, this.deps.network, shortfall.requiredSats) : [];
+    this.waitFor([...new Set([...change, ...this.deps.doubted()])]);
   }
 
   /** The transactions waited for now; empty when nobody has to wait. */
@@ -271,7 +318,7 @@ export class OwnSpendWatch {
       // Counted from the question, so that the next one is never a moment too early for it.
       this.nextAt = Date.now() + OWN_SPEND_ASK_MS;
       this.arrange();
-      if (spend.confirmedAt === null && !spend.isLost && !this.deps.isOutdated()) return;
+      if (spend.confirmedAt === null && !spend.isLost && this.deps.doubted().length === 0) return;
     }
     if (this.waitingFor.includes(txid)) await this.deps.reload();
   }
@@ -282,4 +329,5 @@ export function forgetOwnSpendsForTests(): void {
   byTxid.clear();
   beingSent.clear();
   byOutpoint.clear();
+  takeover = null;
 }

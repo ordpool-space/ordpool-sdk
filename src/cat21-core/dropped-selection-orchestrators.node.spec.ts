@@ -169,7 +169,7 @@ function transferHarness(): Harness {
   return {
     name: 'Cat21TransferOrchestrator',
     async start(getUtxos, scan) {
-      o = new Cat21TransferOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, getUtxos, scan, broadcast: async () => 'unused', network: Network.Mainnet });
+      o = new Cat21TransferOrchestrator({ history: null, txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, getUtxos, scan, broadcast: async () => 'unused', network: Network.Mainnet });
       await o.setWallet({
         type: KnownOrdinalWalletType.cat21wallet,
         ordinalsAddress: ORDINALS_ADDR,
@@ -200,7 +200,7 @@ function createBidHarness(): Harness {
   return {
     name: 'Cat21CreateBidOrchestrator',
     async start(getUtxos, scan) {
-      o = new Cat21CreateBidOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, getUtxos, scan, network: Network.Mainnet });
+      o = new Cat21CreateBidOrchestrator({ history: null, txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, getUtxos, scan, network: Network.Mainnet });
       await o.setWallet({
         type: KnownOrdinalWalletType.cat21wallet,
         ordinalsAddress: ORDINALS_ADDR,

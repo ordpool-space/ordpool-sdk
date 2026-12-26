@@ -108,7 +108,7 @@ const FLOWS: Array<{ name: string; refusedAs: string; txCount: number; start(w: 
   } },
   { name: 'transfer', refusedAs: 'fee-below-relay-minimum', txCount: 1, start: async (w, node) => {
     const cat = await seedListedCat({ ordinalsAddress: w.context.ordinalsAddress, valueSats: 3_000 });
-    const o = new Cat21TransferOrchestrator({ getUtxos, scan: scanner, catUtxoContent: scanner, network: Network.Regtest, fundingTopology: 'derive', broadcast: node.broadcast, txStatus: esploraTxStatus([esploraUrl()]) });
+    const o = new Cat21TransferOrchestrator({ getUtxos, scan: scanner, catUtxoContent: scanner, network: Network.Regtest, fundingTopology: 'derive', broadcast: node.broadcast, txStatus: esploraTxStatus([esploraUrl()]), history: memoryWalletHistory() });
     await o.setWallet(w.context);
     o.setCatUtxo({ txid: cat.txid, vout: cat.vout, value: cat.value, catNumber: cat.catNumber, catId: cat.txid });
     o.setRecipientAddress(btc.p2tr(schnorr.getPublicKey(secp256k1.utils.randomPrivateKey()), undefined, net).address!);

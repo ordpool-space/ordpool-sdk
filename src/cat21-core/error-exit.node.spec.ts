@@ -91,7 +91,7 @@ const FLOWS: Flow[] = [
       changes: { coin: () => o.setSelectedUtxo(coin), confirmation: () => o.setAssetConsents([{ token: 'ticked' }]) } };
   } },
   { name: 'transfer', refusedAs: 'fee-below-relay-minimum', start(world) {
-    const o = new Cat21TransferOrchestrator({ getUtxos: world.getUtxos, get scan() { return world.scan; }, network: Network.Mainnet, txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, broadcast: world.send });
+    const o = new Cat21TransferOrchestrator({ getUtxos: world.getUtxos, get scan() { return world.scan; }, network: Network.Mainnet, txStatus: async () => 'missing', history: memoryWalletHistory(), catUtxoContent: oneCatUtxoPort, broadcast: world.send });
     return { o: o as unknown as Form, fill: () => { o.setCatUtxo({ ...CAT, catNumber: 42, catId: ONE_CAT_ID }); o.setRecipientAddress(other); }, act: (outside) => o.transfer(outside ? prompt(world) : undefined),
       changes: {
         cat: () => o.setCatUtxo({ ...CAT, txid: 'e'.repeat(64), catNumber: 42, catId: ONE_CAT_ID }), recipient: () => o.setRecipientAddress(walletOf(KnownOrdinalWalletType.xpub).ordinalsAddress),
@@ -342,7 +342,7 @@ describe.each(FLOWS)('$name: a failure on screen', (flow) => {
 describe('a bid is handed out, never sent', () => {
   it('a wallet that failed: another price brings the button back, the same one does not', async () => {
     const world = new World();
-    const o = new Cat21CreateBidOrchestrator({ getUtxos: world.getUtxos, get scan() { return world.scan; }, network: Network.Mainnet, txStatus: async () => 'missing', catUtxoContent: { inspectCatUtxo: async (outpoint) => { if (world.coinsFail) throw new Error('ord is away'); return oneCatUtxoPort.inspectCatUtxo(outpoint); } } });
+    const o = new Cat21CreateBidOrchestrator({ getUtxos: world.getUtxos, get scan() { return world.scan; }, network: Network.Mainnet, txStatus: async () => 'missing', history: memoryWalletHistory(), catUtxoContent: { inspectCatUtxo: async (outpoint) => { if (world.coinsFail) throw new Error('ord is away'); return oneCatUtxoPort.inspectCatUtxo(outpoint); } } });
     const form = o as unknown as Form;
     await o.setWallet(walletOf(KnownOrdinalWalletType.xpub));
     o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });

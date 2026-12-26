@@ -37,6 +37,8 @@ import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { TxnOutput } from '../cat21-mint/cat21.service.types.js';
 import { Cat21Holding } from './cat21-transfer.types.js';
 import { OwnSpendWatch, PaymentCoins } from '../cat21-core/own-spends.js';
+import { adoptKeptSpends } from '../history/kept-spends.js';
+import type { WalletHistoryStores } from '../history/wallet-history-store.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { handOut } from '../cat21-broadcast/hand-out.js';
@@ -94,6 +96,11 @@ export interface TransferOrchestratorDeps {
   broadcast(signedTxHex: string): Promise<string>;
   /** Where a transaction is (`esploraTxStatus`). Asked when a coin is already spent: a wallet outside the browser may have sent the transaction itself. */
   txStatus(txid: string): Promise<TxChainStatus>;
+  /**
+   * Where the page keeps what was minted and inscribed: a coin spent there
+   * before the page was loaded is not offered again. Null when it keeps nothing.
+   */
+  history: WalletHistoryStores | null;
   network: Network;
 }
 
@@ -263,8 +270,12 @@ export class Cat21TransferOrchestrator {
   }
 
   constructor(private readonly deps: TransferOrchestratorDeps) {
-    this.coins = new PaymentCoins(deps);
-    this.watch = new OwnSpendWatch({ network: deps.network, txStatus: (txid) => deps.txStatus(txid), isOutdated: () => this.coins.isOutdated, reload: () => this.reloadCoins() });
+    this.coins = new PaymentCoins({
+      getUtxos: (address) => deps.getUtxos(address),
+      txStatus: (txid) => deps.txStatus(txid),
+      adoptKept: () => adoptKeptSpends(deps.history, deps.network),
+    });
+    this.watch = new OwnSpendWatch({ network: deps.network, txStatus: (txid) => deps.txStatus(txid), doubted: () => this.coins.doubted, reload: () => this.reloadCoins() });
   }
 
   getSnapshot(): TransferSnapshot {

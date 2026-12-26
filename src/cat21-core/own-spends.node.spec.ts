@@ -18,7 +18,8 @@ jest.mock('../wallet/signers', () => ({
 
 import { sendUnlessOut } from '../cat21-broadcast/send-unless-out.js';
 import { checkHistoryEntry } from '../history/check-history-entry.js';
-import { historyTx } from '../history/history-tx.fixtures.js';
+import { HISTORY_PARENT_TXID, historyTx } from '../history/history-tx.fixtures.js';
+import { adoptKeptSpends } from '../history/kept-spends.js';
 import { resendFromWalletHistory } from '../history/resend-history-entry.js';
 import type { CatMintHistoryEntry, InscribeHistoryEntry } from '../history/wallet-history.js';
 import type { ActionInputExpectation } from '../inscribe/action-input-check.js';
@@ -121,8 +122,8 @@ class Server {
     return { getUtxos: this.getUtxos, txStatus: this.txStatus, scan: this.scan, network: Network.Mainnet, fundingTopology: 'derive' as const };
   }
   mint = () => new Cat21MintOrchestrator({ ...this.common, broadcast: this.broadcast, catUtxoContent: unreadCatUtxoPort, history: this.history });
-  transfer = () => new Cat21TransferOrchestrator({ ...this.common, broadcast: this.broadcast, catUtxoContent: this.reading(oneCatUtxoPort) });
-  bid = () => new Cat21CreateBidOrchestrator({ ...this.common, catUtxoContent: oneCatUtxoPort });
+  transfer = () => new Cat21TransferOrchestrator({ ...this.common, broadcast: this.broadcast, catUtxoContent: this.reading(oneCatUtxoPort), history: this.history });
+  bid = () => new Cat21CreateBidOrchestrator({ ...this.common, catUtxoContent: oneCatUtxoPort, history: this.history });
   inscribe = () => new InscribeMintOrchestrator({ ...this.common, catUtxoContent: this.reading(noAssetsPort), transport: { ...this.transport, txStatus: this.txStatus } });
 }
 
@@ -491,7 +492,7 @@ describe('a spent coin is free again', () => {
   const start = async () => {
     const server = new Server([coin('a', 50_000)]);
     await mintOnce(server.mint());
-    const coins = new PaymentCoins<TxnOutput>(server);
+    const coins = new PaymentCoins<TxnOutput>({ ...server, adoptKept: async () => {} });
     return { server, txid: txidOf(server.sent[0]), coins, load: async () => { await coins.load(wallet.paymentAddress); return coins.list.length; } };
   };
 
@@ -531,7 +532,7 @@ describe('a spent coin is free again', () => {
     expect(await mintOnce(o)).toEqual([at(change)]);
     server.coins = [coin('a', 50_000)];
     server.status.set(txidOf(server.sent[0]), 'missing');
-    const coins = new PaymentCoins<TxnOutput>(server);
+    const coins = new PaymentCoins<TxnOutput>({ ...server, adoptKept: async () => {} });
     await coins.load(wallet.paymentAddress);
     jest.setSystemTime(Date.now() + OWN_SPEND_GONE_MS);
     await coins.load(wallet.paymentAddress);
@@ -553,7 +554,7 @@ describe('a spent coin is free again', () => {
     await load();
     jest.setSystemTime(Date.now() + OWN_SPEND_GONE_MS);
     let reads = 0;
-    const late = new PaymentCoins<TxnOutput>({ txStatus: server.txStatus, getUtxos: async () => (reads++ === 0 ? server.coins : []) });
+    const late = new PaymentCoins<TxnOutput>({ adoptKept: async () => {}, txStatus: server.txStatus, getUtxos: async () => (reads++ === 0 ? server.coins : []) });
     await late.load(wallet.paymentAddress);
     expect([reads, late.list, coins.list, isOwnSpend(at(coin('a', 0)))]).toEqual([2, [], [], true]);
   });
@@ -561,7 +562,7 @@ describe('a spent coin is free again', () => {
   it('a read that a newer one has overtaken changes nothing', async () => {
     let release: (coins: TxnOutput[]) => void = () => {};
     let reads = 0;
-    const coins = new PaymentCoins<TxnOutput>({ txStatus: async () => 'missing', getUtxos: () => (reads++ === 0 ? new Promise((resolve) => { release = resolve; }) : Promise.resolve([coin('b', 2)])) });
+    const coins = new PaymentCoins<TxnOutput>({ adoptKept: async () => {}, txStatus: async () => 'missing', getUtxos: () => (reads++ === 0 ? new Promise((resolve) => { release = resolve; }) : Promise.resolve([coin('b', 2)])) });
     const slow = coins.load('x');
     expect(await coins.load('x')).toBe(true);
     release([coin('a', 1)]);
@@ -791,6 +792,151 @@ describe('a wallet whose only coin was spent waits for its change', () => {
     await jest.advanceTimersByTimeAsync(4 * OWN_SPEND_ASK_MS);
     const [one, two] = server.sent.map(txidOf);
     expect(server.asked).toEqual([one, two, one, two]);
+  });
+});
+
+describe('a page that is loaded again', () => {
+  const [first, second] = [coin('a', 50_000), coin('b', 90_000)];
+  /** The page forgets what it did; the browser keeps the history. */
+  const reload = () => forgetOwnSpendsForTests();
+  /** A wallet that minted from its only coin before the reload; `status` is what the history says by now. */
+  const afterReload = async (status: CatMintHistoryEntry['status'] = 'pending', payer: string | null = wallet.paymentAddress) => {
+    const server = new Server([first]);
+    await mintOnce(server.mint());
+    const [entry] = server.history.entries as CatMintHistoryEntry[];
+    await server.history.storage.save([{ ...entry, status, payer }]);
+    server.asked = [];
+    reload();
+    const o = server.mint();
+    o.subscribe(() => {});
+    return { server, o, txid: txidOf(server.sent[0]) };
+  };
+
+  it.each(['mint', 'transfer', 'bid', 'inscribe'] as const)('%s: a coin spent before counts as spent as soon as the wallet is there', async (form) => {
+    const server = new Server([first, second]);
+    await mintOnce(server.mint());
+    reload();
+    Object.assign(server.transport, { history: server.history });
+    const o = server[form]();
+    expect(isOwnSpend(at(first))).toBe(false);
+    await o.setWallet(wallet);
+    expect(isOwnSpend(at(first))).toBe(true);
+  });
+
+  it('the wallet waits for the change, and a block frees the button', async () => {
+    const { server, o, txid } = await afterReload();
+    await preview(o);
+    expect(o.getSnapshot().insufficientFunds).toMatchObject({ kind: 'waiting-for-block', userMessage: WAIT });
+    server.coins = [server.change(true)];
+    server.status.set(txid, 'confirmed');
+    await jest.advanceTimersByTimeAsync(OWN_SPEND_ASK_MS);
+    expect([o.getSnapshot().insufficientFunds, o.getSnapshot().resolvedFundingUtxo?.txid]).toEqual([null, txid]);
+  });
+
+  it('replaced by another transaction: the spent coin stays out and the wait ends', async () => {
+    const { server, o, txid } = await afterReload();
+    server.coins = [];
+    server.status.set(txid, 'missing');
+    await preview(o);
+    expect(o.getSnapshot().insufficientFunds?.kind).toBe('waiting-for-block');
+    await jest.advanceTimersByTimeAsync(OWN_SPEND_ASK_MS + OWN_SPEND_GONE_MS);
+    expect([o.getSnapshot().insufficientFunds?.kind, isOwnSpend(at(first)), o.getSnapshot().fundingRecommendation.candidates]).toEqual(['no-coins', true, []]);
+  });
+
+  it.each<[CatMintHistoryEntry['status'], boolean]>([['pending', true], ['missing', true], ['confirmed', true], ['not-sent', false]])('a mint that is %s in the history: its coin is out of the list: %s', async (status, isOut) => {
+    const { o } = await afterReload(status);
+    await o.setWallet(wallet);
+    expect(isOwnSpend(at(first))).toBe(isOut);
+  });
+
+  it.each([['with change to wait for', wallet.paymentAddress], ['without', null]])('a mint the node lost gives its coin back after two answers, without a click and for good: %s', async (_, payer) => {
+    const { server, o, txid } = await afterReload('missing', payer);
+    server.status.set(txid, 'missing');
+    await preview(o);
+    expect(o.getSnapshot().resolvedFundingUtxo).toBeNull();
+    await jest.advanceTimersByTimeAsync(OWN_SPEND_ASK_MS);
+    expect(o.getSnapshot().resolvedFundingUtxo).toBeNull();
+    await jest.advanceTimersByTimeAsync(OWN_SPEND_GONE_MS);
+    expect(o.getSnapshot().resolvedFundingUtxo?.txid).toBe(first.txid);
+    await o.refreshUtxos();
+    await settle();
+    expect(o.getSnapshot().resolvedFundingUtxo?.txid).toBe(first.txid);
+  });
+
+  it.each<[string, CatMintHistoryEntry['status'], string | null]>([
+    ['paid from another network', 'pending', btc.p2wpkh(hex.decode(PAYMENT_PUB), btc.TEST_NETWORK).address!],
+    ['of an unknown payer', 'pending', null],
+    ['in a block', 'confirmed', wallet.paymentAddress],
+  ])('a mint %s is no reason to wait', async (_, status, payer) => {
+    const { server, o } = await afterReload(status, payer);
+    server.coins = [];
+    await preview(o);
+    expect([isOwnSpend(at(first)), o.getSnapshot().insufficientFunds?.kind]).toEqual([true, 'no-coins']);
+  });
+
+  const [commit, reveal] = [historyTx(1), historyTx(2)];
+  const inscribed = (status: InscribeHistoryEntry['status']): InscribeHistoryEntry => ({
+    v: 2, kind: 'inscribe', createdAt: 1, recipients: ['bc1pto'], payer: 'bc1qpayer', inscriptionIds: [`${reveal.txid}i0`],
+    commitInputs: spentBy(commit.hex), status, commit: status === 'exported' ? { ...commit, hex: null } : commit, reveal,
+  });
+  it.each<[InscribeHistoryEntry['status'], boolean[]]>([
+    ['pending', [true, true]], ['confirmed', [true, true]], ['commit-only', [true, false]], ['commit-missing', [true, false]], ['exported', [false, false]], ['not-sent', [false, false]],
+  ])('an inscribe that is %s: the coins of its commit and of its reveal are out of the list: %s', async (status, expected) => {
+    const history = memoryWalletHistory();
+    await history.storage.save([inscribed(status)]);
+    await adoptKeptSpends(history, Network.Mainnet);
+    expect([commit, reveal].map((tx) => isOwnSpend(spentBy(tx.hex)[0]))).toEqual(expected);
+  });
+
+  it.each(['commit-only', 'pending'] as const)('the reveal of a %s inscribe still goes out', async (status) => {
+    const history = memoryWalletHistory();
+    await history.storage.save([inscribed(status)]);
+    await adoptKeptSpends(history, Network.Mainnet);
+    const sendTransaction = jest.fn(async () => reveal.txid);
+    const { finding } = await checkHistoryEntry(inscribed(status), {
+      txStatus: async (id) => (id === commit.txid ? 'mempool' : 'missing'), spenderOf: async () => ({ by: null }), txHex: async () => commit.hex,
+      tipHeight: async () => 1, blockHeightOf: async () => 1, refusalOf: async () => null, sendTransaction,
+    });
+    expect([finding, sendTransaction.mock.calls]).toEqual(['waiting', [[reveal.hex]]]);
+  });
+
+  it('two entries with one coin: it belongs to the one the node knew', async () => {
+    const rival = new btc.Transaction({ allowUnknownInputs: true, allowUnknownOutputs: true });
+    rival.addInput({ txid: HISTORY_PARENT_TXID, index: 1 });
+    rival.addOutput({ script: new Uint8Array([0x51]), amount: 2_000n });
+    rival.updateInput(0, { finalScriptSig: new Uint8Array([0x51]) }, true);
+    const entry = (tx: { txid: string; hex: string }, status: CatMintHistoryEntry['status'], createdAt: number): CatMintHistoryEntry => ({ v: 2, kind: 'cat-mint', createdAt, recipients: ['bc1pto'], payer: 'bc1qpayer', status, tx });
+    const history = memoryWalletHistory();
+    await history.storage.save([entry({ txid: rival.id, hex: rival.hex }, 'missing', 2), entry(commit, 'pending', 1)]);
+    const coins = new PaymentCoins<TxnOutput>({ adoptKept: () => adoptKeptSpends(history, Network.Mainnet), txStatus: async () => 'mempool', getUtxos: async () => [{ txid: HISTORY_PARENT_TXID, vout: 1, value: 1, status: { confirmed: true } }] });
+    await coins.load('x');
+    expect(coins.doubted).toEqual([commit.txid]);
+  });
+
+  it.each([['an unclear answer', 'Failed to fetch', 'pending'], ['a refusal', 'min relay fee not met', 'not-sent']])('after %s the coin is still there when the list is read again: a second try takes the same one', async (_, refusal, status) => {
+    const server = new Server([first, second]);
+    const o = server.mint();
+    server.refuses = refusal;
+    await preview(o);
+    await expect(o.mint()).rejects.toThrow(refusal);
+    expect(server.history.entries.map((entry) => entry.status)).toEqual([status]);
+    o.reset();
+    await o.refreshUtxos();
+    server.refuses = null;
+    expect(await mintOnce(o)).toEqual([at(first)]);
+  });
+
+  it.each<[string, () => unknown]>([
+    ['a transaction that is not the one its id names', () => [{ ...inscribed('pending'), commit: { txid: commit.txid, hex: reveal.hex } }]],
+    ['no entry at all', () => 'something else'],
+    ['a storage that cannot be read', () => { throw new Error('denied'); }],
+  ])('%s changes nothing in the coin list', async (_, load) => {
+    const history = memoryWalletHistory();
+    const coins = new PaymentCoins<TxnOutput>({
+      adoptKept: () => adoptKeptSpends({ ...history, storage: { ...history.storage, load: load as () => unknown[] } }, Network.Mainnet), txStatus: async () => 'missing', getUtxos: async () => [first],
+    });
+    await coins.load('x');
+    expect([coins.list.map(at), [commit, reveal].map((tx) => isOwnSpend(spentBy(tx.hex)[0]))]).toEqual([[at(first)], [false, false]]);
   });
 });
 
