@@ -342,16 +342,16 @@ export class OpenSends {
       entry.isDone = last === 'confirmed';
       return;
     }
-    if (first === 'missing' && await this.remake(entry, node)) return;
-    if (entry.now === 'sent') {
-      entry.missingSince ??= Date.now();
-      if (Date.now() - entry.missingSince < SENT_GONE_MS) return;
-      entry.now = 'unclear';
-      entry.wasUnclear = true;
-      entry.missingSince = null;
-      // The flow showed a success, which does not hold any more.
-      entry.isShown = true;
+    if (first === 'missing') {
+      try {
+        if (await this.remake(entry, node)) return;
+      } catch (err) {
+        // The node knows neither of the two, whatever else it could not answer.
+        countsAsSent(entry);
+        throw err;
+      }
     }
+    if (countsAsSent(entry)) return;
     if (first === 'missing') {
       const spenders = (await coinByCoin(entry.coins, (coin) => Promise.allSettled([node.spenderOf(coin)]))).flat();
       if (entry.isTxidFixed && spenders.some((s) => s.status === 'fulfilled' && s.value.by !== null && s.value.by !== txid && s.value.height !== null)) entry.now = 'replaced';
@@ -377,25 +377,46 @@ export class OpenSends {
    * waits there for it.
    */
   private async remake(entry: Kept, node: OpenSendsNode): Promise<boolean> {
-    const { remaker } = entry;
-    // Closed while nobody knew whether it went out: the person gave it up.
-    if (remaker === null || (entry.isClosed && entry.now === 'unclear')) return false;
+    const { remaker, wasUnclear } = entry;
+    if (remaker === null || isGivenUp(entry)) return false;
     const spenders = await coinByCoin(entry.coins, (coin) => node.spenderOf(coin));
     for (const by of new Set(spenders.flatMap((s) => (s.by === null || s.by === entry.txid ? [] : [s.by])))) {
       const replacementHex = await node.txHex(by);
       if (txidOf(replacementHex) !== by) throw new Error(`the node answered ${by} with another transaction`);
       const pair = remaker.remakeFor(replacementHex);
       if (pair === null) continue;
-      entry.isStored = await remaker.keep(pair).then(() => true, () => false);
-      Object.assign(entry, sentTx(pair.commit.hex), { second: pair.reveal, now: 'unclear', missingSince: null, isRemade: true, isShown: true, isClosed: false });
+      // It can be closed during every question.
+      if (isGivenUp(entry)) return false;
+      const isStored = await remaker.keep(pair).then(() => true, () => false);
+      if (isGivenUp(entry)) return false;
+      Object.assign(entry, sentTx(pair.commit.hex), { second: pair.reveal, isStored, now: 'unclear', wasUnclear: true, missingSince: null, isRemade: true, isShown: true, isClosed: false });
       const refused = await sendReveal(pair.reveal, node);
       if (refused !== null) throw new Error(refused);
-      entry.now = 'sent';
+      Object.assign(entry, { now: 'sent', wasUnclear });
       return true;
     }
     return false;
   }
 }
+
+/**
+ * Whether an entry whose transaction the node does not know still counts as
+ * sent: until the second such answer, `SENT_GONE_MS` after the first. Then it
+ * is unclear and shown, because the success its flow showed does not hold.
+ */
+function countsAsSent(entry: Kept): boolean {
+  if (entry.now !== 'sent') return false;
+  entry.missingSince ??= Date.now();
+  if (Date.now() - entry.missingSince < SENT_GONE_MS) return true;
+  entry.now = 'unclear';
+  entry.wasUnclear = true;
+  entry.missingSince = null;
+  entry.isShown = true;
+  return false;
+}
+
+/** Closed while nobody knew whether it went out. */
+const isGivenUp = (e: Kept): boolean => e.isClosed && e.now === 'unclear';
 
 /** An entry nobody sees is asked about only for an inscribe, whose second transaction and repeat depend on it. */
 const isAskedAbout = (e: Kept): boolean => e.txid !== null && !e.isDone && e.now !== 'replaced' && ((e.isShown && !e.isClosed) || e.second !== null);

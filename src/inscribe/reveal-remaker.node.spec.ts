@@ -146,6 +146,10 @@ describe('who may have it made without asking', () => {
       ...engine, transport: recordingInscribeTransport(), promptForSignedPsbt: sign, onRemaker, mode: 'separate-outputs', inscriptions: [content, content] }))],
     ['a chosen sat, also the first of its coin', 0, (onRemaker) => firstValueFrom(inscribeAndBroadcast({
       ...engine, ...content, satOffset: 0, transport: recordingInscribeTransport(), promptForSignedPsbt: sign, onRemaker }))],
+    ['a batch on one chosen sat', 0, (onRemaker) => firstValueFrom(inscribeBatchAndBroadcast({
+      ...engine, transport: recordingInscribeTransport(), promptForSignedPsbt: sign, onRemaker, mode: 'same-sat', satOffset: 10_000, inscriptions: [content, content] }))],
+    ['a batch on one sat, none chosen', 1, (onRemaker) => firstValueFrom(inscribeBatchAndBroadcast({
+      ...engine, transport: recordingInscribeTransport(), promptForSignedPsbt: sign, onRemaker, mode: 'same-sat', inscriptions: [content, content] }))],
     ['a chosen sat inside the coin', 0, (onRemaker) => firstValueFrom(inscribeAndBroadcast({
       ...engine, ...content, satOffset: 10_000, transport: recordingInscribeTransport(), promptForSignedPsbt: sign, onRemaker }))],
   ])('%s: %d', async (_, count, act) => {
@@ -169,11 +173,13 @@ describe('the page', () => {
     const sent: string[] = [];
     const storedWhenSent: string[][] = [];
     const refuse: { reason: string | null } = { reason: null };
+    /** What happens while the node is asked, per question. */
+    const during: { spenderOf?: () => void; txHex?: () => void } = {};
     const stored = () => made.history.entries.map((e) => (e.kind === 'inscribe' ? e.reveal.txid : ''));
     const open = new OpenSends(() => ({
       txStatus: async (txid) => txs[txid] ?? 'missing',
-      spenderOf: async () => spent.by,
-      txHex: async (txid) => hexes[txid],
+      spenderOf: async () => { during.spenderOf?.(); return spent.by; },
+      txHex: async (txid) => { during.txHex?.(); return hexes[txid]; },
       sendTransaction: async (h) => {
         if (refuse.reason) throw new Error(refuse.reason);
         sent.push(h);
@@ -199,7 +205,7 @@ describe('the page', () => {
       spent.by = { by, height };
       return by;
     };
-    return { ...made, open, id, txs, hexes, spent, sent, storedWhenSent, refuse, stored, replace };
+    return { ...made, open, id, txs, hexes, spent, sent, storedWhenSent, refuse, during, stored, replace };
   }
 
   it('the replaced first one: the second is made again, kept before it is sent, and the page says so', async () => {
@@ -230,6 +236,20 @@ describe('the page', () => {
     await wait(ASK_FIRST_MS * 2);
     expect(ASK_FIRST_MS * 2).toBeLessThan(SENT_GONE_MS);
     expect(p.open.list).toMatchObject([{ state: 'sent', txid: by, sentence: OPEN_INSCRIBE_REMADE }]);
+    expect(p.open.openInscribes('content', Network.Mainnet)).toEqual([]);
+  });
+
+  it('a success the flow shows, and the node refuses the new second one at first: from then on the same content needs a confirmation', async () => {
+    const p = page({ state: 'sent' }, { isShown: false });
+    p.refuse.reason = 'mempool min fee not met';
+    p.replace(p.raised());
+    await wait(ASK_FIRST_MS);
+    expect([p.open.list[0].state, p.open.openInscribes('content', Network.Mainnet)]).toEqual(['unclear', [p.id]]);
+    p.refuse.reason = null;
+    await wait(5 * 60_000);
+    expect([p.open.list[0].state, p.open.openInscribes('content', Network.Mainnet)]).toEqual(['sent', [p.id]]);
+    p.open.close(p.id);
+    expect(p.open.openInscribes('content', Network.Mainnet)).toEqual([]);
   });
 
   it('replaced twice: made again each time, and every pair stays in the history', async () => {
@@ -294,6 +314,36 @@ describe('the page', () => {
     p.replace(p.raised());
     await wait(10 * 60_000);
     expect(p.sent).toEqual([]);
+  });
+
+  it.each<[string, (p: ReturnType<typeof page>, close: () => void) => void, number]>([
+    ['who spent the coin', (p, close) => { p.during.spenderOf = close; }, 0],
+    ['its hex', (p, close) => { p.during.txHex = close; }, 0],
+    ['nothing any more, and the browser stores the pair', (p, close) => {
+      const { save } = p.history.storage;
+      p.history.storage.save = async (h) => { await save(h); close(); };
+    }, 1],
+  ])('closed while the node is asked for %s: nothing is sent', async (_, closeDuring, kept) => {
+    const p = page();
+    let isClosed = false;
+    closeDuring(p, () => { isClosed = p.open.close(p.id); });
+    p.replace(p.raised());
+    await wait(10 * 60_000);
+    expect(isClosed).toBe(true);
+    expect([p.sent, p.open.list, p.history.entries.length]).toEqual([[], [], kept]);
+  });
+
+  it.each(['spenderOf', 'txHex'] as const)('a success neither of whose transactions the node knows is taken back, also while it does not answer %s', async (question) => {
+    const p = page({ state: 'sent' }, { isShown: false });
+    p.replace(p.raised());
+    p.during[question] = () => { throw new Error(`no answer to ${question}`); };
+    await wait(ASK_FIRST_MS);
+    expect(p.open.list).toEqual([]);
+    await wait(ASK_FIRST_MS + 2 * SENT_GONE_MS);
+    expect(p.open.list).toMatchObject([{ state: 'unclear', lastError: `no answer to ${question}` }]);
+    delete p.during[question];
+    await wait(5 * 60_000);
+    expect(p.open.list).toMatchObject([{ state: 'sent', sentence: OPEN_INSCRIBE_REMADE }]);
   });
 
   it('closed after it was sent: it is made again, and the page shows it', async () => {
