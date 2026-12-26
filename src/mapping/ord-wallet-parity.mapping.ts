@@ -824,10 +824,10 @@ export const ORD_WALLET_PARITY_MAPPING: readonly MappingRow[] = [
   {
     id: 'INS-13',
     source: 'the commit recovery key is imported into the wallet before the commit is broadcast, unless --no-backup (plan.rs:124-126, :676-709)',
-    code: 'no wallet import; when the reveal cannot be sent after the commit landed, the ephemeral key and both txs go to the caller as InscribeRevealPendingError (inscribe/inscribe-errors.ts:81-107, inscribe-package-broadcast.ts)',
+    code: 'no wallet import; when the reveal cannot be sent after the commit landed, both signed txs go to the caller as InscribeRevealPendingError, without the key (inscribe/inscribe-errors.ts:189-228, inscribe-package-broadcast.ts)',
     variants: 'inscribe',
     status: 'deliberate',
-    note: 'The SDK is not a wallet; the caller holds the recovery data and decides how to keep it',
+    note: 'The SDK is not a wallet; the caller holds the signed reveal, which needs no key to be sent again, and decides how to keep it',
     tests: [
       { file: 'src/inscribe/inscribe-package-broadcast.spec.ts', title: 'hands out the recovery data when the reveal cannot be sent after the commit landed' },
     ],
