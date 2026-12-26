@@ -107,7 +107,8 @@ const FLOWS: Flow[] = [
         submitPackage: async (hexes) => { if (world.node !== null) throw new Error(world.node); world.sent.push(...hexes); return transport.submitPackage(hexes); },
         sendTransaction: async (txHex) => { await world.send(txHex); return transport.sendTransaction(txHex); } } });
     const file = { source: { kind: 'file' as const, body: new TextEncoder().encode('hello cat'), contentType: 'text/plain' } };
-    return { o: o as unknown as Form, fill: () => { if (kind === 'single') o.setContent(file); else o.setBatch({ mode: 'separate-outputs', inscriptions: [file, file] }); }, /** With the box ticked for an earlier try of the same content that may still go through. */
+    return { o: o as unknown as Form, fill: () => { if (kind === 'single') o.setContent(file); else o.setBatch({ mode: 'separate-outputs', inscriptions: [file, file] }); },
+      // With the box ticked for an earlier try of the same content that may still go through.
       act: (outside) => o.mint(outside ? prompt(world) : undefined, { repeats: o.getSnapshot().openInscribes }),
       changes: { content: () => o.setContent({ ...file, postageSats: 1_000 }), batch: () => o.setBatch({ mode: 'separate-outputs', inscriptions: [file] }), coin: () => o.setSelectedUtxo(coin), confirmation: () => o.setAssetConsents([{ token: 'ticked' }]) } };
   } })),
