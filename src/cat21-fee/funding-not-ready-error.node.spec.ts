@@ -191,6 +191,19 @@ describe('called although the preview failed', () => {
     expect(sent).toEqual([]);
   });
 
+  it('a preview that fails, then another input nothing covers: the reason is the new one', async () => {
+    const o = new Cat21TransferOrchestrator({ openSends: openSendsWithoutNode(), ...deps, catUtxoContent: { inspectCatUtxo: async (outpoint) => (outpoint.startsWith(CAT.txid) ? spentCat : oneCatUtxoPort).inspectCatUtxo(outpoint) }, history: null });
+    await o.setWallet(wallet);
+    o.setRecipientAddress(ORDINALS.address!);
+    o.setFeeRate(10);
+    o.setCatUtxo({ catNumber: 42, catId: CAT.txid, ...CAT });
+    await previewFailed(o);
+    expect(await caughtFrom(o.transfer())).toMatchObject({ code: 'outpoint-spent' });
+    o.setCatUtxo({ catNumber: 42, catId: CAT.txid, ...CAT, txid: 'b'.repeat(64) });
+    await insufficient(o);
+    expect(await caughtFrom(o.transfer())).toMatchObject({ name: 'FundingNotReadyError', code: 'insufficient-funds' });
+  });
+
   it('inscribe, content that is refused: the refusal itself, with its code and sentence', async () => {
     const o = new InscribeMintOrchestrator(paid({ port: oneCatUtxoPort, isScanAway: false }, { openSends: openSendsWithoutNode(), transport: ports.transport }));
     await o.setWallet(wallet);
