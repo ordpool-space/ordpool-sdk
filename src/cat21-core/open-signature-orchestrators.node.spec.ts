@@ -712,6 +712,25 @@ describe.each(FLOWS.filter((flow) => !flow.published))('$name: what is open on t
   });
 });
 
+it.each<[string, Wallet | null]>([['still connected', wallet], ['disconnected', null]])('mint: out, but the browser could not keep it, told %s: listed once the flow forgets it', async (_, next) => {
+  const open = openSendsWithoutNode();
+  const history = memoryWalletHistory();
+  let answer!: () => void;
+  const out: Outside = { sent: [], beforeAnswer: new Promise((resolve) => { answer = resolve; }) };
+  const o = new Cat21MintOrchestrator({ openSends: open, txStatus: async () => 'missing', ...common, catUtxoContent: unreadCatUtxoPort, broadcast: send(out),
+    history: { ...history, storage: { ...history.storage, save: async () => { throw new Error('QuotaExceededError'); } } } });
+  await o.setWallet(wallet);
+  o.setFeeRate(10);
+  await until(o, (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.fundingRecommendation.status === 'auto');
+  const result = o.mint(async (unsigned) => signWith([PAYMENT_KEY], 'final')(unsigned.base64)).then(() => 'done', (err: unknown) => err);
+  while (out.sent.length === 0) await new Promise((resolve) => setTimeout(resolve, 1));
+  await o.setWallet(next);
+  answer();
+  expect(await result).toBe('done');
+  await o.setWallet(otherAccount);
+  expect(open.list).toEqual([expect.objectContaining({ action: 'mint', state: 'sent', txid: txidOf(out.sent[0]) })]);
+});
+
 /** The complete transaction inside a signed PSBT. */
 function finalOf(psbt: string): Uint8Array {
   const tx = btc.Transaction.fromPSBT(base64.decode(psbt), { allowUnknownInputs: true, allowUnknownOutputs: true });
@@ -731,9 +750,9 @@ describe('inscribe: the same content again while the last one may still go throu
       openSends: open, ...common, getUtxos: async () => [coin, SECOND_COIN], catUtxoContent: unreadCatUtxoPort,
       transport: how.down ? { ...transport, submitPackage: async () => { throw new Error('Failed to fetch'); }, sendTransaction: async () => { throw new Error('Failed to fetch'); } } : transport,
     });
-    const ready = async (text: string) => {
+    const ready = async (text: string, files = 1) => {
       await o.setWallet(wallet);
-      o.setContent(fileOf(text));
+      if (files === 1) o.setContent(fileOf(text)); else o.setBatch({ mode: 'separate-outputs', inscriptions: Array.from({ length: files }, () => fileOf(text)) });
       o.setFeeRate(10);
       await until(o as unknown as Orchestrator, (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.fundingRecommendation.status === 'auto');
     };
@@ -755,6 +774,7 @@ describe('inscribe: the same content again while the last one may still go throu
     expect(await second.mint()).toMatchObject(REFUSED);
     expect(await second.mint(['open-99'])).toMatchObject({ ...REFUSED, details: { openInscribes } });
     expect(second.asked).toEqual([]);
+    expect(second.o.getSnapshot()).toMatchObject({ state: 'ready', failureCode: null });
     expect(await second.mint(openInscribes)).toBe('done');
     expect(second.asked).toHaveLength(1);
   });
@@ -782,18 +802,18 @@ describe('inscribe: the same content again while the last one may still go throu
     expect(f.o.getSnapshot().openInscribes).toHaveLength(1);
   });
 
-  it('one that comes while the click is worked on is not covered by the confirmation of another', async () => {
+  it.each([[1, WARNING], [2, 'Your last inscription of these files may still go through. If you inscribe them again now, you could pay twice.']])('one that comes while the click is worked on is not covered by the confirmation of another: %i file(s)', async (files, userMessage) => {
     const [open, transport] = [openSendsWithoutNode(), recordingInscribeTransport()];
     const first = form(open, transport, { down: true });
-    await first.ready('hello');
+    await first.ready('hello', files);
     await first.mint();
     const seen = first.o.getSnapshot().openInscribes;
     const second = form(open, transport);
-    await second.ready('hello');
+    await second.ready('hello', files);
     const clicked = second.mint(seen);
     const contentId = (transport.history.entries[0] as InscribeHistoryEntry).contentId;
     open.add({ action: 'inscribe', state: 'unclear', network: Network.Mainnet, sendingAddress: null, coins: [], txid: null, isTxidFixed: false, contentId });
-    expect(await clicked).toMatchObject(REFUSED);
+    expect(await clicked).toMatchObject({ ...REFUSED, userMessage });
     expect(second.asked).toEqual([]);
   });
 
