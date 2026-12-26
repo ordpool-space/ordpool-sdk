@@ -9,6 +9,8 @@
 import { afterEach, describe, expect, it } from '@jest/globals';
 import { firstValueFrom } from 'rxjs';
 
+import * as withoutSigners from '../core-without-signers.js';
+import * as main from '../index.js';
 import { Network } from '../network.js';
 import { connectFailureText } from './connect-failure.js';
 import { WalletRequestError } from './wallet-error.js';
@@ -123,6 +125,11 @@ describe('what is meant for the log is not shown', () => {
   ])('the wallet gives no reason: %s', async (_name, answer) => {
     PUT[W.leather](() => Promise.reject(answer));
     expect(await shown(W.leather)).toBe(FAILED);
+  });
+
+  it.each([['ordpool-sdk', main], ['ordpool-sdk/core-without-signers', withoutSigners]])('%s: a page makes the error of a sentence itself, as its own tests do', (_, entry) => {
+    expect(entry.connectFailureText(new entry.WalletConnectError('Alby returned no Bitcoin address'))).toBe('Connection failed: Alby returned no Bitcoin address');
+    expect(new entry.WalletConnectError('x')).toBeInstanceOf(Error);
   });
 
   it.each([new Error('window.foo undefined'), new WalletRequestError('log text', { code: null, walletMessage: null }), 'text', null, undefined])(

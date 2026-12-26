@@ -125,6 +125,7 @@ const esplora_synced_1 = require("./esplora-synced");
 const node_mempool_1 = require("./node-mempool");
 const regtest_wallet_1 = require("../regtest-wallet");
 const stack_ports_1 = require("../stack-ports");
+Object.defineProperty(exports, "esploraUrl", { enumerable: true, get: function () { return stack_ports_1.esploraUrl; } });
 const node_crypto_1 = require("node:crypto");
 const node_util_1 = require("node:util");
 const bip32_1 = require("@scure/bip32");
@@ -140,7 +141,7 @@ const execFileAsync = (0, node_util_1.promisify)(node_child_process_1.execFile);
  */
 function regtestServiceUrls(env = process.env) {
     return {
-        get esplora() { return (0, stack_ports_1.chainStack)(env).urls.esplora; },
+        get esplora() { return (0, stack_ports_1.esploraUrl)(env); },
         get ord() { return (0, stack_ports_1.chainStack)(env).urls.ord; },
         get ordStock() { return (0, stack_ports_1.chainStack)(env).urls.ordStock; },
         get ordpoolBackend() { return (0, stack_ports_1.stackUrl)('ordpoolBackend', env); },
@@ -150,9 +151,6 @@ function regtestServiceUrls(env = process.env) {
         get appBackend() { return (0, stack_ports_1.stackUrl)('appBackend', env); },
     };
 }
-/** Base URL of the stack's Esplora server, as the specs and helpers reach it. */
-const esploraUrl = () => regtestServiceUrls().esplora;
-exports.esploraUrl = esploraUrl;
 /**
  * The `mempoolApiUrl` an SDK reader takes on regtest: the fees stub, which
  * answers esplora under /api like api.ordpool.space (it hands /api/* to
@@ -230,7 +228,7 @@ function rpcAddressInfo(address) {
  * sends another way calls it before it asks bitcoind about the transaction.
  */
 function waitForRelay() {
-    (0, node_mempool_1.waitForNodeMempool)({ accepted: () => (0, node_mempool_1.esploraMempoolTxids)((0, exports.esploraUrl)()), known: () => rpcJson('getrawmempool'), timeoutMs: (0, e2e_timeout_1.e2eTimeoutMs)() });
+    (0, node_mempool_1.waitForNodeMempool)({ accepted: () => (0, node_mempool_1.esploraMempoolTxids)((0, stack_ports_1.esploraUrl)()), known: () => rpcJson('getrawmempool'), timeoutMs: (0, e2e_timeout_1.e2eTimeoutMs)() });
 }
 /**
  * Mine N blocks to a throwaway address. Returns the new tip height. What the
@@ -284,7 +282,7 @@ function mineBlockWithRawTxs(rawTxHexes) {
  */
 async function waitForEsploraSync(targetHeight) {
     await (0, esplora_synced_1.waitForEsploraBlock)({
-        esploraUrl: (0, exports.esploraUrl)(),
+        esploraUrl: (0, stack_ports_1.esploraUrl)(),
         height: targetHeight,
         blockHash: rpc('getblockhash', String(targetHeight)),
         timeoutMs: (0, e2e_timeout_1.e2eTimeoutMs)(),
@@ -369,7 +367,7 @@ async function waitForLeftMempool(address, txid) {
     const timeoutMs = (0, e2e_timeout_1.e2eTimeoutMs)();
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-        const res = await fetch(`${(0, exports.esploraUrl)()}/address/${address}/txs/mempool`);
+        const res = await fetch(`${(0, stack_ports_1.esploraUrl)()}/address/${address}/txs/mempool`);
         if (!res.ok)
             throw new Error(`mempool of ${address}: ${res.status} ${await res.text()}`);
         if (!(await res.json()).some((tx) => tx.txid === txid))
@@ -379,7 +377,7 @@ async function waitForLeftMempool(address, txid) {
     throw new Error(`${txid} is still in the mempool of ${address} after ${timeoutMs}ms`);
 }
 async function getUtxos(address) {
-    const res = await fetch(`${(0, exports.esploraUrl)()}/address/${address}/utxo`);
+    const res = await fetch(`${(0, stack_ports_1.esploraUrl)()}/address/${address}/utxo`);
     if (!res.ok)
         throw new Error(`utxo fetch failed: ${res.status} ${await res.text()}`);
     const utxos = (await res.json());
@@ -398,7 +396,7 @@ async function getUtxos(address) {
     return [...byOutpoint.values()];
 }
 async function getTxHex(txid) {
-    const res = await fetch(`${(0, exports.esploraUrl)()}/tx/${txid}/hex`);
+    const res = await fetch(`${(0, stack_ports_1.esploraUrl)()}/tx/${txid}/hex`);
     if (!res.ok)
         throw new Error(`tx hex fetch failed: ${res.status} ${await res.text()}`);
     return (await res.text()).trim();
@@ -455,7 +453,7 @@ async function fundCommonSats(paymentAddress, amountBtc) {
 }
 /** Sends a transaction through the Esplora server; its txid, once bitcoind knows it too. */
 async function postTx(hexPayload) {
-    const res = await fetch(`${(0, exports.esploraUrl)()}/tx`, {
+    const res = await fetch(`${(0, stack_ports_1.esploraUrl)()}/tx`, {
         method: 'POST',
         body: hexPayload,
     });
@@ -497,7 +495,7 @@ async function waitForTxConfirmed(txid) {
         `last status: ${lastSeen ? JSON.stringify(lastSeen.status) : 'not-found'}`);
 }
 async function getTx(txid) {
-    const res = await fetch(`${(0, exports.esploraUrl)()}/tx/${txid}`);
+    const res = await fetch(`${(0, stack_ports_1.esploraUrl)()}/tx/${txid}`);
     if (!res.ok)
         throw new Error(`tx fetch failed: ${res.status} ${await res.text()}`);
     return res.json();
