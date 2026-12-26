@@ -180,6 +180,7 @@ export class Cat21AcceptBidOrchestrator {
   private snap: AcceptBidSnapshot = {
     state: 'idle',
     requestLeftOpen: null,
+    isSigned: false,
     pastedBid: null,
     floorPriceSats: null,
     expectedCatUtxo: null,
@@ -419,6 +420,7 @@ export class Cat21AcceptBidOrchestrator {
           broadcast: {
             broadcast: async (txHex) => {
               beforeSending();
+              this.patch({}); // `isSigned`
               this.send.sending(txHex);
               const send = async (h: string) => (await this.deps.broadcast(h)).txid;
               return { txid: await sendUnlessOut(txHex, 'accept', { send, txStatus: (id) => this.deps.txStatus(id) }), channel: 'mempool' };

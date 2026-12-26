@@ -192,6 +192,8 @@ export interface InscribeAndBroadcastArgs {
    * the reveal follows in any case.
    */
   beforeSending?(commitIsOut: boolean): void;
+  /** Called once every signature of the wallet is in hand, before the pair is checked and stored. */
+  onAllSigned?(): void;
   /**
    * Called when the wallet signs twice (the reveal spends parents or satpoints),
    * between the two requests; a throw means the second is not made, and nothing
@@ -346,14 +348,14 @@ function signedCommitOf(built: CreateInscribeTransactionsResult, args: SignAndBr
     commit,
     whose,
     promptForSignedPsbt: keptBeforeExport(args, args.transport.history.storage, built, whose),
-    send: () => sendPair(args.transport, built, commit.take(), built.revealHex, whose, args.beforeSending),
+    send: () => sendPair(args.transport, built, commit.take(), built.revealHex, whose, args),
   };
 }
 
 /** The funding, signing and broadcast inputs every inscribe orchestrator shares. */
 type SignAndBroadcastArgs = Pick<InscribeAndBroadcastArgs,
   'walletType' | 'paymentPublicKey' | 'paymentAddress' | 'network' | 'transport'
-  | 'beforeSending' | 'beforeNextRequest' | 'onCommitSigned' | 'onCommitHandedOut' | 'onRemaker' | 'contentId' | 'promptForSignedPsbt'>;
+  | 'beforeSending' | 'onAllSigned' | 'beforeNextRequest' | 'onCommitSigned' | 'onCommitHandedOut' | 'onRemaker' | 'contentId' | 'promptForSignedPsbt'>;
 
 /**
  * Sign the commit's single funding input, then send it together with the

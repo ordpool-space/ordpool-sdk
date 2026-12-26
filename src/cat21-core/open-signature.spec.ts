@@ -171,7 +171,7 @@ describe('run$ and its subscription', () => {
     t.o.run$(WALLET, t.work).subscribe({ next: () => heard.push(t.o.hold({ state: 'success' })), complete: () => heard.push('complete') });
     t.signature.next('signed');
     t.answer.next('ok');
-    expect(heard).toEqual([{ state: 'success', requestLeftOpen: null }, 'complete']);
+    expect(heard).toEqual([{ state: 'success', requestLeftOpen: null, isSigned: false }, 'complete']);
   });
 
   it('unsubscribed before sending: the request is closed, the work is let go, and a late signature sends nothing', () => {

@@ -56,8 +56,9 @@ export function sendPair<B extends {
   commitHex: string,
   revealHex: string,
   whose: SignedFor,
-  beforeSending?: (commitIsOut: boolean) => void,
+  hooks: { beforeSending?(commitIsOut: boolean): void; onAllSigned?(): void },
 ): Observable<SentInscribePair & { fees: B['fees'] }> {
+  hooks.onAllSigned?.();
   const commitTxId = txidOf(commitHex);
   const revealTxId = txidOf(revealHex);
   return from(broadcastCommitAndReveal(transport, {
@@ -67,7 +68,7 @@ export function sendPair<B extends {
     revealTxId,
     commitAddress: built.commitAddress,
     ...whose,
-  }, beforeSending)).pipe(
+  }, hooks.beforeSending && ((commitIsOut) => hooks.beforeSending?.(commitIsOut)))).pipe(
     map(({ kept }) => ({
       commitTxId,
       revealTxId,

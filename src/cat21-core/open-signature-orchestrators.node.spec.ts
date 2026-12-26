@@ -102,6 +102,7 @@ interface Snapshot {
   canRetryAsIs: boolean;
   state: string;
   requestLeftOpen: string | null;
+  isSigned: boolean;
   failureCode: string | null;
   userMessage: string | null;
 }
@@ -288,6 +289,18 @@ describe.each(FLOWS)('$name: the wallet changes while its signature is open', (f
     expect(out.sent.length).toBeGreaterThan(0);
   });
 
+  it('isSigned: from the signature to the result', async () => {
+    const { o, result, signNow } = await asked();
+    const seen: Array<[string, boolean]> = [];
+    o.subscribe(({ state, isSigned }) => {
+      const last = seen[seen.length - 1];
+      if (last?.[0] !== state || last[1] !== isSigned) seen.push([state, isSigned]);
+    });
+    signNow();
+    await result;
+    expect(seen).toEqual([[flow.busy, false], [flow.busy, true], ['success', false]]);
+  });
+
   it.each([
     ['disconnected', null, REQUEST_LEFT_OPEN.disconnected],
     ['switched to another account', otherAccount, REQUEST_LEFT_OPEN.switched],
@@ -332,6 +345,7 @@ describe.each(FLOWS)('$name: the wallet changes while its signature is open', (f
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(out.sent).toEqual([]);
     expect(shown(o)).toEqual({ state: flow.busy, requestLeftOpen: null });
+    expect(o.getSnapshot().isSigned).toBe(false); // the late signature belongs to the first try
     second.signNow();
     expect(await second.result).toBe('done');
     expect(o.getSnapshot().state).toBe('success');
@@ -404,6 +418,31 @@ describe('inscribe on a chosen sat: the wallet is asked twice', () => {
     prompts[1]();
     expect([await result, sent.length]).toEqual(['done', 2]);
     expect(stored).toMatchObject({ commit: { hex: null }, reveal: { hex: sent[1] } });
+  });
+
+  it('isSigned: only after the second signature, and already while the node checks the pair', async () => {
+    const transport = recordingInscribeTransport();
+    let check!: () => void;
+    const checked = new Promise<void>((resolve) => { check = resolve; });
+    let isAsked = false;
+    const { o, sent, prompts, result } = await askedForTheFirst({
+      ...transport, testPackage: async (hexes) => { isAsked = true; await checked; return transport.testPackage(hexes); },
+    });
+    const at = () => [o.getSnapshot().state, o.getSnapshot().isSigned];
+    expect(at()).toEqual(['minting', false]);
+    prompts[0]();
+    while (prompts.length < 2) await tick();
+    expect(at()).toEqual(['minting', false]);
+    prompts[1]();
+    while (!isAsked) await tick();
+    expect([at(), sent]).toEqual([['minting', true], []]);
+    // The wallet goes before anything was sent: the page says that instead.
+    await o.setWallet(null);
+    expect([at(), o.getSnapshot().requestLeftOpen]).toEqual([['minting', false], REQUEST_LEFT_OPEN.disconnected]);
+    await o.setWallet(wallet);
+    expect(at()).toEqual(['minting', true]);
+    check();
+    expect([await result, at()]).toEqual(['done', ['success', false]]);
   });
 
   it('both signed and the node refuses the pair: the wallet may have sent the commit, so nothing is called unsent', async () => {
@@ -1036,7 +1075,7 @@ describe('OpenSignature', () => {
     connected = null;
     signature.hold({});
     connected = otherAccount;
-    expect(signature.hold({ state: 'ready', x: 1 })).toEqual({ x: 1, requestLeftOpen: REQUEST_LEFT_OPEN.disconnected });
+    expect(signature.hold({ state: 'ready', x: 1 })).toEqual({ x: 1, requestLeftOpen: REQUEST_LEFT_OPEN.disconnected, isSigned: false });
     expect(signature.abandon()).toBe(true);
     await expect(run).rejects.toBeInstanceOf(WalletLeftError);
   });

@@ -775,6 +775,7 @@ export class InscribeMintOrchestrator {
   private readonly store = new SnapshotStore<InscribeSnapshot>({
     state: 'idle',
     requestLeftOpen: null,
+    isSigned: false,
     feeRate: null,
     selectedUtxo: null,
     content: null,
@@ -1084,7 +1085,7 @@ export class InscribeMintOrchestrator {
       commitHandedOut: false,
     });
     try {
-      const result = await this.signature.run(wallet, async (beforeSending) => {
+      const result = await this.signature.run(wallet, async (beforeSending, _, allSigned) => {
         const all = await this.withFundingSingle(leavings, ready, selected);
         this.assertCoinsUnspent(selected, singleActionInputs(ready));
         this.assertRepeatConfirmed(repeats, about.contentId);
@@ -1094,6 +1095,10 @@ export class InscribeMintOrchestrator {
             actionInputs: { leavings: all, assetConsents: this.assetConsents, ownAddresses: [wallet.ordinalsAddress] },
             transport: this.deps.transport,
             beforeSending,
+            onAllSigned: () => {
+              allSigned();
+              this.patch({});
+            },
             contentId: about.contentId,
             onRemaker: (remaker) => { about.remaker = remaker; },
             onCommitSigned: (signedHex) => { about.commitHex = signedHex; },
@@ -1300,7 +1305,7 @@ export class InscribeMintOrchestrator {
       commitHandedOut: false,
     });
     try {
-      const result = await this.signature.run(wallet, async (beforeSending, beforeNextRequest) => {
+      const result = await this.signature.run(wallet, async (beforeSending, beforeNextRequest, allSigned) => {
         await this.ensureBatchBrotli(batch);
         let ready = await this.resolveBatchCompression(batch, seq);
         const inputs = await this.readBatchInputs(ready, wallet, seq);
@@ -1322,6 +1327,10 @@ export class InscribeMintOrchestrator {
             parents: args.parents.length > 0 ? args.parents : undefined,
             transport: this.deps.transport,
             beforeSending,
+            onAllSigned: () => {
+              allSigned();
+              this.patch({});
+            },
             beforeNextRequest: () => {
               beforeNextRequest();
               this.patch({ signing: { step: 2, of: 2, what: asked[1] } });

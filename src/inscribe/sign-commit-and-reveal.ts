@@ -36,6 +36,7 @@ export function signCommitAndRevealAndSend<F>(
   args: {
     walletType: KnownOrdinalWalletType; paymentPublicKey: Uint8Array; paymentAddress: string; network: Network; transport: InscribeBroadcastTransport;
     beforeSending?(commitIsOut: boolean): void;
+    onAllSigned?(): void;
     beforeNextRequest?(): void;
     onCommitSigned?(signedCommitHex: string): void;
     onCommitHandedOut?(kept: InscribeHistoryEntry): void;
@@ -78,7 +79,7 @@ export function signCommitAndRevealAndSend<F>(
     const [ask, askNext] = first === 'commit' ? [askForCommit, askForReveal] : [askForReveal, askForCommit];
     return ask().pipe(
       switchMap(askNext),
-      switchMap(() => sendPair(args.transport, built, commit.take(), reveal.take(), whose, args.beforeSending)),
+      switchMap(() => sendPair(args.transport, built, commit.take(), reveal.take(), whose, args)),
     );
   });
 }

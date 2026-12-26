@@ -253,6 +253,7 @@ export class Cat21TransferOrchestrator {
   private readonly store = new SnapshotStore<TransferSnapshot>({
     state: 'idle',
     requestLeftOpen: null,
+    isSigned: false,
     catUtxo: null,
     recipientAddress: null,
     feeRate: null,
@@ -509,6 +510,7 @@ export class Cat21TransferOrchestrator {
             network: this.deps.network,
             broadcast: (txHex: string) => {
               beforeSending();
+              this.patch({}); // `isSigned`
               this.send.sending(txHex);
               return from(sendUnlessOut(txHex, 'transfer', { send: (h) => this.deps.broadcast(h), txStatus: (id) => this.deps.txStatus(id) }));
             },

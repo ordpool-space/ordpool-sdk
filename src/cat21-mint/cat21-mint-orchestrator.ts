@@ -288,6 +288,7 @@ export class Cat21MintOrchestrator {
   private readonly store = new SnapshotStore<MintSnapshot>({
     state: 'idle',
     requestLeftOpen: null,
+    isSigned: false,
     feeRate: null,
     selectedUtxo: null,
     fundingRecommendation: EMPTY_RECOMMENDATION,
@@ -578,6 +579,7 @@ export class Cat21MintOrchestrator {
             network: this.deps.network,
             broadcast: (txHex: string) => {
               beforeSending();
+              this.patch({}); // `isSigned`
               this.send.sending(txHex);
               const mint = { hex: txHex, recipient: wallet.ordinalsAddress, payer: wallet.paymentAddress, sentBefore: signsOutsideTheBrowser(wallet.type) };
               return from(sendCatMint(mint, this.deps.history.storage, (h) => sendUnlessOut(h, 'mint', { send: (x) => this.deps.broadcast(x), txStatus: (id) => this.deps.txStatus(id) }), (historyError) => this.patch({ historyError })));

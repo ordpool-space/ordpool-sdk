@@ -73,13 +73,21 @@ export interface OpenSignatureFields {
    * the result, whatever happens to the wallet.
    */
   requestLeftOpen: string | null;
+  /**
+   * Whether the wallet has signed everything this attempt needs and the result
+   * is on its way: from the last signature, so already while the node checks
+   * the transactions, until the result. `false` while a signature is missing,
+   * while `requestLeftOpen` says something, and for an abandoned attempt, whose
+   * late signature changes nothing here.
+   */
+  isSigned: boolean;
 }
 
 /** What `work` calls right before the first thing leaves; see `OpenSignature.run`. */
 export type BeforeSending = (alreadyOut?: boolean) => void;
 
 export class OpenSignature {
-  private open: { wallet: WalletIdentityFields; sending: boolean; disconnected: boolean; abandon: (err: WalletLeftError) => void } | null = null;
+  private open: { wallet: WalletIdentityFields; sending: boolean; signed: boolean; disconnected: boolean; abandon: (err: WalletLeftError) => void } | null = null;
 
   constructor(
     private readonly connected: () => WalletIdentityFields | null,
@@ -95,13 +103,15 @@ export class OpenSignature {
    * is on the network: it only marks that there is no way back.
    * `beforeNextRequest` is for work that asks the wallet more than once: it
    * throws under the same conditions, so no further request opens for a wallet
-   * that is gone.
+   * that is gone. `allSigned` is for work that still checks something between
+   * the last signature and `beforeSending`: it marks `isSigned` and never
+   * throws, because that check also finds a transaction the wallet sent itself.
    */
   async run<T>(
     wallet: WalletIdentityFields,
-    work: (beforeSending: BeforeSending, beforeNextRequest: () => void) => Promise<T>,
+    work: (beforeSending: BeforeSending, beforeNextRequest: () => void, allSigned: () => void) => Promise<T>,
   ): Promise<T> {
-    return firstValueFrom(this.run$(wallet, (beforeSending, beforeNextRequest) => from(work(beforeSending, beforeNextRequest))));
+    return firstValueFrom(this.run$(wallet, (...marks) => from(work(...marks))));
   }
 
   /**
@@ -126,14 +136,14 @@ export class OpenSignature {
    */
   run$<T>(
     wallet: WalletIdentityFields,
-    work: (beforeSending: BeforeSending, beforeNextRequest: () => void) => Observable<T>,
+    work: (beforeSending: BeforeSending, beforeNextRequest: () => void, allSigned: () => void) => Observable<T>,
   ): Observable<T> {
     return new Observable<T>((page) => {
       if (!stillConnected(this.connected(), wallet)) {
         page.error(new WalletLeftError(this.result));
         return undefined;
       }
-      const mine = { wallet, sending: false, disconnected: false, abandon: (err: WalletLeftError) => page.error(err) };
+      const mine = { wallet, sending: false, signed: false, disconnected: false, abandon: (err: WalletLeftError) => page.error(err) };
       this.open = mine;
       const close = () => { if (this.open === mine) this.open = null; };
       const assertOpen = () => {
@@ -148,7 +158,8 @@ export class OpenSignature {
       running.add(defer(() => work((alreadyOut = false) => {
         if (!alreadyOut) assertOpen();
         mine.sending = true;
-      }, assertOpen)).pipe(take(1)).subscribe({
+        mine.signed = true;
+      }, assertOpen, () => { mine.signed = true; })).pipe(take(1)).subscribe({
         next: (result) => { close(); page.next(result); },
         error: (err: unknown) => {
           // A wallet that does not know the site is forgotten before its error gets here.
@@ -186,7 +197,7 @@ export class OpenSignature {
 
   /**
    * A snapshot write as it may go through right now: while a request is open
-   * its state and failure stand, and `requestLeftOpen` follows the wallet.
+   * its state and failure stand, and `requestLeftOpen` and `isSigned` follow it.
    */
   hold<T extends object>(next: T): T & OpenSignatureFields {
     const open = this.open;
@@ -199,7 +210,7 @@ export class OpenSignature {
       const otherWallet = connected !== null && connected.type !== open.wallet.type;
       requestLeftOpen = REQUEST_LEFT_OPEN[otherWallet ? 'otherWallet' : open.disconnected ? 'disconnected' : 'switched'];
     }
-    const held = { ...next, requestLeftOpen };
+    const held = { ...next, requestLeftOpen, isSigned: open !== null && open.signed && !left };
     if (open) for (const field of ['state', ...Object.keys(NO_TX_FAILURE)]) delete (held as Record<string, unknown>)[field];
     return held;
   }

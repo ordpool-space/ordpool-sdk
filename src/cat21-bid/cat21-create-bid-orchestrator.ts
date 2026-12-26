@@ -235,6 +235,7 @@ export class Cat21CreateBidOrchestrator {
   private readonly store = new SnapshotStore<CreateBidSnapshot>({
     state: 'idle',
     requestLeftOpen: null,
+    isSigned: false,
     targetCat: null,
     priceSats: null,
     sellerPaymentAddress: null,
@@ -501,6 +502,7 @@ export class Cat21CreateBidOrchestrator {
         };
         assertPickUnspent(sim.buyerFundingUtxo, this.snap.fundingRecommendation);
         beforeHandingOut();
+        this.patch({}); // `isSigned`
         return signedBid;
       });
       this.patch({ state: 'success', bid });
