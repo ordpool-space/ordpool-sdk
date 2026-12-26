@@ -295,7 +295,7 @@ export function inscribeAndBroadcast(
     if (args.satSource !== undefined || args.paddingUtxo !== undefined) {
       return signMultiInputCommitAndBroadcast(built, args, [args.recipientAddress]);
     }
-    return signAndBroadcast(built, args.satOffset === undefined ? args : { ...args, onRemaker: undefined }, [args.recipientAddress]);
+    return signAndBroadcast(built, args, [args.recipientAddress]);
   });
 }
 
@@ -362,13 +362,13 @@ type SignAndBroadcastArgs = Pick<InscribeAndBroadcastArgs,
  */
 function signAndBroadcast(
   built: CreateInscribeTransactionsResult,
-  args: SignAndBroadcastArgs,
+  args: SignAndBroadcastArgs & { satOffset?: number },
   /** One per inscription. */
   recipients: readonly string[],
 ): Observable<InscribeAndBroadcastResult> {
   const signer = findSignerOrThrow(args.walletType);
   const { commit, promptForSignedPsbt, send, whose } = signedCommitOf(built, args, recipients);
-  args.onRemaker?.(new RevealRemaker(built, whose, args.transport.history.storage));
+  if (args.satOffset === undefined) args.onRemaker?.(new RevealRemaker(built, whose, args.transport.history.storage));
 
   return signer.signSingleFundingInput({
     psbtBytes: built.commitPsbt,
