@@ -346,6 +346,51 @@ describe('the page', () => {
     expect(p.open.list).toMatchObject([{ state: 'sent', sentence: OPEN_INSCRIBE_REMADE }]);
   });
 
+  describe('closed after it was sent, and the node knows neither transaction any more', () => {
+    /** Until this returns, the page took the success back and shows the entry again. */
+    async function takenBack(spenderOf: (p: ReturnType<typeof page>) => void) {
+      const p = page({ state: 'sent' });
+      expect(p.open.close(p.id)).toBe(true);
+      expect(p.open.list).toEqual([]);
+      spenderOf(p);
+      await wait(2 * ASK_FIRST_MS + 2 * SENT_GONE_MS);
+      expect(p.open.list).toMatchObject([{ id: p.id, state: 'unclear' }]);
+      expect(p.sent).toEqual([]);
+      return p;
+    }
+    const NO_ANSWER: Array<[string, (p: ReturnType<typeof page>) => void]> = [
+      ['does not say who spent the coin', (p) => { p.during.spenderOf = () => { throw new Error('no answer'); }; }],
+      ['knows no spender yet', () => {}],
+    ];
+
+    it.each(NO_ANSWER)('and %s: shown again, and made again once it names the replacement', async (_, spenderOf) => {
+      const p = await takenBack(spenderOf);
+      p.replace(p.raised());
+      delete p.during.spenderOf;
+      await wait(5 * 60_000);
+      expect(p.sent).toHaveLength(1);
+      expect(p.open.list).toMatchObject([{ state: 'sent', sentence: OPEN_INSCRIBE_REMADE, second: { txid: txidOf(p.sent[0]) } }]);
+    });
+
+    it.each(NO_ANSWER)('and %s: closed once more as unclear, nothing is sent', async (_, spenderOf) => {
+      const p = await takenBack(spenderOf);
+      expect(p.open.close(p.id)).toBe(true);
+      p.replace(p.raised());
+      delete p.during.spenderOf;
+      await wait(10 * 60_000);
+      expect([p.sent, p.open.list]).toEqual([[], []]);
+    });
+  });
+
+  it('closed after it was sent, and the node loses only the second transaction: sent again', async () => {
+    const p = page({ state: 'sent' });
+    p.open.close(p.id);
+    p.txs[p.built.commitTxid] = 'mempool';
+    await wait(2 * ASK_FIRST_MS + 2 * SENT_GONE_MS);
+    expect(p.sent).toEqual([p.built.revealHex]);
+    expect(p.open.list).toMatchObject([{ state: 'sent' }]);
+  });
+
   it('closed after it was sent: it is made again, and the page shows it', async () => {
     const p = page({ state: 'sent' });
     p.txs[p.built.commitTxid] = 'mempool';
