@@ -50,6 +50,7 @@ const INSCRIPTION_ID_SITES: Array<{ file: string; line: string; forms: string }>
   { file: 'src/inscribe/inscribe-child-orchestrator.ts', line: 'map((result) => ({ ...result, childInscriptionId: `${result.revealTxId}i0` })),', forms: 'the child inscription the reveal creates' },
   { file: 'src/inscribe/inscribe-package-broadcast.ts', line: 'const ids = Array.from({ length: pair.inscriptionCount }, (_, i) => `${pair.revealTxId}i${i}`);', forms: 'the inscriptions a reveal creates, for its history entry' },
   { file: 'src/inscribe/keep-before-export.ts', line: 'const ids = Array.from({ length: whose.inscriptionCount }, (_, i) => `${built.revealTxid}i${i}`);', forms: 'the inscriptions an exported reveal creates, for its history entry' },
+  { file: 'src/inscribe/reveal-remaker.ts', line: 'const ids = Array.from({ length: inscriptionCount }, (_, i) => `${reveal.txid}i${i}`);', forms: 'the inscriptions a reveal made again creates, for its history entry' },
   { file: 'e2e/pages/fresh-reads.page.ts', line: 'const INSCRIPTION_ID = `${TXID}i0`;', forms: 'the inscription a test page asks for' },
   { file: 'e2e/pages/history-tabs.page.ts', line: 'const recordOf = (commit: Tx, reveal: Tx, createdAt: number) => inscribeHistoryRecord({ commit, reveal }, [`${reveal.txid}i0`], createdAt);', forms: 'the inscription of a stored test record' },
   { file: 'e2e/playwright/fixtures/sdk-harness.ts', line: 'childInscriptionId: `${built.revealTxid}i0`,', forms: 'the child inscription the reveal creates' },

@@ -7,7 +7,8 @@
  *         that was spent in another transaction never counts as one; an exported inscription is finished from the
  *         stored history alone, after a reload and also when the older of two exports was the one sent; a transaction
  *         whose answer got lost stays on the page's list after a disconnect until the node says what became of it, and
- *         the second one of an inscribe follows by itself
+ *         the second one of an inscribe follows by itself; when the wallet replaced the first one with a higher fee,
+ *         the second one is made again and the inscription arrives, and nothing is sent when other sats would carry it
  */
 import { beforeAll, describe, expect, it } from '@jest/globals';
 import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
@@ -27,7 +28,7 @@ import { esploraInscribeTransport } from '../../src/inscribe/inscribe-package-br
 import { InscribeMintOrchestrator } from '../../src/inscribe/inscribe-mint-orchestrator';
 import { esploraHistoryNode } from '../../src/history/esplora-history-node';
 import { refreshWalletHistory, type WalletHistoryStores } from '../../src/history/wallet-history-store';
-import { OPEN_SEND_REPLACED, OPEN_SEND_SENT, OpenSends, REPEAT_INSCRIBE, type OpenSend } from '../../src/history/open-sends';
+import { OPEN_INSCRIBE_REMADE, OPEN_INSCRIBE_REPLACED, OPEN_SEND_REPLACED, OPEN_SEND_SENT, OpenSends, REPEAT_INSCRIBE, SENT_GONE_MS, type OpenSend } from '../../src/history/open-sends';
 import { historyEntryTxid } from '../../src/history/wallet-history';
 import { Network, toScureNetwork } from '../../src/network';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
@@ -39,7 +40,7 @@ import { esploraServer } from '../stack-ports';
 import {
   esploraUrl, mempoolApiUrl, ordStockUrl, ordUrl,
   cat21OrdKeyOfMint, fundCommonSats, getOrdInscription, getStockOrdContent, getUtxos, mineBlocks, mineIndexed, postTx, seedInscribedCoin, seedListedCat, waitForCatAtAddress,
-  waitForEsploraSync, waitForOrdReady, waitForOrdStockInscription, waitForOrdStockReady, waitForOrdStockSync, waitForOrdSync, waitForTxConfirmed, waitForUtxoAt,
+  rpc, waitForEsploraSync, waitForOrdReady, waitForRelay, waitForOrdStockInscription, waitForOrdStockReady, waitForOrdStockSync, waitForOrdSync, waitForTxConfirmed, waitForUtxoAt,
 } from './regtest-helpers';
 import { openSendsWithoutNode } from '../../src/testing/open-sends';
 
@@ -119,10 +120,10 @@ const deps = () => ({
   fundingTopology: 'derive' as const, broadcast: send, txStatus: esploraTxStatus([esploraUrl()]), history: memoryWalletHistory(),
 });
 
-function until<S>(o: { subscribe(l: (s: S) => void): () => void }, what: string, pred: (s: S) => boolean): Promise<void> {
+function until<S>(o: { subscribe(l: (s: S) => void): () => void }, what: string, pred: (s: S) => boolean, timeoutMs = 60_000): Promise<void> {
   return new Promise((resolve, reject) => {
     let last: S | undefined;
-    const timer = setTimeout(() => reject(new Error(`${what} not reached; last snapshot: ${JSON.stringify(last, (_, v) => (typeof v === 'bigint' ? String(v) : v))}`)), 60_000);
+    const timer = setTimeout(() => reject(new Error(`${what} not reached; last snapshot: ${JSON.stringify(last, (_, v) => (typeof v === 'bigint' ? String(v) : v))}`)), timeoutMs);
     o.subscribe((s) => { last = s; if (pred(s)) { clearTimeout(timer); resolve(); } });
   });
 }
@@ -403,6 +404,109 @@ describe('the connection broke before the answer', () => {
     expect(o.getSnapshot().openInscribes).toEqual([]);
     expect(asked).toBe(0);
   });
+});
+
+describe('the wallet replaced the first transaction of an inscribe', () => {
+  beforeAll(async () => {
+    await waitForOrdReady();
+    await waitForOrdStockReady();
+  });
+
+  const node = esploraHistoryNode([esploraUrl()]);
+  const file = (text: string) => ({ kind: 'file' as const, body: new TextEncoder().encode(text), contentType: 'text/plain;charset=utf-8' });
+  type Out = { script: Uint8Array; amount: bigint };
+  type Coin = { txid: string; vout: number; value: number };
+
+  /**
+   * An inscribe that is out, on a page that follows it. `coin` pays for it, `further` is the wallet's other coin; its outputs
+   * are the amount for the second transaction, then the change.
+   */
+  async function sentInscribe(fill: (o: InscribeMintOrchestrator, text: string) => void) {
+    const w = newWallet();
+    await fundCommonSats(w.context.paymentAddress, 0.001);
+    await fundCommonSats(w.context.paymentAddress, 0.002);
+    const coins = [await waitForUtxoAt(w.context.paymentAddress, 100_000), await waitForUtxoAt(w.context.paymentAddress, 200_000)];
+    const open = new OpenSends(() => node);
+    const history = memoryWalletHistory();
+    const o = new InscribeMintOrchestrator({ ...deps(), openSends: open, transport: esploraInscribeTransport([esploraUrl()], { history }) });
+    await o.setWallet(w.context);
+    const text = `replaced, ${w.context.paymentAddress}`;
+    fill(o, text);
+    o.setFeeRate(2);
+    await until(o, 'a coin for the inscription', (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.fundingRecommendation.status === 'auto');
+    let signed = '';
+    const result = await o.mint(wallet(w, async (h) => { signed = h; }));
+    const first = btc.Transaction.fromRaw(hex.decode(signed), { allowUnknownOutputs: true });
+    const paid = first.getInput(0);
+    const [[coin], [further]] = [true, false].map((isSpent) => coins.filter((c) => (c.txid === hex.encode(paid.txid ?? new Uint8Array()) && c.vout === paid.index) === isSpent));
+    const [amount, change] = [0, 1].map((i): Out => {
+      const { script, amount: sats } = first.getOutput(i);
+      if (!script || sats === undefined) throw new Error('an output without a script or an amount');
+      return { script, amount: sats };
+    });
+    /** The wallet sends another transaction that spends the coin; it has to pay more than the two it pushes out. */
+    const replaceBy = (coins: Coin[], outputs: Out[]): string => {
+      const tx = new btc.Transaction({ allowUnknownOutputs: true });
+      for (const c of coins) tx.addInput({ txid: c.txid, index: c.vout, sequence: 0xfffffffd, witnessUtxo: { script: w.paymentScript, amount: BigInt(c.value) } });
+      for (const out of outputs) tx.addOutput(out);
+      signAsWallet(tx, w);
+      tx.finalize();
+      expect(rpc('sendrawtransaction', tx.hex).trim()).toBe(tx.id);
+      waitForRelay();
+      return tx.id;
+    };
+    const less = (sats: bigint): Out => ({ ...change, amount: change.amount - sats });
+    return { w, coin, further, open, history, text, result, amount, less, replaceBy };
+  }
+
+  const remadeFor = async (open: OpenSends, txid: string): Promise<string> => {
+    await until(open, `a second transaction for ${txid}`, (list: readonly OpenSend[]) => list.length === 1 && list[0].state === 'sent' && list[0].txid === txid);
+    expect(open.list[0].sentence).toBe(OPEN_INSCRIBE_REMADE);
+    const second = open.list[0].second;
+    if (second === null) throw new Error('an inscribe has a second transaction');
+    return second.txid;
+  };
+  const arrives = async (id: string, w: Wallet, text: string) => {
+    expect((await waitForOrdStockInscription(id)).address).toBe(w.context.ordinalsAddress);
+    expect(new TextDecoder().decode((await getStockOrdContent(id)).bytes)).toBe(text);
+  };
+
+  it('twice, each time with a higher fee: the second one is made again each time, and the inscription arrives', async () => {
+    const { w, coin, open, history, text, result, amount, less, replaceBy } = await sentInscribe((o, t) => o.setContent({ source: file(t) }));
+    const revealTxid = await remadeFor(open, replaceBy([coin], [amount, less(5_000n)]));
+    const last = replaceBy([coin], [amount, less(12_000n)]);
+    const lastReveal = await remadeFor(open, last);
+    expect(new Set([result.revealTxId, revealTxid, lastReveal]).size).toBe(3);
+    await mineAndIndex();
+    await waitForTxConfirmed(lastReveal);
+    await arrives(`${lastReveal}i0`, w, text);
+    expect((await refreshWalletHistory(history, node)).checked).toMatchObject({ [last]: { finding: 'confirmed' }, [result.commitTxId]: { finding: 'replaced-confirmed' } });
+  }, 240_000);
+
+  it('a batch, and the replacement is in a block before the page looks: every inscription arrives', async () => {
+    const { w, coin, open, text, amount, less, replaceBy } = await sentInscribe((o, t) => o.setBatch({
+      mode: 'separate-outputs', inscriptions: [{ source: file(`${t} 0`) }, { source: file(`${t} 1`) }],
+    }));
+    const txid = replaceBy([coin], [amount, less(5_000n)]);
+    await mineAndIndex();
+    const revealTxid = await remadeFor(open, txid);
+    await mineAndIndex();
+    await waitForTxConfirmed(revealTxid);
+    for (const i of [0, 1]) await arrives(`${revealTxid}i${i}`, w, `${text} ${i}`);
+  }, 240_000);
+
+  it.each<[string, number, (coin: Coin, further: Coin, amount: Out, change: Out) => [Coin[], Out[]]]>([
+    ['a further coin in front', 0, (coin, further, amount, change) => [[further, coin], [amount, change]]],
+    ['its outputs swapped', 1, (coin, _further, amount, change) => [[coin], [change, amount]]],
+  ])('by one with %s, so that other sats would carry the inscription: nothing is sent by itself', async (_, vout, how) => {
+    const { coin, further, open, amount, less, replaceBy } = await sentInscribe((o, t) => o.setContent({ source: file(t) }));
+    const txid = replaceBy(...how(coin, further, amount, less(5_000n)));
+    await mineAndIndex();
+    // The page showed a success: it takes that back only after two answers SENT_GONE_MS apart, and asks at growing distances.
+    await until(open, 'an entry that is replaced', (list: readonly OpenSend[]) => list.length === 1 && list[0].state === 'replaced', 3 * SENT_GONE_MS);
+    expect(open.list[0].sentence).toBe(OPEN_INSCRIBE_REPLACED);
+    expect(await node.spenderOf(`${txid}:${vout}`)).toEqual({ by: null });
+  }, 240_000);
 });
 
 describe('an exported inscription whose commit the wallet sent itself', () => {

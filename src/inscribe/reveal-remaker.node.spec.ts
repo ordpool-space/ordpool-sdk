@@ -1,0 +1,308 @@
+/**
+ * @test-kind unit
+ * Real:   RevealRemaker, OpenSends, the inscribe builders and engines, keys and signatures, the wallet history
+ * Faked:  the node, answering per transaction and coin; the clock; the person at the wallet
+ * Proves: for which replacement of the first transaction the second one is made again and sent without asking,
+ *         that nothing is sent for any other, and what the page is told
+ */
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
+import { base64, hex } from '@scure/base';
+import * as btc from '@scure/btc-signer';
+import { firstValueFrom, of } from 'rxjs';
+
+import { forgetOwnSpendsForTests } from '../cat21-core/own-spends.js';
+import type { CoinSpender } from '../history/check-history-entry.js';
+import { ASK_FIRST_MS, KEEP_FIRST_FEE, OPEN_INSCRIBE_REMADE, OPEN_INSCRIBE_REPLACED, OpenSends, SENT_GONE_MS, type NewOpenSend } from '../history/open-sends.js';
+import { Network } from '../network.js';
+import { memoryWalletHistory, recordingInscribeTransport } from '../testing/inscribe-transport.js';
+import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
+import { inscribeAndBroadcast, inscribeBatchAndBroadcast } from './inscribe-orchestrator.js';
+import { createInscribeTransactions } from './inscription.service.helper.js';
+import { RevealRemaker } from './reveal-remaker.js';
+import { txidOf } from './wire-txid.js';
+
+const PAYMENT_KEY = new Uint8Array(32).fill(0xab);
+const paymentPublicKey = secp256k1.getPublicKey(PAYMENT_KEY, true);
+const payment = btc.p2wpkh(paymentPublicKey, btc.NETWORK);
+const recipient = btc.p2tr(schnorr.getPublicKey(new Uint8Array(32).fill(0xcd)), undefined, btc.NETWORK);
+const [paymentAddress, recipientAddress] = [payment.address, recipient.address].map((a) => { if (!a) throw new Error('no address'); return a; });
+const coin = { txid: 'c'.repeat(64), vout: 0, status: { confirmed: true }, value: 100_000 };
+const other = { txid: 'd'.repeat(64), vout: 1, value: 50_000 };
+const content = { body: new TextEncoder().encode('hello'), contentType: 'text/plain' };
+const common = {
+  walletType: KnownOrdinalWalletType.xpub, paymentOutput: coin, paymentPublicKey, paymentAddress, recipientAddress, feeRatePerVbyte: 5, network: Network.Mainnet,
+};
+const PARSE = { allowUnknownInputs: true, allowUnknownOutputs: true, disableScriptCheck: true };
+
+type Coin = { txid: string; vout: number; value: number };
+type Out = { script: Uint8Array; amount: bigint };
+
+/** A transaction of the payment key. */
+function pay(coins: Coin[], outputs: Out[]): string {
+  const tx = new btc.Transaction();
+  for (const c of coins) tx.addInput({ txid: c.txid, index: c.vout, witnessUtxo: { script: payment.script, amount: BigInt(c.value) } });
+  for (const o of outputs) tx.addOutput(o);
+  tx.sign(PAYMENT_KEY);
+  tx.finalize();
+  return tx.hex;
+}
+
+/** An inscribe as it went out, and its first transaction with other coins or outputs. */
+function inscribe() {
+  const built = createInscribeTransactions({ ...common, ...content });
+  const unsigned = btc.Transaction.fromPSBT(built.commitPsbt, PARSE);
+  const [amount, change] = [0, 1].map((i): Out => {
+    const { script, amount } = unsigned.getOutput(i);
+    if (!script || amount === undefined) throw new Error('an output without a script or an amount');
+    return { script, amount };
+  });
+  const history = memoryWalletHistory();
+  const whose = { inscriptionCount: 1, recipients: [recipientAddress], payer: paymentAddress, walletType: KnownOrdinalWalletType.xpub, contentId: 'content' };
+  const lower = (sats: bigint): Out => ({ ...change, amount: change.amount - sats });
+  return {
+    built, history, amount, change, lower,
+    raised: (sats = 2_000n) => pay([coin], [amount, lower(sats)]),
+    remaker: new RevealRemaker(built, whose, history.storage),
+  };
+}
+
+type Pair = { commit: { txid: string; hex: string }; reveal: { txid: string; hex: string } };
+/** The signature of the second transaction holds for the output it spends. */
+function isSignedFor({ commit, reveal }: Pair): boolean {
+  const [first, tx] = [commit.hex, reveal.hex].map((h) => btc.Transaction.fromRaw(hex.decode(h), PARSE));
+  const { txid, index, finalScriptWitness } = tx.getInput(0);
+  const paid = first.getOutput(index ?? -1);
+  if (!txid || !finalScriptWitness || !paid.script || paid.amount === undefined) return false;
+  const [signature, script, control] = finalScriptWitness;
+  const message = tx.preimageWitnessV1(0, [paid.script], btc.SigHash.DEFAULT, [paid.amount], undefined, script, control[0] & 0xfe);
+  // The envelope starts with a push of the key that has to sign.
+  return hex.encode(txid) === commit.txid && first.id === commit.txid && schnorr.verify(signature, message, script.subarray(1, 33));
+}
+
+const outputsOf = (txHex: string) => {
+  const tx = btc.Transaction.fromRaw(hex.decode(txHex), PARSE);
+  return Array.from({ length: tx.outputsLength }, (_, i) => tx.getOutput(i));
+};
+
+describe('which replacement gets a second transaction', () => {
+  it('one that only pays more fee: the same outputs, signed for the new first one', () => {
+    const { built, raised, remaker } = inscribe();
+    const replacement = raised();
+    const pair = remaker.remakeFor(replacement);
+    if (pair === null) throw new Error('nothing was made');
+    expect(pair.commit).toEqual({ txid: txidOf(replacement), hex: replacement });
+    expect(pair.commit.txid).not.toBe(built.commitTxid);
+    expect(pair.reveal.txid).toBe(txidOf(pair.reveal.hex));
+    expect(pair.reveal.txid).not.toBe(built.revealTxid);
+    expect(outputsOf(pair.reveal.hex)).toEqual(outputsOf(built.revealHex));
+    expect(btc.Transaction.fromRaw(hex.decode(pair.reveal.hex), PARSE)).toMatchObject({ lockTime: 21, version: 2 });
+    expect(isSignedFor(pair)).toBe(true);
+    expect(isSignedFor({ ...pair, reveal: { txid: built.revealTxid, hex: built.revealHex } })).toBe(false);
+  });
+
+  it('the first one itself, when it is the one that counts after all', () => {
+    const { built, remaker } = inscribe();
+    const first = btc.Transaction.fromPSBT(built.commitPsbt, PARSE);
+    first.sign(PAYMENT_KEY);
+    first.finalize();
+    expect(first.id).toBe(built.commitTxid);
+    expect(remaker.remakeFor(first.hex)?.reveal.txid).toBe(built.revealTxid);
+  });
+
+  it('one with a further coin behind the first', () => {
+    const { amount, change, remaker } = inscribe();
+    const pair = remaker.remakeFor(pay([coin, other], [amount, change]));
+    expect(pair !== null && isSignedFor(pair)).toBe(true);
+  });
+
+  it.each<[string, (i: ReturnType<typeof inscribe>) => string]>([
+    ['a further coin in front, which puts other sats into the output', ({ amount, change }) => pay([other, coin], [amount, change])],
+    ['the outputs swapped, which puts other sats into the output', ({ amount, lower }) => pay([coin], [lower(2_000n), amount])],
+    ['one sat less', ({ amount, change }) => pay([coin], [{ ...amount, amount: amount.amount - 1n }, change])],
+    ['one sat more', ({ amount, lower }) => pay([coin], [{ ...amount, amount: amount.amount + 1n }, lower(2_000n)])],
+    ['no output to the address of the inscribe', ({ lower }) => pay([coin], [lower(2_000n)])],
+    ['two outputs to it', ({ amount, lower }) => pay([coin], [amount, amount, lower(20_000n)])],
+    ['another coin', ({ amount }) => pay([other], [amount])],
+  ])('none for one with %s', (_, replacementOf) => {
+    const made = inscribe();
+    expect(made.remaker.remakeFor(replacementOf(made))).toBeNull();
+  });
+});
+
+describe('who may have it made without asking', () => {
+  const engine = { ...common, actionInputs: { leavings: [] } };
+  const sign = (u: { base64: string }) => {
+    const tx = btc.Transaction.fromPSBT(base64.decode(u.base64), { allowUnknownInputs: true });
+    tx.signIdx(PAYMENT_KEY, 0, [btc.SigHash.DEFAULT, btc.SigHash.ALL]);
+    tx.finalize();
+    return of(base64.encode(tx.toPSBT()));
+  };
+  beforeEach(() => { forgetOwnSpendsForTests(); });
+
+  it.each<[string, number, (told: (r: RevealRemaker) => void) => Promise<unknown>]>([
+    ['one inscription', 1, (onRemaker) => firstValueFrom(inscribeAndBroadcast({ ...engine, ...content, transport: recordingInscribeTransport(), promptForSignedPsbt: sign, onRemaker }))],
+    ['a batch', 1, (onRemaker) => firstValueFrom(inscribeBatchAndBroadcast({
+      ...engine, transport: recordingInscribeTransport(), promptForSignedPsbt: sign, onRemaker, mode: 'separate-outputs', inscriptions: [content, content] }))],
+    ['a chosen sat, also the first of its coin', 0, (onRemaker) => firstValueFrom(inscribeAndBroadcast({
+      ...engine, ...content, satOffset: 0, transport: recordingInscribeTransport(), promptForSignedPsbt: sign, onRemaker }))],
+    ['a chosen sat inside the coin', 0, (onRemaker) => firstValueFrom(inscribeAndBroadcast({
+      ...engine, ...content, satOffset: 10_000, transport: recordingInscribeTransport(), promptForSignedPsbt: sign, onRemaker }))],
+  ])('%s: %d', async (_, count, act) => {
+    const told: RevealRemaker[] = [];
+    await act((r) => { told.push(r); });
+    expect(told).toHaveLength(count);
+  });
+});
+
+describe('the page', () => {
+  beforeEach(() => { jest.useFakeTimers(); forgetOwnSpendsForTests(); });
+  afterEach(() => { jest.useRealTimers(); });
+  const wait = (ms: number) => jest.advanceTimersByTimeAsync(ms);
+  const outpoint = `${coin.txid}:${coin.vout}`;
+
+  function page(over: Partial<NewOpenSend> = {}, how?: { isShown: boolean }) {
+    const made = inscribe();
+    const txs: Record<string, 'mempool' | 'confirmed'> = {};
+    const hexes: Record<string, string> = {};
+    const spent: { by: CoinSpender } = { by: { by: null } };
+    const sent: string[] = [];
+    const storedWhenSent: string[][] = [];
+    const refuse: { reason: string | null } = { reason: null };
+    const stored = () => made.history.entries.map((e) => (e.kind === 'inscribe' ? e.reveal.txid : ''));
+    const open = new OpenSends(() => ({
+      txStatus: async (txid) => txs[txid] ?? 'missing',
+      spenderOf: async () => spent.by,
+      txHex: async (txid) => hexes[txid],
+      sendTransaction: async (h) => {
+        if (refuse.reason) throw new Error(refuse.reason);
+        sent.push(h);
+        storedWhenSent.push(stored());
+        txs[txidOf(h)] = 'mempool';
+        return txidOf(h);
+      },
+      blockHeightOf: async () => null,
+      tipHeight: async () => 0,
+    }));
+    const { built } = made;
+    const id = open.add({
+      action: 'inscribe', state: 'unclear', sentence: 'May be out.', failureCode: 'reveal-pending', network: Network.Mainnet, sendingAddress: paymentAddress,
+      coins: [outpoint], txid: built.commitTxid, isTxidFixed: true, second: { txid: built.revealTxid, hex: built.revealHex }, isStored: true, contentId: 'content',
+      remaker: made.remaker, ...over,
+    }, how);
+    /** The wallet replaces what is out now by this transaction. */
+    const replace = (replacement: string, height: number | null = null) => {
+      for (const known of Object.keys(txs)) delete txs[known];
+      const by = txidOf(replacement);
+      txs[by] = height === null ? 'mempool' : 'confirmed';
+      hexes[by] = replacement;
+      spent.by = { by, height };
+      return by;
+    };
+    return { ...made, open, id, txs, hexes, spent, sent, storedWhenSent, refuse, stored, replace };
+  }
+
+  it('the replaced first one: the second is made again, kept before it is sent, and the page says so', async () => {
+    const p = page();
+    const by = p.replace(p.raised());
+    await wait(ASK_FIRST_MS);
+    expect(p.sent).toHaveLength(1);
+    const reveal = { txid: txidOf(p.sent[0]), hex: p.sent[0] };
+    expect(isSignedFor({ commit: { txid: by, hex: p.hexes[by] }, reveal })).toBe(true);
+    expect(p.open.list).toEqual([{
+      id: p.id, action: 'inscribe', state: 'sent', sentence: OPEN_INSCRIBE_REMADE, failureCode: 'reveal-pending', network: Network.Mainnet, sendingAddress: paymentAddress,
+      coins: [outpoint], txid: by, second: { txid: reveal.txid, onlyCopy: null }, feeWarning: KEEP_FIRST_FEE, lastError: null,
+    }]);
+    expect(p.storedWhenSent).toEqual([[reveal.txid]]);
+    expect(p.history.entries).toEqual([expect.objectContaining({
+      kind: 'inscribe', status: 'pending', payer: paymentAddress, recipients: [recipientAddress], contentId: 'content', commitInputs: [outpoint],
+      commit: { txid: by, hex: p.hexes[by] }, reveal, inscriptionIds: [`${reveal.txid}i0`],
+    })]);
+  });
+
+  it('a success the flow shows: it is on the list with the new ids as soon as the node names the other one', async () => {
+    const p = page({ state: 'sent', second: { txid: 'e'.repeat(64), hex: null } }, { isShown: false });
+    p.txs[p.built.commitTxid] = 'mempool';
+    p.txs['e'.repeat(64)] = 'mempool';
+    await wait(ASK_FIRST_MS);
+    expect(p.open.list).toEqual([]);
+    const by = p.replace(p.raised());
+    await wait(ASK_FIRST_MS * 2);
+    expect(ASK_FIRST_MS * 2).toBeLessThan(SENT_GONE_MS);
+    expect(p.open.list).toMatchObject([{ state: 'sent', txid: by, sentence: OPEN_INSCRIBE_REMADE }]);
+  });
+
+  it('replaced twice: made again each time, and every pair stays in the history', async () => {
+    const p = page();
+    p.replace(p.raised(2_000n));
+    await wait(ASK_FIRST_MS);
+    const by = p.replace(p.raised(5_000n));
+    await wait(5 * 60_000);
+    expect(p.sent).toHaveLength(2);
+    expect(p.open.list).toMatchObject([{ state: 'sent', txid: by, second: { txid: txidOf(p.sent[1]) } }]);
+    expect(p.stored().sort()).toEqual(p.sent.map(txidOf).sort());
+  });
+
+  it('the replacement is in a block already, and the node takes the second one only later: it is tried until then', async () => {
+    const p = page();
+    p.refuse.reason = 'mempool min fee not met';
+    p.replace(p.raised(), 9);
+    await wait(ASK_FIRST_MS);
+    expect(p.open.list).toMatchObject([{ state: 'unclear', sentence: 'May be out.', lastError: 'mempool min fee not met' }]);
+    p.refuse.reason = null;
+    await wait(5 * 60_000);
+    expect(p.open.list).toMatchObject([{ state: 'sent', sentence: OPEN_INSCRIBE_REMADE, lastError: null }]);
+    expect(p.sent).toHaveLength(1);
+  });
+
+  it('a browser that cannot keep it: it is sent all the same, and until then the page offers the only copy', async () => {
+    const p = page();
+    p.history.storage.save = async () => { throw new Error('QuotaExceededError'); };
+    p.refuse.reason = 'mempool min fee not met';
+    p.replace(p.raised());
+    await wait(ASK_FIRST_MS);
+    const onlyCopy = p.open.list[0].second?.onlyCopy;
+    expect(onlyCopy).toEqual(expect.any(String));
+    p.refuse.reason = null;
+    await wait(5 * 60_000);
+    expect(p.sent).toEqual([onlyCopy]);
+  });
+
+  it.each<[string, Parameters<ReturnType<typeof page>['replace']>[1], string]>([
+    ['in a block', 9, 'replaced'],
+    ['not in a block yet', null, 'unclear'],
+  ])('a replacement that puts other sats into the output, %s: nothing is made, kept or sent', async (_, height, state) => {
+    const p = page();
+    p.replace(pay([other, coin], [p.amount, p.change]), height);
+    await wait(10 * 60_000);
+    expect(p.open.list).toMatchObject([{ state, sentence: state === 'replaced' ? OPEN_INSCRIBE_REPLACED : 'May be out.', txid: p.built.commitTxid }]);
+    expect([p.sent, p.history.entries]).toEqual([[], []]);
+  });
+
+  it('a hex that is not the transaction asked for: nothing is made of it', async () => {
+    const p = page();
+    const by = p.replace(p.raised(2_000n), 9);
+    p.hexes[by] = p.raised(3_000n);
+    await wait(10 * 60_000);
+    expect(p.open.list).toMatchObject([{ state: 'unclear', lastError: `the node answered ${by} with another transaction` }]);
+    expect(p.sent).toEqual([]);
+  });
+
+  it('closed while it was unclear: the person gave it up, so nothing is sent', async () => {
+    const p = page();
+    p.open.close(p.id);
+    p.replace(p.raised());
+    await wait(10 * 60_000);
+    expect(p.sent).toEqual([]);
+  });
+
+  it('closed after it was sent: it is made again, and the page shows it', async () => {
+    const p = page({ state: 'sent' });
+    p.txs[p.built.commitTxid] = 'mempool';
+    p.txs[p.built.revealTxid] = 'mempool';
+    p.open.close(p.id);
+    p.replace(p.raised());
+    await wait(ASK_FIRST_MS);
+    expect(p.open.list).toMatchObject([{ state: 'sent', sentence: OPEN_INSCRIBE_REMADE }]);
+  });
+});
