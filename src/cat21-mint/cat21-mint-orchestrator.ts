@@ -281,6 +281,8 @@ export class Cat21MintOrchestrator {
   private recomputeSeq = 0;
   /** The recompute whose result the snapshot shows; equal to `recomputeSeq` when the preview is current. */
   private settledSeq = 0;
+  /** What the last failed preview ended with, for an action called all the same (`unfundedError`). */
+  private previewError: unknown = null;
   /** An input changed in the current tick; the stale-preview refusal names that case. */
   private changedThisTick = false;
   private readonly store = new SnapshotStore<MintSnapshot>({
@@ -532,7 +534,7 @@ export class Cat21MintOrchestrator {
     if (!wallet) throw new Error('No wallet connected');
     if (!feeRate) throw new Error('No fee rate set');
     if (!selected) {
-      throw unfundedError(this.snap.resolvedFundingStatus, rec, 'No UTXO selected');
+      throw unfundedError(this.snap.resolvedFundingStatus, rec, 'No UTXO selected', this.previewError);
     }
 
     const paymentPublicKey = hex.decode(wallet.paymentPublicKey);
@@ -743,6 +745,7 @@ export class Cat21MintOrchestrator {
       // so discarding the error here produces a screen that refuses and cannot
       // say why, which is indistinguishable from an empty wallet and takes a CI
       // bisect to tell apart.
+      if (seq === this.recomputeSeq) this.previewError = err;
       recomputeError = `Could not price the funding coins: ${errorMessage(err)}`;
     }
     if (seq !== this.recomputeSeq) return; // a newer input superseded this run

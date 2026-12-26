@@ -1,12 +1,16 @@
 import * as btc from '@scure/btc-signer';
 
+import { previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { UNCHECKED_LINE } from '../cat21-fee/coin-card.js';
 import { FundingBlockedError } from '../cat21-fee/funding-blocked-error.js';
 import { FundingNotReadyError } from '../cat21-fee/funding-not-ready-error.js';
 import { COIN_DETAILS_DIFFER_CODE, COIN_DETAILS_UNREAD_CODE, type AnnotatedFundingUtxo, type FundingRecommendation, type LandingRefusal } from '../cat21-fee/funding-safety.js';
 import { isSegWit } from '../cat21-script/address-format.js';
 import { CoinDetailsDifferError, previousTransactionOf } from '../cat21-script/prepare-cat21-input.js';
+import { InscribeInputError } from '../inscribe/inscribe-errors.js';
 import { type Network, toScureNetwork } from '../network.js';
+import { errorMessage } from '../wallet/wallet-error.js';
+import { CatUtxoRefusedError } from './cat-utxo-content.js';
 import type { CoreFundingUtxo, UtxosPort } from './ports.js';
 import { withoutActionInputs, type FundingStatus } from './select-funding.js';
 
@@ -59,15 +63,21 @@ function fundingBlockedBy(recommendation: FundingRecommendation<AnnotatedFunding
 /**
  * Why an action has no coin to pay with, as the error its execute method
  * throws. `message` is the text when nothing covers. Without a funding answer
- * (`status` null, as after a failed preview) it is a plain `Error`: no code
- * claims a reason nobody measured.
+ * (`status` null) no code claims a reason nobody measured: `previewError`, what
+ * the last preview of the form ended with, is the reason then, in the words the
+ * page shows. Its own sentence, codes and `agentMessage` stay with it.
  */
 export function unfundedError(
   status: FundingStatus | null,
   recommendation: FundingRecommendation<AnnotatedFundingUtxo>,
   message: string,
+  previewError: unknown = null,
 ): Error {
   if (recommendation.status === 'expert-required') return fundingBlockedBy(recommendation);
   if (status === 'scanning') return new FundingNotReadyError('funding-scanning', 'Still checking what the funding coins hold. Try again in a moment.');
-  return status === 'insufficient' ? new FundingNotReadyError('insufficient-funds', message) : new Error(message);
+  if (status === 'insufficient') return new FundingNotReadyError('insufficient-funds', message);
+  if (status !== null || previewError === null) return new Error(message);
+  return previewError instanceof CatUtxoRefusedError || previewError instanceof InscribeInputError
+    ? previewError
+    : new Error(previewFailure(errorMessage(previewError)).userMessage, { cause: previewError });
 }

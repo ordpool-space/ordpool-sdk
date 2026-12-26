@@ -228,6 +228,8 @@ export class Cat21CreateBidOrchestrator {
   private recomputeSeq = 0;
   /** The recompute whose result the snapshot shows; equal to `recomputeSeq` when the preview is current. */
   private settledSeq = 0;
+  /** What the last failed preview ended with, for an action called all the same (`unfundedError`). */
+  private previewError: unknown = null;
   /** An input changed in the current tick; the stale-preview refusal names that case. */
   private changedThisTick = false;
   private readonly store = new SnapshotStore<CreateBidSnapshot>({
@@ -457,7 +459,7 @@ export class Cat21CreateBidOrchestrator {
     const names = namedCoinContentOf(params);
     if (!names) throw new Error('No cats or inscriptions named for the seller UTXO');
     if (!sim) {
-      throw unfundedError(this.snap.resolvedFundingStatus, this.snap.fundingRecommendation, 'Insufficient funds for bid at the current price + fee rate');
+      throw unfundedError(this.snap.resolvedFundingStatus, this.snap.fundingRecommendation, 'Insufficient funds for bid at the current price + fee rate', this.previewError);
     }
     assertPinnedFundingResolved(
       this.snap.selectedFundingUtxo, sim.buyerFundingUtxo, this.snap.fundingRecommendation, this.snap.fundingRequirementSats,
@@ -627,6 +629,7 @@ export class Cat21CreateBidOrchestrator {
       // funds" for what is a code or network fault, so the user tops up an
       // address that was never the problem. Consumers gate their banner on
       // `state === 'error'`, so the message has to travel with the state.
+      this.previewError = err;
       this.patch({ simulation: null, catUtxoContent: err instanceof CatUtxoRefusedError ? err.content : null,
         fundingRecommendation: EMPTY_RECOMMENDATION, candidateFees: [],
         fundingRequirementSats: 0, fundingPreferredSats: 0,

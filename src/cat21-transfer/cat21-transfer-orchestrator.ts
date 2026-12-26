@@ -246,6 +246,8 @@ export class Cat21TransferOrchestrator {
   private recomputeSeq = 0;
   /** The recompute whose result the snapshot shows; equal to `recomputeSeq` when the preview is current. */
   private settledSeq = 0;
+  /** What the last failed preview ended with, for an action called all the same (`unfundedError`). */
+  private previewError: unknown = null;
   /** An input changed in the current tick; the stale-preview refusal names that case. */
   private changedThisTick = false;
   private readonly store = new SnapshotStore<TransferSnapshot>({
@@ -476,7 +478,7 @@ export class Cat21TransferOrchestrator {
     if (!recipient) throw new Error('No recipient address');
     if (!feeRate) throw new Error('No fee rate set');
     if (!sim) {
-      throw unfundedError(this.snap.resolvedFundingStatus, this.snap.fundingRecommendation, 'Insufficient funds for transfer at the current fee rate');
+      throw unfundedError(this.snap.resolvedFundingStatus, this.snap.fundingRecommendation, 'Insufficient funds for transfer at the current fee rate', this.previewError);
     }
     assertPinnedFundingResolved(
       this.snap.selectedFundingUtxo, sim.fundingUtxo, this.snap.fundingRecommendation, this.snap.fundingRequirementSats,
@@ -624,6 +626,7 @@ export class Cat21TransferOrchestrator {
       // funds" for what is a code or network fault, so the user tops up an
       // address that was never the problem. Consumers gate their banner on
       // `state === 'error'`, so the message has to travel with the state.
+      this.previewError = err;
       const consentRequest = err instanceof CatUtxoRefusedError ? err.consentRequest : null;
       this.patch({ simulation: null, catUtxoContent: null,
         assetConsentRequest: consentRequest, assetConsentGiven: consentRequest === null,

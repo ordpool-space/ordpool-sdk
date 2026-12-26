@@ -748,6 +748,8 @@ export class InscribeMintOrchestrator {
   private recomputeSeq = 0;
   /** The recompute whose result the snapshot shows; equal to `recomputeSeq` when the preview is current. */
   private settledSeq = 0;
+  /** What the last failed preview ended with, for an action called all the same (`unfundedError`). */
+  private previewError: unknown = null;
   /** An input changed in the current tick; the stale-preview refusal names that case. */
   private changedThisTick = false;
   /**
@@ -1051,7 +1053,7 @@ export class InscribeMintOrchestrator {
     }
     if (!selected) {
       // Without content nothing is priced and no coin is checked, so there is no funding answer to wait for.
-      throw unfundedError(content || batch ? this.snap.resolvedFundingStatus : null, rec, 'No UTXO selected');
+      throw unfundedError(content || batch ? this.snap.resolvedFundingStatus : null, rec, 'No UTXO selected', content || batch ? this.previewError : null);
     }
     if (!content && !batch) throw new Error('No inscription content set');
     if (batch) return this.mintBatch(seq, wallet, feeRate, batch, selected, repeats, promptForSignedPsbt);
@@ -2222,6 +2224,7 @@ export class InscribeMintOrchestrator {
     const fromInput = err instanceof InscribeInputError;
     if (fromInput && actionInputRefusalOf(err)?.role === 'parent') this.resolvedParents = new Map();
     if (seq !== this.recomputeSeq) return;
+    this.previewError = err;
     // A refusal of the input says what to change; anything else is a
     // preview that could not be prepared, said as such (`preview-failed`).
     const failure = this.exit.previewFailed({ ...inscribeFailure(err, previewFailure), ...(fromInput ? {} : { state: 'error' as const }) });

@@ -4,7 +4,8 @@
  *         selectFunding, FundingNotReadyError
  * Faked:  the coin list, the content scan, the signer, the broadcast, the coin read
  * Proves: an action no coin covers ends with the code `insufficient-funds` in all four actions, core and orchestrator;
- *         a scan without an answer has its own code, a missing funding answer has none
+ *         a scan without an answer has its own code, a missing funding answer has none; called after a preview that
+ *         failed, each of the four orchestrators throws the sentence its page shows, a refused coin with its code
  */
 import { describe, expect, it } from '@jest/globals';
 import { hex } from '@scure/base';
@@ -12,6 +13,7 @@ import * as btc from '@scure/btc-signer';
 
 import { Cat21CreateBidOrchestrator } from '../cat21-bid/cat21-create-bid-orchestrator.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
+import { CatUtxoRefusedError } from '../cat21-core/cat-utxo-content.js';
 import { unfundedError } from '../cat21-core/coin-details.js';
 import { createBid } from '../cat21-core/create-bid.core.js';
 import { executeInscribe } from '../cat21-core/inscribe.core.js';
@@ -74,6 +76,11 @@ const insufficient = (o: { subscribe(fn: (s: { resolvedFundingStatus: string | n
   const stop = o.subscribe((s) => { if (s.resolvedFundingStatus === 'insufficient') { queueMicrotask(() => stop()); resolve(); } });
 });
 
+type Shown = { subscribe(fn: (s: { resolvedFundingStatus: string | null; state: string; userMessage: string | null }) => void): () => void; getSnapshot(): { userMessage: string | null } };
+const previewFailed = (o: Shown) => new Promise<void>((resolve) => {
+  const stop = o.subscribe((s) => { if (s.resolvedFundingStatus === null && s.userMessage !== null) { queueMicrotask(() => stop()); resolve(); } });
+});
+
 const ORCHESTRATORS: Array<[string, string, () => Promise<unknown>]> = [
   ['mint', 'No UTXO selected', async () => {
     const o = new Cat21MintOrchestrator({ openSends: openSendsWithoutNode(), ...deps, history: memoryWalletHistory() });
@@ -118,6 +125,80 @@ describe.each([['core', CORES], ['orchestrator', ORCHESTRATORS]] as const)('%s: 
     expect(err).toBeInstanceOf(FundingNotReadyError);
     expect(JSON.parse(JSON.stringify(err))).toEqual({ name: 'FundingNotReadyError', code: 'insufficient-funds', message });
     expect([sent, ports.transport.calls]).toEqual([[], []]);
+  });
+});
+
+describe('called although the preview failed', () => {
+  interface Given { port: typeof oneCatUtxoPort; isScanAway: boolean }
+  /** One coin that pays, so nothing but the failed preview is in the way. `isScanAway`: a defect of the page, not a check that fails, which is an answer about the coin. */
+  const paid = <T extends object>(given: Given, own: T) => {
+    const all = { ...deps, catUtxoContent: given.port, getUtxos: async () => [{ ...SMALL, value: 100_000, status: { confirmed: true } }], ...own };
+    return Object.defineProperty(all, 'scan', { get: () => { if (given.isScanAway) throw new Error('the scan is away'); return ports.scan; } });
+  };
+  const spentCat = { inspectCatUtxo: async () => ({ indexed: true, assets: [], runeNames: [], runeBalances: null, spent: true }) };
+
+  const FORMS: Record<string, (given: Given) => Promise<{ o: Shown; act: () => Promise<unknown> }>> = {
+    mint: async (given) => {
+      const o = new Cat21MintOrchestrator(paid(given, { openSends: openSendsWithoutNode(), history: memoryWalletHistory() }));
+      await o.setWallet(wallet);
+      o.setFeeRate(10);
+      return { o, act: () => o.mint() };
+    },
+    transfer: async (given) => {
+      const o = new Cat21TransferOrchestrator(paid(given, { openSends: openSendsWithoutNode(), history: null }));
+      await o.setWallet(wallet);
+      o.setCatUtxo({ catNumber: 42, catId: CAT.txid, ...CAT });
+      o.setRecipientAddress(ORDINALS.address!);
+      o.setFeeRate(10);
+      return { o, act: () => o.transfer() };
+    },
+    bid: async (given) => {
+      const o = new Cat21CreateBidOrchestrator(paid(given, { history: null }));
+      await o.setWallet(wallet);
+      o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
+      o.setTargetCat({ catNumber: 42, ...CAT, scriptPubKey: ORDINALS.script });
+      o.setSellerPaymentAddress(PAYMENT);
+      o.setPriceSats(21_000);
+      o.setFeeRate(10);
+      return { o, act: () => o.createBid() };
+    },
+    inscribe: async (given) => {
+      const o = new InscribeMintOrchestrator(paid(given, { openSends: openSendsWithoutNode(), transport: ports.transport }));
+      await o.setWallet(wallet);
+      o.setContent({ source: { kind: 'file', body: new TextEncoder().encode('hello cat'), contentType: 'text/plain' } });
+      o.setFeeRate(10);
+      return { o, act: () => o.mint() };
+    },
+  };
+
+  it.each(Object.keys(FORMS))('%s, coins that cannot be priced: the sentence on the page, and the cause for the log', async (name) => {
+    const given = { port: oneCatUtxoPort, isScanAway: true };
+    const { o, act } = await FORMS[name](given);
+    await previewFailed(o);
+    given.isScanAway = false;
+    const err = await caughtFrom(act()) as Error;
+    expect([err.message, o.getSnapshot().userMessage]).toEqual(Array(2).fill('This could not be prepared right now, so nothing is spent. Try again in a moment.'));
+    expect((err.cause as Error).message).toBe('the scan is away');
+    expect([sent, ports.transport.calls]).toEqual([[], []]);
+  });
+
+  it.each(['transfer', 'bid'])('%s, a cat coin that is spent: the refusal itself, with its code and sentence', async (name) => {
+    const { o, act } = await FORMS[name]({ port: spentCat, isScanAway: false });
+    await previewFailed(o);
+    const err = await caughtFrom(act());
+    expect(err).toBeInstanceOf(CatUtxoRefusedError);
+    expect(err).toMatchObject({ code: 'outpoint-spent', userMessage: o.getSnapshot().userMessage });
+    expect(sent).toEqual([]);
+  });
+
+  it('inscribe, content that is refused: the refusal itself, with its code and sentence', async () => {
+    const o = new InscribeMintOrchestrator(paid({ port: oneCatUtxoPort, isScanAway: false }, { openSends: openSendsWithoutNode(), transport: ports.transport }));
+    await o.setWallet(wallet);
+    o.setBatch({ mode: 'separate-outputs', inscriptions: [] });
+    o.setFeeRate(10);
+    await previewFailed(o);
+    expect(await caughtFrom(o.mint())).toMatchObject({ name: 'InscribeInputError', code: 'batch-empty', userMessage: o.getSnapshot().userMessage });
+    expect(ports.transport.calls).toEqual([]);
   });
 });
 
