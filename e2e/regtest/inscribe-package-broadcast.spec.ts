@@ -72,7 +72,6 @@ async function signedInscribe(label: string, coin?: Awaited<ReturnType<typeof fu
     commitTxId: built.commitTxid,
     revealTxId: built.revealTxid,
     commitAddress: built.commitAddress,
-    ephemeral: built.ephemeral,
     inscriptionCount: 1,
     recipients: [],
     payer: built.commitAddress,

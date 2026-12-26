@@ -89,9 +89,8 @@ import {
  * funding input, signs the reveal with the ephemeral key, and only then sends
  * both through the required `transport` as one validated package
  * (`testmempoolaccept`, then `submitpackage`). Nothing reaches the network
- * before every signature is in. The ephemeral bearer key lands on
- * `successResult.ephemeral`, and on `InscribeRevealPendingError` when the
- * commit may be out without its reveal; persisting it is a consumer concern.
+ * before every signature is in. The key of the commit output appears neither
+ * in the snapshot nor in an error (see `inscribe-orchestrator.ts`).
  */
 
 /**

@@ -61,7 +61,6 @@ const result = {
   commitTxId: 'commit-tx',
   revealTxId: 'reveal-tx',
   commitAddress: 'bc1pexamplecommitaddress',
-  ephemeral: { privKey: new Uint8Array(32), pubKeyXonly: new Uint8Array(32) },
   fees: { commitFeeSats: 300, revealFeeSats: 200, totalFeeSats: 500 },
 } as any;
 

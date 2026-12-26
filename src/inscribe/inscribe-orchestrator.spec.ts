@@ -3,7 +3,7 @@
  *
  * Exercises the public surface: build commit + reveal, sign commit
  * via the operation-named signer method, broadcast both, return the
- * ephemeral key + txids. Uses a stub wallet signer plugged into the
+ * txids. Uses a stub wallet signer plugged into the
  * registry via `KnownOrdinalWalletType.xpub` (the watch-only signer)
  * to avoid needing a browser-extension API surface in node-jest.
  */
@@ -52,7 +52,7 @@ function paymentOutputAt(valueSats: number) {
 
 describe('inscribeAndBroadcast orchestrator', () => {
 
-  it('produces the full {commitTxId, revealTxId, ephemeral, fees, commitAddress} on the happy path via watch-only signer', async () => {
+  it('produces the full {commitTxId, revealTxId, fees, commitAddress} on the happy path via watch-only signer', async () => {
     const { paymentPublicKey, paymentAddress } = paymentContext();
     const body = new TextEncoder().encode('orchestrator end-to-end');
 
@@ -94,8 +94,7 @@ describe('inscribeAndBroadcast orchestrator', () => {
     expect(result.commitTxId).toMatch(/^[0-9a-f]{64}$/);
     expect(result.revealTxId).toMatch(/^[0-9a-f]{64}$/);
     expect(result.commitAddress.startsWith('bc1p')).toBe(true);
-    expect(result.ephemeral.privKey.length).toBe(32);
-    expect(result.ephemeral.pubkeyXonly.length).toBe(32);
+    expect(Object.keys(result).sort()).toEqual(['commitAddress', 'commitTxId', 'fees', 'revealTxId', 'unsavedRevealHex']);
     expect(result.fees.totalFeeSats).toBeGreaterThan(0);
 
     // Two broadcasts in order: commit, then reveal.

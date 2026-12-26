@@ -189,17 +189,15 @@ export class InscribeInputError extends Error {
 /**
  * The commit may have reached a mempool but the reveal did not, after retries.
  *
- * The commit output can only be spent with the ephemeral key, so this error is
- * the one place the SDK hands that key out: `revealHex` is the fully signed
- * reveal and can be rebroadcast as it is; `ephemeral` lets a recovery tool spend
- * the commit output another way. Persist both until the reveal confirms.
+ * `revealHex` is the fully signed reveal and can be sent again as it is. Keep it
+ * until the reveal confirms. The key of the commit output is not part of this
+ * error: whoever reads it, in a log for example, could take what the commit pays.
  */
 export class InscribeRevealPendingError extends InscribeInputError {
   readonly commitTxId: string;
   readonly revealTxId: string;
   readonly commitAddress: string;
   readonly revealHex: string;
-  readonly ephemeral: { privKey: Uint8Array; pubkeyXonly: Uint8Array };
 
   constructor(recovery: {
     commitTxId: string;
@@ -207,7 +205,6 @@ export class InscribeRevealPendingError extends InscribeInputError {
     commitAddress: string;
     commitHex: string;
     revealHex: string;
-    ephemeral: { privKey: Uint8Array; pubkeyXonly: Uint8Array };
     reason: string;
     /** Whether the pair is in the wallet history. */
     kept: boolean;
@@ -227,7 +224,6 @@ export class InscribeRevealPendingError extends InscribeInputError {
     this.revealTxId = recovery.revealTxId;
     this.commitAddress = recovery.commitAddress;
     this.revealHex = recovery.revealHex;
-    this.ephemeral = recovery.ephemeral;
   }
 }
 

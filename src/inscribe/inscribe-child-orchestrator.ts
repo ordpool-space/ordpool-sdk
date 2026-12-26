@@ -92,8 +92,6 @@ export interface InscribeChildAndBroadcastResult {
   /** The child's inscription id (`<revealTxId>i0`). */
   childInscriptionId: string;
   commitAddress: string;
-  /** Ephemeral bearer key — persist or forfeit reveal-side flexibility. */
-  ephemeral: CreateChildInscribeTransactionsResult['ephemeral'];
   fees: CreateChildInscribeTransactionsResult['fees'];
 }
 
