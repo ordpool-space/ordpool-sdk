@@ -1,10 +1,13 @@
 /**
  * @test-kind chain
  * Real:   the mint, transfer, accept-bid and inscribe orchestrators, the wallet history, the watch-only signer, bitcoind, esplora, cat21-ord, stock ord
- * Faked:  the person at the wallet: signs with throwaway keys and, per case, sends the signed transaction itself first
+ * Faked:  the person at the wallet: signs with throwaway keys and, per case, sends the signed transaction itself first;
+ *         a connection that breaks before the answer
  * Proves: a wallet that sends what it signed leaves the page with a success and the cat where it belongs; a coin
  *         that was spent in another transaction never counts as one; an exported inscription is finished from the
- *         stored history alone, after a reload and also when the older of two exports was the one sent
+ *         stored history alone, after a reload and also when the older of two exports was the one sent; a transaction
+ *         whose answer got lost stays on the page's list after a disconnect until the node says what became of it, and
+ *         the second one of an inscribe follows by itself
  */
 import { beforeAll, describe, expect, it } from '@jest/globals';
 import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
@@ -24,6 +27,7 @@ import { esploraInscribeTransport } from '../../src/inscribe/inscribe-package-br
 import { InscribeMintOrchestrator } from '../../src/inscribe/inscribe-mint-orchestrator';
 import { esploraHistoryNode } from '../../src/history/esplora-history-node';
 import { refreshWalletHistory, type WalletHistoryStores } from '../../src/history/wallet-history-store';
+import { OPEN_SEND_REPLACED, OPEN_SEND_SENT, OpenSends, type OpenSend } from '../../src/history/open-sends';
 import { historyEntryTxid } from '../../src/history/wallet-history';
 import { Network, toScureNetwork } from '../../src/network';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
@@ -250,6 +254,91 @@ describe('the wallet sent the signed transaction itself', () => {
     const { number, address, satpoint } = await getOrdInscription(cat.inscriptionId);
     expect([number, address, satpoint]).toEqual([cat.catNumber, seller.context.ordinalsAddress, cat.satpoint]);
     expect(await getUtxos(seller.context.paymentAddress)).toEqual([]);
+  });
+});
+
+describe('the connection broke before the answer', () => {
+  beforeAll(async () => {
+    await waitForOrdReady();
+    await waitForOrdStockReady();
+  });
+
+  const page = () => new OpenSends(() => esploraHistoryNode([esploraUrl()]));
+  /** The one entry of the list, once it is in this state. */
+  async function entryIs(open: OpenSends, state: OpenSend['state']): Promise<OpenSend> {
+    await until(open, `an entry that is ${state}`, (list: readonly OpenSend[]) => list.length === 1 && list[0].state === state);
+    return open.list[0];
+  }
+
+  /** A transfer that `broadcast` handles, with the wallet disconnected after it failed. */
+  async function lostTransfer(broadcast: (signedHex: string, w: Wallet) => Promise<void>) {
+    const w = newWallet();
+    const cat = await seedListedCat({ ordinalsAddress: w.context.ordinalsAddress, valueSats: 3_000 });
+    await fundCommonSats(w.context.paymentAddress, 0.001);
+    const recipient = newWallet().context.ordinalsAddress;
+    const open = page();
+    let signed = '';
+    const o = new Cat21TransferOrchestrator({ ...deps(), openSends: open, broadcast: async (h) => { signed = h; await broadcast(h, w); throw new Error('Failed to fetch'); } });
+    await o.setWallet(w.context);
+    o.setCatUtxo({ txid: cat.txid, vout: cat.vout, value: cat.value, catNumber: cat.catNumber, catId: cat.txid });
+    o.setRecipientAddress(recipient);
+    o.setFeeRate(2);
+    await until(o, 'a preview of the transfer', (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.simulation !== null);
+    await expect(o.transfer(wallet(w, async () => {}))).rejects.toThrow('Failed to fetch');
+    await o.setWallet(null);
+    const txid = btc.Transaction.fromRaw(hex.decode(signed)).id;
+    expect(open.list).toEqual([expect.objectContaining({ action: 'transfer', state: 'unclear', txid, sendingAddress: w.context.paymentAddress })]);
+    expect(open.list[0].coins).toContain(`${cat.txid}:${cat.vout}`);
+    return { open, txid, cat, recipient };
+  }
+
+  it('transfer: it went out all the same, and the page says so after the wallet is gone', async () => {
+    const { open, txid, cat, recipient } = await lostTransfer(async (h) => { await postTx(h); });
+    expect(await entryIs(open, 'sent')).toMatchObject({ txid, sentence: OPEN_SEND_SENT });
+    await mineAndIndex();
+    expect((await waitForCatAtAddress(cat.inscriptionId, recipient)).satpoint).toBe(`${txid}:0:0`);
+  });
+
+  it('transfer: it never went out and its coin is spent in a block, so the page says it cannot go through any more', async () => {
+    const { open, cat, recipient } = await lostTransfer(async (_, w) => {
+      await postTx(spendAll(w, [{ ...await waitForUtxoAt(w.context.paymentAddress, 100_000), script: w.paymentScript }], newWallet().context.paymentAddress));
+      await mineAndIndex();
+    });
+    expect(await entryIs(open, 'replaced')).toMatchObject({ sentence: OPEN_SEND_REPLACED });
+    expect((await getOrdInscription(cat.inscriptionId)).address).not.toBe(recipient);
+  });
+
+  it('inscribe: only the first one went out; the page warns before the same content again, sends the second one by itself, and both arrive', async () => {
+    const w = newWallet();
+    await fundCommonSats(w.context.paymentAddress, 0.001);
+    const open = page();
+    const transport = esploraInscribeTransport([esploraUrl()], { history: memoryWalletHistory() });
+    const broken = async (): Promise<never> => { throw new Error('Failed to fetch'); };
+    const o = new InscribeMintOrchestrator({
+      ...deps(), openSends: open,
+      transport: { ...transport, submitPackage: async ([commit]) => { await postTx(commit); return broken(); }, sendTransaction: broken },
+    });
+    const text = `the answer got lost, ${w.context.paymentAddress}`;
+    const content = { source: { kind: 'file' as const, body: new TextEncoder().encode(text), contentType: 'text/plain;charset=utf-8' } };
+    await o.setWallet(w.context);
+    o.setContent(content);
+    o.setFeeRate(2);
+    await until(o, 'a coin for the inscription', (s: ReturnType<typeof o.getSnapshot>) => s.previewUpToDate && s.fundingRecommendation.status === 'auto');
+    await expect(o.mint(wallet(w, async () => {}))).rejects.toThrow();
+    await o.setWallet(null);
+    o.setContent(content);
+    const [entry] = open.list;
+    expect(entry).toMatchObject({ action: 'inscribe', state: 'unclear' });
+    expect(o.getSnapshot().openInscribes).toEqual([entry.id]);
+
+    const { txid, second } = await entryIs(open, 'sent');
+    expect(o.getSnapshot().openInscribes).toEqual([]);
+    if (txid === null || second === null) throw new Error('an inscribe has both ids');
+    await mineAndIndex();
+    await waitForTxConfirmed(txid);
+    const id = `${second.txid}i0`;
+    expect((await waitForOrdStockInscription(id)).address).toBe(w.context.ordinalsAddress);
+    expect(new TextDecoder().decode((await getStockOrdContent(id)).bytes)).toBe(text);
   });
 });
 
