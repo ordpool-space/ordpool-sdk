@@ -10,6 +10,7 @@
  */
 import { historyTx } from '../history/history-tx.fixtures.js';
 import { recordWalletHistory } from '../history/wallet-history-store.js';
+import { awaitsClick } from '../cat21-core/awaits-click.js';
 import { forgetOwnSpendsForTests } from '../cat21-core/own-spends.js';
 import type { InscribeHistoryEntry } from '../history/wallet-history.js';
 import { inscribeSentNothing } from '../inscribe/inscribe-errors.js';
@@ -122,7 +123,7 @@ const until = (o: Orchestrator, pred: (s: never) => boolean) => new Promise<void
 const common = { getUtxos: async () => [coin], scan: { classify: async () => 'clean' as const }, network: Network.Mainnet };
 const send = (out: Outside) => async (txHex: string) => { out.sent.push(txHex); await out.beforeAnswer; return txidOf(txHex); };
 
-function bidOnTheCat(): string {
+function bidOnTheCat(priceSats = 21_000): string {
   const buyer = secp256k1.getPublicKey(BUYER_KEY, true);
   const buyerAddress = btc.p2wpkh(buyer, btc.NETWORK).address!;
   const built = buildCat21BidPsbt({
@@ -137,7 +138,7 @@ function bidOnTheCat(): string {
       sellerPaymentAddress: wallet.paymentAddress,
       buyerChangeAddress: buyerAddress,
     },
-    priceSats: 21_000,
+    priceSats,
     feeSats: 1_000,
   });
   const tx = btc.Transaction.fromPSBT(built.psbt);
@@ -666,7 +667,7 @@ describe.each(FLOWS.filter((flow) => !flow.published))('$name: what is open on t
     await fill();
     const result = act(async (unsigned) => flow.sign(unsigned.base64)).then(() => 'done', (err: unknown) => err);
     while (!out.sent.some((x) => x !== 'stored')) await new Promise((resolve) => setTimeout(resolve, 1));
-    return { o, open, out, result, answer, fail };
+    return { o, open, out, result, answer, fail, fill, act };
   }
   const goAway: Array<[string, Wallet | null]> = [['disconnected', null], ['with another account', otherAccount], ['with another wallet', otherWallet], ['still connected', wallet]];
 
@@ -699,6 +700,26 @@ describe.each(FLOWS.filter((flow) => !flow.published))('$name: what is open on t
     expect(open.list.map((e) => e.state)).toEqual(keepsNoHistory ? ['sent'] : []);
   });
 
+  if (!isInscribe) {
+    it('sent, then a new form and another one: the first is on the list from the new form on, unless the history has it', async () => {
+      const { o, open, out, result, answer, fill, act } = await sending();
+      answer();
+      await result;
+      const listed = action === 'mint' ? [] : [txidOf(out.sent[0])];
+      (o as unknown as { reset(): void }).reset();
+      expect(open.list.map((e) => e.txid)).toEqual(listed);
+      // The same coin again, as if the page did not know that it is spent, in another transaction.
+      forgetOwnSpendsForTests();
+      await fill();
+      if (o instanceof Cat21AcceptBidOrchestrator) o.setPastedBid(bidOnTheCat(22_000));
+      else (o as unknown as { setFeeRate(rate: number): void }).setFeeRate(20);
+      await until(o, (n: Snapshot & { previewUpToDate?: boolean }) => awaitsClick(n) && n.previewUpToDate !== false);
+      await act(async (unsigned) => flow.sign(unsigned.base64));
+      expect([o.getSnapshot().state, out.sent.length, new Set(out.sent.map(txidOf)).size]).toEqual(['success', 2, 2]);
+      expect(open.list.map((e) => e.txid)).toEqual(listed);
+    });
+  }
+
   it('declined after a wallet outside the browser was given it: one entry with the id it would have', async () => {
     const open = openSendsWithoutNode();
     const { o, fill, act } = flow.start({ sent: [], beforeAnswer: Promise.resolve() }, open);
@@ -712,7 +733,11 @@ describe.each(FLOWS.filter((flow) => !flow.published))('$name: what is open on t
   });
 });
 
-it.each<[string, Wallet | null]>([['still connected', wallet], ['disconnected', null]])('mint: out, but the browser could not keep it, told %s: listed once the flow forgets it', async (_, next) => {
+it.each<[string, Wallet | null, (o: Cat21MintOrchestrator) => unknown]>([
+  ['told still connected, then another account', wallet, (o) => o.setWallet(otherAccount)],
+  ['told disconnected, then another account', null, (o) => o.setWallet(otherAccount)],
+  ['told still connected, then a new form', wallet, (o) => o.reset()],
+])('mint: out, but the browser could not keep it, %s: listed once the flow forgets it', async (_, next, goOn) => {
   const open = openSendsWithoutNode();
   const history = memoryWalletHistory();
   let answer!: () => void;
@@ -727,7 +752,7 @@ it.each<[string, Wallet | null]>([['still connected', wallet], ['disconnected', 
   await o.setWallet(next);
   answer();
   expect(await result).toBe('done');
-  await o.setWallet(otherAccount);
+  await goOn(o);
   expect(open.list).toEqual([expect.objectContaining({ action: 'mint', state: 'sent', txid: txidOf(out.sent[0]) })]);
 });
 
@@ -815,6 +840,10 @@ describe('inscribe: the same content again while the last one may still go throu
     open.add({ action: 'inscribe', state: 'unclear', network: Network.Mainnet, sendingAddress: null, coins: [], txid: null, isTxidFixed: false, contentId });
     expect(await clicked).toMatchObject({ ...REFUSED, userMessage });
     expect(second.asked).toEqual([]);
+    // Ticked for both now, which changes nothing in the form: the button is there for it.
+    const shown = second.o.getSnapshot();
+    expect([shown.state, shown.userMessage, awaitsClick(shown), shown.openInscribes.length]).toEqual(['error', userMessage, true, 2]);
+    expect(await second.mint(shown.openInscribes)).toBe('done');
   });
 
   it('after a reload, with a second coin there: warned once the coins are, and refused', async () => {

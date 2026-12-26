@@ -405,8 +405,6 @@ export class Cat21MintOrchestrator {
    */
   async setWallet(wallet: MintWalletContext | null): Promise<void> {
     if (sameWallet(this.wallet, wallet)) return;
-    // The history shows a mint it holds; one it could not keep would be forgotten here.
-    if (this.snap.historyError !== null) this.send.leave();
     this.wallet = wallet;
     this.recomputeSeq++; // invalidate any in-flight recompute from the old wallet
     const keepsFailure = !wallet && failureOutlivesWallet(this.snap);
@@ -847,6 +845,8 @@ export class Cat21MintOrchestrator {
    * a bare `errorMessage`.
    */
   private patch(next: Omit<Partial<MintSnapshot>, keyof TxFailureSnapshotFields> & TxFailurePatch): void {
+    // The history shows a mint it holds; one it could not keep would be forgotten here.
+    if (next.successTxId === null) this.send.leave({ isListed: this.snap.historyError !== null });
     // Whether the recommendation may be shown as the best fit follows from it,
     // so it is derived with every write of it.
     if (next.assetConsentRequests) this.assetConsents = consentsStillAsked(this.assetConsents, next.assetConsentRequests);

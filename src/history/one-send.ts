@@ -59,7 +59,6 @@ export class OneSend {
   /** A new click. */
   begin(): void {
     this.signed = null;
-    this.success = null;
   }
 
   /** The signed transaction goes out now. */
@@ -77,9 +76,12 @@ export class OneSend {
     }, { isShown });
   }
 
-  /** The flow is about to forget the success it shows. */
-  leave(): void {
-    if (this.success !== null) this.open.show(this.success);
+  /**
+   * The flow forgets the success it shows: called where its snapshot loses the
+   * txid, whatever took it away. Not `isListed`: the wallet history shows it.
+   */
+  leave({ isListed = true }: { isListed?: boolean } = {}): void {
+    if (this.success !== null && isListed) this.open.show(this.success);
     this.success = null;
   }
 

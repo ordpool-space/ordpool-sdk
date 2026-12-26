@@ -337,7 +337,6 @@ export class Cat21TransferOrchestrator {
     // lost. Identity is the FULL tuple: one address treats a real change as a
     // re-emission. To re-read for the connected wallet, call `refreshUtxos()`.
     if (sameWallet(this.wallet, wallet)) return;
-    this.send.leave();
     this.wallet = wallet;
     this.recomputeSeq++; // invalidate any in-flight recompute from the old wallet
     const keepsFailure = !wallet && failureOutlivesWallet(this.snap);
@@ -700,6 +699,7 @@ export class Cat21TransferOrchestrator {
    * a bare `errorMessage`.
    */
   private patch(next: Omit<Partial<TransferSnapshot>, keyof TxFailureSnapshotFields> & TxFailurePatch): void {
+    if (next.successTxId === null) this.send.leave();
     if (next.assetConsentRequest !== undefined) this.assetConsents = consentsStillAsked(this.assetConsents, next.assetConsentRequest ? [next.assetConsentRequest] : []);
     next = withConsentStale(next, this.assetConsents);
     this.store.patch(this.signature.hold(withInsufficientFunds(next, payerOf(this.wallet, this.deps.network, next.fundingRequirementSats ?? null))));

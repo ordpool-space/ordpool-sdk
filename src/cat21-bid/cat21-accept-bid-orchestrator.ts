@@ -230,7 +230,6 @@ export class Cat21AcceptBidOrchestrator {
     const identity = wallet ? walletIdentity(wallet) : null;
     if (!wallet) {
       if (this.lastWalletIdentity !== null) {
-        this.send.leave();
         const { state, errorMessage, userMessage, userMessageCounts, failureCode } = this.snap;
         const kept = failureOutlivesWallet(this.snap) ? { state, errorMessage, userMessage, userMessageCounts, failureCode } as TxFailurePatch : {};
         this.resetFormFields();
@@ -251,7 +250,6 @@ export class Cat21AcceptBidOrchestrator {
       return;
     }
     this.lastWalletIdentity = identity;
-    this.send.leave();
     this.resetFormFields();
   }
 
@@ -592,6 +590,7 @@ export class Cat21AcceptBidOrchestrator {
    * signature or broadcast is read by `sendFailure`.
    */
   private patch(next: Omit<Partial<AcceptBidSnapshot>, keyof TxFailureSnapshotFields> & TxFailurePatch): void {
+    if (next.successTxId === null) this.send.leave();
     if (next.assetConsentRequest !== undefined) this.assetConsents = consentsStillAsked(this.assetConsents, next.assetConsentRequest ? [next.assetConsentRequest] : []);
     next = withConsentStale(next, this.assetConsents);
     if (this.mayBeOut) {

@@ -1399,7 +1399,6 @@ export class InscribeMintOrchestrator {
     return this.computePreview();
   }
 
-  /** A sat inside the funding coin, with that coin not chosen explicitly. */
   /** What is on the form right now, as an id; computed once per content, because it reads the whole file. */
   private contentIdOf(content: InscribeContent | null, batch: InscribeBatchContent | null): string | null {
     const of = batch ?? content;
@@ -1465,6 +1464,7 @@ export class InscribeMintOrchestrator {
     });
   }
 
+  /** A sat inside the funding coin, with that coin not chosen explicitly. */
   private refuseSatWithoutSelection(): never {
     return failInscribe('sat-utxo-must-be-selected',
       'Select the UTXO that holds the sat to inscribe onto (satOffset counts within it)',
