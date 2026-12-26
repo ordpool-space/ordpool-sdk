@@ -10,8 +10,9 @@
 
 import type { SignedTxHex } from '../cat21-broadcast/broadcast-response.js';
 import { describeTxFailure, type TxFailureCode } from '../cat21-broadcast/tx-failure-message.js';
+import type { AssetConsentRequest } from '../cat21-core/asset-consent.js';
 import { errorMessage } from '../wallet/wallet-error.js';
-import { formatTold, toldOf, type SentenceCount, type ToldSentence } from '../cat21-core/asset-names.js';
+import { agentMessageOf, formatTold, toldOf, type SentenceCount, type ToldSentence } from '../cat21-core/asset-names.js';
 import { keepNumbersOnOneLine } from '../format/mempool-format.js';
 import { amountSentence, partsOnOneLine, sentenceWithFiat, type SentencePart } from '../format/amount-sentence.js';
 
@@ -146,6 +147,8 @@ export class InscribeInputError extends Error {
   readonly userMessageParts: SentencePart[];
   /** The assets behind every count in `userMessage` (`ToldSentence.counts`); empty when it counts nothing. */
   readonly userMessageCounts: SentenceCount[];
+  /** What an agent is told (`agentMessageOf`). */
+  readonly agentMessage: string;
   /** The values behind the message, for a UI that words it itself. */
   readonly details: Readonly<Record<string, unknown>>;
   /**
@@ -176,6 +179,8 @@ export class InscribeInputError extends Error {
     }
     this.details = details;
     this.signedPair = signedPair;
+    const { consentRequests } = details as { consentRequests?: AssetConsentRequest[] };
+    this.agentMessage = agentMessageOf({ userMessage: this.userMessage, stale: code === 'asset-consent-stale', requests: consentRequests ?? [] });
   }
 }
 

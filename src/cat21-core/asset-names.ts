@@ -122,6 +122,25 @@ export function formatTold(told: ToldSentence, format: (text: string) => string)
   return { text: format(told.text), counts: told.counts.map((c) => ({ ...c, label: format(c.label) })) };
 }
 
+/**
+ * What an agent is told for a refusal. An agent confirms nothing and sees no
+ * checkbox, so a refusal that a confirmation lifts says who has to confirm,
+ * with the statements word for word; every other one reads as `userMessage`.
+ * Every request is checked before anything is signed.
+ */
+export function agentMessageOf(refusal: {
+  userMessage: string;
+  /** Code 'asset-consent-stale': a confirmation was given, for something that has since changed. */
+  stale: boolean;
+  requests: ReadonlyArray<{ statements: ReadonlyArray<string> }>;
+}): string {
+  if (refusal.requests.length === 0) return refusal.userMessage;
+  const statements = refusal.requests.flatMap((r) => r.statements).join(' ');
+  return refusal.stale
+    ? `What was confirmed has changed since, so nothing was signed. The person who owns the wallet has to confirm again: ${statements}`
+    : `This needs a confirmation by the person who owns the wallet, so nothing was signed. Do not send this again on your own. What has to be confirmed: ${statements}`;
+}
+
 /** `items`, all of `kind`, as one count. Not `complete`: the coin carries more than these. */
 export function countAssets(kind: AssetKind, items: NamedAsset[], complete = true): ToldSentence {
   const label = complete ? assetCount(items.length, kind) : moreRareSatsThan(items.length);

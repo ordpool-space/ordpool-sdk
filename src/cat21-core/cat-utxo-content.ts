@@ -57,7 +57,7 @@ import { catUtxoRefusedFailure, outpointSpentFailure, previewFailure, type TxFai
 import { InscribeInputError } from '../inscribe/inscribe-errors.js';
 import type { RuneBalance } from '../cat21-mint/rune-amount.js';
 import { OrdHttpStatusError } from '../cat21-ord/ord-http-status-error.js';
-import { formatTold, joinAssetNames, mentionsOf, tell, toldOf, type AssetMention, type SentenceCount, type ToldSentence } from './asset-names.js';
+import { agentMessageOf, formatTold, joinAssetNames, mentionsOf, tell, toldOf, type AssetMention, type SentenceCount, type ToldSentence } from './asset-names.js';
 import { mentionOf, namedRuneOf } from './named-asset.js';
 import { canonicalCatIds, parseCatId, type CatId } from './cat-id.js';
 import { canonicalInscriptionIds, normalizeInscriptionId, type InscriptionId } from './inscription-id.js';
@@ -438,6 +438,8 @@ export class CatUtxoRefusedError extends Error {
   readonly userMessage: string;
   /** The assets behind every count in `userMessage` (`ToldSentence.counts`); empty when it counts nothing. */
   readonly userMessageCounts: SentenceCount[];
+  /** What an agent is told (`agentMessageOf`). */
+  readonly agentMessage: string;
   /**
    * 'asset-consent-stale' when a confirmation was given for a request that
    * has since changed, 'outpoint-spent' when the coin is already spent (in a
@@ -461,6 +463,7 @@ export class CatUtxoRefusedError extends Error {
     const sentence = formatTold(toldOf(stale?.userMessage ?? (consentRequest && confirmableUnknownSentence(refusal)) ?? catUtxoRefusalSentence(refusal) ?? message), keepNumbersOnOneLine);
     this.userMessage = sentence.text;
     this.userMessageCounts = sentence.counts;
+    this.agentMessage = agentMessageOf({ userMessage: this.userMessage, stale: this.code === 'asset-consent-stale', requests: consentRequest ? [consentRequest] : [] });
   }
 }
 
