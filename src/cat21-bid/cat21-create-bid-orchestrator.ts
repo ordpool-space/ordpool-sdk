@@ -45,6 +45,7 @@ import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailabl
 import { PreviewSnapshotFields, refuseStalePreview, sameInput } from '../cat21-core/orchestrator-support.js';
 import { unfundedError } from '../cat21-core/coin-details.js';
 import { awaitsClick } from '../cat21-core/awaits-click.js';
+import { ErrorExit } from '../cat21-core/error-exit.js';
 
 /**
  * FRAMEWORK-AGNOSTIC high-level create-bid (buyer bid) API. Plain class.
@@ -309,6 +310,7 @@ export class Cat21CreateBidOrchestrator {
     this.wallet = wallet;
     this.recomputeSeq++; // invalidate any in-flight recompute from the old wallet
     const keepsFailure = !wallet && failureOutlivesWallet(this.snap);
+    if (!keepsFailure) this.exit.clear();
     const failure: TxFailurePatch = keepsFailure ? {} : NO_TX_FAILURE;
     this.patch({ previewUpToDate: false });
     {
@@ -343,10 +345,10 @@ export class Cat21CreateBidOrchestrator {
       // the moment a tx confirms. A consumer wiring its own fetch would otherwise
       // double-count a funding row and show a doubled balance.
       if (!await this.coins.load(wallet.paymentAddress)) return;
-      this.patch({ state: 'ready' });
+      this.patch(this.exit.coinsRead());
     } catch (err) {
       this.coins.clear();
-      this.patch({ state: 'error', ...coinsUnavailableFailure(`Failed to load UTXOs: ${errorMessage(err)}`) });
+      this.patch(this.exit.coinsUnread(coinsUnavailableFailure(`Failed to load UTXOs: ${errorMessage(err)}`)));
       return;
     }
     await this.recompute();
@@ -366,6 +368,7 @@ export class Cat21CreateBidOrchestrator {
   setTargetCat(cat: BidTargetCat | null): void {
     if (sameInput(cat, this.snap.targetCat)) return;
     this.patch({ targetCat: cat });
+    this.exit.inputChanged();
     void this.recompute();
   }
   /**
@@ -383,35 +386,46 @@ export class Cat21CreateBidOrchestrator {
     const { expectedCatIds, expectedInscriptionIds } = this.snap;
     if (sameInput(next, { expectedCatIds, expectedInscriptionIds })) return;
     this.patch(next);
+    this.exit.inputChanged();
     void this.recompute();
   }
   setPriceSats(price: number): void {
     // Floor to whole sats: a fractional price reaches BigInt(price + value) in
     // the bid builder, which throws RangeError on a non-integer.
     const p = Math.floor(price);
-    if (Number.isFinite(price) && p > 0 && p !== this.snap.priceSats) { this.patch({ priceSats: p }); void this.recompute(); }
+    if (!Number.isFinite(price) || p <= 0 || p === this.snap.priceSats) return;
+    this.patch({ priceSats: p });
+    this.exit.inputChanged();
+    void this.recompute();
   }
   setSellerPaymentAddress(addr: string | null): void {
     if (addr === this.snap.sellerPaymentAddress) return;
     this.patch({ sellerPaymentAddress: addr });
+    this.exit.inputChanged();
     void this.recompute();
   }
   setBuyerReceiveAddress(addr: string | null): void {
     if (addr === this.snap.buyerReceiveAddress) return;
     this.patch({ buyerReceiveAddress: addr });
+    this.exit.inputChanged();
     void this.recompute();
   }
   setFeeRate(rate: number): void {
     if (!isRelayableFeeRate(rate) || rate === this.snap.feeRate) return;
     this.patch({ feeRate: rate });
+    this.exit.inputChanged();
     void this.recompute();
   }
   setSelectedFundingUtxo(utxo: (TxnOutput & FundingPinContent) | null): void {
     if (sameSelection(this.snap.selectedFundingUtxo, utxo)) return;
     // A drop describes the PREVIOUS pick; the recompute decides the new one.
     this.patch({ selectedFundingUtxo: withShownContent(utxo, this.snap.fundingRecommendation), droppedSelection: null });
+    this.exit.inputChanged();
     void this.recompute();
   }
+
+  /** When a failure on screen gives the form back. */
+  private readonly exit = new ErrorExit();
 
   /**
    * Build + buyer-sign the bid PSBT (the artifact). No broadcast — the seller
@@ -443,10 +457,12 @@ export class Cat21CreateBidOrchestrator {
     try {
       await assertBidAcceptable(this.deps.catUtxoContent, `${params.targetCat.txid}:${params.targetCat.vout}`, names, 'create-bid');
     } catch (err) {
-      this.patch({ state: 'error', ...preSignFailure(err, previewFailure, `Could not read the cat's coin: ${errorMessage(err)}`) });
+      this.exit.clear();
+      this.patch(this.exit.previewFailed({ state: 'error' as const, ...preSignFailure(err, previewFailure, `Could not read the cat's coin: ${errorMessage(err)}`) }));
       throw err;
     }
 
+    this.exit.clear();
     this.patch({ state: 'creating', ...NO_TX_FAILURE, bid: null });
     try {
       const bid = await this.signature.run(wallet, async (beforeHandingOut) => {
@@ -477,6 +493,8 @@ export class Cat21CreateBidOrchestrator {
       return bid;
     } catch (err) {
       this.patch({ state: 'error', ...executeFailure(err, sendFailure) });
+      // The SDK sends no bid, so nothing of it can be out.
+      this.exit.attemptFailed({ mayBeOut: false, coinGone: this.snap.failureCode === 'outpoint-spent' });
       // Another form of the page may have spent a coin of this list meanwhile.
       if (this.coins.isOutdated) void this.recompute();
       throw err;
@@ -501,6 +519,7 @@ export class Cat21CreateBidOrchestrator {
     // does. After an unclear answer the list stays as it is: a second try then
     // as a rule spends the same coin, so at most one of the two goes through.
     const reread = this.snap.state === 'success' || this.coins.isOutdated ? this.wallet : null;
+    this.exit.clear();
     this.patch({
       targetCat: null, expectedCatIds: null, expectedInscriptionIds: null, priceSats: null, sellerPaymentAddress: null,
       buyerReceiveAddress: this.wallet?.ordinalsAddress ?? null,
@@ -568,6 +587,7 @@ export class Cat21CreateBidOrchestrator {
       const sim = await simulateCreateBid(params, { utxos: this.utxosPort(), scan: scanWhile(this.deps.scan, () => seq === this.recomputeSeq), catUtxoContent: this.deps.catUtxoContent });
       if (seq !== this.recomputeSeq) return; // a newer input superseded this run
       this.patch({
+        ...this.exit.previewWorked(),
         fundingRecommendation: liftRecommendationByOutpoint(sim.recommendation, this.utxos),
         catUtxoContent: sim.catUtxoContent,
         candidateFees: sim.candidateFees,
@@ -601,8 +621,7 @@ export class Cat21CreateBidOrchestrator {
         fundingRequirementSats: 0, fundingPreferredSats: 0,
         resolvedFundingUtxo: null, resolvedFundingStatus: null, droppedSelection: null,
         ...this.settle(seq),
-        ...catUtxoAwareFailure(err, previewFailure, `Could not price the funding coins: ${errorMessage(err)}`),
-        state: 'error',
+        ...this.exit.previewFailed({ ...catUtxoAwareFailure(err, previewFailure, `Could not price the funding coins: ${errorMessage(err)}`), state: 'error' as const }),
       });
     }
   }

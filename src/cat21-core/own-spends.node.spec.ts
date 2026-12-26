@@ -661,7 +661,7 @@ describe('a wallet whose only coin was spent waits for its change', () => {
     await expect(o.mint()).rejects.toThrow('User rejected');
     await mintOnce(other);
     server.coins = [];
-    o.setFeeRate(11);
+    await o.refreshUtxos();
     await settle();
     expect([o.getSnapshot().failureCode, o.getSnapshot().insufficientFunds?.kind]).toEqual(['wallet-declined', 'waiting-for-block']);
     const txid = txidOf(server.sent[0]);

@@ -4,6 +4,7 @@ import { insufficientFunds, payerOf, withInsufficientFunds, type InsufficientFun
 import { OpenSignature, type OpenSignatureFields } from '../cat21-core/open-signature.js';
 import { firstValueFrom, from } from 'rxjs';
 import { assertCatCoinUnspent, catUtxoAwareFailure, CatUtxoRefusedError, readCatUtxoForTransfer, type CatUtxoContent, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
+import { ErrorExit } from '../cat21-core/error-exit.js';
 import { consentGiven, consentsStillAsked, withConsentStale, type AssetConsent, type AssetConsentRequest, type ConsentStale } from '../cat21-core/asset-consent.js';
 import { hex } from '@scure/base';
 
@@ -319,6 +320,7 @@ export class Cat21TransferOrchestrator {
     this.wallet = wallet;
     this.recomputeSeq++; // invalidate any in-flight recompute from the old wallet
     const keepsFailure = !wallet && failureOutlivesWallet(this.snap);
+    if (!keepsFailure) this.exit.clear();
     const failure: TxFailurePatch = keepsFailure ? {} : NO_TX_FAILURE;
     this.patch({ previewUpToDate: false });
     {
@@ -352,10 +354,10 @@ export class Cat21TransferOrchestrator {
       // the moment a tx confirms. A consumer wiring its own fetch would otherwise
       // double-count a funding row and show a doubled balance.
       if (!await this.coins.load(wallet.paymentAddress)) return;
-      this.patch({ state: 'ready' });
+      this.patch(this.exit.coinsRead());
     } catch (err) {
       this.coins.clear();
-      this.patch({ state: 'error', ...coinsUnavailableFailure(`Failed to load UTXOs: ${errorMessage(err)}`) });
+      this.patch(this.exit.coinsUnread(coinsUnavailableFailure(`Failed to load UTXOs: ${errorMessage(err)}`)));
       return;
     }
     await this.recompute();
@@ -375,18 +377,21 @@ export class Cat21TransferOrchestrator {
   setCatUtxo(cat: Cat21Holding | null): void {
     if (sameInput(cat, this.snap.catUtxo)) return;
     this.patch({ catUtxo: cat });
+    this.exit.inputChanged();
     void this.recompute();
   }
 
   setRecipientAddress(recipient: string | null): void {
     if (recipient === this.snap.recipientAddress) return;
     this.patch({ recipientAddress: recipient });
+    this.exit.inputChanged();
     void this.recompute();
   }
 
   setFeeRate(rate: number): void {
     if (!isRelayableFeeRate(rate) || rate === this.snap.feeRate) return;
     this.patch({ feeRate: rate });
+    this.exit.inputChanged();
     void this.recompute();
   }
 
@@ -394,6 +399,7 @@ export class Cat21TransferOrchestrator {
     if (sameSelection(this.snap.selectedFundingUtxo, utxo)) return;
     // A drop describes the PREVIOUS pick; the recompute decides the new one.
     this.patch({ selectedFundingUtxo: withShownContent(utxo, this.snap.fundingRecommendation), droppedSelection: null });
+    this.exit.inputChanged();
     void this.recompute();
   }
 
@@ -408,6 +414,7 @@ export class Cat21TransferOrchestrator {
     if (sats !== null && (!Number.isFinite(sats) || sats <= 0)) return;
     if (sats === this.snap.targetPostageSats) return;
     this.patch({ targetPostageSats: sats });
+    this.exit.inputChanged();
     void this.recompute();
   }
 
@@ -417,12 +424,13 @@ export class Cat21TransferOrchestrator {
    * was given for; a later change to what leaves needs a new one.
    */
   setAssetConsents(consents: ReadonlyArray<AssetConsent>): void {
+    if (consents.some(({ token }) => !this.assetConsents.some((given) => given.token === token))) this.exit.inputChanged();
     this.assetConsents = [...consents];
     void this.recompute();
   }
   private assetConsents: AssetConsent[] = [];
-  /** The last preview ended in `error`; a successful one returns to `ready`. */
-  private previewFailed = false;
+  /** When a failure on screen gives the form back. */
+  private readonly exit = new ErrorExit();
 
   /**
    * Execute the transfer: build the real PSBT with the previewed funding + fee
@@ -456,6 +464,7 @@ export class Cat21TransferOrchestrator {
     await assertPinnedContentFresh(this.snap.selectedFundingUtxo, this.deps.scan, this.snap.fundingRecommendation, () => void this.recompute());
 
     const { prompt: ask, failure } = handOut(promptForSignedPsbt);
+    this.exit.clear();
     this.patch({ state: 'transferring', ...NO_TX_FAILURE, successTxId: null });
     try {
       const { txId } = await this.signature.run(wallet, async (beforeSending) => {
@@ -486,6 +495,7 @@ export class Cat21TransferOrchestrator {
       return { txId };
     } catch (err) {
       this.patch({ state: 'error', ...executeFailure(err, failure) });
+      this.exit.attemptFailed({ mayBeOut: failureOutlivesWallet(this.snap), coinGone: this.snap.failureCode === 'outpoint-spent' });
       // Another form of the page may have spent a coin of this list meanwhile.
       if (this.coins.isOutdated) void this.recompute();
       throw err;
@@ -510,6 +520,7 @@ export class Cat21TransferOrchestrator {
     // does. After an unclear answer the list stays as it is: a second try then
     // as a rule spends the same coin, so at most one of the two goes through.
     const reread = this.snap.state === 'success' || this.coins.isOutdated ? this.wallet : null;
+    this.exit.clear();
     this.patch({
       catUtxo: null, recipientAddress: null, feeRate: null, selectedFundingUtxo: null,
       targetPostageSats: null, simulation: null, catUtxoContent: null, assetConsentRequest: null, assetConsentGiven: true, ...NO_TX_FAILURE, successTxId: null,
@@ -589,25 +600,19 @@ export class Cat21TransferOrchestrator {
       // address that was never the problem. Consumers gate their banner on
       // `state === 'error'`, so the message has to travel with the state.
       const consentRequest = err instanceof CatUtxoRefusedError ? err.consentRequest : null;
-      this.previewFailed = true;
       this.patch({ simulation: null, catUtxoContent: null,
         assetConsentRequest: consentRequest, assetConsentGiven: consentRequest === null,
         fundingRecommendation: EMPTY_RECOMMENDATION, candidateFees: [],
         fundingRequirementSats: 0, fundingPreferredSats: 0,
         resolvedFundingUtxo: null, resolvedFundingStatus: null, droppedSelection: null,
         ...this.settle(seq),
-        ...catUtxoAwareFailure(err, previewFailure, `Could not price the funding coins: ${errorMessage(err)}`),
-        state: 'error',
+        ...this.exit.previewFailed({ ...catUtxoAwareFailure(err, previewFailure, `Could not price the funding coins: ${errorMessage(err)}`), state: 'error' as const }),
       });
       return;
     }
     if (seq !== this.recomputeSeq) return; // a newer input superseded this run
-    // A preview that failed (a refused cat coin, say) leaves `error`; the
-    // next one that succeeds, after a confirmation for instance, clears it.
-    const recovered = this.previewFailed ? { state: 'ready' as const, ...NO_TX_FAILURE } : {};
-    this.previewFailed = false;
     this.patch({
-      ...recovered,
+      ...this.exit.previewWorked(),
       fundingRecommendation: liftRecommendationByOutpoint(sim.recommendation, this.utxos),
       catUtxoContent: sim.catUtxoContent,
       assetConsentRequest: sim.assetConsentRequest,

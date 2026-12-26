@@ -230,7 +230,12 @@ export class Cat21AcceptBidOrchestrator {
     }
     if (this.lastWalletIdentity === null || this.lastWalletIdentity === identity) {
       // An error without a pasted bid is what the last wallet's try ended with; one about a bid pasted before connecting stays.
-      if (this.lastWalletIdentity === null && this.snap.state === 'error' && this.snap.pastedBid === null) this.patch({ state: 'idle', ...NO_TX_FAILURE });
+      if (this.lastWalletIdentity === null) {
+        const outlived = this.mayBeOut;
+        this.mayBeOut = false;
+        if (this.snap.state === 'error' && this.snap.pastedBid === null) this.patch({ state: 'idle', ...NO_TX_FAILURE });
+        else if (outlived) this.revalidate();
+      }
       this.lastWalletIdentity = identity;
       return;
     }
@@ -414,6 +419,7 @@ export class Cat21AcceptBidOrchestrator {
       return outcome;
     } catch (err) {
       this.patch({ state: 'error', ...preSignFailure(err, failure, errorMessage(err)) });
+      this.mayBeOut = failureOutlivesWallet(this.snap);
       throw err;
     }
   }
@@ -433,6 +439,13 @@ export class Cat21AcceptBidOrchestrator {
   }
 
   // --- internals ----------------------------------------------------------
+
+  /**
+   * The last acceptance may be on its way. Until `reset()` or another wallet
+   * the form is read as before, but its failure and `error` stay: another
+   * floor or bid does not answer whether the cat is already sold.
+   */
+  private mayBeOut = false;
 
   private revalidate(): void {
     const paste = this.snap.pastedBid;
@@ -529,6 +542,7 @@ export class Cat21AcceptBidOrchestrator {
   }
 
   private resetFormFields(): void {
+    this.mayBeOut = false;
     this.patch({
       pastedBid: null,
       preview: null, unverifiedPreview: null,
@@ -560,6 +574,10 @@ export class Cat21AcceptBidOrchestrator {
   private patch(next: Omit<Partial<AcceptBidSnapshot>, keyof TxFailureSnapshotFields> & TxFailurePatch): void {
     if (next.assetConsentRequest !== undefined) this.assetConsents = consentsStillAsked(this.assetConsents, next.assetConsentRequest ? [next.assetConsentRequest] : []);
     next = withConsentStale(next, this.assetConsents);
+    if (this.mayBeOut) {
+      const { errorMessage: _raw, userMessage: _told, userMessageCounts: _counts, failureCode: _code, ...rest } = next;
+      next = { ...rest, state: 'error' };
+    }
     this.snap = { ...this.snap, ...this.signature.hold(next) };
     for (const l of this.listeners) l(this.snap);
   }

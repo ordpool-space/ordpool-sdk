@@ -44,6 +44,7 @@ import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailabl
 import { PreviewSnapshotFields, refuseStalePreview } from '../cat21-core/orchestrator-support.js';
 import { unfundedError } from '../cat21-core/coin-details.js';
 import { awaitsClick } from '../cat21-core/awaits-click.js';
+import { ErrorExit } from '../cat21-core/error-exit.js';
 
 /**
  * High-level mint API. Plain class, no signals. The SDK owns this
@@ -393,6 +394,7 @@ export class Cat21MintOrchestrator {
     this.wallet = wallet;
     this.recomputeSeq++; // invalidate any in-flight recompute from the old wallet
     const keepsFailure = !wallet && failureOutlivesWallet(this.snap);
+    if (!keepsFailure) this.exit.clear();
     const failure: TxFailurePatch = keepsFailure ? {} : NO_TX_FAILURE;
     this.patch({ previewUpToDate: false, assetConsentRequests: [], assetConsentGiven: true });
     this.patch({ selectedUtxo: null, droppedSelection: null, ...failure, successTxId: null });
@@ -424,10 +426,10 @@ export class Cat21MintOrchestrator {
       // the moment a tx confirms. A consumer wiring its own fetch would otherwise
       // double-count a funding row and show a doubled balance.
       if (!await this.coins.load(wallet.paymentAddress)) return;
-      this.patch({ state: 'ready' });
+      this.patch(this.exit.coinsRead());
     } catch (err) {
       this.coins.clear();
-      this.patch({ state: 'error', ...coinsUnavailableFailure(`Failed to load UTXOs: ${errorMessage(err)}`) });
+      this.patch(this.exit.coinsUnread(coinsUnavailableFailure(`Failed to load UTXOs: ${errorMessage(err)}`)));
       return;
     }
     await this.recompute();
@@ -449,16 +451,18 @@ export class Cat21MintOrchestrator {
    * checkbox. Empty withdraws them; a changed request needs a new one.
    */
   setAssetConsents(consents: ReadonlyArray<AssetConsent>): void {
+    if (consents.some(({ token }) => !this.assetConsents.some((given) => given.token === token))) this.exit.inputChanged();
     this.assetConsents = [...consents];
     void this.recompute();
   }
   private assetConsents: AssetConsent[] = [];
-  /** The last preview was refused for a missing confirmation; a later successful one clears that refusal. */
-  private consentRefused = false;
+  /** When a failure on screen gives the form back. */
+  private readonly exit = new ErrorExit();
 
   setFeeRate(rate: number): void {
     if (!isRelayableFeeRate(rate) || rate === this.snap.feeRate) return;
     this.patch({ feeRate: rate });
+    this.exit.inputChanged();
     void this.recompute();
   }
 
@@ -477,6 +481,7 @@ export class Cat21MintOrchestrator {
     if (sameSelection(this.snap.selectedUtxo, utxo)) return;
     // A drop describes the PREVIOUS pick; the recompute decides the new one.
     this.patch({ selectedUtxo: withShownContent(utxo, this.snap.fundingRecommendation), droppedSelection: null });
+    this.exit.inputChanged();
     void this.recompute();
   }
 
@@ -528,6 +533,7 @@ export class Cat21MintOrchestrator {
     const transactionFee = BigInt(row.finalFeeSats);
 
     const { prompt: ask, failure } = handOut(promptForSignedPsbt);
+    this.exit.clear();
     this.patch({ state: 'minting', ...NO_TX_FAILURE, successTxId: null, historyError: null });
     try {
       const { txId } = await this.signature.run(wallet, async (beforeSending) => {
@@ -565,6 +571,7 @@ export class Cat21MintOrchestrator {
       return { txId };
     } catch (err) {
       this.patch({ state: 'error', ...executeFailure(err, failure) });
+      this.exit.attemptFailed({ mayBeOut: failureOutlivesWallet(this.snap), coinGone: this.snap.failureCode === 'outpoint-spent' });
       // Another form of the page may have spent a coin of this list meanwhile.
       if (this.coins.isOutdated) void this.recompute();
       throw err;
@@ -589,7 +596,7 @@ export class Cat21MintOrchestrator {
     // does. After an unclear answer the list stays as it is: a second try then
     // as a rule spends the same coin, so at most one of the two goes through.
     const reread = this.snap.state === 'success' || this.coins.isOutdated ? this.wallet : null;
-    this.consentRefused = false;
+    this.exit.clear();
     this.patch({
       feeRate: null,
       selectedUtxo: null,
@@ -720,8 +727,6 @@ export class Cat21MintOrchestrator {
       recomputeError = `Could not price the funding coins: ${errorMessage(err)}`;
     }
     if (seq !== this.recomputeSeq) return; // a newer input superseded this run
-    const wasConsentRefused = this.consentRefused;
-    this.consentRefused = consentRefusal !== null;
     this.patch({
       assetConsentRequests,
       assetConsentGiven: consentRefusal === null,
@@ -743,13 +748,11 @@ export class Cat21MintOrchestrator {
       // banner on `state === 'error'`, so a message written while the state
       // stays `ready` is unreachable and the screen falls through to "not
       // enough Bitcoin, add funds" for what is a code or network fault.
+      // What a failed attempt or an unread coin list wrote stays: a preview
+      // that works says nothing about either (`ErrorExit`).
       ...(recomputeError
-        ? { ...previewFailure(recomputeError), state: 'error' as const }
-        // And a SUCCESSFUL recompute must not clear a message it did not
-        // write. `mint()`'s broadcast failure and `loadUtxos`'s failure both
-        // land on this field, and clobbering one leaves `state: 'error'` with
-        // nothing to render: a dead end with no text and no CTA.
-        : this.snap.state === 'error' && !wasConsentRefused ? {} : { ...NO_TX_FAILURE, ...(wasConsentRefused ? { state: 'ready' as const } : {}) }),
+        ? this.exit.previewFailed({ ...previewFailure(recomputeError), state: 'error' as const })
+        : this.snap.state === 'error' ? this.exit.previewWorked() : NO_TX_FAILURE),
       ...(consentRefusal ? { resolvedFundingStatus: null, insufficientFunds: null } : {}),
     });
   }

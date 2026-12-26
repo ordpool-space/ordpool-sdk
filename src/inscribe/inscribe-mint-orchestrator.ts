@@ -95,12 +95,13 @@ import {
  * vout[1]; the rest are optional ord envelope tags. `recipient` defaults to the
  * connected wallet's ordinals address when unset.
  */
-import { InscribeInputError, failInscribe } from './inscribe-errors.js';
+import { InscribeInputError, failInscribe, inscribeSentNothing } from './inscribe-errors.js';
 import { inscribeFailure, type InscribeFailureCode, type InscribeFailurePatch } from './inscribe-failure.js';
 import { selectPaddingUtxo } from './padding-utxo.js';
 import { batchParentFromInscriptionId } from './parent-resolve.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
+import { ErrorExit } from '../cat21-core/error-exit.js';
 import { PreviewSnapshotFields, refuseStalePreview, sameInput } from '../cat21-core/orchestrator-support.js';
 import { ActionInputExpectation, ActionInputRefusal, actionInputRefusalOf, assertNotOwnSpend, parentUncheckedError } from './action-input-check.js';
 import { assertInscribeConsented, consentedLanding, consentRequestsOf, type ChosenRareSat, type ConsentedLanding, inscribeConsentContext, inscribeFlowOf, inscribeLandingCovered, landingInfoOf, landingRefusalOf, nothingLands, readActionInputs, readFundingLanding, type ActionInputsRead, type InscribeConsentContext, type InscribeFlow, type InscribeLeaving } from './inscribe-asset-consent.js';
@@ -834,6 +835,7 @@ export class InscribeMintOrchestrator {
     this.wallet = wallet;
     this.recomputeSeq++; // invalidate any in-flight recompute from the old wallet
     const keepsFailure = !wallet && failureOutlivesWallet(this.snap);
+    if (!keepsFailure) this.exit.clear();
     const failure: InscribePatch = keepsFailure ? {} : NO_TX_FAILURE;
     this.patch({ previewUpToDate: false, assetConsentRequests: [], assetConsentGiven: true });
     {
@@ -868,10 +870,10 @@ export class InscribeMintOrchestrator {
       // the moment a tx confirms. A consumer wiring its own fetch would otherwise
       // double-count a funding row and show a doubled balance.
       if (!await this.coins.load(wallet.paymentAddress)) return;
-      this.patch({ state: 'ready' });
+      this.patch(this.exit.coinsRead());
     } catch (err) {
       this.coins.clear();
-      this.patch({ state: 'error', ...coinsUnavailableFailure(`Failed to load UTXOs: ${errorMessage(err)}`) });
+      this.patch(this.exit.coinsUnread(coinsUnavailableFailure(`Failed to load UTXOs: ${errorMessage(err)}`)));
       return;
     }
     await this.recompute();
@@ -888,12 +890,16 @@ export class InscribeMintOrchestrator {
     if (isRead && awaitsClick(this.snap)) await this.recompute();
   }
 
+  /** When a failure on screen gives the form back. */
+  private readonly exit = new ErrorExit();
+
   /**
    * The person's confirmations of `assetConsentRequests`: one per ticked
    * checkbox. Empty withdraws them. A confirmation binds to the request it was
    * given for; a later change to what leaves, or where to, needs a new one.
    */
   setAssetConsents(consents: ReadonlyArray<AssetConsent>): void {
+    if (consents.some(({ token }) => !this.assetConsents.some((given) => given.token === token))) this.exit.inputChanged();
     this.assetConsents = [...consents];
     void this.recompute();
   }
@@ -901,6 +907,7 @@ export class InscribeMintOrchestrator {
   setFeeRate(rate: number): void {
     if (!isRelayableFeeRate(rate) || rate === this.snap.feeRate) return;
     this.patch({ feeRate: rate });
+    this.exit.inputChanged();
     void this.recompute();
   }
 
@@ -919,6 +926,7 @@ export class InscribeMintOrchestrator {
     if (sameSelection(this.snap.selectedUtxo, utxo)) return;
     // A drop describes the PREVIOUS pick; the recompute decides the new one.
     this.patch({ selectedUtxo: withShownContent(utxo, this.snap.fundingRecommendation), droppedSelection: null });
+    this.exit.inputChanged();
     void this.recompute();
   }
 
@@ -926,6 +934,7 @@ export class InscribeMintOrchestrator {
     // The same content again, with no batch to clear, changes nothing.
     if (this.snap.batch === null && sameInput(content, this.snap.content)) return;
     this.patch({ content, batch: null });
+    this.exit.inputChanged();
     void this.recompute();
   }
 
@@ -937,6 +946,7 @@ export class InscribeMintOrchestrator {
   setBatch(batch: InscribeBatchContent | null): void {
     if (this.snap.content === null && sameInput(batch, this.snap.batch)) return;
     this.patch({ batch, content: null });
+    this.exit.inputChanged();
     void this.recompute();
   }
 
@@ -1017,6 +1027,7 @@ export class InscribeMintOrchestrator {
       throw err;
     }
 
+    this.exit.clear();
     this.patch({
       state: 'minting',
       ...NO_TX_FAILURE,
@@ -1060,6 +1071,7 @@ export class InscribeMintOrchestrator {
       ? outpointSpentFailure(err.message, err.message)
       : inscribeFailure(err, failureAfter(this.snap.commitHandedOut));
     this.patch({ state: 'error', ...failure, signing: null });
+    this.exit.attemptFailed({ mayBeOut: !inscribeSentNothing(err, this.snap.commitHandedOut), coinGone: failure.failureCode === 'outpoint-spent' });
     if (this.coins.isOutdated) void this.recompute();
   }
 
@@ -1216,6 +1228,7 @@ export class InscribeMintOrchestrator {
     const prompts = (batch.parents?.length ?? batch.parentIds?.length ?? 0) > 0 || batch.mode === 'satpoints' ? 2 : 1;
     const revealFirst = prompts === 2 && firstSignedBy(wallet.type) === 'reveal';
     const asked: ReadonlyArray<InscribeSigningStep['what']> = revealFirst ? [revealSignatureKind(batch), 'commit'] : ['commit', revealSignatureKind(batch)];
+    this.exit.clear();
     this.patch({
       state: 'minting',
       ...NO_TX_FAILURE,
@@ -1281,6 +1294,7 @@ export class InscribeMintOrchestrator {
     // does. After an unclear answer the list stays as it is: a second try then
     // as a rule spends the same coin, so at most one of the two goes through.
     const reread = this.snap.state === 'success' || this.coins.isOutdated ? this.wallet : null;
+    this.exit.clear();
     this.patch({
       feeRate: null,
       selectedUtxo: null,
@@ -1543,7 +1557,7 @@ export class InscribeMintOrchestrator {
     const shortfall = resolvedFundingStatus === 'insufficient'
       ? insufficientFunds({ action: 'inscribe', candidates: fundingRecommendation.candidates, requiredSats: target, paymentAddress: wallet.paymentAddress })
       : null;
-    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo: resolvedFundingUtxo ? { ...resolvedFundingUtxo, ...(landingCovered ? { landingCovered } : {}) } : null, resolvedFundingStatus, insufficientFunds: shortfall, resolvedFundingCause, actionInputRefusal: null, assetConsentRequests, assetConsentGiven: true, ...landing, droppedSelection, revealWeight, ...this.settle(seq) });
+    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo: resolvedFundingUtxo ? { ...resolvedFundingUtxo, ...(landingCovered ? { landingCovered } : {}) } : null, resolvedFundingStatus, insufficientFunds: shortfall, resolvedFundingCause, actionInputRefusal: null, assetConsentRequests, assetConsentGiven: true, ...landing, droppedSelection, revealWeight, ...this.settle(seq), ...this.exit.previewWorked() });
   }
 
   /** The same grid and funding pick as a single inscription, for a batch. */
@@ -1676,7 +1690,7 @@ export class InscribeMintOrchestrator {
     const shortfall = resolvedFundingStatus === 'insufficient'
       ? insufficientFunds({ action: 'inscribe', candidates: fundingRecommendation.candidates, requiredSats: target, paymentAddress: wallet.paymentAddress })
       : null;
-    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo: resolvedFundingUtxo ? { ...resolvedFundingUtxo, ...(landingCovered ? { landingCovered } : {}) } : null, resolvedFundingStatus, insufficientFunds: shortfall, resolvedFundingCause, actionInputRefusal: null, assetConsentRequests, assetConsentGiven: true, ...landing, droppedSelection, revealWeight, ...this.settle(seq) });
+    this.patch({ simulations, fundingRecommendation, resolvedFundingUtxo: resolvedFundingUtxo ? { ...resolvedFundingUtxo, ...(landingCovered ? { landingCovered } : {}) } : null, resolvedFundingStatus, insufficientFunds: shortfall, resolvedFundingCause, actionInputRefusal: null, assetConsentRequests, assetConsentGiven: true, ...landing, droppedSelection, revealWeight, ...this.settle(seq), ...this.exit.previewWorked() });
   }
 
   /**
@@ -2082,7 +2096,11 @@ export class InscribeMintOrchestrator {
   ): void {
     const fromInput = err instanceof InscribeInputError;
     if (fromInput && actionInputRefusalOf(err)?.role === 'parent') this.resolvedParents = new Map();
-    this.patchIfCurrent(seq, {
+    if (seq !== this.recomputeSeq) return;
+    // A refusal of the input says what to change; anything else is a
+    // preview that could not be prepared, said as such (`preview-failed`).
+    const failure = this.exit.previewFailed({ ...inscribeFailure(err, previewFailure), ...(fromInput ? {} : { state: 'error' as const }) });
+    this.patch({
       simulations: priced?.simulations ?? [],
       fundingRecommendation: priced?.fundingRecommendation ?? EMPTY_RECOMMENDATION,
       resolvedFundingUtxo: null,
@@ -2093,10 +2111,7 @@ export class InscribeMintOrchestrator {
       droppedSelection: null,
       revealWeight,
       ...this.settle(seq),
-      // A refusal of the input says what to change; anything else is a
-      // preview that could not be prepared, said as such (`preview-failed`).
-      ...inscribeFailure(err, previewFailure),
-      ...(fromInput ? {} : { state: 'error' as const }),
+      ...failure,
     });
   }
 
