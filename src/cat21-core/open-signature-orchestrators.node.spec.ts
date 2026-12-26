@@ -39,7 +39,7 @@ import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { ONE_CAT_ID, oneCatUtxoPort, unreadCatUtxoPort } from './cat-utxo-content.fixtures.js';
 import { OpenSignature, REQUEST_LEFT_OPEN, WalletLeftError } from './open-signature.js';
 import { failureOutlivesWallet } from '../cat21-broadcast/tx-failure-message.js';
-import { KEEP_FIRST_FEE, OpenSends } from '../history/open-sends.js';
+import { KEEP_FIRST_FEE, OPEN_INSCRIBE_REMADE, OpenSends } from '../history/open-sends.js';
 import { openSendsWithoutNode } from '../testing/open-sends.js';
 
 // Every flow that asks for a signature, with real keys: the watch-only signer
@@ -916,7 +916,7 @@ describe('inscribe: the same content again while the last one may have been sent
     jest.useFakeTimers({ advanceTimers: true });
     try {
       let status: 'mempool' | 'confirmed' = 'mempool';
-      const open = new OpenSends(() => ({ txStatus: async () => status, spenderOf: async () => ({ by: null }), sendTransaction: async () => { throw new Error('not reached'); }, blockHeightOf: async () => null, tipHeight: async () => 0 }));
+      const open = new OpenSends(() => ({ txStatus: async () => status, spenderOf: async () => ({ by: null }), txHex: async () => { throw new Error('not reached'); }, sendTransaction: async () => { throw new Error('not reached'); }, blockHeightOf: async () => null, tipHeight: async () => 0 }));
       const f = form(open, recordingInscribeTransport());
       f.o.subscribe(() => {});
       await f.ready('hello');
@@ -926,6 +926,37 @@ describe('inscribe: the same content again while the last one may have been sent
       status = 'confirmed';
       await jest.advanceTimersByTimeAsync(60_000);
       expect(f.o.getSnapshot()).toMatchObject({ state: 'success', feeWarning: null });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it.each<[string, number, 'sent' | 'unclear' | 'closed']>([
+    ['a success', 1, 'sent'], ['a batch', 2, 'sent'], ['an unclear one', 1, 'unclear'], ['an unclear batch', 2, 'unclear'], ['one whose dialog was closed', 1, 'closed'],
+  ])('%s (%i file(s)), replaced in the wallet by one with a higher fee: the second transaction is made again and sent', async (_, files, how) => {
+    jest.useFakeTimers({ advanceTimers: true });
+    try {
+      let replacement = '';
+      const sent: string[] = [];
+      const open = new OpenSends(() => ({
+        txStatus: async (txid) => ([replacement, ...sent].some((h) => h !== '' && txidOf(h) === txid) ? 'mempool' : 'missing'),
+        spenderOf: async () => ({ by: txidOf(replacement), height: null }), txHex: async () => replacement,
+        sendTransaction: async (h) => { sent.push(h); return txidOf(h); },
+        blockHeightOf: async () => null,
+        tipHeight: async () => 0,
+      }));
+      const f = form(open, recordingInscribeTransport(), { down: how === 'unclear' });
+      await f.ready('hello', files);
+      const answer = await f.mint(undefined, () => { if (how === 'closed') throw new Error('the dialog was closed'); });
+      expect(answer === 'done').toBe(how === 'sent');
+      const raised = btc.Transaction.fromPSBT(base64.decode(f.asked[0]), { allowUnknownInputs: true, allowUnknownOutputs: true });
+      raised.updateOutput(1, { amount: (raised.getOutput(1).amount ?? 0n) - 5_000n });
+      raised.signIdx(PAYMENT_KEY, 0, [btc.SigHash.ALL]);
+      raised.finalize();
+      replacement = raised.hex;
+      await jest.advanceTimersByTimeAsync(20_000);
+      expect(sent).toHaveLength(1);
+      expect(open.list).toMatchObject([{ state: 'sent', sentence: OPEN_INSCRIBE_REMADE, txid: raised.id, second: { txid: txidOf(sent[0]) } }]);
     } finally {
       jest.useRealTimers();
     }

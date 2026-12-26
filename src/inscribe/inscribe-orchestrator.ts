@@ -26,6 +26,7 @@ import { OrdEnvelopeField } from './inscription-envelope.js';
 import type { InscribeBroadcastTransport } from './inscribe-package-broadcast.js';
 import { keptBeforeExport } from './keep-before-export.js';
 import { holdSigned, sendPair } from './inscribe-signed-pair.js';
+import { RevealRemaker } from './reveal-remaker.js';
 import { signCommitAndRevealAndSend } from './sign-commit-and-reveal.js';
 import { assertInscribeConsented, inscribeConsentContext, inscribeFlowOf, type InscribeLeaving } from './inscribe-asset-consent.js';
 import type { AssetConsent } from '../cat21-core/asset-consent.js';
@@ -212,6 +213,13 @@ export interface InscribeAndBroadcastArgs {
    * is the entry the wallet history holds from now on.
    */
   onCommitHandedOut?(kept: InscribeHistoryEntry): void;
+  /**
+   * Called before the wallet is asked, with what can make the second
+   * transaction again if the first one is replaced; for the page's list
+   * (`NewOpenSend.remaker`). Never called when the wallet signs the second one
+   * too, or when a sat was chosen: then the person has to look at it again.
+   */
+  onRemaker?(remaker: RevealRemaker): void;
   /** What is inscribed (`inscribeContentId`), kept with the pair. */
   contentId?: string;
   /**
@@ -287,7 +295,7 @@ export function inscribeAndBroadcast(
     if (args.satSource !== undefined || args.paddingUtxo !== undefined) {
       return signMultiInputCommitAndBroadcast(built, args, [args.recipientAddress]);
     }
-    return signAndBroadcast(built, args, [args.recipientAddress]);
+    return signAndBroadcast(built, args.satOffset === undefined ? args : { ...args, onRemaker: undefined }, [args.recipientAddress]);
   });
 }
 
@@ -336,6 +344,7 @@ function signedCommitOf(built: CreateInscribeTransactionsResult, args: SignAndBr
   const whose = { inscriptionCount: recipients.length, recipients, payer: args.paymentAddress, walletType: args.walletType, contentId: args.contentId };
   return {
     commit,
+    whose,
     promptForSignedPsbt: keptBeforeExport(args, args.transport.history.storage, built, whose),
     send: () => sendPair(args.transport, built, commit.take(), built.revealHex, whose, args.beforeSending),
   };
@@ -344,7 +353,7 @@ function signedCommitOf(built: CreateInscribeTransactionsResult, args: SignAndBr
 /** The funding, signing and broadcast inputs every inscribe orchestrator shares. */
 type SignAndBroadcastArgs = Pick<InscribeAndBroadcastArgs,
   'walletType' | 'paymentPublicKey' | 'paymentAddress' | 'network' | 'transport'
-  | 'beforeSending' | 'beforeNextRequest' | 'onCommitSigned' | 'onCommitHandedOut' | 'contentId' | 'promptForSignedPsbt'>;
+  | 'beforeSending' | 'beforeNextRequest' | 'onCommitSigned' | 'onCommitHandedOut' | 'onRemaker' | 'contentId' | 'promptForSignedPsbt'>;
 
 /**
  * Sign the commit's single funding input, then send it together with the
@@ -358,7 +367,8 @@ function signAndBroadcast(
   recipients: readonly string[],
 ): Observable<InscribeAndBroadcastResult> {
   const signer = findSignerOrThrow(args.walletType);
-  const { commit, promptForSignedPsbt, send } = signedCommitOf(built, args, recipients);
+  const { commit, promptForSignedPsbt, send, whose } = signedCommitOf(built, args, recipients);
+  args.onRemaker?.(new RevealRemaker(built, whose, args.transport.history.storage));
 
   return signer.signSingleFundingInput({
     psbtBytes: built.commitPsbt,

@@ -11,7 +11,10 @@ import { scriptOnNetwork } from '../cat21-core/own-spends.js';
 import { coinByCoin } from '../cat21-core/slots.js';
 import type { Network } from '../network.js';
 import { errorMessage } from '../wallet/wallet-error.js';
+import type { RevealRemaker } from '../inscribe/reveal-remaker.js';
+import { txidOf } from '../inscribe/wire-txid.js';
 import { coinsOf, isDeep, sendReveal, type HistoryNodePorts } from './check-history-entry.js';
+import { sentTx } from './one-send.js';
 import { isSettledEntry, type HistoryTx, type WalletHistoryEntry } from './wallet-history.js';
 import { loadWalletHistory, type WalletHistoryStores } from './wallet-history-store.js';
 
@@ -57,6 +60,8 @@ export const OPEN_SEND_REPLACED =
   'This transaction can no longer go through: another transaction spent the same coin. If you raised the fee in your wallet, that one counts instead. Check your wallet before you try again.';
 export const OPEN_INSCRIBE_REPLACED =
   'This inscription can no longer go through: another transaction spent the same coin. If you raised the fee in your wallet, your payment may have gone out without the inscription. Check your wallet before you try again.';
+export const OPEN_INSCRIBE_REMADE =
+  'The first transaction was replaced by one with a higher fee, so the second one was made again and sent. Your inscription is on its way.';
 export const KEEP_FIRST_FEE =
   'Don’t raise the fee of the first transaction in your wallet: the inscription could not go through any more, and the sats set aside for it would be lost.';
 /** Before the same content is inscribed again while `openInscribes` is not empty: the warning, and the label of its checkbox. */
@@ -73,7 +78,7 @@ export const ONLY_COPY_QUESTION = {
 } as const;
 
 /** What the object asks a node. `esploraHistoryNode` implements it. */
-export type OpenSendsNode = Pick<HistoryNodePorts, 'txStatus' | 'spenderOf' | 'sendTransaction' | 'blockHeightOf' | 'tipHeight'>;
+export type OpenSendsNode = Pick<HistoryNodePorts, 'txStatus' | 'spenderOf' | 'txHex' | 'sendTransaction' | 'blockHeightOf' | 'tipHeight'>;
 
 /** The first question about an entry comes this long after it, each further one after twice the time, up to `ASK_MAX_MS`. */
 export const ASK_FIRST_MS = 15_000;
@@ -101,6 +106,8 @@ export interface NewOpenSend {
   /** Whether the signed second transaction is kept in the wallet history. */
   isStored?: boolean;
   contentId?: string | null;
+  /** Makes the second transaction again when the first one is replaced. Without it a replaced inscribe is told as `replaced`. */
+  remaker?: RevealRemaker | null;
 }
 
 interface Kept extends Required<Omit<NewOpenSend, 'failureCode'>> {
@@ -117,6 +124,8 @@ interface Kept extends Required<Omit<NewOpenSend, 'failureCode'>> {
   wasUnclear: boolean;
   isFirstConfirmed: boolean;
   isDone: boolean;
+  /** Its first transaction was replaced, and the second one was made again for the new one. */
+  isRemade: boolean;
   missingSince: number | null;
   asked: number;
   nextAt: number;
@@ -251,9 +260,9 @@ export class OpenSends {
     const entry: Kept = {
       ...send, ...how,
       sentence: send.sentence ?? BROADCAST_OUTCOME_UNKNOWN_LEAD, failureCode: send.failureCode ?? null,
-      second: send.second ?? null, isStored: send.isStored ?? false, contentId: send.contentId ?? null,
+      second: send.second ?? null, isStored: send.isStored ?? false, contentId: send.contentId ?? null, remaker: send.remaker ?? null,
       id: before?.id ?? `open-${++this.count}`, now: send.state, isClosed: false, wasUnclear: send.state === 'unclear',
-      isFirstConfirmed: false, isDone: false, missingSince: null, asked: 0, nextAt: Date.now() + ASK_FIRST_MS, lastError: null,
+      isFirstConfirmed: false, isDone: false, isRemade: false, missingSince: null, asked: 0, nextAt: Date.now() + ASK_FIRST_MS, lastError: null,
     };
     this.entries = [entry, ...this.entries.filter((e) => e !== before)];
     this.changed();
@@ -333,6 +342,7 @@ export class OpenSends {
       entry.isDone = last === 'confirmed';
       return;
     }
+    if (first === 'missing' && await this.remake(entry, node)) return;
     if (entry.now === 'sent') {
       entry.missingSince ??= Date.now();
       if (Date.now() - entry.missingSince < SENT_GONE_MS) return;
@@ -355,6 +365,36 @@ export class OpenSends {
     if (refused !== null) throw new Error(refused);
     entry.now = 'sent';
   }
+
+  /**
+   * The first transaction of an inscribe is gone: when the one that spent its
+   * coin pays the same amount to the same place, make the second one for it and
+   * send it. The person has confirmed exactly that, so nothing asks again.
+   * False when there is nothing to make it for.
+   *
+   * From then on the entry is about the new pair. It stays open while the node
+   * refuses it, also once the new first one is in a block, because the amount
+   * waits there for it.
+   */
+  private async remake(entry: Kept, node: OpenSendsNode): Promise<boolean> {
+    const { remaker } = entry;
+    // Closed while nobody knew whether it went out: the person gave it up.
+    if (remaker === null || (entry.isClosed && entry.now === 'unclear')) return false;
+    const spenders = await coinByCoin(entry.coins, (coin) => node.spenderOf(coin));
+    for (const by of new Set(spenders.flatMap((s) => (s.by === null || s.by === entry.txid ? [] : [s.by])))) {
+      const replacementHex = await node.txHex(by);
+      if (txidOf(replacementHex) !== by) throw new Error(`the node answered ${by} with another transaction`);
+      const pair = remaker.remakeFor(replacementHex);
+      if (pair === null) continue;
+      entry.isStored = await remaker.keep(pair).then(() => true, () => false);
+      Object.assign(entry, sentTx(pair.commit.hex), { second: pair.reveal, now: 'unclear', missingSince: null, isRemade: true, isShown: true, isClosed: false });
+      const refused = await sendReveal(pair.reveal, node);
+      if (refused !== null) throw new Error(refused);
+      entry.now = 'sent';
+      return true;
+    }
+    return false;
+  }
 }
 
 /** An entry nobody sees is asked about only for an inscribe, whose second transaction and repeat depend on it. */
@@ -368,7 +408,7 @@ const feeWarningOf = (e: Kept): string | null => (e.second !== null && !e.isFirs
 
 const asShown = (e: Kept): OpenSend => ({
   id: e.id, action: e.action, state: e.now,
-  sentence: e.now === 'sent' ? OPEN_SEND_SENT : e.now === 'replaced' ? (e.action === 'inscribe' ? OPEN_INSCRIBE_REPLACED : OPEN_SEND_REPLACED) : e.sentence,
+  sentence: e.now === 'sent' ? (e.isRemade ? OPEN_INSCRIBE_REMADE : OPEN_SEND_SENT) : e.now === 'replaced' ? (e.action === 'inscribe' ? OPEN_INSCRIBE_REPLACED : OPEN_SEND_REPLACED) : e.sentence,
   failureCode: e.failureCode, network: e.network, sendingAddress: e.sendingAddress, coins: [...e.coins], txid: e.txid,
   second: e.second && { txid: e.second.txid, onlyCopy: onlyCopyOf(e) },
   feeWarning: feeWarningOf(e), lastError: e.lastError,

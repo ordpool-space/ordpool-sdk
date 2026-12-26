@@ -31,6 +31,7 @@ function page() {
   const node: OpenSendsNode = {
     txStatus: async (txid) => { asked.push(txid); const s = txs[txid] ?? 'missing'; if (s === 'down') throw new Error('no answer'); return s; },
     spenderOf: async (coin) => spent[coin] ?? { by: null },
+    txHex: async (txid) => { throw new Error(`no hex of ${txid}`); },
     sendTransaction: async (h) => { if (refuse.reason) throw new Error(refuse.reason); sent.push(h); txs[SECOND.txid] = 'mempool'; return SECOND.txid; },
     blockHeightOf: async () => { if (chain.block === null) throw new Error('no answer'); return chain.block; },
     tipHeight: async () => chain.tip,

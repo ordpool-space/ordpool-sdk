@@ -261,22 +261,12 @@ export function buildInscribeRevealTx(args: InscribeRevealArgs): InscribeRevealR
   // bare-script bytes only. scure's own sign path strips it the
   // same way (`index.js:2352`: `_script.subarray(0, -1)`).
   const [cbStruct, leafScriptWithVersion] = args.taproot.tapLeafScript[0];
-  const bareLeafScript = leafScriptWithVersion.subarray(0, -1);
-  const leafVersion = leafScriptWithVersion[leafScriptWithVersion.length - 1] ?? 0xc0;
-  const sighash = tx.preimageWitnessV1(
-    0,
-    [args.commitOutputScript],
-    btc.SigHash.DEFAULT,
-    [BigInt(args.commitOutputValueSats)],
-    undefined,
-    bareLeafScript,
-    leafVersion,
+  signRevealInput(
+    tx,
+    { script: args.commitOutputScript, amount: BigInt(args.commitOutputValueSats) },
+    { leafScript: leafScriptWithVersion.subarray(0, -1), controlBlock: btc.TaprootControlBlock.encode(cbStruct) },
+    args.ephemeralPrivKey,
   );
-  const signature = schnorr.sign(sighash, args.ephemeralPrivKey);
-  const controlBlock = btc.TaprootControlBlock.encode(cbStruct);
-  tx.updateInput(0, {
-    finalScriptWitness: [signature, bareLeafScript, controlBlock],
-  }, true);
 
   assertCat21LockTime(tx.lockTime);
 
@@ -286,6 +276,24 @@ export function buildInscribeRevealTx(args: InscribeRevealArgs): InscribeRevealR
     revealVsize: tx.vsize,
     revealWeight: tx.weight,
   };
+}
+
+/**
+ * Signs input 0 of a reveal through the envelope leaf and writes its final
+ * witness `[signature, leafScript, controlBlock]`. `leafScript` is the bare
+ * script without the leaf version, which is the first byte of the control block
+ * without its parity bit (BIP-341).
+ */
+export function signRevealInput(
+  tx: btc.Transaction,
+  commitOutput: { script: Uint8Array; amount: bigint },
+  { leafScript, controlBlock }: { leafScript: Uint8Array; controlBlock: Uint8Array },
+  privKey: Uint8Array,
+): void {
+  const sighash = tx.preimageWitnessV1(
+    0, [commitOutput.script], btc.SigHash.DEFAULT, [commitOutput.amount], undefined, leafScript, controlBlock[0] & 0xfe,
+  );
+  tx.updateInput(0, { finalScriptWitness: [schnorr.sign(sighash, privKey), leafScript, controlBlock] }, true);
 }
 
 /**

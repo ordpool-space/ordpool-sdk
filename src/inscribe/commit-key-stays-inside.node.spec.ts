@@ -134,19 +134,19 @@ describe('the search itself', () => {
 });
 
 const parent = ownedCoin('a', 546);
-const flows: [string, (transport: InscribeBroadcastTransport, ask: (u: Unsigned) => Observable<string>, told: (hexes: unknown) => void) => Promise<unknown>][] = [
+const flows: [string, (transport: InscribeBroadcastTransport, ask: (u: Unsigned) => Observable<string>, told: (handed: unknown) => void) => Promise<unknown>][] = [
   ['one inscription', (transport, promptForSignedPsbt, told) => firstValueFrom(inscribeAndBroadcast({
-    ...common, ...content, transport, promptForSignedPsbt, onCommitSigned: told, onCommitHandedOut: told }))],
+    ...common, ...content, transport, promptForSignedPsbt, onCommitSigned: told, onCommitHandedOut: told, onRemaker: told }))],
   ['a child', (transport, promptForSignedPsbt, told) => firstValueFrom(inscribeChildAndBroadcast({
     ...common, ...content, transport, promptForSignedPsbt, onCommitSigned: told, onCommitHandedOut: told,
     parentInscriptionId: `${'b'.repeat(64)}i0`, parentUtxo: { utxo: parent, returnAddress: recipientAddress } }))],
   ['a batch', (transport, promptForSignedPsbt, told) => firstValueFrom(inscribeBatchAndBroadcast({
-    ...common, transport, promptForSignedPsbt, onCommitSigned: told, onCommitHandedOut: told, mode: 'separate-outputs', inscriptions: [content, content] }))],
+    ...common, transport, promptForSignedPsbt, onCommitSigned: told, onCommitHandedOut: told, onRemaker: told, mode: 'separate-outputs', inscriptions: [content, content] }))],
   ['a batch with a parent', (transport, promptForSignedPsbt, told) => firstValueFrom(inscribeBatchAndBroadcast({
-    ...common, transport, promptForSignedPsbt, onCommitSigned: told, onCommitHandedOut: told, mode: 'shared-output', inscriptions: [content, content],
+    ...common, transport, promptForSignedPsbt, onCommitSigned: told, onCommitHandedOut: told, onRemaker: told, mode: 'shared-output', inscriptions: [content, content],
     parents: [{ id: `${'b'.repeat(64)}i0`, utxo: parent, returnAddress: recipientAddress }] }))],
   ['a batch on chosen sats', (transport, promptForSignedPsbt, told) => firstValueFrom(inscribeBatchAndBroadcast({
-    ...common, transport, promptForSignedPsbt, onCommitSigned: told, onCommitHandedOut: told, mode: 'satpoints',
+    ...common, transport, promptForSignedPsbt, onCommitSigned: told, onCommitHandedOut: told, onRemaker: told, mode: 'satpoints',
     inscriptions: [{ ...content, satpoint: ownedCoin('5', 4_000) }, { ...content, satpoint: ownedCoin('6', 6_000) }] }))],
 ];
 
@@ -192,6 +192,6 @@ describe('the page', () => {
     const answer = await o.mint(async (u) => signed(u)).then((r) => r, (e: unknown) => e);
     expect(o.getSnapshot().state).toBe(state);
     expect(drawn.length).toBeGreaterThan(0);
-    expect(['answer', answer, 'states', states, 'open', openSends.list, 'history', recording.history.entries, 'console', printed].filter(holdsAKey)).toEqual([]);
+    expect(['answer', answer, 'states', states, 'open', openSends, 'history', recording.history.entries, 'console', printed].filter(holdsAKey)).toEqual([]);
   });
 });
