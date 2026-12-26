@@ -21,6 +21,7 @@ import { InscribeMintOrchestrator } from '../inscribe/inscribe-mint-orchestrator
 import { txidOf } from '../inscribe/wire-txid.js';
 import { Network } from '../network.js';
 import { memoryWalletHistory, recordingInscribeTransport } from '../testing/inscribe-transport.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
 import { toPaymentAddress } from '../wallet/address-types.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { awaitsClick } from './awaits-click.js';
@@ -86,12 +87,12 @@ interface Flow { name: string; refusedAs: string; start(world: World): { o: Form
 const prompt = (world: World) => async (unsigned: { base64: string }) => { world.asked++; if (world.declines) throw new Error('User rejected the request.'); const tx = signed(base64.decode(unsigned.base64)); tx.finalize(); return base64.encode(tx.toPSBT()); };
 const FLOWS: Flow[] = [
   { name: 'mint', refusedAs: 'fee-below-relay-minimum', start(world) {
-    const o = new Cat21MintOrchestrator({ getUtxos: world.getUtxos, get scan() { return world.scan; }, network: Network.Mainnet, txStatus: async () => 'missing', history: memoryWalletHistory(), catUtxoContent: unreadCatUtxoPort, broadcast: world.send });
+    const o = new Cat21MintOrchestrator({ openSends: openSendsWithoutNode(), getUtxos: world.getUtxos, get scan() { return world.scan; }, network: Network.Mainnet, txStatus: async () => 'missing', history: memoryWalletHistory(), catUtxoContent: unreadCatUtxoPort, broadcast: world.send });
     return { o: o as unknown as Form, fill: () => {}, act: (outside) => o.mint(outside ? prompt(world) : undefined),
       changes: { coin: () => o.setSelectedUtxo(coin), confirmation: () => o.setAssetConsents([{ token: 'ticked' }]) } };
   } },
   { name: 'transfer', refusedAs: 'fee-below-relay-minimum', start(world) {
-    const o = new Cat21TransferOrchestrator({ getUtxos: world.getUtxos, get scan() { return world.scan; }, network: Network.Mainnet, txStatus: async () => 'missing', history: memoryWalletHistory(), catUtxoContent: oneCatUtxoPort, broadcast: world.send });
+    const o = new Cat21TransferOrchestrator({ openSends: openSendsWithoutNode(), getUtxos: world.getUtxos, get scan() { return world.scan; }, network: Network.Mainnet, txStatus: async () => 'missing', history: memoryWalletHistory(), catUtxoContent: oneCatUtxoPort, broadcast: world.send });
     return { o: o as unknown as Form, fill: () => { o.setCatUtxo({ ...CAT, catNumber: 42, catId: ONE_CAT_ID }); o.setRecipientAddress(other); }, act: (outside) => o.transfer(outside ? prompt(world) : undefined),
       changes: {
         cat: () => o.setCatUtxo({ ...CAT, txid: 'e'.repeat(64), catNumber: 42, catId: ONE_CAT_ID }), recipient: () => o.setRecipientAddress(walletOf(KnownOrdinalWalletType.xpub).ordinalsAddress),
@@ -100,13 +101,14 @@ const FLOWS: Flow[] = [
   } },
   ...(['single', 'batch'] as const).map((kind): Flow => ({ name: `inscribe ${kind}`, refusedAs: 'package-rejected', start(world) {
     const transport = recordingInscribeTransport();
-    const o = new InscribeMintOrchestrator({ getUtxos: world.getUtxos, get scan() { return world.scan; }, network: Network.Mainnet, catUtxoContent: unreadCatUtxoPort,
+    const o = new InscribeMintOrchestrator({ openSends: openSendsWithoutNode(), getUtxos: world.getUtxos, get scan() { return world.scan; }, network: Network.Mainnet, catUtxoContent: unreadCatUtxoPort,
       transport: { ...transport,
         testPackage: async (hexes) => (await transport.testPackage(hexes)).map((check) => (world.node === REFUSED ? { ...check, allowed: false, 'reject-reason': PAIR_REFUSED } : check)),
         submitPackage: async (hexes) => { if (world.node !== null) throw new Error(world.node); world.sent.push(...hexes); return transport.submitPackage(hexes); },
         sendTransaction: async (txHex) => { await world.send(txHex); return transport.sendTransaction(txHex); } } });
     const file = { source: { kind: 'file' as const, body: new TextEncoder().encode('hello cat'), contentType: 'text/plain' } };
-    return { o: o as unknown as Form, fill: () => { if (kind === 'single') o.setContent(file); else o.setBatch({ mode: 'separate-outputs', inscriptions: [file, file] }); }, act: (outside) => o.mint(outside ? prompt(world) : undefined),
+    return { o: o as unknown as Form, fill: () => { if (kind === 'single') o.setContent(file); else o.setBatch({ mode: 'separate-outputs', inscriptions: [file, file] }); }, /** With the box ticked for an earlier try of the same content that may still go through. */
+      act: (outside) => o.mint(outside ? prompt(world) : undefined, { repeats: o.getSnapshot().openInscribes }),
       changes: { content: () => o.setContent({ ...file, postageSats: 1_000 }), batch: () => o.setBatch({ mode: 'separate-outputs', inscriptions: [file] }), coin: () => o.setSelectedUtxo(coin), confirmation: () => o.setAssetConsents([{ token: 'ticked' }]) } };
   } })),
 ];
@@ -445,7 +447,7 @@ describe('accepting a bid whose answer got lost', () => {
   }
 
   function page(world: World) {
-    const o = new Cat21AcceptBidOrchestrator({ txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, network: Network.Mainnet, broadcast: async (txHex) => ({ txid: await world.send(txHex), channel: 'mempool' }) });
+    const o = new Cat21AcceptBidOrchestrator({ openSends: openSendsWithoutNode(), txStatus: async () => 'missing', catUtxoContent: oneCatUtxoPort, network: Network.Mainnet, broadcast: async (txHex) => ({ txid: await world.send(txHex), channel: 'mempool' }) });
     const fill = () => {
       o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [] });
       o.setExpectedCatUtxo({ txid: CAT.txid, vout: CAT.vout });

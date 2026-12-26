@@ -21,6 +21,7 @@ import { esploraInscribeTransport, type PackageAcceptResult } from '../../src/in
 import { Network, toScureNetwork } from '../../src/network';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import { memoryWalletHistory } from '../../src/testing/inscribe-transport';
+import { openSendsWithoutNode } from '../../src/testing/open-sends';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
   esploraUrl, mempoolApiUrl, ordStockUrl, ordUrl, fundCommonSats, getUtxos, mineBlocks, rpc, rpcJson, seedListedCat,
@@ -102,13 +103,13 @@ type Wallet = ReturnType<typeof connectedWallet>;
 type Started = { o: Form; click(): Promise<unknown>; txids(): string[] };
 const FLOWS: Array<{ name: string; refusedAs: string; txCount: number; start(w: Wallet, node: ReturnType<typeof strictNode>): Promise<Started> }> = [
   { name: 'mint', refusedAs: 'fee-below-relay-minimum', txCount: 1, start: async (w, node) => {
-    const o = new Cat21MintOrchestrator({ getUtxos, scan: scanner, catUtxoContent: scanner, network: Network.Regtest, fundingTopology: 'derive', broadcast: node.broadcast, txStatus: esploraTxStatus([esploraUrl()]), history: memoryWalletHistory() });
+    const o = new Cat21MintOrchestrator({ openSends: openSendsWithoutNode(), getUtxos, scan: scanner, catUtxoContent: scanner, network: Network.Regtest, fundingTopology: 'derive', broadcast: node.broadcast, txStatus: esploraTxStatus([esploraUrl()]), history: memoryWalletHistory() });
     await o.setWallet(w.context);
     return { o, click: () => o.mint(), txids: () => [o.getSnapshot().successTxId!] };
   } },
   { name: 'transfer', refusedAs: 'fee-below-relay-minimum', txCount: 1, start: async (w, node) => {
     const cat = await seedListedCat({ ordinalsAddress: w.context.ordinalsAddress, valueSats: 3_000 });
-    const o = new Cat21TransferOrchestrator({ getUtxos, scan: scanner, catUtxoContent: scanner, network: Network.Regtest, fundingTopology: 'derive', broadcast: node.broadcast, txStatus: esploraTxStatus([esploraUrl()]), history: memoryWalletHistory() });
+    const o = new Cat21TransferOrchestrator({ openSends: openSendsWithoutNode(), getUtxos, scan: scanner, catUtxoContent: scanner, network: Network.Regtest, fundingTopology: 'derive', broadcast: node.broadcast, txStatus: esploraTxStatus([esploraUrl()]), history: memoryWalletHistory() });
     await o.setWallet(w.context);
     o.setCatUtxo({ txid: cat.txid, vout: cat.vout, value: cat.value, catNumber: cat.catNumber, catId: cat.txid });
     o.setRecipientAddress(btc.p2tr(schnorr.getPublicKey(secp256k1.utils.randomPrivateKey()), undefined, net).address!);
@@ -117,7 +118,7 @@ const FLOWS: Array<{ name: string; refusedAs: string; txCount: number; start(w: 
   { name: 'inscribe', refusedAs: 'package-rejected', txCount: 2, start: async (w, node) => {
     const transport = esploraInscribeTransport([esploraUrl()], { history: memoryWalletHistory() });
     const o = new InscribeMintOrchestrator({
-      getUtxos, scan: scanner, catUtxoContent: scanner, network: Network.Regtest, fundingTopology: 'derive',
+      openSends: openSendsWithoutNode(), getUtxos, scan: scanner, catUtxoContent: scanner, network: Network.Regtest, fundingTopology: 'derive',
       transport: { ...transport, testPackage: (hexes) => node.testPackage([...hexes], (h) => transport.testPackage(h)) },
     });
     await o.setWallet(w.context);
