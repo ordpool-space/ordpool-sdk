@@ -1,4 +1,4 @@
-import { Observable, from, map, of } from 'rxjs';
+import { EMPTY, Observable, defer, from, map, of } from 'rxjs';
 
 import { type InscribeBroadcastTransport, type SignedFor, broadcastCommitAndReveal } from './inscribe-package-broadcast.js';
 import { txidOf } from './wire-txid.js';
@@ -58,7 +58,10 @@ export function sendPair<B extends {
   whose: SignedFor,
   hooks: { beforeSending?(commitIsOut: boolean): void; onAllSigned?(): void },
 ): Observable<SentInscribePair & { fees: B['fees'] }> {
-  hooks.onAllSigned?.();
+  // The page listens here. An error of its own must not keep a signed pair from being checked, stored and sent, so it
+  // gets a subscription of its own: RxJS throws what nobody handles there in a task of its own, where the page's error
+  // handler sees it.
+  defer(() => { hooks.onAllSigned?.(); return EMPTY; }).subscribe();
   const commitTxId = txidOf(commitHex);
   const revealTxId = txidOf(revealHex);
   return from(broadcastCommitAndReveal(transport, {

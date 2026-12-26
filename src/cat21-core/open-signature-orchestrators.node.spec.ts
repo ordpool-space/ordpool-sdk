@@ -18,7 +18,7 @@ import { memoryWalletHistory } from '../testing/inscribe-transport.js';
 import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
 import { base64, hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
-import { firstValueFrom, skip } from 'rxjs';
+import { config, firstValueFrom, skip } from 'rxjs';
 
 import { buildCat21BidPsbt } from '../cat21-bid/cat21-bid.helper.js';
 import { prepareBidBuyerInput } from '../cat21-bid/cat21-bid-input-adapter.js';
@@ -443,6 +443,44 @@ describe('inscribe on a chosen sat: the wallet is asked twice', () => {
     expect(at()).toEqual(['minting', true]);
     check();
     expect([await result, at()]).toEqual(['done', ['success', false]]);
+  });
+
+  it.each([
+    ['nothing is out yet', false],
+    ['the wallet sent the first transaction itself, and the person gave up', true],
+  ])('a listener of the page that throws once everything is signed stops nothing, and its error is reported: %s', async (_, isCommitOut) => {
+    const reported: unknown[] = [];
+    config.onUnhandledError = (err) => { reported.push(err); };
+    try {
+      const transport = recordingInscribeTransport();
+      const out: string[] = [];
+      const { o, sent, prompts, result, history } = await askedForTheFirst({
+        ...transport,
+        ...(isCommitOut ? {
+          testPackage: async (hexes: readonly string[]) => (await transport.testPackage(hexes)).map((r, i) => (hexes.length === 2 && i === 0 ? { ...r, allowed: false, 'reject-reason': 'txn-already-in-mempool' } : r)),
+        } : {}),
+        sendTransaction: async (txHex) => { out.push(txHex); return transport.sendTransaction(txHex); },
+      });
+      const broken = new Error('the page could not show it');
+      let isLate = false;
+      o.subscribe((s) => { if (s.isSigned || isLate) { isLate = false; throw broken; } });
+      prompts[0]();
+      while (prompts.length < 2) await tick();
+      if (isCommitOut) {
+        await o.setWallet(null);
+        expect(o.abandonSignature()).toBe(true);
+        await result;
+        isLate = true;
+      }
+      prompts[1]();
+      if (!isCommitOut) expect([await result, o.getSnapshot().state]).toEqual(['done', 'success']);
+      await settle();
+      expect([sent.length, out.length]).toEqual(isCommitOut ? [0, 1] : [2, 0]);
+      expect(history.entries.map((e) => e.status)).toEqual(['pending']);
+      expect(reported).toEqual([broken]);
+    } finally {
+      config.onUnhandledError = null;
+    }
   });
 
   it('both signed and the node refuses the pair: the wallet may have sent the commit, so nothing is called unsent', async () => {

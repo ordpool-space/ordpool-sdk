@@ -192,7 +192,7 @@ export interface InscribeAndBroadcastArgs {
    * the reveal follows in any case.
    */
   beforeSending?(commitIsOut: boolean): void;
-  /** Called once every signature of the wallet is in hand, before the pair is checked and stored. */
+  /** Called once every signature of the wallet is in hand, before the pair is checked and stored. What it throws is reported on its own and stops nothing. */
   onAllSigned?(): void;
   /**
    * Called when the wallet signs twice (the reveal spends parents or satpoints),
