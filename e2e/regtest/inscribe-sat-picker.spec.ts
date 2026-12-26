@@ -31,6 +31,7 @@ import {
   waitForOrdStockSync,
   waitForOrdSync,
   mempoolApiUrl,
+  seedRareSatCoin,
 } from './regtest-helpers';
 import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.service';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
@@ -53,64 +54,16 @@ const ownXonly = schnorr.getPublicKey(ownPriv);
 
 beforeAll(async () => {
   await waitForOrdStockReady();
-  mineBlocks(1);
+  // The helper spends a coinbase and pays its first sats to vout 0. The change
+  // on vout 1 starts in the middle of the block's sats.
+  const boundary = await seedRareSatCoin();
+  boundaryCoin = { txid: boundary.txid, vout: 0 };
+  commonCoin = { txid: boundary.txid, vout: 1 };
 
-  const unspent = JSON.parse(rpc('-rpcwallet=ordpool-e2e', 'listunspent', '100')) as Array<{
-    txid: string; vout: number; amount: number;
-  }>;
-  const coin = [...unspent].sort((a, b) => b.amount - a.amount)[0];
-  if (!coin) throw new Error('no mature coin to split');
-
-  const dest = rpc('-rpcwallet=ordpool-e2e', 'getnewaddress').trim();
-  const raw = rpc(
-    'createrawtransaction',
-    JSON.stringify([{ txid: coin.txid, vout: coin.vout }]),
-    JSON.stringify([{ [dest]: 1 }]),
-  );
-  // changePosition 0 puts the input's FIRST sats (including the coinbase's
-  // block-first sat) on vout 0; vout 1 inherits later, mid-block sats.
-  const funded = JSON.parse(
-    rpc('-rpcwallet=ordpool-e2e', 'fundrawtransaction', raw, JSON.stringify({ changePosition: 0 })),
-  ) as { hex: string };
-  const signed = JSON.parse(
-    rpc('-rpcwallet=ordpool-e2e', 'signrawtransactionwithwallet', funded.hex),
-  ) as { hex: string };
-  const txid = rpc('sendrawtransaction', signed.hex).trim();
-  const height = mineBlocks(1);
-  await waitForEsploraSync(height);
-  await waitForOrdStockSync(height);
-
-  boundaryCoin = { txid, vout: 0 };
-  commonCoin = { txid, vout: 1 };
-
-  // A second split, this time paying the input's FIRST sats to a taproot
-  // address we hold the key for, so the rare sat sits on a coin we can build
-  // a sat source from.
+  // The same on a taproot address we hold the key for, so a sat source can be built from it.
   const ours = btc.p2tr(ownXonly, undefined, toScureNetwork(Network.Regtest), true);
-  const unspent2 = JSON.parse(rpc('-rpcwallet=ordpool-e2e', 'listunspent', '100')) as Array<{
-    txid: string; vout: number; amount: number;
-  }>;
-  const coin2 = [...unspent2].sort((a, b) => b.amount - a.amount)[0];
-  const raw2 = rpc(
-    'createrawtransaction',
-    JSON.stringify([{ txid: coin2.txid, vout: coin2.vout }]),
-    JSON.stringify([{ [ours.address!]: 0.5 }]),
-  );
-  // changePosition 1 keeps OUR output at vout 0, so it inherits the input's
-  // first sats, the coinbase's block-first sat among them.
-  const funded2 = JSON.parse(
-    rpc('-rpcwallet=ordpool-e2e', 'fundrawtransaction', raw2, JSON.stringify({ changePosition: 1 })),
-  ) as { hex: string };
-  const signed2 = JSON.parse(
-    rpc('-rpcwallet=ordpool-e2e', 'signrawtransactionwithwallet', funded2.hex),
-  ) as { hex: string };
-  const txid2 = rpc('sendrawtransaction', signed2.hex).trim();
-  const tip2 = mineBlocks(1);
-  await waitForEsploraSync(tip2);
-  await waitForOrdStockSync(tip2);
-  // The scan reads cat21-ord too; a lagging one would leave every row unchecked.
-  await waitForOrdSync(tip2);
-  ourTaprootCoin = { txid: txid2, vout: 0, value: 50_000_000 };
+  const { txid, vout, value } = await seedRareSatCoin({ address: ours.address! });
+  ourTaprootCoin = { txid, vout, value };
 });
 
 describe('findRareSatsInOutputs → live ord with a sat index', () => {
