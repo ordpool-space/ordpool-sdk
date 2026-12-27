@@ -5,12 +5,14 @@
  * Proves: a ticked checkbox opens the button from the answers of the preview it confirms, without a request to an
  *         index; any other input asks again; the click reads the coin again and refuses when its contents changed;
  *         after a click the next checkbox asks again, shows what the coin carries now, and confirming that gets
- *         through to the wallet, while a silent index leaves the coin unanswered and never brings back the old list;
+ *         through to the wallet; the refusal itself shows that list already, without sending anybody to the wallet's
+ *         activity, as long as the wallet was not asked; a silent index leaves the coin unanswered and never brings back the old list;
  *         a coin the shown preview has no answer about stays unanswered
  */
-import { describe, expect, it } from '@jest/globals';
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
+import { throwError } from 'rxjs';
 
 import { Cat21MintOrchestrator } from '../cat21-mint/cat21-mint-orchestrator.js';
 import { Cat21TransferOrchestrator } from '../cat21-transfer/cat21-transfer-orchestrator.js';
@@ -18,6 +20,7 @@ import { InscribeMintOrchestrator } from '../inscribe/inscribe-mint-orchestrator
 import { Network } from '../network.js';
 import { memoryWalletHistory, recordingInscribeTransport } from '../testing/inscribe-transport.js';
 import { openSendsWithoutNode } from '../testing/open-sends.js';
+import { cat21walletSigner } from '../wallet/signers/index.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
 import { oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
@@ -67,15 +70,20 @@ interface Page {
   requests(): AssetConsentRequest[];
   isGiven(): boolean;
   isCurrent(): boolean;
+  /** What stands above the checkbox. */
+  told(): string | null;
+  state(): string;
   isReady(): boolean;
   tick(consents: AssetConsent[]): void;
   raiseFee(): void;
   click(): Promise<unknown>;
 }
-type Snap = { previewUpToDate: boolean; assetConsentGiven: boolean; resolvedFundingUtxo: unknown };
+type Snap = { state: string; userMessage: string | null; actionInputRefusal?: { userMessage: string } | null; previewUpToDate: boolean; assetConsentGiven: boolean; resolvedFundingUtxo: unknown };
 const common = (o: { getSnapshot(): Snap; setAssetConsents(c: AssetConsent[]): void; setFeeRate(r: number): void }) => ({
   isGiven: () => o.getSnapshot().assetConsentGiven,
   isCurrent: () => o.getSnapshot().previewUpToDate,
+  state: () => o.getSnapshot().state,
+  told: () => o.getSnapshot().actionInputRefusal?.userMessage ?? o.getSnapshot().userMessage,
   isReady: () => o.getSnapshot().previewUpToDate && o.getSnapshot().resolvedFundingUtxo !== null,
   tick: (c: AssetConsent[]) => o.setAssetConsents(c),
   raiseFee: () => o.setFeeRate(4),
@@ -126,6 +134,7 @@ async function until(isDone: () => boolean): Promise<void> {
 }
 
 describe.each(PAGES)('%s: a checkbox', (_name, open) => {
+  afterEach(() => { jest.restoreAllMocks(); });
   async function asked(landed: string | null = null) {
     const indexes = new Indexes();
     indexes.landed = landed;
@@ -177,6 +186,40 @@ describe.each(PAGES)('%s: a checkbox', (_name, open) => {
     page.tick(now);
     await until(() => page.isReady() && page.isGiven());
     await expect(page.click()).rejects.toThrow('window is not defined');
+  });
+
+  it('the refusal itself shows what the coin carries now, and confirming that right away gets through to the wallet', async () => {
+    const { indexes, page, consents } = await asked();
+    page.tick(consents);
+    await until(() => page.isReady() && page.isGiven());
+    indexes.landed = LANDED;
+    await expect(page.click()).rejects.toMatchObject({ code: 'asset-consent-stale' });
+    expect(page.requests().flatMap(({ items }) => items.map(({ id }) => id))).toContain(LANDED);
+    expect(page.isGiven()).toBe(false);
+    expect(page.told()).toBe('What goes along with this transaction changed after you confirmed it. Read the list below again and confirm what goes along.');
+    page.tick(page.requests().map(({ token }) => ({ token })));
+    await until(() => page.isReady() && page.isGiven());
+    // The wallet is reached now, and what it did is not known: the person is told to look there.
+    await expect(page.click()).rejects.toThrow('window is not defined');
+    expect([page.state(), page.told()]).toEqual(['error', 'Something went wrong. Check your wallet activity before you try again.']);
+  });
+
+  it('an error of the same kind after the wallet was asked is no refused coin: the failure stays on screen', async () => {
+    const { indexes, page, consents } = await asked();
+    page.tick(consents);
+    await until(() => page.isReady() && page.isGiven());
+    indexes.landed = LANDED;
+    const refusal = await page.click().catch((err: unknown) => err);
+    page.tick(page.requests().map(({ token }) => ({ token })));
+    await until(() => page.isReady() && page.isGiven());
+    const confirmed = page.requests();
+    const fails = () => throwError(() => refusal);
+    const asks = (['signSingleFundingInput', 'signTransfer', 'signChildRevealParentInputs'] as const).map((method) => jest.spyOn(cat21walletSigner, method).mockImplementation(fails));
+    await expect(page.click()).rejects.toBe(refusal);
+    expect(asks.reduce((calls, ask) => calls + ask.mock.calls.length, 0)).toBe(1);
+    expect(page.state()).toBe('error');
+    expect(page.requests()).toEqual(confirmed);
+    expect(page.isGiven()).toBe(true);
   });
 
   it('after that refusal and with an index gone silent, the refused contents do not come back', async () => {

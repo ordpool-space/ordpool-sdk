@@ -354,6 +354,50 @@ describe('Cat21AcceptBidOrchestrator — seller sign + broadcast (signer mocked)
     });
   });
 
+  describe('runes that join the coin after the seller confirmed what is on it', () => {
+    const runes = (...runeNames: string[]) => ({ ...SAME_SAT_SET, runeNames, runeBalances: null });
+    const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
+    const tokens = (o: Cat21AcceptBidOrchestrator) => [{ token: o.getSnapshot().assetConsentRequest?.token ?? '' }];
+    const refused = async () => {
+      let content = runes('UNCOMMON•GOODS');
+      const o = new Cat21AcceptBidOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => content } }));
+      parsed(o);
+      o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [INSC_C] });
+      await settle();
+      o.setAssetConsents(tokens(o));
+      content = runes('UNCOMMON•GOODS', 'DOG•GO•TO•THE•MOON');
+      const refusal = await o.acceptBid().catch((err: unknown) => err);
+      expect(refusal).toMatchObject({ code: 'asset-consent-stale' });
+      return { o, refusal };
+    };
+
+    it('the click is refused before the wallet, the form shows the new list, and confirming it sells the cat', async () => {
+      const { o } = await refused();
+      expect(mockSignBidAccept).not.toHaveBeenCalled();
+      const now = () => { const s = o.getSnapshot(); return { state: s.state, told: s.userMessage, given: s.assetConsentGiven, names: s.assetConsentRequest?.statements.join(' ').match(/DOG•GO•TO•THE•MOON/)?.[0] }; };
+      const shown = { state: 'error', told: 'What goes along with this transaction changed after you confirmed it. Read the list below again and confirm what goes along.', given: false, names: 'DOG•GO•TO•THE•MOON' };
+      expect(now()).toEqual(shown);
+      o.setAssetConsents(tokens(o));
+      await settle();
+      expect({ ...now(), refusal: o.getSnapshot().acceptRefusal, isRead: o.getSnapshot().catUtxoContent !== null }).toEqual({ ...shown, state: 'parsed', told: null, given: true, refusal: null, isRead: true });
+      mockSignBidAccept.mockImplementation((input: { psbtBytes: Uint8Array; broadcast: (h: string) => any }) =>
+        input.broadcast(settleHex(input.psbtBytes)).pipe(map((txid: string) => ({ txId: txid }))),
+      );
+      await o.acceptBid();
+      expect(o.getSnapshot().state).toBe('success');
+    });
+
+    it('an error of the same kind after the wallet was asked is no refused coin: the failure stays on screen', async () => {
+      const { o, refusal } = await refused();
+      o.setAssetConsents(tokens(o));
+      await settle();
+      mockSignBidAccept.mockImplementation(() => throwError(() => refusal));
+      await expect(o.acceptBid()).rejects.toBe(refusal);
+      expect(mockSignBidAccept).toHaveBeenCalledTimes(1);
+      expect([o.getSnapshot().state, o.getSnapshot().assetConsentGiven]).toEqual(['error', true]);
+    });
+  });
+
   it('a preview error: a failed read keeps its named cause; a defect with no cause is preview-failed with its sentence, never a send failure', async () => {
     const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
     const unread = new Cat21AcceptBidOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => { throw new Error('socket hang up'); } } }));

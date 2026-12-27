@@ -5,6 +5,7 @@ import { OpenSignature, type OpenSignatureFields } from '../cat21-core/open-sign
 import { consentGiven, consentsStillAsked, withConsentStale, type AssetConsent, type AssetConsentRequest, type ConsentStale } from '../cat21-core/asset-consent.js';
 import { catUtxoConsentRequest } from '../cat21-core/cat-utxo-consent.js';
 import {
+  CatUtxoRefusedError,
   acceptCheck,
   assertCatCoinUnspent,
   catUtxoAwareFailure,
@@ -334,8 +335,11 @@ export class Cat21AcceptBidOrchestrator {
     this.patch(catUtxoContent === null && assetConsentRequest
       ? { assetConsentRequest, assetConsentGiven: consentGiven(assetConsentRequest, consents) }
       : this.acceptStateOf(catUtxoContent, namedCoinContentOf(this.snap)));
+    if (this.isRefusedCoin) this.revalidate();
   }
   private assetConsents: AssetConsent[] = [];
+  /** The last click was refused for what the coin carries, before the wallet was asked: the next checkbox reads the coin again and opens the form. */
+  private isRefusedCoin = false;
 
   /**
    * ord's accept rule on the content and the names, with what a confirmation
@@ -399,6 +403,7 @@ export class Cat21AcceptBidOrchestrator {
     if (!expectedCat || !names || !expectedAddr || floor === null) throw new Error('Bid form incomplete');
 
     const { prompt: ask, failure, exported } = handOut(promptForSignedPsbt);
+    let isWalletAsked = false;
     this.send.begin();
     this.patch({ state: 'accepting', ...NO_TX_FAILURE, successTxId: null, channel: null });
     try {
@@ -428,6 +433,7 @@ export class Cat21AcceptBidOrchestrator {
           },
           catUtxoContent: this.deps.catUtxoContent,
           promptForSignedPsbt: ask,
+          onWalletAsked: () => { isWalletAsked = true; },
         });
       });
       const isGone = this.wallet === null || walletIdentity(this.wallet) !== walletIdentity(wallet);
@@ -438,7 +444,13 @@ export class Cat21AcceptBidOrchestrator {
       const failed = preSignFailure(err, failure, errorMessage(err));
       this.send.failed(err, failed, wallet.paymentAddress, exported());
       const nothingSent = exported() === null && !failureOutlivesWallet(failed);
-      this.patch({ state: 'error', ...failed, canRetryAsIs: retryAsIs({ failureCode: failed.failureCode, nothingSent }) });
+      // Refused for what the coin carries now: the page shows that list, unconfirmed, and confirming it goes on.
+      const consentRequest = !isWalletAsked && err instanceof CatUtxoRefusedError ? err.consentRequest : null;
+      this.patch({
+        state: 'error', ...failed, canRetryAsIs: retryAsIs({ failureCode: failed.failureCode, nothingSent }),
+        ...(consentRequest ? { catUtxoContent: null, assetConsentRequest: consentRequest, assetConsentGiven: false } : {}),
+      });
+      this.isRefusedCoin = consentRequest !== null;
       this.mayBeOut = failureOutlivesWallet(this.snap) && !awaitsClick(this.snap);
       throw err;
     }
@@ -470,6 +482,7 @@ export class Cat21AcceptBidOrchestrator {
   private mayBeOut = false;
 
   private revalidate(): void {
+    this.isRefusedCoin = false;
     const paste = this.snap.pastedBid;
     if (!paste) {
       // An error without a pasted bid outlived its wallet (`setWallet`); a change to the form does not answer it.

@@ -77,6 +77,8 @@ export interface InscribeChildAndBroadcastArgs {
   beforeSending?(commitIsOut: boolean): void;
   /** See `InscribeAndBroadcastArgs.onAllSigned`. */
   onAllSigned?(): void;
+  /** See `InscribeAndBroadcastArgs.onWalletAsked`. */
+  onWalletAsked?(): void;
   /** See `InscribeAndBroadcastArgs.beforeNextRequest`. */
   beforeNextRequest?(): void;
   /** Fired with the wallet-signed commit hex, before anything is sent; see `InscribeAndBroadcastArgs.onCommitSigned`. */
