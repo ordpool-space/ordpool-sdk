@@ -193,6 +193,11 @@ jobs:
           SPECS: ${{ inputs.specs }}
         run: npm run test:e2e:regtest -- $SPECS
 
+      - name: Check that rbitcoin follows bitcoind's removals
+        if: ${{ !cancelled() && env.E2E_SLOT != '' }}
+        working-directory: ordpool-sdk
+        run: bash e2e/check-core-zmq.sh "$E2E_PREFIX-rbitcoin"
+
       - name: Container logs on failure
         if: failure()
         run: |
@@ -364,6 +369,11 @@ jobs:
       - name: Run E2E specs
         working-directory: ordpool-sdk
         run: npm run test:e2e:regtest:electrs
+
+      - name: Check that rbitcoin follows bitcoind's removals
+        if: ${{ !cancelled() && env.E2E_SLOT != '' }}
+        working-directory: ordpool-sdk
+        run: bash e2e/check-core-zmq.sh "$E2E_PREFIX-rbitcoin"
 
       - name: Container logs on failure
         if: failure()
