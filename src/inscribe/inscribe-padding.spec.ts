@@ -209,6 +209,49 @@ describe('InscribeMintOrchestrator: sourcing the padding coin', () => {
     // A coin that is not asked about again never becomes the padding, so the wait has a short end.
   }, 5_000);
 
+  describe('a preview that is overtaken while its checks are open', () => {
+    const TEN = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].map((id) => coin(id, 250));
+    /** Overtakes a preview by `change` and then refuses its open checks: the newer snapshot, the one after that, and how many coins were asked about in between. */
+    async function overtake(change: (o: InscribeMintOrchestrator) => void) {
+      const held: Array<(why: Error) => void> = [];
+      let isHeld = true;
+      let asked = 0;
+      const o = new InscribeMintOrchestrator(deps({
+        getUtxos: async () => [coin('a', 100_000), ...TEN],
+        scan: {
+          classify: () => {
+            asked++;
+            return isHeld ? new Promise((_resolve, reject) => { held.push(reject); }) : Promise.resolve('clean' as const);
+          },
+        },
+      }));
+      await o.setWallet(wallet);
+      o.setContent(content());
+      o.setFeeRate(10);
+      while (held.length < 5) await new Promise((r) => setTimeout(r, 1));
+      isHeld = false;
+      change(o);
+      const newer = await waitFor(o, (x) => x.previewUpToDate);
+      const before = asked;
+      held.forEach((refuse) => refuse(new Error('the index refused')));
+      await new Promise((r) => setTimeout(r, 20));
+      let after: InscribeSnapshot | null = null;
+      o.subscribe((x) => { after = x; })();
+      return { newer, after, more: asked - before };
+    }
+
+    it('asks about no further coin', async () => {
+      const { newer, after, more } = await overtake((o) => o.setFeeRate(11));
+      expect({ more, padding: newer.padding?.utxo.value, after }).toEqual({ more: 0, padding: 250, after: newer });
+    }, 5_000);
+
+    it('leaves the coin alone that was chosen meanwhile', async () => {
+      const { newer, after } = await overtake((o) => o.setContent({ ...content(), paddingUtxo: TEN[3] }));
+      expect(newer.padding).toEqual({ utxo: TEN[3], shortfallSats: SHORTFALL, automatic: false });
+      expect(after).toEqual(newer);
+    }, 5_000);
+  });
+
   it('never offers the padding coin as funding as well', async () => {
     const o = new InscribeMintOrchestrator(deps());
     await settle(o, content());

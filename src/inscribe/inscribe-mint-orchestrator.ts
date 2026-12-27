@@ -1067,7 +1067,7 @@ export class InscribeMintOrchestrator {
     // Compressing is cached per body, so this is the same bytes the preview
     // priced rather than a second run of the encoder.
     let ready = await this.resolveCompression(content, seq);
-    ready = await this.resolvePadding(ready, wallet, seq);
+    ready = await this.resolvePadding(ready, wallet, seq, this.deps.scan);
     let leavings: InscribeLeaving[];
     try {
       ({ leavings } = await readActionInputs(this.deps.scan, this.deps.catUtxoContent, singleActionInputs(ready)));
@@ -1563,7 +1563,7 @@ export class InscribeMintOrchestrator {
     let leavings: InscribeLeaving[];
     let chosenRareSat: ChosenRareSat | null;
     try {
-      ready = await this.resolvePadding(ready, wallet, seq);
+      ready = await this.resolvePadding(ready, wallet, seq, this.scanFor(seq));
       ({ leavings, chosenRareSat } = await readActionInputs(this.scanFor(seq), this.deps.catUtxoContent, singleActionInputs(ready)));
     } catch (err) {
       this.reportRecomputeFailure(seq, err);
@@ -2119,7 +2119,7 @@ export class InscribeMintOrchestrator {
    * Throws when the sat needs padding and nothing covers it, so the reason
    * reaches the screen instead of every funding row reading "insufficient".
    */
-  private async resolvePadding(content: InscribeContent, wallet: InscribeWalletContext, seq: number): Promise<InscribeContent> {
+  private async resolvePadding(content: InscribeContent, wallet: InscribeWalletContext, seq: number, scan: ContentScanPort): Promise<InscribeContent> {
     const target = content.satTarget;
     if (target === undefined) {
       if (this.snap.padding !== null) this.patchIfCurrent(seq, { padding: null });
@@ -2130,14 +2130,14 @@ export class InscribeMintOrchestrator {
     if (content.paddingUtxo !== undefined && !isOwnSpend(`${content.paddingUtxo.txid}:${content.paddingUtxo.vout}`)) {
       const chosen = selectPaddingUtxo([content.paddingUtxo], { satOffset: target.offset, paddingAddress });
       if (chosen.kind === 'not-needed') {
-        this.patch({ padding: null });
+        this.patchIfCurrent(seq, { padding: null });
         failInscribe('padding-not-needed',
           `a padding coin was given for a sat at offset ${target.offset}, which needs none`,
           'This sat does not need a second coin: it sits far enough into its own coin.',
           { satOffset: target.offset });
       }
       if (chosen.kind === 'none-covers') {
-        this.patch({ padding: null });
+        this.patchIfCurrent(seq, { padding: null });
         failInscribe('sat-offset-needs-padding',
           `the given padding coin holds ${content.paddingUtxo.value} sats, short of the ${chosen.shortfallSats} needed`,
           amountSentence`The coin you chose to pad with is too small: it needs to hold at least ${{ sats: chosen.shortfallSats }}.`,
@@ -2158,10 +2158,10 @@ export class InscribeMintOrchestrator {
       return content;
     }
 
-    const clean = await this.cleanCoins(this.utxos, excludeOutpoints);
+    const clean = await this.cleanCoins(scan, this.utxos, excludeOutpoints);
     const picked = selectPaddingUtxo(clean, { satOffset: target.offset, paddingAddress, excludeOutpoints });
     if (picked.kind !== 'selected') {
-      this.patch({ padding: null });
+      this.patchIfCurrent(seq, { padding: null });
       failInscribe('no-padding-coin-available',
         `the chosen sat needs a padding input of at least ${needed.shortfallSats} sats and no spendable coin covers it`,
         amountSentence`This sat sits at offset ${formatCount(target.offset)} in its coin, so it needs a second coin of at least ${{ sats: needed.shortfallSats }} to go with it, and none of your coins can be used for that.`,
@@ -2176,11 +2176,11 @@ export class InscribeMintOrchestrator {
   }
 
   /** The coins the content scan calls clean; a coin it cannot reach is not one. */
-  private async cleanCoins(utxos: ReadonlyArray<TxnOutput>, exclude: ReadonlyArray<string>): Promise<TxnOutput[]> {
+  private async cleanCoins(scan: ContentScanPort, utxos: ReadonlyArray<TxnOutput>, exclude: ReadonlyArray<string>): Promise<TxnOutput[]> {
     const excluded = new Set(exclude);
     const eligible = utxos.filter((u) => !excluded.has(`${u.txid}:${u.vout}`));
     const unread = eligible.map((u) => `${u.txid}:${u.vout}`).filter((outpoint) => !this.scanVerdicts.has(outpoint));
-    const answers = await checkCoins(unread, async (outpoint) => classificationVerdict(await this.deps.scan.classify(outpoint)) === 'clean');
+    const answers = await checkCoins(unread, async (outpoint) => classificationVerdict(await scan.classify(outpoint)) === 'clean');
     unread.forEach((outpoint, i) => {
       const answer = answers[i];
       // A failure says nothing about the coin, so the next recompute asks again.
