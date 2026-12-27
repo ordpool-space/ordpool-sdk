@@ -9,6 +9,7 @@ import { hex } from '@scure/base';
 
 import { classificationVerdict, ContentScanPort } from '../cat21-core/ports.js';
 import { DroppedSelection, describeFundingPick, FundingPinContent, pickedFundingStatus, readOncePerOutpoint, recommendAvoidingConfirmation, recommendedUsable, resolveFundingPick, selectFunding, unpickedFundingStatus, withoutActionInputs, type FundingStatus } from '../cat21-core/select-funding.js';
+import { readingPickAhead } from '../cat21-core/silent-index.js';
 import { changeDustFloor } from '../cat21-script/address-format.js';
 import {
   AnnotatedFundingUtxo,
@@ -1629,6 +1630,8 @@ export class InscribeMintOrchestrator {
 
     const target: number | null = probe?.fundingRequirementSats ?? null;
 
+    // One read per coin for this recompute: the pick and its check below.
+    const landingPort = readOncePerOutpoint(this.deps.catUtxoContent);
     let fundingRecommendation: FundingRecommendation<TxnOutput & AnnotatedFundingUtxo>;
     if (target === null) {
       // An empty wallet stays an answer also when the price is not measurable.
@@ -1649,7 +1652,7 @@ export class InscribeMintOrchestrator {
         fundingRecommendation = await selectFunding<TxnOutput>(
           fundingCandidates,
           target,
-          this.scanFor(seq),
+          readingPickAhead(this.scanFor(seq), landingPort, this.snap.selectedUtxo),
           preferredTarget,
           resolveFundingTopology(this.deps.fundingTopology, wallet),
           this.snap.selectedUtxo,
@@ -1658,8 +1661,6 @@ export class InscribeMintOrchestrator {
         fundingRecommendation = EMPTY_RECOMMENDATION;
       }
     }
-    // One read per coin for this recompute: the pick and its check below.
-    const landingPort = readOncePerOutpoint(this.deps.catUtxoContent);
     // A coin whose landing sat would need a checkbox or be refused is never
     // recommended while another covers, also beside an explicit pick (as in
     // the core, `recommendAvoidingConfirmation`).
@@ -1786,17 +1787,17 @@ export class InscribeMintOrchestrator {
     } catch {
       target = null;
     }
+    const landingPort = readOncePerOutpoint(this.deps.catUtxoContent);
     let fundingRecommendation = target === null
       ? (this.utxos.length === 0 ? INSUFFICIENT_RECOMMENDATION : EMPTY_RECOMMENDATION)
       : await selectFunding<TxnOutput>(
         fundingCandidates,
         target,
-        this.scanFor(seq),
+        readingPickAhead(this.scanFor(seq), landingPort, this.snap.selectedUtxo),
         target + changeDustFloor(wallet.paymentAddress),
         resolveFundingTopology(this.deps.fundingTopology, wallet),
         this.snap.selectedUtxo,
       ).catch(() => EMPTY_RECOMMENDATION);
-    const landingPort = readOncePerOutpoint(this.deps.catUtxoContent);
     if (target !== null) {
       fundingRecommendation = await recommendAvoidingConfirmation(
         fundingRecommendation, target, target + changeDustFloor(wallet.paymentAddress), resolveFundingTopology(this.deps.fundingTopology, wallet), landingPort,

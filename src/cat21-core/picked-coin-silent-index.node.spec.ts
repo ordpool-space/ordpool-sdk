@@ -6,7 +6,8 @@
  * Proves: with a silent index a coin picked by hand is asked about before the rest of the list, however many
  *         other coins the page checks in the background; the background scan stops asking a silent index,
  *         and takes the rest up again once a check is answered; picking a coin changes the order of the
- *         requests in every action, and not which coin is recommended
+ *         requests in every action, and not which coin is recommended; its own read runs beside the choice,
+ *         once, with its full time, and only after a scan without an answer
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { hex } from '@scure/base';
@@ -24,7 +25,7 @@ import { ONE_CAT_ID, oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
 import { simulateCreateBid } from './create-bid.core.js';
 import { simulateInscribe } from './inscribe.core.js';
 import { simulateMint } from './mint.core.js';
-import { READ_TIMEOUT_MS } from './request-limit.js';
+import { NoAnswerError, READ_TIMEOUT_MS } from './request-limit.js';
 import { BACKGROUND_CHECKS_AT_ONCE, backgroundChecks, LAST_TRY_MS } from './slots.js';
 import { simulateTransfer } from './transfer.core.js';
 
@@ -64,9 +65,11 @@ async function secondsUntil(isDone: () => boolean): Promise<number> {
 }
 
 it.each([
-  ['once', false],
-  ['again with every change of a scan state', true],
-])('a coin picked while the page scans the whole list %s', async (_name, onEveryChange) => {
+  // The background scan starts at the click here, so the coin's own read waits for a place once more.
+  ['once', false, 2 * CHOICE_SECONDS],
+  // A place becomes free, then the coin's scan and its own read, each with its full time.
+  ['again with every change of a scan state', true, (LAST_TRY_MS + 2 * READ_TIMEOUT_MS) / 1_000],
+])('a coin picked while the page scans the whole list %s', async (_name, onEveryChange, atMost) => {
   const scanner = scannerOf();
   const page = new InscribeMintOrchestrator({ scan: scanner, catUtxoContent: scanner, openSends: openSendsWithoutNode(), fundingTopology: 'derive', getUtxos: async () => COINS, transport: recordingInscribeTransport(), network: Network.Mainnet });
   await page.setWallet({ type: KnownOrdinalWalletType.cat21wallet, ordinalsAddress, paymentAddress, paymentPublicKey: hex.encode(PUB) });
@@ -81,8 +84,7 @@ it.each([
   const decision = await secondsUntil(isDecided);
   // Asked about at the click, or as soon as the first choice gives back its places.
   expect(asked.find((a) => a.outpoint.endsWith(':29') && a.second >= warning)!.second).toBeLessThanOrEqual(2 * READ_TIMEOUT_MS / 1_000);
-  // The scan, the read for the recommendation, and the picked coin's own read with its full time.
-  expect({ warning, decision: decision <= 2 * CHOICE_SECONDS }).toEqual({ warning: CHOICE_SECONDS, decision: true });
+  expect({ warning, decision: decision <= atMost }).toEqual({ warning: CHOICE_SECONDS, decision: true });
 });
 
 const MANY = Array.from({ length: 200 }, (_, vout) => ({ txid: 'd'.repeat(64), vout, value: 10_000 }));
@@ -148,5 +150,65 @@ describe('the picked coin is the first one asked about', () => {
     const { recommendation } = await preview({ utxos: { spendableUtxos: async () => COINS }, scan: { classify: async (o) => { scanned.push(o); return 'clean'; } }, catUtxoContent: oneCatUtxoPort });
     expect([scanned[0], recommendation.recommended?.vout]).toEqual([`${COINS[29].txid}:29`, 0]);
     expect(new Set(scanned).size).toBe(COINS.length);
+  });
+});
+
+describe('the picked coin is read beside the choice', () => {
+  const PICKED = { ...COINS[29], bucket: 'failed' as const };
+  const base = { walletType: KnownOrdinalWalletType.cat21wallet, network: Network.Mainnet, paymentPublicKey: PUB, paymentAddress, recipientAddress: ordinalsAddress, feeRatePerVbyte: 3, fundingTopology: 'separate-payment-address' as const, selectedFundingUtxo: PICKED };
+  const source = { kind: 'file' as const, body: new Uint8Array([1]), contentType: 'text/plain' };
+  type Ports = Parameters<typeof simulateMint>[1];
+
+  async function onPage(ports: Ports, batch: boolean) {
+    const page = new InscribeMintOrchestrator({ scan: ports.scan, catUtxoContent: ports.catUtxoContent, openSends: openSendsWithoutNode(), fundingTopology: 'derive', getUtxos: async () => COINS, transport: recordingInscribeTransport(), network: Network.Mainnet });
+    await page.setWallet({ type: KnownOrdinalWalletType.cat21wallet, ordinalsAddress, paymentAddress, paymentPublicKey: hex.encode(PUB) });
+    if (batch) page.setBatch({ mode: 'shared-output', inscriptions: [{ source }, { source }] });
+    else page.setContent({ source });
+    page.setSelectedUtxo(PICKED);
+    page.setFeeRate(3);
+    await secondsUntil(() => page.getSnapshot().previewUpToDate && page.getSnapshot().fundingRecommendation.candidates.length > 0);
+  }
+  const ACTIONS: Array<[string, (ports: Ports) => Promise<unknown>]> = [
+    ['mint', (ports) => simulateMint(base, ports)],
+    ['inscribe', (ports) => simulateInscribe({ ...base, body: source.body, contentType: source.contentType }, ports)],
+    ['the inscribe page', (ports) => onPage(ports, false)],
+    ['the inscribe page with a batch', (ports) => onPage(ports, true)],
+  ];
+
+  /** When the picked coin was read, in seconds, with a scan of it that ends as `scanned` after its full time. */
+  async function readsOfPick(preview: (ports: Ports) => Promise<unknown>, scanned: () => 'clean'): Promise<number[]> {
+    const from = Date.now();
+    const reads: number[] = [];
+    const isPick = (outpoint: string) => outpoint.endsWith(':29');
+    let isDone = false;
+    void preview({
+      utxos: { spendableUtxos: async () => COINS },
+      scan: { classify: async (o) => {
+        await new Promise((resolve) => { setTimeout(resolve, READ_TIMEOUT_MS); });
+        if (isPick(o)) return scanned();
+        throw new NoAnswerError(o);
+      } },
+      catUtxoContent: { inspectCatUtxo: async (o) => {
+        if (isPick(o)) reads.push((Date.now() - from) / 1_000);
+        await new Promise((resolve) => { setTimeout(resolve, READ_TIMEOUT_MS); });
+        throw new NoAnswerError(o);
+      } },
+    }).then(() => { isDone = true; }, () => { isDone = true; });
+    await secondsUntil(() => isDone);
+    return reads;
+  }
+
+  it.each(ACTIONS)('%s: once, as soon as its scan ends without an answer', async (_name, preview) => {
+    expect(await readsOfPick(preview, () => { throw new NoAnswerError('the picked coin'); })).toEqual([READ_TIMEOUT_MS / 1_000]);
+  });
+
+  // A scan is also refused when a newer recompute has taken over: that one asks for itself.
+  it.each(ACTIONS)('%s: only after the choice when its scan was refused', async (_name, preview) => {
+    const reads = await readsOfPick(preview, () => { throw new Error('refused'); });
+    expect([reads.length, reads[0] > READ_TIMEOUT_MS / 1_000]).toEqual([1, true]);
+  });
+
+  it.each(ACTIONS)('%s: not at all when its scan calls it clean', async (_name, preview) => {
+    expect(await readsOfPick(preview, () => 'clean')).toEqual([]);
   });
 });

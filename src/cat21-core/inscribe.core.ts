@@ -19,6 +19,7 @@ import { changeDustFloor } from '../cat21-script/address-format.js';
 import { ContentScanPort, CoreFundingUtxo, UtxosPort } from './ports.js';
 import type { InscribeBroadcastTransport } from '../inscribe/inscribe-package-broadcast.js';
 import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, readOncePerOutpoint, recommendAvoidingConfirmation, recommendedUsable, selectFunding, unpickedFundingStatus, type FundingStatus } from './select-funding.js';
+import { readingPickAhead } from './silent-index.js';
 import { InscribeInputError } from '../inscribe/inscribe-errors.js';
 import { consentedLanding, consentRequestsOf, type ChosenRareSat, inscribeConsentContext, inscribeFlowOf, landingInfoOf, landingRefusalOf, readActionInputs, readFundingLanding, type InscribeLeaving } from '../inscribe/inscribe-asset-consent.js';
 import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
@@ -429,7 +430,7 @@ async function planInscribeFunding(params: InscribeCoreParams, ports: InscribePl
   // of a sub-dust leftover being absorbed into the fee. selectFunding falls back
   // to a tight coin when none has headroom — never a false insufficient.
   const preferredTarget = target + changeDustFloor(params.paymentAddress);
-  const scanned = await selectFunding(utxos, target, ports.scan, preferredTarget, params.fundingTopology, params.selectedFundingUtxo);
+  const scanned = await selectFunding(utxos, target, readingPickAhead(ports.scan, ports.catUtxoContent, params.selectedFundingUtxo), preferredTarget, params.fundingTopology, params.selectedFundingUtxo);
   // A coin with something that would need a checkbox or be refused is never
   // recommended while another covers. Asked on the real build,
   // without confirmations, and also beside an explicit pick, as for a mint.

@@ -27,6 +27,7 @@ import {
   UtxosPort,
 } from './ports.js';
 import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, readOncePerOutpoint, recommendAvoidingConfirmation, recommendedUsable, selectFunding, unpickedFundingStatus, type FundingStatus } from './select-funding.js';
+import { readingPickAhead } from './silent-index.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 import { broadcastSigned, spendOfSignedTx } from './broadcast-spend.js';
 import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
@@ -286,7 +287,7 @@ async function planMint(
     feeSatsAtRate(withChangeVsize, params.feeRatePerVbyte) +
     changeDustFloor(params.paymentAddress);
 
-  const scanned = await selectFunding(utxos, target, ports.scan, preferredTarget, params.fundingTopology, params.selectedFundingUtxo);
+  const scanned = await selectFunding(utxos, target, readingPickAhead(ports.scan, ports.catUtxoContent, params.selectedFundingUtxo), preferredTarget, params.fundingTopology, params.selectedFundingUtxo);
   // A coin whose first sat would need a checkbox or be refused is never
   // recommended while another covers: it is set aside and the pick made
   // again. Asked on the real mint build, without confirmations, and also when

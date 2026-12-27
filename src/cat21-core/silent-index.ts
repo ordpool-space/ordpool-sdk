@@ -1,4 +1,5 @@
 import type { CatUtxoContentPort } from './cat-utxo-content.js';
+import type { ContentScanPort } from './ports.js';
 import { NoAnswerError } from './request-limit.js';
 import { LAST_TRY_MS } from './slots.js';
 
@@ -32,6 +33,29 @@ export function watchingForSilence(port: CatUtxoContentPort) {
           throw err;
         }
       },
+    },
+  };
+}
+
+/**
+ * `scan` for a choice beside a coin the person picked. That coin's own read
+ * follows a scan without an answer in any case, so it starts as soon as the
+ * scan ends and runs beside the choice, instead of after it. `port` has to
+ * remember its reads (`readOncePerOutpoint`): the check of the pick then takes
+ * up this read, its failure included.
+ */
+export function readingPickAhead(scan: ContentScanPort, port: CatUtxoContentPort, picked: { txid: string; vout: number } | null | undefined): ContentScanPort {
+  if (!picked) return scan;
+  const pick = `${picked.txid}:${picked.vout}`;
+  return {
+    classify: async (outpoint) => {
+      try {
+        return await scan.classify(outpoint);
+      } catch (err) {
+        // The check of the pick awaits the same read and tells its failure.
+        if (outpoint === pick && err instanceof NoAnswerError) port.inspectCatUtxo(outpoint).catch(() => undefined);
+        throw err;
+      }
     },
   };
 }
