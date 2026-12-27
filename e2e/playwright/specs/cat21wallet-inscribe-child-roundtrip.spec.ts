@@ -8,11 +8,10 @@ import { InscriptionParserService } from 'ordpool-parser';
 
 import { Network, toScureNetwork } from '../../../src/network';
 import {
-  waitForEsploraSync,
+  mineIndexed,
   waitForUtxoAt,
   waitForTxConfirmed,
   rpc,
-  mineBlocks,
   postTx,
   getUtxos,
   harnessUrl,
@@ -94,7 +93,7 @@ function bytesHex(b: Uint8Array): string {
 /** Fund the wallet's payment address with a fresh UTXO and return it. */
 async function fundPaymentAddress(paymentAddress: string): Promise<{ txid: string; vout: number; value: number }> {
   const fundTxid = rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', paymentAddress, String(FUND_AMOUNT_BTC)).trim();
-  await waitForEsploraSync(mineBlocks(1));
+  await mineIndexed();
   await waitForUtxoAt(paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
   const utxos = await getUtxos(paymentAddress);
   const u = utxos.find(x => x.txid === fundTxid);
@@ -186,12 +185,12 @@ test('inscribe a parent then a child via Cat21 Wallet: wallet signs the reveal p
 
   const parentCommitTxid = await postTx(parent.commitHex);
   expect(parentCommitTxid).toBe(parent.commitTxid);
-  await waitForEsploraSync(mineBlocks(1));
+  await mineIndexed();
   await waitForTxConfirmed(parentCommitTxid);
 
   const parentRevealTxid = await postTx(parent.revealHex);
   expect(parentRevealTxid).toBe(parent.revealTxid);
-  await waitForEsploraSync(mineBlocks(1));
+  await mineIndexed();
   await waitForTxConfirmed(parentRevealTxid);
   const parentInscriptionId = `${parentRevealTxid}i0`;
 
@@ -246,7 +245,7 @@ test('inscribe a parent then a child via Cat21 Wallet: wallet signs the reveal p
 
   const childCommitTxid = await postTx(child.commitHex);
   expect(childCommitTxid).toBe(child.commitTxid);
-  await waitForEsploraSync(mineBlocks(1));
+  await mineIndexed();
   await waitForTxConfirmed(childCommitTxid);
 
   // The reveal confirming proves the wallet signed input 0 (the parent
@@ -254,7 +253,7 @@ test('inscribe a parent then a child via Cat21 Wallet: wallet signs the reveal p
   // mandatory-script-verify-flag-failed.
   const childRevealTxid = await postTx(child.revealHex);
   expect(childRevealTxid).toBe(child.revealTxid);
-  await waitForEsploraSync(mineBlocks(1));
+  await mineIndexed();
   const childRevealTx = await waitForTxConfirmed(childRevealTxid);
   expect(childRevealTx.status.block_hash).toBeTruthy();
   // SDK builder invariant (`buildChildInscribeRevealTx` throws if !== 21):

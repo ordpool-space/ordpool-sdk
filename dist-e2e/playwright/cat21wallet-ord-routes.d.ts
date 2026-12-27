@@ -7,13 +7,20 @@ import type { BrowserContext, Page } from '@playwright/test';
  */
 export declare const CAT21_WALLET_ORD_HOST: RegExp;
 /**
+ * The full ord instance Cat21 Wallet reads for inscriptions, runes and rare sats:
+ * `https://ord.ordpool.space` (`ORDPOOL_ORD_DEFAULT_BASE_URL`, same file). Its
+ * content scan asks both for every coin of a request, on regtest too
+ * (`apps/extension/src/app/features/plain-send-coins/content-index-endpoints.ts`).
+ */
+export declare const CAT21_WALLET_FULL_ORD_HOST: RegExp;
+/**
  * A mainnet address as the regtest address of the same output script, or
  * `null` for anything that is not a mainnet address.
  */
 export declare function mainnetAddressOnRegtest(segment: string): string | null;
 /**
- * The regtest cat21-ord URL that answers one of the wallet's requests to
- * `ord.cat21.space`: same path and query on `ordUrl`, with every mainnet
+ * The regtest URL that answers one of the wallet's requests to `ord.cat21.space`
+ * or `ord.ordpool.space`: same path and query on `ordUrl`, with every mainnet
  * address in the path replaced by its regtest twin.
  *
  * The wallet runs on mainnet, so it asks for its mainnet addresses (the
@@ -31,20 +38,23 @@ export declare function cat21OrdRegtestUrl(url: URL, ordUrl: string): string;
  */
 export declare function hasCat21WalletOrdRoutes(context: BrowserContext): boolean;
 /**
- * Answer Cat21 Wallet's cat21-ord reads from the regtest cat21-ord the stack
- * runs, instead of our production `ord.cat21.space`.
+ * Answer Cat21 Wallet's ord reads from the two ords the regtest stack runs,
+ * instead of production: `ord.cat21.space` from cat21-ord, `ord.ordpool.space`
+ * from stock ord.
  *
- * Each request is forwarded to `ordUrl` (default: the regtest helpers'
- * `ordUrl()`: `REGTEST_ORD_URL`, else the slot's `E2E_ORD_HOST_PORT`) with its mainnet addresses
- * translated (`cat21OrdRegtestUrl`), and the regtest ord's response is
- * returned to the wallet as it came. A cat21-ord that is not running fails the
- * request rather than falling back to production.
+ * Each request is forwarded to `ordUrl` or `ordStockUrl` (default: the regtest
+ * helpers' functions of that name) with its mainnet addresses translated
+ * (`cat21OrdRegtestUrl`), and the regtest ord's response is returned to the
+ * wallet as it came. An ord that is not running fails the request rather than
+ * falling back to production, so the stack has to run both
+ * (`--with-cat21-ord --with-ord-stock`).
  *
  * Install right after the context launches, before onboarding: the dashboard
  * reads `/address` for every account as soon as the wallet is unlocked.
  */
 export declare function installCat21WalletOrdRoutes(context: BrowserContext, opts?: {
     ordUrl?: string;
+    ordStockUrl?: string;
 }): Promise<void>;
 /**
  * Cat21 Wallet's reads and writes on mainnet: every request to `https://api.ordpool.space/api/`.
@@ -54,6 +64,12 @@ export declare function installCat21WalletOrdRoutes(context: BrowserContext, opt
  * `/v1/historical-price`).
  */
 export declare const CAT21_WALLET_API_HOST: RegExp;
+/**
+ * The bitcoin API of the wallet's regtest network, a constant in the wallet (`bitcoinUrl` in
+ * `packages/models/src/network/network.model.ts`). It is electrs' port in slot 0, so in every other
+ * slot, and where rbitcoin serves the chain, the stack's Esplora server answers elsewhere.
+ */
+export declare const CAT21_WALLET_REGTEST_API_HOST: RegExp;
 /** A regtest address as the mainnet address of the same output script, or `null` for anything else. */
 export declare function regtestAddressOnMainnet(address: string): string | null;
 /**
@@ -70,6 +86,15 @@ export declare function walletApiRegtestUrl(url: URL, targets: {
     backendUrl?: string;
 }): string | null;
 /**
+ * Where one of the wallet's requests to its regtest bitcoin API goes on the stack, or `null` when
+ * nothing there answers it: the fee rates (`/v1/fees/precise`) to `backendUrl`, the fees stub, when
+ * the lane runs one; everything else to the regtest esplora as it is, its addresses are regtest ones.
+ */
+export declare function walletRegtestApiUrl(url: URL, targets: {
+    esploraUrl: string;
+    backendUrl?: string;
+}): string | null;
+/**
  * An esplora answer with every address in it (`address`, `scriptpubkey_address`) as its mainnet
  * twin, so the wallet finds its own mainnet addresses in what it reads.
  */
@@ -80,6 +105,8 @@ export declare function electrsAnswerOnMainnet(body: unknown): unknown;
  * fees stub for fees and prices when the lane passes its `backendUrl`. An address esplora never saw
  * answers its own empty list. A JSON answer from esplora goes back with its addresses on mainnet
  * (`electrsAnswerOnMainnet`). A request nothing on the stack answers is aborted, never sent on.
+ * The wallet's regtest network has a bitcoin API of its own (`CAT21_WALLET_REGTEST_API_HOST`), which
+ * it asks about the coins of a regtest request; it is answered the same way, with regtest addresses.
  * The WebSocket (`wss://api.ordpool.space/api/v1/ws`) is not routed and stays blocked.
  *
  * Install right after the context launches, with `installCat21WalletOrdRoutes`.

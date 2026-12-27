@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 
 import { Cat21ParserService, DigitalArtifactType } from 'ordpool-parser';
 
-import { waitForEsploraSync, waitForUtxoAt, waitForTxConfirmed, rpc, mineBlocks, postTx, assertAllInputsSighashAll, assertCatLandsAtRecipient, harnessUrl } from '../../regtest/regtest-helpers';
+import { mineIndexed, waitForUtxoAt, waitForTxConfirmed, rpc, postTx, assertAllInputsSighashAll, assertCatLandsAtRecipient, harnessUrl } from '../../regtest/regtest-helpers';
 import { waitForApprovalPopup, closeLeftoverExtensionPages } from '../approval-popup';
 import { approveCat21WalletConnectPopup, approveCat21WalletSignPopup } from '../cat21wallet-sign-popup';
 import { onboardCat21Wallet } from '../onboard-cat21wallet';
@@ -116,8 +116,7 @@ test('mint a cat21 on regtest via Cat21 Wallet: build PSBT in SDK, sign in popup
   const fundTxid = rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', wallet.paymentAddress, String(FUND_AMOUNT_BTC)).trim();
   // eslint-disable-next-line no-console
   console.log(`[cat21wallet-mint] funded ${wallet.paymentAddress} with ${FUND_AMOUNT_BTC} BTC in tx ${fundTxid}`);
-  const newTip = mineBlocks(1);
-  await waitForEsploraSync(newTip);
+  await mineIndexed();
 
   const utxo = await waitForUtxoAt(wallet.paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
   // eslint-disable-next-line no-console
@@ -146,8 +145,7 @@ test('mint a cat21 on regtest via Cat21 Wallet: build PSBT in SDK, sign in popup
   console.log(`[cat21wallet-mint] broadcast txid = ${broadcastTxid}`);
   expect(broadcastTxid).toMatch(/^[0-9a-f]{64}$/);
 
-  const confirmedTip = mineBlocks(1);
-  await waitForEsploraSync(confirmedTip);
+  await mineIndexed();
   const esploraTx = await waitForTxConfirmed(broadcastTxid);
   // eslint-disable-next-line no-console
   console.log(`[cat21wallet-mint] locktime=${esploraTx.locktime}  block_hash=${esploraTx.status.block_hash}`);
