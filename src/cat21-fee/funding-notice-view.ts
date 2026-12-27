@@ -30,7 +30,7 @@ export interface FundingNoticeView {
 export interface FundingNoticePick {
   bucket: UtxoScanBucket;
   assets?: UtxoAssetDetail;
-  /** What its landing sat carries that stays the wallet's own; the notice leaves it out (the SDK sets it on the resolved coin). */
+  /** What its landing sat carries that stays the wallet's own; the notice about the coin being spent leaves it out (the SDK sets it on the resolved coin). */
   landingCovered?: LandingCovered;
   /** Where each asset would go (`AnnotatedFundingUtxo.landingFates`); read while a coin still has to be chosen. */
   landingFates?: LandingFates;
@@ -114,7 +114,7 @@ function sentenceIfPicked(assets: UtxoAssetDetail, fates: LandingFates | undefin
 
 /**
  * The notice for `pick`, or null when the coin is plain bitcoin and there is
- * nothing to say. A coin whose content is not known (scan failed, not yet
+ * nothing to say. Never null on `expert-required` for a coin that is not clean. A coin whose content is not known (scan failed, not yet
  * scanned, still scanning) is described as unchecked, never as clean.
  */
 export function fundingNoticeView(
@@ -123,12 +123,14 @@ export function fundingNoticeView(
 ): FundingNoticeView | null {
   if (!pick || pick.bucket === 'clean') return null;
   const choosing = options.status === 'expert-required';
-  const traced = pick.landingCovered !== undefined;
+  // While a coin still has to be chosen the button is locked, and the notice
+  // is what says why: it names everything on the coin.
+  const covered = choosing ? undefined : pick.landingCovered;
   // What the landing sat carries and keeps is information, not a notice; a
   // coin with nothing else named needs no notice at all.
-  if (coversEverything(pick.assets, pick.landingCovered)) return null;
-  if (pick.assets && pick.landingCovered && namesAssets(pick.assets)) {
-    pick = { ...pick, assets: withoutCovered(pick.assets, pick.landingCovered) };
+  if (coversEverything(pick.assets, covered)) return null;
+  if (pick.assets && covered && namesAssets(pick.assets)) {
+    pick = { ...pick, assets: withoutCovered(pick.assets, covered) };
   }
 
   let view: FundingNoticeView;
@@ -143,7 +145,7 @@ export function fundingNoticeView(
       heading: 'This payment uses a coin that carries assets',
       assetLines: coinAssetLines(pick.assets, options),
       // Rare sats beyond the list were not followed through the build.
-      sentence: (choosing ? sentenceIfPicked(pick.assets, pick.landingFates) : null) ?? (traced && !pick.assets.moreRareSats ? HOME_SENTENCE : NAMED_SENTENCE),
+      sentence: (choosing ? sentenceIfPicked(pick.assets, pick.landingFates) : null) ?? (covered && !pick.assets.moreRareSats ? HOME_SENTENCE : NAMED_SENTENCE),
     };
   } else if (pick.bucket === 'assets') {
     view = {
