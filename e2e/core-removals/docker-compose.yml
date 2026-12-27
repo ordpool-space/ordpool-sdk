@@ -1,0 +1,62 @@
+# One bitcoind and two rbitcoin that differ in one flag, --core-zmq-sequence:
+# the stack of chain/core-removals.chain.spec.ts. It is a stack of its own
+# because the spec moves bitcoind's clock, which no other spec could share.
+#
+# The images are those of docker-compose.regtest.yml and are built there. The
+# spec reads the port Docker picks, so nothing here takes a port of a slot.
+name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-core-removals
+
+services:
+  bitcoind:
+    extends:
+      file: ../docker-compose.regtest.yml
+      service: bitcoind
+    container_name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-core-removals-bitcoind
+    ports: !reset []
+    command:
+      - -regtest
+      - -server=1
+      - -fallbackfee=0.0002
+      - -rpcuser=ordpool
+      - -rpcpassword=ordpool
+      - -listen=1
+      - -zmqpubsequence=tcp://0.0.0.0:28334
+      - -whitelist=noban,mempool@172.16.0.0/12
+      # An hour, so the clock moves by little more than that.
+      - -mempoolexpiry=1
+      # The moved clock makes every peer look silent for as long. A peer that is
+      # dropped for it connects again and compares its whole mempool, which also
+      # removes what bitcoind dropped, without the reports this stack is about.
+      - -peertimeout=999999999
+
+  rbitcoin:
+    extends:
+      file: ../docker-compose.regtest.yml
+      service: rbitcoin
+    build: !reset null
+    pull_policy: never
+    container_name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-core-removals-rbitcoin
+    ports: !override
+      - "127.0.0.1::3000"
+
+  rbitcoin-without-reports:
+    extends:
+      file: ../docker-compose.regtest.yml
+      service: rbitcoin
+    build: !reset null
+    pull_policy: never
+    container_name: ${E2E_PREFIX:?no slot, use scripts/e2e-slots.mjs run}-core-removals-rbitcoin-without-reports
+    environment:
+      - CORE_ZMQ_PORT=
+    ports: !override
+      - "127.0.0.1::3000"
+    volumes: !override
+      - without-reports-data:/data
+      - without-reports-esplora:/run/esplora
+
+volumes:
+  bitcoind-data:
+  rbitcoin-data:
+  rbitcoin-esplora:
+  without-reports-data:
+  without-reports-esplora:
