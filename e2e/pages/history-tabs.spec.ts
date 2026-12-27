@@ -42,7 +42,7 @@ for (const [held, other, after] of [
   ['refresh the list', 'keep an export', { own: ['exported', 'pending'], earlier: [false] }],
   ['take an entry off', 'keep an export', { own: ['exported'], earlier: [] }],
   ['add an entry', 'keep an export', { own: ['exported', 'pending'], earlier: [false] }],
-  ['refresh the earlier list', 'keep a record', { own: ['pending'], earlier: [true, false] }],
+  ['take a record off', 'keep a record', { own: [], earlier: [true] }],
   ['refresh both lists, read from the earlier one', 'keep a record', { own: ['pending'], earlier: [true, false] }],
 ] as const) {
   test(`${held}, while the other tab does this: ${other}`, async ({ context }) => {

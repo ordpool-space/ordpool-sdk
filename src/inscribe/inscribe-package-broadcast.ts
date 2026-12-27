@@ -78,7 +78,7 @@ export type PackageSubmitOutcome =
 export interface InscribeBroadcastTransport {
   /**
    * Where the consumer keeps its inscribes. The SDK stores every signed pair
-   * here before it sends it; the consumer calls `refreshInscribeHistory` on load.
+   * here before it sends it; the consumer calls `refreshWalletHistory` on load.
    */
   readonly history: WalletHistoryStores;
   /** Core `testmempoolaccept` over the whole package. Validates; sends nothing. */

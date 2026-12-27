@@ -12,7 +12,7 @@ import { checkHistoryEntry, coinsOf, EXPORT_OBSOLETE_CONFIRMATIONS } from '../..
 import { esploraHistoryNode } from '../../src/history/esplora-history-node';
 import type { InscribeHistoryEntry } from '../../src/history/wallet-history';
 import { recordWalletHistory, refreshWalletHistory } from '../../src/history/wallet-history-store';
-import { esploraTxStatus, inscribeHistoryRecord, recordInscribe, refreshInscribeHistory, type InscribeHistoryStorage, pageQueue } from '../../src/inscribe/inscribe-history';
+import { esploraTxStatus, inscribeHistoryRecord, type InscribeHistoryStorage, pageQueue } from '../../src/inscribe/inscribe-history';
 import { memoryWalletHistory } from '../../src/testing/inscribe-transport';
 import { describe, expect, it, beforeAll } from '@jest/globals';
 import { schnorr } from '@noble/curves/secp256k1';
@@ -285,34 +285,40 @@ describe('inscribe package broadcast on regtest (bitcoind behind esplora)', () =
     expect(history.entries).toEqual([{ ...entry, status: 'confirmed', commit: { ...commit, hex: null }, reveal: { ...reveal, hex: null } }]);
   });
 
-  it('the same from a record in the earlier list', async () => {
+  it('the same from a record in the earlier list, which moves over once it is in a block', async () => {
     const txStatus = esploraTxStatus([esploraUrl()]);
+    const node = esploraHistoryNode([esploraUrl()]);
     const { pair } = await signedInscribe('held back');
-    let stored: unknown = null;
-    const history: InscribeHistoryStorage = { load: () => stored, save: (list) => { stored = list; }, exclusive: pageQueue() };
-    await recordInscribe(history, inscribeHistoryRecord(
+    const record = inscribeHistoryRecord(
       { commit: { txid: pair.commitTxId, hex: pair.commitHex }, reveal: { txid: pair.revealTxId, hex: pair.revealHex } },
       [`${pair.revealTxId}i0`], Date.now(),
-    ));
+    );
+    let stored: unknown = [record];
+    const earlier: InscribeHistoryStorage = { load: () => stored, save: (list) => { stored = list; }, exclusive: pageQueue() };
+    const own = memoryWalletHistory();
     const refresh = async () => {
-      const { history: records, results } = await refreshInscribeHistory(history, { txStatus, sendTransaction: (h) => transport.sendTransaction(h) });
-      return [records[0].status, results[pair.commitTxId]?.decision.action];
+      const { entries, checked } = await refreshWalletHistory({ storage: own.storage, earlier }, node);
+      return [entries[0].status, checked[pair.commitTxId]?.finding];
     };
     const states = () => Promise.all([txStatus(pair.commitTxId), txStatus(pair.revealTxId)]);
 
     expect(await states()).toEqual(['missing', 'missing']);
-    expect(await refresh()).toEqual(['commit-missing', 'check-wallet']);
+    expect(await refresh()).toEqual(['commit-missing', 'missing']);
 
     await transport.sendTransaction(pair.commitHex);
     expect(await states()).toEqual(['mempool', 'missing']);
-    expect(await refresh()).toEqual(['pending', 'resend']);
+    expect(await refresh()).toEqual(['pending', 'waiting']);
     expect(inMempool(pair.revealTxId)).toBe(true);
     expect(await states()).toEqual(['mempool', 'mempool']);
-    expect(await refresh()).toEqual(['pending', 'wait']);
+    expect(await refresh()).toEqual(['pending', 'waiting']);
+    expect([stored, own.entries]).toEqual([[{ ...record, status: 'pending' }], []]);
 
-    const tip = mineBlocks(1);
-    await waitForEsploraSync(tip);
+    await waitForEsploraSync(mineBlocks(1));
     expect(await states()).toEqual(['confirmed', 'confirmed']);
-    expect(await refresh()).toEqual(['confirmed', 'done']);
+    expect(await refresh()).toEqual(['confirmed', 'confirmed']);
+    await waitForEsploraSync(mineBlocks(EXPORT_OBSOLETE_CONFIRMATIONS - 1));
+    expect(await refresh()).toEqual(['confirmed', 'confirmed']);
+    expect(stored).toEqual([]);
+    expect(own.entries).toMatchObject([{ v: 2, status: 'confirmed', commit: { txid: pair.commitTxId, hex: null }, reveal: { txid: pair.revealTxId, hex: null } }]);
   });
 });

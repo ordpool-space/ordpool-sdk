@@ -9,7 +9,7 @@ import * as btc from '@scure/btc-signer';
 import { firstValueFrom, of } from 'rxjs';
 
 import { broadcastCommitAndReveal } from '../inscribe/inscribe-package-broadcast.js';
-import { inscribeHistoryRecord, recordInscribe, refreshInscribeHistory, type InscribeHistoryStorage } from '../inscribe/inscribe-history.js';
+import { inscribeHistoryRecord, type InscribeHistoryStorage } from '../inscribe/inscribe-history.js';
 import { keptBeforeExport } from '../inscribe/keep-before-export.js';
 import { recordingInscribeTransport } from '../testing/inscribe-transport.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
@@ -73,8 +73,8 @@ it.each<[string, (w: ReturnType<typeof watched>) => Promise<unknown>, string[]]>
   ['resend', (w) => resendFromWalletHistory(w.stores, COMMIT.txid, w.node, w.transport), ['own', 'own > earlier']],
   ['remove', (w) => removeFromWalletHistory(w.stores, COMMIT.txid), ['own', 'own > earlier']],
   ['record', (w) => recordWalletHistory(w.stores.storage, entry), ['own']],
-  ['record in the earlier list', (w) => recordInscribe(w.stores.earlier, record), ['earlier']],
-  ['refresh the earlier list', (w) => refreshInscribeHistory(w.stores.earlier, w.node), ['earlier']],
+  ['remove a record of the earlier list', (w) => removeFromWalletHistory(w.stores, OLD_COMMIT.txid), ['own', 'own > earlier']],
+  ['send a record of the earlier list again', (w) => resendFromWalletHistory(w.stores, OLD_COMMIT.txid, w.node, w.transport), ['own', 'own > earlier']],
   ['send a pair', (w) => broadcastCommitAndReveal(w.transport, PAIR), ['own']],
   ['send a cat mint', (w) => sendCatMint({ hex: MINT.hex, recipient: 'a', payer: 'b', sentBefore: false }, w.stores.storage, w.outside('send', async () => MINT.txid), () => undefined), ['own']],
   ['export a commit', (w) => firstValueFrom(keptBeforeExport(

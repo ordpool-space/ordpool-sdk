@@ -3,7 +3,7 @@ import { entryOfRecord, recordWalletHistory, refreshWalletHistory, removeFromWal
 import { readWalletHistory, type InscribeHistoryEntry } from '../../src/history/wallet-history';
 import type { HistoryNodePorts } from '../../src/history/check-history-entry';
 import { historyTx } from '../../src/history/history-tx.fixtures';
-import { browserInscribeHistory, inscribeHistoryRecord, readInscribeHistory, recordInscribe, refreshInscribeHistory, type InscribeHistoryStorage } from '../../src/inscribe/inscribe-history';
+import { browserInscribeHistory, inscribeHistoryRecord, readInscribeHistory, type InscribeHistoryStorage } from '../../src/inscribe/inscribe-history';
 
 const [COMMIT, REVEAL, OTHER_COMMIT, OTHER_REVEAL] = [1, 2, 3, 4].map((coin) => historyTx(coin));
 type Tx = ReturnType<typeof historyTx>;
@@ -48,10 +48,11 @@ const work = {
   'refresh the list': () => refreshWalletHistory(both(heldAt(own, 2)), node),
   'take an entry off': () => removeFromWalletHistory(both(heldAt(own, 1)), COMMIT.txid),
   'add an entry': () => recordWalletHistory(heldAt(own, 1), entry),
-  'refresh the earlier list': () => refreshInscribeHistory(heldAt(earlier, 2), node),
+  'take a record off': () => removeFromWalletHistory({ storage: own, earlier: heldAt(earlier, 1) }, COMMIT.txid),
   'refresh both lists, read from the earlier one': () => refreshWalletHistory({ storage: own, earlier: heldAt(earlier, 2) }, node),
   'keep an export': () => recordWalletHistory(own, exported),
-  'keep a record': () => recordInscribe(earlier, otherRecord),
+  /** What a tab does that knows nothing but records. */
+  'keep a record': () => earlier.exclusive(async () => earlier.save([otherRecord, ...readInscribeHistory(await earlier.load())])),
   'refresh without waiting': () => refreshWalletHistory(both(own), node),
 };
 
