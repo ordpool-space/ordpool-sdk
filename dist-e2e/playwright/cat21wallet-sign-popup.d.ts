@@ -9,6 +9,28 @@ import { type BrowserContext, type Page } from '@playwright/test';
  * through this surface.
  */
 export declare function approveCat21WalletConnectPopup(context: BrowserContext, knownPages: Set<Page>): Promise<void>;
+/**
+ * Bring a Cat21 Wallet signPsbt request to the point where Confirm is free, as
+ * a person has to: scroll the request to its end, and tick the box for an asset
+ * that leaves with a coin.
+ *
+ * The wallet frees Confirm once the end of the request was in view. The dialog
+ * grows while it reads the coins, and nothing counts as seen before that, so
+ * the scroll repeats until Confirm is enabled.
+ *
+ * `assetStatement` is the sentence expected beside the box. A box the caller
+ * did not name is never ticked: it throws with its sentence. So does a request
+ * that asks for no box although one was expected.
+ */
+export declare function readCat21WalletSignRequest(popup: Page, opts?: {
+    assetStatement?: string | RegExp;
+}): Promise<void>;
+/**
+ * Bring a Cat21 Wallet message request to the point where Sign is free: the
+ * wallet waits until the end of the message was in view. The end goes to the
+ * middle of the window, as a footer can lie over the lower edge.
+ */
+export declare function readCat21WalletMessageRequest(popup: Page): Promise<void>;
 interface ApproveCat21WalletSignPopupArgs {
     context: BrowserContext;
     /** Pages already known before the operation that opens the popup. */
@@ -28,10 +50,17 @@ interface ApproveCat21WalletSignPopupArgs {
      * RPC shape. Pass a single number when only one index is signed.
      */
     expectedSignAtIndex?: number | number[];
+    /**
+     * The sentence expected beside the box of an asset that leaves with a coin,
+     * with the cat and the price of the test. Without it a request that asks for
+     * a tick fails, so no test ticks a box it did not name.
+     */
+    assetStatement?: string | RegExp;
 }
 /**
  * Wait for the Cat21 Wallet's sign-PSBT popup to open in `context`,
- * optionally verify the URL and DOM content, click the
+ * optionally verify the URL and DOM content, read the request to its end
+ * (`readCat21WalletSignRequest`, `readCat21WalletMessageRequest`), click the
  * Confirm/Sign/Approve button and require the popup to close.
  *
  * The wallet self-closes its sign-psbt popup the moment the confirm

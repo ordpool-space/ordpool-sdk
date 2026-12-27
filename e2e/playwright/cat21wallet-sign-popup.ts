@@ -1,4 +1,5 @@
 import { type BrowserContext, type Page } from '@playwright/test';
+import { e2eTimeoutMs } from '../e2e-timeout';
 import { e2eExpect as expect } from './e2e-expect';
 
 import { clickApprovalAndRequireClose, waitForApprovalPopup } from './approval-popup';
@@ -34,6 +35,81 @@ export async function approveCat21WalletConnectPopup(
   });
 }
 
+/** How often a dialog is scrolled to its end again while its button is not free. */
+const READ_POLL_MS = 250;
+
+/**
+ * Bring a Cat21 Wallet signPsbt request to the point where Confirm is free, as
+ * a person has to: scroll the request to its end, and tick the box for an asset
+ * that leaves with a coin.
+ *
+ * The wallet frees Confirm once the end of the request was in view. The dialog
+ * grows while it reads the coins, and nothing counts as seen before that, so
+ * the scroll repeats until Confirm is enabled.
+ *
+ * `assetStatement` is the sentence expected beside the box. A box the caller
+ * did not name is never ticked: it throws with its sentence. So does a request
+ * that asks for no box although one was expected.
+ */
+export async function readCat21WalletSignRequest(popup: Page, opts: { assetStatement?: string | RegExp } = {}): Promise<void> {
+  const confirm = popup.getByTestId('sign-psbt-confirm-button');
+  const region = popup.getByRole('region', { name: 'Transaction' });
+  const box = popup.getByTestId('cat21-asset-consent-checkbox');
+  const statement = popup.getByTestId('cat21-asset-consent-statement');
+  const waitsFor = popup.getByTestId('psbt-to-read');
+
+  const boundMs = e2eTimeoutMs();
+  const deadline = Date.now() + boundMs;
+  let ticked = false;
+  for (;;) {
+    await region.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+    if (await confirm.isEnabled()) break;
+    const reason = (await waitsFor.allTextContents()).join(' ');
+    // The boxes are complete once the wallet asks for a tick.
+    if (!ticked && reason.startsWith('Tick ')) {
+      if (opts.assetStatement === undefined) {
+        throw new Error(`Cat21 Wallet asks for a tick the caller did not name: ${(await statement.allTextContents()).join(' | ') || reason}`);
+      }
+      await expect(box).toHaveCount(1);
+      await expect(statement).toHaveText(opts.assetStatement);
+      await expect(box).not.toBeChecked();
+      await box.check();
+      ticked = true;
+      continue;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(`Cat21 Wallet sign popup: Confirm was not free within ${boundMs}ms (it waits for: ${reason || 'nothing it names'})`);
+    }
+    await new Promise((r) => setTimeout(r, READ_POLL_MS));
+  }
+  if (opts.assetStatement !== undefined && !ticked) {
+    throw new Error(`Cat21 Wallet asked for no tick, expected one beside: ${opts.assetStatement}`);
+  }
+}
+
+/**
+ * Bring a Cat21 Wallet message request to the point where Sign is free: the
+ * wallet waits until the end of the message was in view. The end goes to the
+ * middle of the window, as a footer can lie over the lower edge.
+ */
+export async function readCat21WalletMessageRequest(popup: Page): Promise<void> {
+  const sign = popup.getByRole('button', { name: 'Sign', exact: true });
+  const end = popup.getByTestId('sign-message-end');
+  const waitsFor = popup.getByTestId('scroll-to-see');
+
+  const boundMs = e2eTimeoutMs();
+  const deadline = Date.now() + boundMs;
+  for (;;) {
+    await end.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    if (await sign.isEnabled()) return;
+    if (Date.now() > deadline) {
+      const reason = (await waitsFor.allTextContents()).join(' ');
+      throw new Error(`Cat21 Wallet message popup: Sign was not free within ${boundMs}ms (it waits for: ${reason || 'nothing it names'})`);
+    }
+    await new Promise((r) => setTimeout(r, READ_POLL_MS));
+  }
+}
+
 interface ApproveCat21WalletSignPopupArgs {
   context: BrowserContext;
   /** Pages already known before the operation that opens the popup. */
@@ -53,11 +129,18 @@ interface ApproveCat21WalletSignPopupArgs {
    * RPC shape. Pass a single number when only one index is signed.
    */
   expectedSignAtIndex?: number | number[];
+  /**
+   * The sentence expected beside the box of an asset that leaves with a coin,
+   * with the cat and the price of the test. Without it a request that asks for
+   * a tick fails, so no test ticks a box it did not name.
+   */
+  assetStatement?: string | RegExp;
 }
 
 /**
  * Wait for the Cat21 Wallet's sign-PSBT popup to open in `context`,
- * optionally verify the URL and DOM content, click the
+ * optionally verify the URL and DOM content, read the request to its end
+ * (`readCat21WalletSignRequest`, `readCat21WalletMessageRequest`), click the
  * Confirm/Sign/Approve button and require the popup to close.
  *
  * The wallet self-closes its sign-psbt popup the moment the confirm
@@ -73,7 +156,7 @@ interface ApproveCat21WalletSignPopupArgs {
 export async function approveCat21WalletSignPopup(
   args: ApproveCat21WalletSignPopupArgs,
 ): Promise<Page> {
-  const { context, knownPages, screenshot, expectedSignAtIndex } = args;
+  const { context, knownPages, screenshot, expectedSignAtIndex, assetStatement } = args;
   const requireSignPsbtUrl = expectedSignAtIndex !== undefined;
 
   const approval = await waitForApprovalPopup({
@@ -109,6 +192,13 @@ export async function approveCat21WalletSignPopup(
 
   const confirmBtn = approval.getByRole('button', { name: /^(confirm|sign|approve)$/i }).first();
   await expect(confirmBtn).toBeVisible();
+  // A message to sign has its own dialog, with its own end and no box.
+  if (await approval.getByTestId('sign-psbt-confirm-button').count() > 0) {
+    await readCat21WalletSignRequest(approval, { assetStatement });
+  } else {
+    if (assetStatement !== undefined) throw new Error('an asset statement was expected, but the popup is no signPsbt request');
+    await readCat21WalletMessageRequest(approval);
+  }
   await clickApprovalAndRequireClose(confirmBtn, approval, { label: 'Cat21 Wallet sign popup' });
   knownPages.add(approval);
   return approval;
