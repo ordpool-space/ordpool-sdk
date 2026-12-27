@@ -8,6 +8,7 @@ import { firstValueFrom, from } from 'rxjs';
 import { hex } from '@scure/base';
 
 import { classificationVerdict, ContentScanPort } from '../cat21-core/ports.js';
+import { IndexPorts, PreviewReads } from '../cat21-core/preview-reads.js';
 import { DroppedSelection, describeFundingPick, FundingPinContent, pickedFundingStatus, readOncePerOutpoint, recommendAvoidingConfirmation, recommendedUsable, resolveFundingPick, selectFunding, unpickedFundingStatus, withoutActionInputs, type FundingStatus } from '../cat21-core/select-funding.js';
 import { readingPickAhead } from '../cat21-core/silent-index.js';
 import { changeDustFloor } from '../cat21-script/address-format.js';
@@ -763,6 +764,7 @@ export class InscribeMintOrchestrator {
    */
   /** The person's confirmations of what leaves with the action inputs (`setAssetConsents`). */
   private assetConsents: AssetConsent[] = [];
+  private readonly previewReads = new PreviewReads();
   private fundingTarget: number | null = null;
   // Compressing is the expensive step, so each body's result is kept until the
   // body itself goes away: recompute runs on every fee-rate change and mint
@@ -948,7 +950,8 @@ export class InscribeMintOrchestrator {
   setAssetConsents(consents: ReadonlyArray<AssetConsent>): void {
     if (consents.some(({ token }) => !this.assetConsents.some((given) => given.token === token))) this.exit.inputChanged();
     this.assetConsents = [...consents];
-    void this.recompute();
+    // A checkbox confirms the preview on the page: no coin has changed, so no index is asked.
+    void this.recompute(this.previewReads.repeating());
   }
 
   setFeeRate(rate: number): void {
@@ -1309,7 +1312,7 @@ export class InscribeMintOrchestrator {
       const result = await this.signature.run(wallet, async (beforeSending, beforeNextRequest, allSigned) => {
         await this.ensureBatchBrotli(batch);
         let ready = await this.resolveBatchCompression(batch, seq);
-        const inputs = await this.readBatchInputs(ready, wallet, seq);
+        const inputs = await this.readBatchInputs(ready, wallet, seq, this.deps);
         ready = inputs.ready;
         const { leavings } = inputs;
         const args = batchArgs(ready, wallet, feeRate, this.deps.network, selected);
@@ -1413,11 +1416,11 @@ export class InscribeMintOrchestrator {
    * the same patch that carries the result for those inputs (`settle`); the
    * execute method refuses while it is false.
    */
-  private recompute(): Promise<void> {
+  private recompute(repeated: IndexPorts | null = null): Promise<void> {
     if (this.snap.previewUpToDate) this.patch({ previewUpToDate: false });
     this.changedThisTick = true;
     queueMicrotask(() => { this.changedThisTick = false; });
-    return this.computePreview();
+    return this.computePreview(repeated ?? this.previewReads.asking(this.deps));
   }
 
   /** What is on the form right now, as an id; computed once per content, because it reads the whole file. */
@@ -1505,11 +1508,12 @@ export class InscribeMintOrchestrator {
   private settle(seq: number): { previewUpToDate?: true } {
     if (seq !== this.recomputeSeq) return {};
     this.settledSeq = seq;
+    this.previewReads.isShown();
     if (this.snap.failureCode === 'preview-stale') this.patch(NO_TX_FAILURE);
     return { previewUpToDate: true };
   }
 
-  private async computePreview(): Promise<void> {
+  private async computePreview(reads: IndexPorts): Promise<void> {
     const seq = ++this.recomputeSeq;
     const wallet = this.wallet;
     const feeRate = this.snap.feeRate;
@@ -1520,7 +1524,7 @@ export class InscribeMintOrchestrator {
       return;
     }
     if (feeRate && batch && (this.utxos.length > 0 || this.utxosRead)) {
-      await this.recomputeBatch(seq, wallet, feeRate, batch);
+      await this.recomputeBatch(seq, wallet, feeRate, batch, reads);
       return;
     }
     // Content that cannot be inscribed (a malformed gallery id, a missing
@@ -1564,8 +1568,8 @@ export class InscribeMintOrchestrator {
     let leavings: InscribeLeaving[];
     let chosenRareSat: ChosenRareSat | null;
     try {
-      ready = await this.resolvePadding(ready, wallet, seq, this.scanFor(seq));
-      ({ leavings, chosenRareSat } = await readActionInputs(this.scanFor(seq), this.deps.catUtxoContent, singleActionInputs(ready)));
+      ready = await this.resolvePadding(ready, wallet, seq, this.scanFor(seq, reads.scan));
+      ({ leavings, chosenRareSat } = await readActionInputs(this.scanFor(seq, reads.scan), reads.catUtxoContent, singleActionInputs(ready)));
     } catch (err) {
       this.reportRecomputeFailure(seq, err);
       return;
@@ -1631,7 +1635,7 @@ export class InscribeMintOrchestrator {
     const target: number | null = probe?.fundingRequirementSats ?? null;
 
     // One read per coin for this recompute: the pick and its check below.
-    const landingPort = readOncePerOutpoint(this.deps.catUtxoContent);
+    const landingPort = readOncePerOutpoint(reads.catUtxoContent);
     let fundingRecommendation: FundingRecommendation<TxnOutput & AnnotatedFundingUtxo>;
     if (target === null) {
       // An empty wallet stays an answer also when the price is not measurable.
@@ -1652,7 +1656,7 @@ export class InscribeMintOrchestrator {
         fundingRecommendation = await selectFunding<TxnOutput>(
           fundingCandidates,
           target,
-          readingPickAhead(this.scanFor(seq), landingPort, this.snap.selectedUtxo),
+          readingPickAhead(this.scanFor(seq, reads.scan), landingPort, this.snap.selectedUtxo),
           preferredTarget,
           resolveFundingTopology(this.deps.fundingTopology, wallet),
           this.snap.selectedUtxo,
@@ -1718,6 +1722,7 @@ export class InscribeMintOrchestrator {
     wallet: InscribeWalletContext,
     feeRate: number,
     batch: InscribeBatchContent,
+    reads: IndexPorts,
   ): Promise<void> {
     const paymentPublicKey = hex.decode(wallet.paymentPublicKey);
     let ready = batch;
@@ -1743,7 +1748,7 @@ export class InscribeMintOrchestrator {
     try {
       await this.ensureBatchBrotli(batch);
       ready = await this.resolveBatchCompression(batch, seq);
-      ({ ready, leavings, chosenRareSat } = await this.readBatchInputs(ready, wallet, seq));
+      ({ ready, leavings, chosenRareSat } = await this.readBatchInputs(ready, wallet, seq, reads));
       // Measured with noLimit so the weight is known even when it is over the
       // limit: the page shows it against the limit either way.
       probe = simulateFor({ txid: '0'.repeat(64), vout: 0, value: 100_000_000, status: { confirmed: true } }, true);
@@ -1787,13 +1792,13 @@ export class InscribeMintOrchestrator {
     } catch {
       target = null;
     }
-    const landingPort = readOncePerOutpoint(this.deps.catUtxoContent);
+    const landingPort = readOncePerOutpoint(reads.catUtxoContent);
     let fundingRecommendation = target === null
       ? (this.utxos.length === 0 ? INSUFFICIENT_RECOMMENDATION : EMPTY_RECOMMENDATION)
       : await selectFunding<TxnOutput>(
         fundingCandidates,
         target,
-        readingPickAhead(this.scanFor(seq), landingPort, this.snap.selectedUtxo),
+        readingPickAhead(this.scanFor(seq, reads.scan), landingPort, this.snap.selectedUtxo),
         target + changeDustFloor(wallet.paymentAddress),
         resolveFundingTopology(this.deps.fundingTopology, wallet),
         this.snap.selectedUtxo,
@@ -1852,10 +1857,10 @@ export class InscribeMintOrchestrator {
    * it was found before a block moved it; when ord has not read that block
    * yet, its place is told as not checked.
    */
-  private async readBatchInputs(batch: InscribeBatchContent, wallet: InscribeWalletContext, seq: number): Promise<ActionInputsRead & { ready: InscribeBatchContent }> {
+  private async readBatchInputs(batch: InscribeBatchContent, wallet: InscribeWalletContext, seq: number, { scan, catUtxoContent }: IndexPorts): Promise<ActionInputsRead & { ready: InscribeBatchContent }> {
     const read = async () => {
       const ready = await this.resolveBatchParents(batch, wallet, seq);
-      return { ready, ...await readActionInputs(this.deps.scan, this.deps.catUtxoContent, batchActionInputs(ready)) };
+      return { ready, ...await readActionInputs(scan, catUtxoContent, batchActionInputs(ready)) };
     };
     const lostParent = (err: unknown) => {
       const refusal = err instanceof InscribeInputError ? actionInputRefusalOf(err) : null;
@@ -2174,8 +2179,8 @@ export class InscribeMintOrchestrator {
     return { ...content, paddingUtxo: picked.utxo };
   }
 
-  private scanFor(seq: number): ContentScanPort {
-    return scanWhile(this.deps.scan, () => seq === this.recomputeSeq);
+  private scanFor(seq: number, scan: ContentScanPort): ContentScanPort {
+    return scanWhile(scan, () => seq === this.recomputeSeq);
   }
 
   /** The coins the content scan calls clean; a coin it cannot reach is not one. */

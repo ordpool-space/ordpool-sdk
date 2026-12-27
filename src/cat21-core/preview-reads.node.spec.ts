@@ -1,0 +1,195 @@
+/**
+ * @test-kind unit
+ * Real:   the mint, the transfer and the inscribe orchestrator (one file and a batch), PreviewReads
+ * Faked:  both indexes: no answer about any coin that pays, except for the transfer; the wallet's coins
+ * Proves: a ticked checkbox opens the button from the answers of the preview it confirms, without a request to an
+ *         index; any other input asks again; the click reads the coin again and refuses when its contents changed;
+ *         a coin the shown preview has no answer about stays unanswered
+ */
+import { describe, expect, it } from '@jest/globals';
+import { hex } from '@scure/base';
+import * as btc from '@scure/btc-signer';
+
+import { Cat21MintOrchestrator } from '../cat21-mint/cat21-mint-orchestrator.js';
+import { Cat21TransferOrchestrator } from '../cat21-transfer/cat21-transfer-orchestrator.js';
+import { InscribeMintOrchestrator } from '../inscribe/inscribe-mint-orchestrator.js';
+import { Network } from '../network.js';
+import { memoryWalletHistory, recordingInscribeTransport } from '../testing/inscribe-transport.js';
+import { openSendsWithoutNode } from '../testing/open-sends.js';
+import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
+import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
+import { oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
+import { type CatUtxoContent, normalizeInscriptionId, parseCatId } from './cat-utxo-content.js';
+import { PreviewReads } from './preview-reads.js';
+import { NoAnswerError } from './request-limit.js';
+
+const PUB = hex.decode('0278875d226dd610b06c41d698c9fe0ea4915c797ddc31a3310299d9acd07ff37b');
+const paymentAddress = btc.p2wpkh(PUB, btc.NETWORK).address!;
+const ordinalsAddress = btc.p2tr(PUB.slice(1), undefined, btc.NETWORK).address!;
+const FOREIGN = btc.p2tr(hex.decode('79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798'), undefined, btc.NETWORK).address!;
+const COINS = Array.from({ length: 12 }, (_, vout) => ({ txid: 'e'.repeat(64), vout, value: 60_000 + vout, status: { confirmed: true } }));
+const PICKED = COINS[11];
+const CAT = { catNumber: 42, catId: 'a'.repeat(64), txid: 'a'.repeat(64), vout: 0, value: 546 };
+const CAT_COIN = `${CAT.txid}:${CAT.vout}`;
+/** A coin the inscription goes onto, beside the coin that pays. */
+const SOURCE = { txid: '5'.repeat(64), vout: 0, value: 10_000, offset: 0, address: ordinalsAddress, tapInternalKey: PUB.slice(1), scriptPubKey: btc.p2tr(PUB.slice(1), undefined, btc.NETWORK).script };
+const wallet = { type: KnownOrdinalWalletType.cat21wallet, ordinalsAddress, ordinalsPublicKey: hex.encode(PUB.slice(1)), paymentAddress, paymentPublicKey: hex.encode(PUB) };
+
+/** The indexes: silent about the coins that pay; the sent coin holds a second cat. `landed` puts an inscription where it would leave the wallet: beside the cat, and on the last sat of a paying coin, which goes to the miner. */
+class Indexes {
+  requests = 0;
+  landed = false;
+  /** The scan calls the paying coins clean: a transfer asks about the cat's coin, and only once a coin pays. */
+  isPayingClean = false;
+  readonly scan = { classify: async (outpoint: string): Promise<'clean'> => { this.requests++; if (this.isPayingClean) return 'clean'; throw new NoAnswerError(outpoint); } };
+  readonly catUtxoContent = {
+    inspectCatUtxo: async (outpoint: string): Promise<CatUtxoContent> => {
+      this.requests++;
+      if (outpoint !== CAT_COIN && !this.landed) throw new NoAnswerError(outpoint);
+      return { ...await oneCatUtxoPort.inspectCatUtxo(outpoint), assets: [
+        ...(outpoint === CAT_COIN ? [
+          { kind: 'cat' as const, catId: parseCatId('b'.repeat(64)), number: null, satpoint: `${outpoint}:0`, sat: null },
+          { kind: 'cat' as const, catId: parseCatId(CAT.catId), number: null, satpoint: `${outpoint}:100`, sat: null },
+        ] : []),
+        ...(this.landed ? [{ kind: 'inscription' as const, inscriptionId: normalizeInscriptionId(`${'c'.repeat(64)}i0`), number: null, satpoint: `${outpoint}:${outpoint === CAT_COIN ? 0 : PICKED.value - 1}`, sat: null }] : []),
+      ] };
+    },
+  };
+}
+
+/** A page whose warning stands, with a coin picked by hand after it. */
+interface Page {
+  requests(): AssetConsentRequest[];
+  isGiven(): boolean;
+  isCurrent(): boolean;
+  isReady(): boolean;
+  tick(consents: AssetConsent[]): void;
+  raiseFee(): void;
+  click(): Promise<unknown>;
+}
+type Snap = { previewUpToDate: boolean; assetConsentGiven: boolean; resolvedFundingUtxo: unknown };
+const common = (o: { getSnapshot(): Snap; setAssetConsents(c: AssetConsent[]): void; setFeeRate(r: number): void }) => ({
+  isGiven: () => o.getSnapshot().assetConsentGiven,
+  isCurrent: () => o.getSnapshot().previewUpToDate,
+  isReady: () => o.getSnapshot().previewUpToDate && o.getSnapshot().resolvedFundingUtxo !== null,
+  tick: (c: AssetConsent[]) => o.setAssetConsents(c),
+  raiseFee: () => o.setFeeRate(4),
+});
+const shared = (indexes: Indexes) => ({ scan: indexes.scan, catUtxoContent: indexes.catUtxoContent, openSends: openSendsWithoutNode(), getUtxos: async () => COINS, network: Network.Mainnet });
+const sends = { history: memoryWalletHistory(), broadcast: async () => 'e'.repeat(64), txStatus: async () => 'missing' as const };
+
+async function inscribePage(indexes: Indexes, batch: boolean, onSource = false): Promise<Page> {
+  const o = new InscribeMintOrchestrator({ ...shared(indexes), fundingTopology: 'derive', transport: recordingInscribeTransport() });
+  await o.setWallet(wallet);
+  const source = { kind: 'file' as const, body: new Uint8Array([1]), contentType: 'text/plain' };
+  if (batch) o.setBatch(onSource ? { mode: 'satpoints', inscriptions: [{ source, satpoint: SOURCE, destination: ordinalsAddress }] } : { mode: 'shared-output', inscriptions: [{ source }, { source }] });
+  else o.setContent({ source, ...(onSource ? { satTarget: { kind: 'in-utxo', utxo: SOURCE, offset: 0 } } : {}) });
+  o.setFeeRate(3);
+  await until(() => o.getSnapshot().previewUpToDate);
+  o.setSelectedUtxo(PICKED);
+  return { ...common(o), requests: () => o.getSnapshot().assetConsentRequests, click: () => o.mint() };
+}
+const PAGES: Array<[string, (indexes: Indexes) => Promise<Page>]> = [
+  ['mint', async (indexes) => {
+    const o = new Cat21MintOrchestrator({ ...shared(indexes), ...sends, fundingTopology: 'derive' });
+    await o.setWallet(wallet);
+    o.setFeeRate(3);
+    await until(() => o.getSnapshot().previewUpToDate);
+    o.setSelectedUtxo(PICKED);
+    return { ...common(o), requests: () => o.getSnapshot().assetConsentRequests, click: () => o.mint() };
+  }],
+  ['inscribe', (indexes) => inscribePage(indexes, false)],
+  ['a batch', (indexes) => inscribePage(indexes, true)],
+  ['inscribe onto a chosen coin', (indexes) => inscribePage(indexes, false, true)],
+  ['a batch onto chosen coins', (indexes) => inscribePage(indexes, true, true)],
+  ['transfer', async (indexes) => {
+    indexes.isPayingClean = true;
+    const o = new Cat21TransferOrchestrator({ ...shared(indexes), ...sends });
+    await o.setWallet(wallet);
+    o.setCatUtxo(CAT);
+    o.setRecipientAddress(FOREIGN);
+    o.setFeeRate(3);
+    await until(() => o.getSnapshot().previewUpToDate);
+    o.setSelectedFundingUtxo(PICKED);
+    return { ...common(o), requests: () => [o.getSnapshot().assetConsentRequest].filter((r) => r !== null), click: () => o.transfer() };
+  }],
+];
+
+async function until(isDone: () => boolean): Promise<void> {
+  for (let i = 0; i < 500 && !isDone(); i++) await new Promise((resolve) => { setImmediate(resolve); });
+  expect(isDone()).toBe(true);
+}
+
+describe.each(PAGES)('%s: a checkbox', (_name, open) => {
+  async function asked() {
+    const indexes = new Indexes();
+    const page = await open(indexes);
+    await until(() => page.isCurrent() && page.requests().length > 0);
+    return { indexes, page, consents: page.requests().map(({ token }) => ({ token })), before: indexes.requests };
+  }
+
+  it('opens the button without a request, also when it is ticked, cleared and ticked again', async () => {
+    const { indexes, page, consents, before } = await asked();
+    expect(page.isGiven()).toBe(false);
+    page.tick(consents);
+    page.tick([]);
+    page.tick(consents);
+    await until(() => page.isReady() && page.isGiven());
+    page.tick([]);
+    await until(() => page.isCurrent() && page.requests().length > 0 && !page.isGiven());
+    expect(indexes.requests).toBe(before);
+  });
+
+  it('another fee rate asks the indexes again', async () => {
+    const { indexes, page, consents, before } = await asked();
+    page.tick(consents);
+    await until(() => page.isReady() && page.isGiven());
+    page.raiseFee();
+    await until(() => page.isReady());
+    expect(indexes.requests).toBeGreaterThan(before);
+  });
+
+  it('the click reads the coin again and refuses what was not confirmed', async () => {
+    const { indexes, page, consents } = await asked();
+    page.tick(consents);
+    await until(() => page.isReady() && page.isGiven());
+    indexes.landed = true;
+    await expect(page.click()).rejects.toMatchObject({ code: 'asset-consent-stale' });
+  });
+});
+
+describe('PreviewReads', () => {
+  const outpoint = (vout: number) => `${'e'.repeat(64)}:${vout}`;
+
+  it('repeats nothing before the preview is on the page, and nothing of an older one', async () => {
+    const reads = new PreviewReads();
+    expect(reads.repeating()).toBeNull();
+    reads.asking(new Indexes());
+    reads.isShown();
+    expect(reads.repeating()).not.toBeNull();
+    reads.asking(new Indexes());
+    expect(reads.repeating()).toBeNull();
+  });
+
+  it('answers and failures come back as they were; a coin without an answer yet, or never asked about, is unanswered', async () => {
+    const reads = new PreviewReads();
+    const refused = new Error('refused');
+    const asking = reads.asking({
+      scan: { classify: async (o) => {
+        if (o === outpoint(1)) throw refused;
+        return o === outpoint(2) ? new Promise(() => undefined) : 'clean';
+      } },
+      catUtxoContent: oneCatUtxoPort,
+    });
+    void asking.scan.classify(outpoint(2));
+    await Promise.allSettled([asking.scan.classify(outpoint(0)), asking.scan.classify(outpoint(1)), asking.catUtxoContent.inspectCatUtxo(outpoint(0))]);
+    reads.isShown();
+    const repeated = reads.repeating()!; // why: `isShown` was called on the line above
+    await expect(repeated.scan.classify(outpoint(0))).resolves.toBe('clean');
+    await expect(repeated.scan.classify(outpoint(1))).rejects.toBe(refused);
+    await expect(repeated.scan.classify(outpoint(2))).rejects.toBeInstanceOf(NoAnswerError);
+    await expect(repeated.scan.classify(outpoint(3))).rejects.toBeInstanceOf(NoAnswerError);
+    await expect(repeated.catUtxoContent.inspectCatUtxo(outpoint(0))).resolves.toEqual(await oneCatUtxoPort.inspectCatUtxo(outpoint(0)));
+    await expect(repeated.catUtxoContent.inspectCatUtxo(outpoint(1))).rejects.toBeInstanceOf(NoAnswerError);
+  });
+});
