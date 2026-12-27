@@ -223,9 +223,9 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
    * a browser opens six per host. While the index is silent the rest is
    * not asked about and stays `not-scanned`. A call within
    * `BACKGROUND_PAUSE_MS` after that does nothing, unless a scan was answered
-   * meanwhile, so a page may call this with every change of `states$`; a later
-   * call takes the rest up again. Returns nothing: the caller reads results
-   * off the `states$` stream.
+   * meanwhile; a later call takes the rest up again. Call it when the coins or
+   * the fee change, not with every change of `states$`, which this scan itself
+   * causes. Returns nothing: the caller reads results off the `states$` stream.
    *
    * `minValueSat` skips coins too small to fund the action at all. Pass the
    * flow's `fundingRequirementSats`: a coin below it can never be selected, so

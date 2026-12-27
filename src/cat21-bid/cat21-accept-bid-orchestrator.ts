@@ -316,6 +316,11 @@ export class Cat21AcceptBidOrchestrator {
    * `catUtxoContent.assets` the seller confirmed. A lockTime-21 reveal is a
    * cat and an inscription and goes in both lists; a name passed twice is
    * refused as ord refuses it. Null clears both.
+   *
+   * The names are part of what `assetConsentRequest` asks: other names can
+   * make another request, and a confirmation given for the earlier one does
+   * not count for it. Set the names before the seller ticks the checkbox, and
+   * leave them alone while a request is confirmed.
    */
   setExpectedNames(names: NamedCoinContent | null): void {
     const next: BidNamesOrPreview = {

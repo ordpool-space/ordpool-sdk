@@ -27,6 +27,7 @@ import { rememberOwnSpend } from '../cat21-core/own-spends.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
 import { normalizeInscriptionId, parseCatId } from '../cat21-core/cat-utxo-content.js';
 import { keepNumbersOnOneLine as nb } from '../format/mempool-format.js';
+import { CONSENT_STALE } from '../cat21-core/asset-consent.js';
 import { awaitsClick } from '../cat21-core/awaits-click.js';
 import { openSendsWithoutNode } from '../testing/open-sends.js';
 
@@ -311,6 +312,39 @@ describe('Cat21AcceptBidOrchestrator — seller sign + broadcast (signer mocked)
     o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [INSC_C] });
     expect(o.getSnapshot().acceptRefusal).toMatchObject({ reason: 'offset-not-zero', catIds: [], inscriptionIds: [INSC_C] });
     expect(mockSignBidAccept).not.toHaveBeenCalled();
+  });
+
+  it('other names after the tick make another request: the tick does not count, a click is refused as a missing confirmation, and confirming again lets it through', async () => {
+    const withRunes = { ...SAME_SAT_SET, runeNames: ['UNCOMMON•GOODS'], runeBalances: null };
+    const o = new Cat21AcceptBidOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => withRunes } }));
+    parsed(o);
+    for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+    const first = o.getSnapshot().assetConsentRequest;
+    if (!first) throw new Error('nothing was asked');
+    o.setAssetConsents([{ token: first.token }]);
+    expect(o.getSnapshot()).toMatchObject({ assetConsentGiven: true, acceptRefusal: null, consentStale: null });
+
+    o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [INSC_C] });
+    const second = o.getSnapshot().assetConsentRequest;
+    if (!second) throw new Error('nothing was asked for the new names');
+    expect(second.token).not.toBe(first.token);
+    expect(o.getSnapshot()).toMatchObject({ assetConsentGiven: false, consentStale: CONSENT_STALE });
+
+    await expect(o.acceptBid()).rejects.toMatchObject({ reason: 'runes' });
+    expect(mockSignBidAccept).not.toHaveBeenCalled();
+    expect(o.getSnapshot()).toMatchObject({
+      state: 'error', failureCode: 'cat-utxo-refused', userMessage: CONSENT_STALE.userMessage, consentStale: CONSENT_STALE,
+      assetConsentRequest: { token: second.token }, assetConsentGiven: false,
+    });
+
+    mockSignBidAccept.mockImplementation((input: { psbtBytes: Uint8Array; broadcast: (h: string) => any }) =>
+      input.broadcast(settleHex(input.psbtBytes)).pipe(map((txid: string) => ({ txId: txid }))),
+    );
+    o.setAssetConsents([{ token: second.token }]);
+    for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+    await o.acceptBid();
+    expect(mockSignBidAccept).toHaveBeenCalledTimes(1);
+    expect(o.getSnapshot()).toMatchObject({ state: 'success', failureCode: null, userMessage: null });
   });
 
   it('a parsed bid on a cat UTXO with runes asks the seller to confirm handing them to the buyer; unconfirmed it is refused before the signer, confirmed it signs', async () => {

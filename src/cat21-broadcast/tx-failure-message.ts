@@ -433,7 +433,16 @@ export interface TxFailureSnapshotFields {
   userMessage: string | null;
   /** The assets behind every count in `userMessage` (`ToldSentence.counts`), shown next to it; empty when it counts nothing. */
   userMessageCounts: SentenceCount[];
-  /** The kind of failure behind `errorMessage`, for a caller that branches on it; `null` when there is no error. */
+  /**
+   * The kind of failure behind `errorMessage`, for a caller that branches on
+   * it; `null` when there is no error.
+   *
+   * `cat-utxo-refused` on a snapshot whose `assetConsentRequest` is set means
+   * that a confirmation is missing, not that the coin cannot be used: once the
+   * request is confirmed, the same click goes through. When the request changed
+   * after it was confirmed, `userMessage` and `consentStale` carry the same
+   * sentence; a page shows it once.
+   */
   failureCode: TxFailureCode | null;
 }
 
