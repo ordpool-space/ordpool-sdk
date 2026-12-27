@@ -1,4 +1,5 @@
-import { checkCoins } from './slots.js';
+import { NoAnswerError } from './request-limit.js';
+import { checkCoins, LAST_TRY_MS } from './slots.js';
 import { FundingUtxo } from '../cat21-fee/coin-selection.helper.js';
 import {
   AnnotatedFundingUtxo,
@@ -368,22 +369,37 @@ function refusalOfRead(r: LandingRead): LandingRefusal | null {
  * else on the coin moves, so the information line is the whole story. A coin
  * with many assets keeps `expert-required` even then: only the person's
  * explicit pick spends it (`carriesManyAssets`).
+ *
+ * `readLanding` reads the coin through the port it is handed, which is
+ * `catUtxoContent` with an eye on silence. The coins are read one after the
+ * other, so a silent index is waited for once here too: after a read without
+ * an answer, and after a scan that failed, the next one has `LAST_TRY_MS`, and
+ * when that passes without an answer no further coin is read. The original
+ * recommendation then stands, as when every coin needs a confirmation. An
+ * answer, also a refusal, gives the next coin its full time again.
  */
 export async function recommendAvoidingConfirmation<T extends AnnotatedFundingUtxo>(
   recommendation: FundingRecommendation<T>,
   targetSats: number,
   preferredSats: number | undefined,
   topology: WalletAddressTopology | undefined,
-  readLanding: (coin: T) => Promise<LandingRead>,
+  catUtxoContent: CatUtxoContentPort,
+  readLanding: (coin: T, port: CatUtxoContentPort) => Promise<LandingRead>,
 ): Promise<FundingRecommendation<T>> {
   const read = new Map<string, LandingRead>();
   const key = (c: { txid: string; vout: number }) => `${c.txid}:${c.vout}`;
+  const index = watchingForSilence(catUtxoContent);
   let current = recommendation;
   while (current.recommended && current.recommended.bucket !== 'clean' && !isRefusedForDetails(current.recommended)) {
     const coin = current.recommended;
-    const answer = await readLanding(coin);
+    if (coin.bucket === 'failed') index.expectSilence();
+    const answer = await readLanding(coin, index.port);
     read.set(key(coin), answer);
     if (refusalOfRead(answer) === null) break;
+    if (index.isSilent()) {
+      current = recommendation;
+      break;
+    }
     current = recommendFunding(recommendation.candidates.filter((c) => !refusalOfRead(read.get(key(c)) ?? null)), targetSats, preferredSats, topology);
   }
   // Each coin read carries what was found; the others carry no claim.
@@ -400,6 +416,45 @@ export async function recommendAvoidingConfirmation<T extends AnnotatedFundingUt
     return { ...chosen, status: 'asset-notice', recommended: { ...recommended, landingCovered: answer.covered }, candidates };
   }
   return { ...chosen, recommended, candidates };
+}
+
+/** Reads one coin after the other through `port` and notices when it stops answering. */
+function watchingForSilence(port: CatUtxoContentPort) {
+  let isLastTry = false;
+  let silent = false;
+  return {
+    /** The next read has `LAST_TRY_MS`: the index gave no usable answer about this coin before. */
+    expectSilence: () => { isLastTry = true; },
+    /** Whether the last try passed without an answer. */
+    isSilent: () => silent,
+    port: {
+      inspectCatUtxo: async (outpoint: string) => {
+        const wasLastTry = isLastTry;
+        const read = port.inspectCatUtxo(outpoint);
+        try {
+          const content = await (wasLastTry ? withinLastTry(read) : read);
+          isLastTry = false;
+          return content;
+        } catch (err) {
+          isLastTry = err instanceof NoAnswerError;
+          silent = wasLastTry && isLastTry;
+          throw err;
+        }
+      },
+    },
+  };
+}
+
+async function withinLastTry<T>(read: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new NoAnswerError(`no answer within ${LAST_TRY_MS} ms`)), LAST_TRY_MS);
+  });
+  try {
+    return await Promise.race([read, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**

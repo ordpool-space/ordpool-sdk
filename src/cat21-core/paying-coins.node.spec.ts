@@ -118,7 +118,7 @@ describe.each(REFUSED)('a coin with %s', (_what, code, bad) => {
   });
 
   it('it is no way around a coin that needs a checkbox: that coin stays the one shown', async () => {
-    const rec = await recommendAvoidingConfirmation(await recommended([bad, GOOD], 'has-assets'), 10_000, undefined, undefined,
+    const rec = await recommendAvoidingConfirmation(await recommended([bad, GOOD], 'has-assets'), 10_000, undefined, undefined, oneCatUtxoPort,
       async () => ({ code: 'needs-a-tick', userMessage: 'Tick.', userMessageCounts: [], kind: 'confirm' }));
     expect([at(rec.recommended), rec.candidates.map((c) => c.landingRefusal?.code)]).toEqual([GOOD.txid, [code, 'needs-a-tick']]);
   });

@@ -1664,10 +1664,10 @@ export class InscribeMintOrchestrator {
     // the core, `recommendAvoidingConfirmation`).
     if (target !== null) {
       fundingRecommendation = await recommendAvoidingConfirmation(
-        fundingRecommendation, target, target + changeDustFloor(wallet.paymentAddress), resolveFundingTopology(this.deps.fundingTopology, wallet),
-        async (coin) => {
+        fundingRecommendation, target, target + changeDustFloor(wallet.paymentAddress), resolveFundingTopology(this.deps.fundingTopology, wallet), landingPort,
+        async (coin, port) => {
           try {
-            const { landingCovered: covered, landingFates: fates } = this.consentedSingle(await this.withFundingSingle([], ready, coin, landingPort), null, ready, wallet, feeRate, coin);
+            const { landingCovered: covered, landingFates: fates } = this.consentedSingle(await this.withFundingSingle([], ready, coin, port), null, ready, wallet, feeRate, coin);
             return { covered, fates };
           } catch (err) {
             return landingRefusalOf(err);
@@ -1797,10 +1797,10 @@ export class InscribeMintOrchestrator {
     const landingPort = readOncePerOutpoint(this.deps.catUtxoContent);
     if (target !== null) {
       fundingRecommendation = await recommendAvoidingConfirmation(
-        fundingRecommendation, target, target + changeDustFloor(wallet.paymentAddress), resolveFundingTopology(this.deps.fundingTopology, wallet),
-        async (coin) => {
+        fundingRecommendation, target, target + changeDustFloor(wallet.paymentAddress), resolveFundingTopology(this.deps.fundingTopology, wallet), landingPort,
+        async (coin, port) => {
           try {
-            const { landingCovered: covered, landingFates: fates } = this.consentedBatch(await this.withFundingBatch([], ready, coin, landingPort), null, ready, wallet, feeRate, coin);
+            const { landingCovered: covered, landingFates: fates } = this.consentedBatch(await this.withFundingBatch([], ready, coin, port), null, ready, wallet, feeRate, coin);
             return { covered, fates };
           } catch (err) {
             return landingRefusalOf(err);

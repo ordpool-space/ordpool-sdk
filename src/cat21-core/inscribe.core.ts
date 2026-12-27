@@ -434,10 +434,10 @@ async function planInscribeFunding(params: InscribeCoreParams, ports: InscribePl
   // recommended while another covers. Asked on the real build,
   // without confirmations, and also beside an explicit pick, as for a mint.
   const recommendation = await recommendAvoidingConfirmation(
-    scanned, target, preferredTarget, params.fundingTopology,
-    async (coin) => {
+    scanned, target, preferredTarget, params.fundingTopology, ports.catUtxoContent,
+    async (coin, port) => {
       try {
-        const leaving = await readFundingLanding(coin, landingOffsetOf(params), 'inscribe', ports.catUtxoContent);
+        const leaving = await readFundingLanding(coin, landingOffsetOf(params), 'inscribe', port);
         if (!leaving) return null;
         const flow = inscribeFlowOf(createInscribeTransactionsOf(inscribeArgsOn(params, coin)), params.network);
         const { landingCovered: covered, landingFates: fates } = consentedLanding([leaving], flow, inscribeContextOf(params), null, []);

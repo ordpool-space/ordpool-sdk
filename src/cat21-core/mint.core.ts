@@ -292,8 +292,8 @@ async function planMint(
   // again. Asked on the real mint build, without confirmations, and also when
   // the person picked a coin: the recommendation says the same beside a pick.
   const recommendation = await recommendAvoidingConfirmation(
-    scanned, target, preferredTarget, params.fundingTopology,
-    async (coin) => {
+    scanned, target, preferredTarget, params.fundingTopology, ports.catUtxoContent,
+    async (coin, port) => {
       try {
         // The build this coin would really be spent with, change included:
         // where each asset on it goes depends on it.
@@ -311,7 +311,7 @@ async function planMint(
         // build has the size the target was measured with and this does not
         // occur; it is closed here all the same.
         if (!resolved) return { code: 'preview-failed', userMessage: previewFailure('no fee resolves for this funding coin').userMessage, userMessageCounts: [], kind: 'hard' };
-        const { landingCovered, landingFates } = await consentedMint({ ...params, assetConsents: [] }, coin, resolved.built.psbt, ports.catUtxoContent);
+        const { landingCovered, landingFates } = await consentedMint({ ...params, assetConsents: [] }, coin, resolved.built.psbt, port);
         return { covered: landingCovered, fates: landingFates };
       } catch (err) {
         return landingRefusalOf(err);
