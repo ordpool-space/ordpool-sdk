@@ -1,5 +1,5 @@
 import { NoAnswerError } from '../cat21-core/request-limit.js';
-import { catReads, checkCoins, coinChecks } from '../cat21-core/slots.js';
+import { BACKGROUND_PAUSE_MS, backgroundChecks, catReads, checkCoins, coinChecks } from '../cat21-core/slots.js';
 import { readRuneBalances } from './rune-amount.js';
 import { BehaviorSubject, Observable, catchError, defer, firstValueFrom, forkJoin, mergeMap, of, shareReplay, tap } from 'rxjs';
 
@@ -204,6 +204,7 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
         // A scan `reset()` stopped belongs to the previous wallet: whoever
         // waits for it gets its answer, the shared state does not.
         if (signal.aborted) return;
+        if (state.kind !== 'scan-failed' || !state.noAnswer) this.silentSince = null;
         this.setState(outpoint, state);
         this.inFlight.delete(outpoint);
       }),
@@ -217,12 +218,14 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
   /**
    * Convenience batch scanner. Scans every outpoint whose UTXO value
    * is at or below `AUTO_SCAN_MAX_VALUE_SAT`, a few at a time
-   * (`checkCoins`), so a wallet with 30 UTXOs doesn't try to open 60
+   * (`backgroundChecks`), so a wallet with 30 UTXOs doesn't try to open 60
    * simultaneous TCP connections: each scan fires two ord requests, and
    * a browser opens six per host. While the index is silent the rest is
-   * not asked about and stays `not-scanned`, so the next call takes it
-   * up again. Returns nothing: the caller reads results off the
-   * `states$` stream.
+   * not asked about and stays `not-scanned`. A call within
+   * `BACKGROUND_PAUSE_MS` after that does nothing, unless a scan was answered
+   * meanwhile, so a page may call this with every change of `states$`; a later
+   * call takes the rest up again. Returns nothing: the caller reads results
+   * off the `states$` stream.
    *
    * `minValueSat` skips coins too small to fund the action at all. Pass the
    * flow's `fundingRequirementSats`: a coin below it can never be selected, so
@@ -243,19 +246,38 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
       if (u.value > AUTO_SCAN_MAX_VALUE_SAT) continue;
       if (u.value < minValueSat) continue;
       const outpoint = `${u.txid}:${u.vout}`;
-      if (this.getState(outpoint).kind === 'not-scanned') {
+      if (this.getState(outpoint).kind === 'not-scanned' && !this.inBackground.has(outpoint)) {
         targets.push(outpoint);
       }
     }
-    if (targets.length === 0) return;
-    const { signal } = this.scans;
+    if (targets.length === 0 || this.isBackgroundPaused()) return;
+    const { scans: { signal }, inBackground } = this;
+    targets.forEach((outpoint) => inBackground.add(outpoint));
+    let left = targets.length;
     // `checkCoins` never rejects, and `scan` tells its failure in the state.
-    void checkCoins(targets, async (outpoint) => {
+    void checkCoins(targets, (outpoint) => backgroundChecks.run(async () => {
       // The queue ends with the wallet it was made for.
       if (signal.aborted) return;
+      if (this.isBackgroundPaused()) throw new NoAnswerError(`${outpoint} was not asked about: the index does not answer`);
+      left--;
+      // Another caller took it up while it waited: that one's answer is in the state.
+      if (this.getState(outpoint).kind !== 'not-scanned') return;
       const state = await firstValueFrom(this.scan(outpoint));
       if (state.kind === 'scan-failed' && state.noAnswer) throw new NoAnswerError(state.message);
+    })).then(() => {
+      targets.forEach((outpoint) => inBackground.delete(outpoint));
+      if (left > 0 && !signal.aborted) this.silentSince = Date.now();
     });
+  }
+
+  /** The coins the running background scans have taken on, so a repeated call does not line them up again. */
+  private inBackground = new Set<string>();
+
+  /** When a scan in the background last ended on a silent index; `null` once any scan is answered. */
+  private silentSince: number | null = null;
+
+  private isBackgroundPaused(): boolean {
+    return this.silentSince !== null && Date.now() - this.silentSince < BACKGROUND_PAUSE_MS;
   }
 
   /**
@@ -270,6 +292,8 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
     this.scans = new AbortController();
     this.states.clear();
     this.inFlight.clear();
+    this.inBackground = new Set();
+    this.silentSince = null;
     this.statesSubject.next(new Map());
   }
 

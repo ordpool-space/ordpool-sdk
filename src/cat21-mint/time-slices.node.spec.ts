@@ -12,7 +12,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
-import { COIN_CHECKS_AT_ONCE } from '../cat21-core/slots.js';
+import { BACKGROUND_CHECKS_AT_ONCE } from '../cat21-core/slots.js';
 import { SCAN_WITHOUT_PALINDROMES } from '../testing/content-scan.js';
 import { Network } from '../network.js';
 import { assertAddressOnScanNetwork, ContentScanSetting, rarePalindromesOn } from './content-scan-setting.js';
@@ -202,11 +202,11 @@ describe('the scanner while a check runs', () => {
     hostYield(async () => { s.reset(); });
     const utxos = Array.from({ length: 40 }, (_, vout) => ({ txid: 'b'.repeat(64), vout, value: 10_000 }));
     s.autoScan(utxos);
-    const started = (globalThis.fetch as unknown as jest.Mock).mock.calls.length;
     await s.classify(OUTPOINT).catch(() => undefined);
     await new Promise((resolve) => { setImmediate(resolve); });
-    // `OUTPOINT` was asked about before the reset and waited behind the five that run, so it is not read either.
-    expect(started).toBe(2 * COIN_CHECKS_AT_ONCE);
-    expect((globalThis.fetch as unknown as jest.Mock).mock.calls.length).toBe(started);
+    // Read before the reset: the coin a caller waits for, and the ones the background scan had begun.
+    const read = (globalThis.fetch as unknown as jest.Mock).mock.calls.map(([url]) => String(url).split('/output/')[1]);
+    const begun = utxos.slice(0, BACKGROUND_CHECKS_AT_ONCE).map((u) => `${u.txid}:${u.vout}`);
+    expect(read.sort()).toEqual([OUTPOINT, ...begun].flatMap((o) => [o, o]).sort());
   });
 });

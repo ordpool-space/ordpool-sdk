@@ -1652,6 +1652,7 @@ export class InscribeMintOrchestrator {
           this.scanFor(seq),
           preferredTarget,
           resolveFundingTopology(this.deps.fundingTopology, wallet),
+          this.snap.selectedUtxo,
         );
       } catch {
         fundingRecommendation = EMPTY_RECOMMENDATION;
@@ -1793,6 +1794,7 @@ export class InscribeMintOrchestrator {
         this.scanFor(seq),
         target + changeDustFloor(wallet.paymentAddress),
         resolveFundingTopology(this.deps.fundingTopology, wallet),
+        this.snap.selectedUtxo,
       ).catch(() => EMPTY_RECOMMENDATION);
     const landingPort = readOncePerOutpoint(this.deps.catUtxoContent);
     if (target !== null) {

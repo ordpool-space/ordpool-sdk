@@ -104,6 +104,10 @@ export function withoutActionInputs<T extends FundingUtxo>(
  * sub-dust leftover into the fee (a dust-cliff over-pay). It only biases the
  * pick; `targetSats` stays the coverage gate, so a wallet of only tight coins
  * still selects one (bounded over-pay, never a false `insufficient`).
+ *
+ * `picked` is the coin the person chose. It is asked about first, because a
+ * silent index ends the scan before the later coins get their turn. It changes
+ * the order of the requests only, never the recommendation.
  */
 export async function selectFunding<T extends FundingUtxo & Pick<AnnotatedFundingUtxo, 'landingRefusal'>>(
   utxos: ReadonlyArray<T>,
@@ -111,6 +115,7 @@ export async function selectFunding<T extends FundingUtxo & Pick<AnnotatedFundin
   scan: ContentScanPort,
   preferredSats?: number,
   topology?: WalletAddressTopology,
+  picked?: { txid: string; vout: number } | null,
 ): Promise<FundingRecommendation<T & AnnotatedFundingUtxo>> {
   if (!targetSats || targetSats <= 0 || utxos.length === 0) {
     return recommendFunding<T & AnnotatedFundingUtxo>([], targetSats > 0 ? targetSats : 0);
@@ -119,6 +124,7 @@ export async function selectFunding<T extends FundingUtxo & Pick<AnnotatedFundin
   const bucketByOutpoint = new Map<string, UtxoScanBucket>();
   const assetsByOutpoint = new Map<string, UtxoAssetDetail>();
   const covering = utxos.filter((u) => u.value >= targetSats && !isRefusedForDetails(u));
+  if (picked) covering.sort((a, b) => Number(outpoint(b) === outpoint(picked)) - Number(outpoint(a) === outpoint(picked)));
   const answers = await checkCoins(covering, async (u) => contentOf(await scan.classify(outpoint(u))));
   covering.forEach((u, i) => {
     const answer = answers[i];

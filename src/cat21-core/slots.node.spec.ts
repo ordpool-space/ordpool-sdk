@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { ContentScanPort } from './ports.js';
 import { selectFunding } from './select-funding.js';
 import { NoAnswerError, READ_TIMEOUT_MS } from './request-limit.js';
-import { checkCoins, COIN_CHECKS_AT_ONCE, LAST_TRY_MS, Slots } from './slots.js';
+import { BACKGROUND_CHECKS_AT_ONCE, checkCoins, COIN_CHECKS_AT_ONCE, LAST_TRY_MS, Slots } from './slots.js';
 import { makeWatchOnlyProbe } from '../wallet/xpub/make-watch-only-probe.js';
 import { Network } from '../network.js';
 import { classifyOutpoint } from '../wallet/xpub/classify-outpoint.js';
@@ -185,7 +185,7 @@ describe('everything that asks the indexes about coins shares the five places', 
     expect(work.seen).toEqual({ peak: COIN_CHECKS_AT_ONCE, started: 30 });
   });
 
-  it('a single check starts as soon as one place is free, however long the list that is being scanned', async () => {
+  it('a single check starts at once, however long the list that is being scanned in the background', async () => {
     const asked: string[] = [];
     const answer: Array<() => void> = [];
     globalThis.fetch = (async (input: string) => {
@@ -198,14 +198,12 @@ describe('everything that asks the indexes about coins shares the five places', 
     const page = new UtxoContentScanner({ ...urls, mempoolApiUrl: '', cat21ApiUrl: '' });
     page.autoScan(Array.from({ length: 100 }, (_, i) => ({ txid: i.toString(16).padStart(64, '0'), vout: 1, value: 1_000 })));
     await turn();
+    expect(asked).toHaveLength(BACKGROUND_CHECKS_AT_ONCE);
     const clicked = `${'c'.repeat(64)}:3`;
     const check = classifyOutpoint(clicked, urls);
     await turn();
-    expect(asked).toHaveLength(COIN_CHECKS_AT_ONCE);
-    answer[0]();
-    await turn();
-    expect(asked[COIN_CHECKS_AT_ONCE]).toBe(clicked);
-    answer[COIN_CHECKS_AT_ONCE]();
+    expect(asked.slice(BACKGROUND_CHECKS_AT_ONCE)).toEqual([clicked]);
+    answer[BACKGROUND_CHECKS_AT_ONCE]();
     expect((await check).clean).toBe(true);
     page.reset();
     answer.forEach((go) => go());
@@ -337,7 +335,7 @@ describe('an index that is silent', () => {
     const page = scanner();
     page.autoScan(MANY);
     await jest.advanceTimersByTimeAsync(10 * 60_000);
-    expect([asked.size, page.getState(`${MANY[0].txid}:0`).kind, page.getState(`${MANY[199].txid}:199`).kind]).toEqual([2 * COIN_CHECKS_AT_ONCE, 'scan-failed', 'not-scanned']);
+    expect([asked.size, page.getState(`${MANY[0].txid}:0`).kind, page.getState(`${MANY[199].txid}:199`).kind]).toEqual([2 * BACKGROUND_CHECKS_AT_ONCE, 'scan-failed', 'not-scanned']);
     isBack = true;
     page.autoScan(MANY);
     await jest.advanceTimersByTimeAsync(1_000);

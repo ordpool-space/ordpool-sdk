@@ -138,5 +138,18 @@ export function checkCoins<I, T>(items: ReadonlyArray<I>, check: (item: I) => Pr
  */
 export const coinChecks = new Slots(COIN_CHECKS_AT_ONCE);
 
+/** How many of those places the checks nobody waits for (`autoScan`) hold at most, over every scanner. */
+export const BACKGROUND_CHECKS_AT_ONCE = 3;
+
+/**
+ * Taken before a place in `coinChecks` by a check in the background, so the
+ * rest of the five places stays free for the coin a person picked or clicked,
+ * also while an index is silent and every check runs to its time limit.
+ */
+export const backgroundChecks = new Slots(BACKGROUND_CHECKS_AT_ONCE);
+
+/** After a silent index ended a scan in the background, how long no new one starts unless a check is answered. */
+export const BACKGROUND_PAUSE_MS = 60_000;
+
 /** The places for reading the single cats on a coin. A check holds its coin's place meanwhile, so these are places of their own. */
 export const catReads = new Slots(COIN_CHECKS_AT_ONCE);

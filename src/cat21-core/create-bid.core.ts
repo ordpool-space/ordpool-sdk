@@ -307,7 +307,7 @@ async function planBidFunding(
     feeSatsAtRate(withChangeVsize, params.feeRatePerVbyte) -
     feeSatsAtRate(noChangeVsize, params.feeRatePerVbyte) +
     changeDustFloor(params.paymentAddress);
-  const recommendation = await selectFunding(utxos, target, ports.scan, preferredTarget, params.fundingTopology);
+  const recommendation = await selectFunding(utxos, target, ports.scan, preferredTarget, params.fundingTopology, params.selectedFundingUtxo);
   // Per-coin cost for the picker, on every status: the surface that renders a
   // choice needs the fee for each row, not only for the row we would have
   // picked. Same two-pass resolution the chosen coin goes through.

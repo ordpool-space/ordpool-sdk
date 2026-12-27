@@ -286,7 +286,7 @@ async function planMint(
     feeSatsAtRate(withChangeVsize, params.feeRatePerVbyte) +
     changeDustFloor(params.paymentAddress);
 
-  const scanned = await selectFunding(utxos, target, ports.scan, preferredTarget, params.fundingTopology);
+  const scanned = await selectFunding(utxos, target, ports.scan, preferredTarget, params.fundingTopology, params.selectedFundingUtxo);
   // A coin whose first sat would need a checkbox or be refused is never
   // recommended while another covers: it is set aside and the pick made
   // again. Asked on the real mint build, without confirmations, and also when

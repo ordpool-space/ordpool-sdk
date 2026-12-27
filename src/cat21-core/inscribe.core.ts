@@ -429,7 +429,7 @@ async function planInscribeFunding(params: InscribeCoreParams, ports: InscribePl
   // of a sub-dust leftover being absorbed into the fee. selectFunding falls back
   // to a tight coin when none has headroom — never a false insufficient.
   const preferredTarget = target + changeDustFloor(params.paymentAddress);
-  const scanned = await selectFunding(utxos, target, ports.scan, preferredTarget, params.fundingTopology);
+  const scanned = await selectFunding(utxos, target, ports.scan, preferredTarget, params.fundingTopology, params.selectedFundingUtxo);
   // A coin with something that would need a checkbox or be refused is never
   // recommended while another covers. Asked on the real build,
   // without confirmations, and also beside an explicit pick, as for a mint.
