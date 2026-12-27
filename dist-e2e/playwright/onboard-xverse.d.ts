@@ -15,6 +15,14 @@ export declare function xverseRestorePickerWallet1(page: Page): Locator;
  * worker no longer answers, which the readiness check alone cannot.
  */
 export declare function describeXverseExtensionState(page: Pick<Page, 'url' | 'evaluate'>, context: Pick<BrowserContext, 'serviceWorkers'>, probeMs?: number): Promise<string>;
+/**
+ * Clicks an onboarding button. A click that fails throws with what the page
+ * showed then: a button can leave the DOM because the page went on by itself
+ * or because it went blank, and Playwright's own error reads the same for both.
+ * The state is logged for a click that worked too, so a red run has a green one
+ * to compare with.
+ */
+export declare function clickOrTellState(button: Pick<Locator, 'click'>, label: string, describeState: () => Promise<string>): Promise<void>;
 /** Drive Xverse onboarding from the BIP-39 test seed to a restored wallet. */
 export declare function onboardXverse(context: BrowserContext, extensionId: string, opts?: {
     password?: string;

@@ -1,15 +1,16 @@
 /**
  * @test-kind unit
- * Real:   dismissXversePromo and the visibility probe it uses, describeXverseExtensionState, xversePopupSettled
+ * Real:   clickOrTellState, dismissXversePromo and the visibility probe it uses, describeXverseExtensionState, xversePopupSettled
  * Faked:  the "Not now" control (click/waitFor), the page (url/evaluate) and context (serviceWorkers), shapes: @playwright/test types;
  *         the popup's `document` (body.innerText, querySelector), the two members xversePopupSettled reads;
  *         `chrome.storage.local` with the networks entry of Xverse 2.3.2 (field names and default as Xverse stores them)
  * Proves: a shown promo is clicked away and must disappear; an absent one is left alone; the state probe names
  *         the page text and each worker's answer, and reports a hung page or worker instead of hanging; the
  *         popup counts as settled on its home screen, a promo and its lock screen, and not on a blank shell;
+ *         a click that fails tells what the page showed and keeps the first error;
  *         our server replaces the default of Xverse's Regtest network under Xverse's own field name, nothing else changes
  */
-import { describeXverseExtensionState, dismissXversePromo, overrideRegtestEsploraUrl, xversePopupSettled } from './onboard-xverse';
+import { clickOrTellState, describeXverseExtensionState, dismissXversePromo, overrideRegtestEsploraUrl, xversePopupSettled } from './onboard-xverse';
 
 function notNow(shown: boolean, goesAway = true) {
   const calls: string[] = [];
@@ -42,6 +43,22 @@ describe('dismissXversePromo', () => {
   it('fails when the promo stays after the click', async () => {
     const { control } = notNow(true, false);
     await expect(dismissXversePromo(control)).rejects.toThrow('Not now still visible');
+  });
+});
+
+describe('clickOrTellState', () => {
+  it('a click that fails tells what the page showed then, and keeps the error of the click', async () => {
+    const failed = new Error('locator.click: Timeout 30000ms exceeded.');
+    const error = await clickOrTellState({ click: async () => { throw failed; } }, 'Confirm', async () => 'page x text "Wallet restored"')
+      .then(() => null, (e: Error) => e);
+    expect(error?.message).toBe('Xverse "Confirm" could not be clicked; page x text "Wallet restored"');
+    expect(error?.cause).toBe(failed);
+  });
+
+  it('a click that works passes', async () => {
+    const calls: string[] = [];
+    await clickOrTellState({ click: async () => { calls.push('click'); } }, 'Confirm', async () => { calls.push('state'); return 'fine'; });
+    expect(calls).toEqual(['click', 'state']);
   });
 });
 

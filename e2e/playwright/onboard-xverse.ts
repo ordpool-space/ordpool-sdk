@@ -83,7 +83,7 @@ async function clickAndAwaitTransition(page: Page, buttonText: string, sentinelG
     }, buttonText, { polling: 250 });
     const btn = page.getByRole('button', { name: buttonText, exact: true }).first();
     await expect(btn).toBeVisible();
-    await btn.click();
+    await clickOrTellState(btn, buttonText, () => describeXverseExtensionState(page, page.context()));
     const transitioned = await page.waitForFunction(
       (re: string) => !(new RegExp(re, 'i')).test(document.body.innerText || ''),
       sentinelGoneRegex.source,
@@ -186,6 +186,23 @@ async function gotoAndHydrate(
     `Xverse ${opts.what} never hydrated after ${attempts} navigations of ${perAttemptMs} ms each (${url}). ` +
     `Last state: ${lastState}`,
   );
+}
+
+/**
+ * Clicks an onboarding button. A click that fails throws with what the page
+ * showed then: a button can leave the DOM because the page went on by itself
+ * or because it went blank, and Playwright's own error reads the same for both.
+ * The state is logged for a click that worked too, so a red run has a green one
+ * to compare with.
+ */
+export async function clickOrTellState(button: Pick<Locator, 'click'>, label: string, describeState: () => Promise<string>): Promise<void> {
+  try {
+    await button.click();
+  } catch (err) {
+    throw new Error(`Xverse "${label}" could not be clicked; ${await describeState()}`, { cause: err });
+  }
+  // eslint-disable-next-line no-console
+  console.log(`[xverse] "${label}" clicked; ${await describeState()}`);
 }
 
 /** Drive Xverse onboarding from the BIP-39 test seed to a restored wallet. */

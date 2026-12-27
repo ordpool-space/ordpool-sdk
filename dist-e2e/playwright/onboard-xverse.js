@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.xverseRestorePickerWallet1 = xverseRestorePickerWallet1;
 exports.describeXverseExtensionState = describeXverseExtensionState;
+exports.clickOrTellState = clickOrTellState;
 exports.onboardXverse = onboardXverse;
 exports.dismissXversePromo = dismissXversePromo;
 exports.xversePopupSettled = xversePopupSettled;
@@ -83,7 +84,7 @@ async function clickAndAwaitTransition(page, buttonText, sentinelGoneRegex, atte
         }, buttonText, { polling: 250 });
         const btn = page.getByRole('button', { name: buttonText, exact: true }).first();
         await (0, e2e_expect_1.e2eExpect)(btn).toBeVisible();
-        await btn.click();
+        await clickOrTellState(btn, buttonText, () => describeXverseExtensionState(page, page.context()));
         const transitioned = await page.waitForFunction((re) => !(new RegExp(re, 'i')).test(document.body.innerText || ''), sentinelGoneRegex.source, { timeout: XVERSE_TRANSITION_PROBE_MS, polling: 250 }).then(() => true).catch(() => false);
         if (transitioned)
             return;
@@ -170,6 +171,23 @@ async function gotoAndHydrate(page, url, ready, opts) {
     }
     throw new Error(`Xverse ${opts.what} never hydrated after ${attempts} navigations of ${perAttemptMs} ms each (${url}). ` +
         `Last state: ${lastState}`);
+}
+/**
+ * Clicks an onboarding button. A click that fails throws with what the page
+ * showed then: a button can leave the DOM because the page went on by itself
+ * or because it went blank, and Playwright's own error reads the same for both.
+ * The state is logged for a click that worked too, so a red run has a green one
+ * to compare with.
+ */
+async function clickOrTellState(button, label, describeState) {
+    try {
+        await button.click();
+    }
+    catch (err) {
+        throw new Error(`Xverse "${label}" could not be clicked; ${await describeState()}`, { cause: err });
+    }
+    // eslint-disable-next-line no-console
+    console.log(`[xverse] "${label}" clicked; ${await describeState()}`);
 }
 /** Drive Xverse onboarding from the BIP-39 test seed to a restored wallet. */
 async function onboardXverse(context, extensionId, opts = {}) {
