@@ -6,15 +6,12 @@ import { secp256k1 } from '@noble/curves/secp256k1';
 import * as btc from '@scure/btc-signer';
 
 import {
-  waitForEsploraSync,
+  mineIndexed,
   waitForUtxoAt,
   waitForTxConfirmed,
   rpc,
-  mineBlocks,
   postTx,
   assertAllInputsSighashAll,
-  waitForOrdReady,
-  waitForOrdSync,
   waitForCatAtAddress,
   cat21OrdKeyOfMint,
   getUtxos,
@@ -140,10 +137,7 @@ test('build + sign a CAT-21 bid on regtest via Cat21 Wallet: seller raw-key mint
 
   // ── Fund wallet ──
   rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', wallet.paymentAddress, String(FUND_AMOUNT_BTC));
-  let tip = mineBlocks(1);
-  await waitForEsploraSync(tip);
-  await waitForOrdReady();
-  await waitForOrdSync(tip);
+  await mineIndexed();
   const walletFundUtxo = await waitForUtxoAt(wallet.paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
   // eslint-disable-next-line no-console
   console.log(`[cat21wallet-create-bid] wallet funded utxo ${walletFundUtxo.txid}:${walletFundUtxo.vout} (${walletFundUtxo.value} sats)`);
@@ -156,9 +150,7 @@ test('build + sign a CAT-21 bid on regtest via Cat21 Wallet: seller raw-key mint
   const sellerScript = sellerP2.script;
 
   rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', sellerAddress, String(SELLER_FUND_AMOUNT_BTC));
-  tip = mineBlocks(1);
-  await waitForEsploraSync(tip);
-  await waitForOrdSync(tip);
+  await mineIndexed();
   const sellerFundUtxo = await waitForUtxoAt(sellerAddress, Math.round(SELLER_FUND_AMOUNT_BTC * 1e8));
 
   // Seller mints with a non-cat21wallet walletType so sequence=0xfffffffe
@@ -182,9 +174,7 @@ test('build + sign a CAT-21 bid on regtest via Cat21 Wallet: seller raw-key mint
   mintTx.signIdx(sellerPriv, 0, [btc.SigHash.ALL]);
   mintTx.finalize();
   const mintTxid = await postTx(mintTx.hex);
-  tip = mineBlocks(1);
-  await waitForEsploraSync(tip);
-  await waitForOrdSync(tip);
+  await mineIndexed();
   await waitForTxConfirmed(mintTxid);
   const inscriptionId = cat21OrdKeyOfMint(mintTxid);
   const sellerCatInsc = await waitForCatAtAddress(inscriptionId, sellerAddress);
@@ -246,9 +236,7 @@ test('build + sign a CAT-21 bid on regtest via Cat21 Wallet: seller raw-key mint
   // eslint-disable-next-line no-console
   console.log(`[cat21wallet-create-bid] bid-acceptance broadcast txid = ${acceptTxid}`);
 
-  tip = mineBlocks(1);
-  await waitForEsploraSync(tip);
-  await waitForOrdSync(tip);
+  await mineIndexed();
 
   const acceptTx = await waitForTxConfirmed(acceptTxid);
   expect(acceptTx.locktime).toBe(21);

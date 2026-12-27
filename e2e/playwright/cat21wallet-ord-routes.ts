@@ -2,7 +2,7 @@ import type { BrowserContext, Page, Route } from '@playwright/test';
 import { Address, NETWORK } from '@scure/btc-signer';
 import { Network, toScureNetwork } from 'ordpool-sdk/network';
 
-import { esploraUrl, ordUrl as stackOrdUrl } from '../regtest/regtest-helpers';
+import { esploraUrl, ordStockUrl as stackOrdStockUrl, ordUrl as stackOrdUrl } from '../regtest/regtest-helpers';
 
 /**
  * The cat21-ord instance Cat21 Wallet reads: `https://ord.cat21.space`, a
@@ -11,6 +11,14 @@ import { esploraUrl, ordUrl as stackOrdUrl } from '../regtest/regtest-helpers';
  * The wallet has no setting that moves it.
  */
 export const CAT21_WALLET_ORD_HOST = /^https:\/\/ord\.cat21\.space\//;
+
+/**
+ * The full ord instance Cat21 Wallet reads for inscriptions, runes and rare sats:
+ * `https://ord.ordpool.space` (`ORDPOOL_ORD_DEFAULT_BASE_URL`, same file). Its
+ * content scan asks both for every coin of a request, on regtest too
+ * (`apps/extension/src/app/features/plain-send-coins/content-index-endpoints.ts`).
+ */
+export const CAT21_WALLET_FULL_ORD_HOST = /^https:\/\/ord\.ordpool\.space\//;
 
 const REGTEST = toScureNetwork(Network.Regtest);
 
@@ -27,8 +35,8 @@ export function mainnetAddressOnRegtest(segment: string): string | null {
 }
 
 /**
- * The regtest cat21-ord URL that answers one of the wallet's requests to
- * `ord.cat21.space`: same path and query on `ordUrl`, with every mainnet
+ * The regtest URL that answers one of the wallet's requests to `ord.cat21.space`
+ * or `ord.ordpool.space`: same path and query on `ordUrl`, with every mainnet
  * address in the path replaced by its regtest twin.
  *
  * The wallet runs on mainnet, so it asks for its mainnet addresses (the
@@ -63,38 +71,43 @@ export function hasCat21WalletOrdRoutes(context: BrowserContext): boolean {
 }
 
 /**
- * Answer Cat21 Wallet's cat21-ord reads from the regtest cat21-ord the stack
- * runs, instead of our production `ord.cat21.space`.
+ * Answer Cat21 Wallet's ord reads from the two ords the regtest stack runs,
+ * instead of production: `ord.cat21.space` from cat21-ord, `ord.ordpool.space`
+ * from stock ord.
  *
- * Each request is forwarded to `ordUrl` (default: the regtest helpers'
- * `ordUrl()`: `REGTEST_ORD_URL`, else the slot's `E2E_ORD_HOST_PORT`) with its mainnet addresses
- * translated (`cat21OrdRegtestUrl`), and the regtest ord's response is
- * returned to the wallet as it came. A cat21-ord that is not running fails the
- * request rather than falling back to production.
+ * Each request is forwarded to `ordUrl` or `ordStockUrl` (default: the regtest
+ * helpers' functions of that name) with its mainnet addresses translated
+ * (`cat21OrdRegtestUrl`), and the regtest ord's response is returned to the
+ * wallet as it came. An ord that is not running fails the request rather than
+ * falling back to production, so the stack has to run both
+ * (`--with-cat21-ord --with-ord-stock`).
  *
  * Install right after the context launches, before onboarding: the dashboard
  * reads `/address` for every account as soon as the wallet is unlocked.
  */
 export async function installCat21WalletOrdRoutes(
   context: BrowserContext,
-  opts: { ordUrl?: string } = {},
+  opts: { ordUrl?: string; ordStockUrl?: string } = {},
 ): Promise<void> {
-  const ordUrl = opts.ordUrl ?? stackOrdUrl();
   contextsWithCat21WalletOrdRoutes.add(context);
-  await context.route(CAT21_WALLET_ORD_HOST, async (route: Route) => {
-    const request = route.request();
-    let response;
-    try {
-      response = await route.fetch({ url: cat21OrdRegtestUrl(new URL(request.url()), ordUrl) });
-    } catch (e) {
-      if (wasCancelledByItsPage(request)) return;
-      throw e;
-    }
-    await route.fulfill({
-      response,
-      headers: { ...response.headers(), 'access-control-allow-origin': '*' },
-    });
-  });
+  // The address is worked out per read, so a stack without that ord fails the
+  // read that needs it and not the launch.
+  const forwardTo = (baseUrl: () => string) => (route: Route) =>
+    passThroughBrowser(route, cat21OrdRegtestUrl(new URL(route.request().url()), baseUrl()));
+  await context.route(CAT21_WALLET_ORD_HOST, forwardTo(() => opts.ordUrl ?? stackOrdUrl()));
+  await context.route(CAT21_WALLET_FULL_ORD_HOST, forwardTo(() => opts.ordStockUrl ?? stackOrdStockUrl()));
+}
+
+/** Sends the request on to `target` through the browser and hands its answer back as it came. */
+async function passThroughBrowser(route: Route, target: string): Promise<void> {
+  let response;
+  try {
+    response = await route.fetch({ url: target });
+  } catch (e) {
+    if (wasCancelledByItsPage(route.request())) return;
+    throw e;
+  }
+  await route.fulfill({ response, headers: { ...response.headers(), 'access-control-allow-origin': '*' } });
 }
 
 /**
@@ -105,6 +118,13 @@ export async function installCat21WalletOrdRoutes(
  * `/v1/historical-price`).
  */
 export const CAT21_WALLET_API_HOST = /^https:\/\/api\.ordpool\.space\/api\//;
+
+/**
+ * The bitcoin API of the wallet's regtest network, a constant in the wallet (`bitcoinUrl` in
+ * `packages/models/src/network/network.model.ts`). It is electrs' port in slot 0, so in every other
+ * slot, and where rbitcoin serves the chain, the stack's Esplora server answers elsewhere.
+ */
+export const CAT21_WALLET_REGTEST_API_HOST = /^http:\/\/localhost:3010\//;
 
 /** A regtest address as the mainnet address of the same output script, or `null` for anything else. */
 export function regtestAddressOnMainnet(address: string): string | null {
@@ -144,6 +164,20 @@ export function walletApiRegtestUrl(url: URL, targets: { esploraUrl: string; bac
 }
 
 /**
+ * Where one of the wallet's requests to its regtest bitcoin API goes on the stack, or `null` when
+ * nothing there answers it: the fee rates (`/v1/fees/precise`) to `backendUrl`, the fees stub, when
+ * the lane runs one; everything else to the regtest esplora as it is, its addresses are regtest ones.
+ */
+export function walletRegtestApiUrl(url: URL, targets: { esploraUrl: string; backendUrl?: string }): string | null {
+  if (url.pathname.startsWith('/v1/')) {
+    return BACKEND_PATHS.has(`/api${url.pathname}`) && targets.backendUrl
+      ? `${targets.backendUrl.replace(/\/$/, '')}/api${url.pathname}${url.search}`
+      : null;
+  }
+  return `${targets.esploraUrl.replace(/\/$/, '')}${url.pathname}${url.search}`;
+}
+
+/**
  * An esplora answer with every address in it (`address`, `scriptpubkey_address`) as its mainnet
  * twin, so the wallet finds its own mainnet addresses in what it reads.
  */
@@ -162,6 +196,8 @@ export function electrsAnswerOnMainnet(body: unknown): unknown {
  * fees stub for fees and prices when the lane passes its `backendUrl`. An address esplora never saw
  * answers its own empty list. A JSON answer from esplora goes back with its addresses on mainnet
  * (`electrsAnswerOnMainnet`). A request nothing on the stack answers is aborted, never sent on.
+ * The wallet's regtest network has a bitcoin API of its own (`CAT21_WALLET_REGTEST_API_HOST`), which
+ * it asks about the coins of a regtest request; it is answered the same way, with regtest addresses.
  * The WebSocket (`wss://api.ordpool.space/api/v1/ws`) is not routed and stays blocked.
  *
  * Install right after the context launches, with `installCat21WalletOrdRoutes`.
@@ -171,39 +207,34 @@ export async function installCat21WalletApiRoutes(
   opts: { esploraUrl?: string; backendUrl?: string } = {},
 ): Promise<void> {
   const targets = { esploraUrl: opts.esploraUrl ?? esploraUrl(), backendUrl: opts.backendUrl };
-  await context.route(CAT21_WALLET_API_HOST, async (route: Route) => {
+  const esplora = targets.esploraUrl.replace(/\/$/, '');
+  const answerFrom = (targetOf: typeof walletApiRegtestUrl, answerFor: (body: unknown) => unknown) => async (route: Route) => {
     const request = route.request();
-    const url = new URL(request.url());
-    const target = walletApiRegtestUrl(url, targets);
+    const target = targetOf(new URL(request.url()), targets);
     if (target === null) {
       await route.abort('failed');
       return;
     }
-    // An esplora read is answered with its addresses on mainnet. It is fetched
-    // by the test process, not through the browser (`route.fetch`): the wallet
-    // keeps scanning in the background, and a context closed while a browser
-    // response is being read disposes it under the reader. The broadcast and
-    // the stub's answers pass through the browser as they came.
-    if (request.method() === 'GET' && target.startsWith(targets.esploraUrl.replace(/\/$/, ''))) {
-      const answer = await fetch(target);
-      const text = await answer.text();
-      const json = (answer.headers.get('content-type') ?? '').includes('application/json');
-      await route.fulfill({
-        status: answer.status,
-        headers: { ...Object.fromEntries(answer.headers), 'access-control-allow-origin': '*' },
-        body: answer.ok && json ? JSON.stringify(electrsAnswerOnMainnet(JSON.parse(text))) : text,
-      });
+    if (request.method() !== 'GET' || !target.startsWith(esplora)) {
+      await passThroughBrowser(route, target);
       return;
     }
-    let response;
-    try {
-      response = await route.fetch({ url: target });
-    } catch (e) {
-      if (wasCancelledByItsPage(request)) return;
-      throw e;
-    }
-    await route.fulfill({ response, headers: { ...response.headers(), 'access-control-allow-origin': '*' } });
-  });
+    // An esplora read is fetched by the test process, not through the browser
+    // (`route.fetch`): the wallet keeps scanning in the background, and a
+    // context closed while a browser response is being read disposes it under
+    // the reader. The broadcast and the stub's answers pass through the browser
+    // as they came.
+    const answer = await fetch(target);
+    const text = await answer.text();
+    const json = (answer.headers.get('content-type') ?? '').includes('application/json');
+    await route.fulfill({
+      status: answer.status,
+      headers: { ...Object.fromEntries(answer.headers), 'access-control-allow-origin': '*' },
+      body: answer.ok && json ? JSON.stringify(answerFor(JSON.parse(text))) : text,
+    });
+  };
+  await context.route(CAT21_WALLET_API_HOST, answerFrom(walletApiRegtestUrl, electrsAnswerOnMainnet));
+  await context.route(CAT21_WALLET_REGTEST_API_HOST, answerFrom(walletRegtestApiUrl, (body) => body));
 }
 
 /**

@@ -5,18 +5,22 @@
  * Faked:  the BrowserContext (route), the route (request/fetch/fulfill) and the page (goto/close), shapes:
  *         @playwright/test types; the ERR_ABORTED failure is the one Chromium reports for a read whose page
  *         navigated away (observed with Cat21 Wallet 1178faf, 2026-10-11)
- * Proves: Cat21 Wallet's ord.cat21.space reads go to the regtest cat21-ord, with its mainnet addresses as their regtest
- *         twins; a read its page cancelled ends quietly and any other forwarding failure fails loudly; a wallet page
+ * Proves: Cat21 Wallet's ord.cat21.space reads go to the regtest cat21-ord and its ord.ordpool.space reads to stock
+ *         ord, with its mainnet addresses as their regtest twins; its regtest bitcoin API is answered by the stack's
+ *         Esplora server, whatever its port; a read its page cancelled ends quietly and any other forwarding failure fails loudly; a wallet page
  *         is navigated away before it closes
  */
 import {
   CAT21_WALLET_API_HOST,
+  CAT21_WALLET_FULL_ORD_HOST,
   CAT21_WALLET_ORD_HOST,
+  CAT21_WALLET_REGTEST_API_HOST,
   cat21OrdRegtestUrl,
   electrsAnswerOnMainnet,
   installCat21WalletApiRoutes,
   regtestAddressOnMainnet,
   walletApiRegtestUrl,
+  walletRegtestApiUrl,
   closeCat21WalletPage,
   installCat21WalletOrdRoutes,
   mainnetAddressOnRegtest,
@@ -77,9 +81,9 @@ describe('installCat21WalletOrdRoutes', () => {
     const routes: { pattern: RegExp; handler: Handler }[] = [];
     await installCat21WalletOrdRoutes(
       { route: async (pattern: RegExp, handler: Handler) => { routes.push({ pattern, handler }); } } as never,
-      { ordUrl: 'http://localhost:28080' },
+      { ordUrl: 'http://localhost:28080', ordStockUrl: 'http://localhost:28081' },
     );
-    expect(routes).toHaveLength(1);
+    expect(routes.map((r) => r.pattern)).toEqual([CAT21_WALLET_ORD_HOST, CAT21_WALLET_FULL_ORD_HOST]);
     const url = `https://ord.cat21.space/address/${PAYMENT}`;
     expect(routes[0].pattern.test(url)).toBe(true);
 
@@ -93,6 +97,15 @@ describe('installCat21WalletOrdRoutes', () => {
     expect(calls.fetched).toBe(`http://localhost:28080/address/${PAYMENT_REGTEST}`);
     expect(calls.fulfilled?.response).toBe(regtestAnswer);
     expect(calls.fulfilled?.headers).toEqual({ 'content-type': 'application/json', 'access-control-allow-origin': '*' });
+
+    const coin = `https://ord.ordpool.space/output/${'ab'.repeat(32)}:0`;
+    expect([routes[0].pattern.test(coin), routes[1].pattern.test(coin), routes[1].pattern.test(url)]).toEqual([false, true, false]);
+    await routes[1].handler({
+      request: () => ({ url: () => coin }),
+      fetch: async (o: { url: string }) => { calls.fetched = o.url; return regtestAnswer; },
+      fulfill: async () => undefined,
+    });
+    expect(calls.fetched).toBe(`http://localhost:28081/output/${'ab'.repeat(32)}:0`);
   });
 });
 
@@ -244,6 +257,47 @@ describe('Cat21 Wallet on api.ordpool.space: answered from the regtest stack', (
         broadcast: [`${ESPLORA}/tx`, true, undefined],
         prices: [`${STUB}/api/v1/prices`, true, undefined],
       });
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it('the regtest network asks the stack\'s Esplora server as it is, and the fees stub for the fee rates', () => {
+    const regtest = (path: string, targets: { esploraUrl: string; backendUrl?: string } = { esploraUrl: ESPLORA, backendUrl: STUB }) =>
+      walletRegtestApiUrl(new URL(`http://localhost:3010${path}`), targets);
+    expect({
+      tx: regtest(`/tx/${TXID}`),
+      outspends: regtest(`/txs/outspends?txids=${TXID}`),
+      utxo: regtest(`/address/${PAYMENT_REGTEST}/utxo`),
+      fees: regtest('/v1/fees/precise'),
+      feesWithoutStub: regtest('/v1/fees/precise', { esploraUrl: ESPLORA }),
+      otherBackendPath: regtest('/v1/historical-price?currency=USD'),
+      hostMatches: ['http://localhost:3010/tx/ab', 'http://localhost:30100/tx/ab', 'http://localhost:3011/tx/ab'].map((url) => CAT21_WALLET_REGTEST_API_HOST.test(url)),
+    }).toEqual({
+      tx: `${ESPLORA}/tx/${TXID}`,
+      outspends: `${ESPLORA}/txs/outspends?txids=${TXID}`,
+      utxo: `${ESPLORA}/address/${PAYMENT_REGTEST}/utxo`,
+      fees: `${STUB}/api/v1/fees/precise`,
+      feesWithoutStub: null,
+      otherBackendPath: null,
+      hostMatches: [true, false, false],
+    });
+  });
+
+  it('a regtest answer keeps its regtest addresses', async () => {
+    const routes: Array<{ pattern: RegExp; h: Handler }> = [];
+    await installCat21WalletApiRoutes({ route: async (pattern: RegExp, h: Handler) => { routes.push({ pattern, h }); } } as never, { esploraUrl: ESPLORA });
+    expect(routes.map((r) => r.pattern)).toEqual([CAT21_WALLET_API_HOST, CAT21_WALLET_REGTEST_API_HOST]);
+    const original = globalThis.fetch;
+    const body = { vout: [{ scriptpubkey_address: PAYMENT_REGTEST }] };
+    const asked: string[] = [];
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      asked.push(String(input));
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as typeof fetch;
+    try {
+      const c = await call(routes[1].h, `http://localhost:3010/tx/${TXID}`, 'GET', answer(null, 'application/json'));
+      expect([asked, c.fetched, JSON.parse(c.fulfilled?.body ?? 'null')]).toEqual([[`${ESPLORA}/tx/${TXID}`], undefined, body]);
     } finally {
       globalThis.fetch = original;
     }

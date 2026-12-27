@@ -8,15 +8,12 @@ import * as btc from '@scure/btc-signer';
 import { Network, toScureNetwork } from '../../../src/network';
 
 import {
-  waitForEsploraSync,
+  mineIndexed,
   waitForUtxoAt,
   waitForTxConfirmed,
   rpc,
-  mineBlocks,
   postTx,
   assertAllInputsSighashAll,
-  waitForOrdReady,
-  waitForOrdSync,
   waitForCatAtAddress,
   cat21OrdKeyOfMint,
   getUtxos,
@@ -163,10 +160,7 @@ test('transfer a cat21 on regtest via Cat21 Wallet: mint via popup, transfer via
 
   // ── Fund the wallet's bcrt1q with a single 0.001 BTC UTXO ──
   const fundTxid = rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', wallet.paymentAddress, String(FUND_AMOUNT_BTC)).trim();
-  const tipAfterFund = mineBlocks(1);
-  await waitForEsploraSync(tipAfterFund);
-  await waitForOrdReady();
-  await waitForOrdSync(tipAfterFund);
+  await mineIndexed();
   const fundUtxo = await waitForUtxoAt(wallet.paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
   // eslint-disable-next-line no-console
   console.log(`[cat21wallet-transfer] funded via ${fundTxid}, using ${fundUtxo.txid}:${fundUtxo.vout} (${fundUtxo.value} sats)`);
@@ -191,9 +185,7 @@ test('transfer a cat21 on regtest via Cat21 Wallet: mint via popup, transfer via
   const mintTxid = await postTx(minted.txHex);
   // eslint-disable-next-line no-console
   console.log(`[cat21wallet-transfer] mint broadcast txid = ${mintTxid}`);
-  const tipAfterMint = mineBlocks(1);
-  await waitForEsploraSync(tipAfterMint);
-  await waitForOrdSync(tipAfterMint);
+  await mineIndexed();
   const mintTx = await waitForTxConfirmed(mintTxid);
   // Locktime + SIGHASH_ALL still pinned (the canonical CAT-21 marker
   // and the seller-signs-the-whole-tx commitment).
@@ -304,9 +296,7 @@ test('transfer a cat21 on regtest via Cat21 Wallet: mint via popup, transfer via
   const transferTxid = await postTx(transferred.txHex);
   // eslint-disable-next-line no-console
   console.log(`[cat21wallet-transfer] transfer broadcast txid = ${transferTxid}`);
-  const tipAfterTransfer = mineBlocks(1);
-  await waitForEsploraSync(tipAfterTransfer);
-  await waitForOrdSync(tipAfterTransfer);
+  await mineIndexed();
 
   const transferTx = await waitForTxConfirmed(transferTxid);
   expect(transferTx.locktime).toBe(21);

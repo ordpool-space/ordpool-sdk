@@ -87,8 +87,9 @@ jobs:
           # `ext` names the published .crx version in the actions/cache key;
           # the hash of playwright-bootstrap.sh, which pins the file by its
           # sha256, is the rest of the key. Only the cat21wallet
-          # shard also brings up cat21-ord — its transfer/bid/accept
-          # specs poll `/status` on it; every other wallet needs only
+          # shard also brings up cat21-ord and stock ord: the wallet
+          # reads from both what a coin carries, and its specs poll
+          # `/status` on them; every other wallet needs only
           # bitcoind + rbitcoin. Gated by wallet name below (a boolean
           # matrix flag can coerce to the string "false", which is
           # truthy — the name comparison is unambiguous).
@@ -187,8 +188,8 @@ jobs:
       - name: Build SDK harness bundle for the fixtures server
         run: npm run e2e:harness:build
 
-      # cat21-ord source — `docker compose --profile cat21-ord up`
-      # below builds the ord image from this checkout. Only the ord
+      # cat21-ord source: the profiles cat21-ord and ord-stock below
+      # build both ord images from this checkout. Only the ord
       # shard (cat21wallet) needs it; its transfer/bid/accept specs
       # poll `/status` on ord.
       #
@@ -239,7 +240,7 @@ jobs:
 
       # Regtest stack. Every shard needs bitcoind + rbitcoin to fund,
       # broadcast and mine. The ord shard additionally brings up
-      # cat21-ord (profile-gated). Built through buildx bake (COMPOSE_BAKE) so
+      # cat21-ord and stock ord (profile-gated). Built through buildx bake (COMPOSE_BAKE) so
       # the gha overlay's cache_from takes effect; bake loads each image (they
       # have an `image:` name) so `up --no-build` finds them. The overlay is
       # read-only: a shard imports the cache e2e-regtest writes and never
@@ -247,13 +248,13 @@ jobs:
       - name: Build the images (buildx, gha-cached)
         env:
           COMPOSE_BAKE: "true"
-          COMPOSE_PROFILES: ${{ matrix.wallet == 'cat21wallet' && 'cat21-ord' || '' }}
+          COMPOSE_PROFILES: ${{ matrix.wallet == 'cat21wallet' && 'cat21-ord,ord-stock' || '' }}
         run: docker compose -f e2e/docker-compose.regtest.yml -f e2e/docker-compose.gha-cache-ro.yml build
 
       # regtest-bootstrap.sh + the curl poll below handle readiness, so no --wait.
       - name: Start the regtest stack
         env:
-          COMPOSE_PROFILES: ${{ matrix.wallet == 'cat21wallet' && 'cat21-ord' || '' }}
+          COMPOSE_PROFILES: ${{ matrix.wallet == 'cat21wallet' && 'cat21-ord,ord-stock' || '' }}
         run: docker compose -f e2e/docker-compose.regtest.yml up -d --no-build
 
       # Ends once rbitcoin serves the tip, and says in the log which server answers.
@@ -262,18 +263,20 @@ jobs:
           bash e2e/regtest-bootstrap.sh > /tmp/regtest-bootstrap.json
           cat /tmp/regtest-bootstrap.json
 
-      - name: Wait for cat21-ord to be ready on its /status
+      # The wallet reads what a coin carries from both.
+      - name: Wait for cat21-ord and stock ord to be ready on their /status
         if: matrix.wallet == 'cat21wallet'
         run: |
           for i in {1..120}; do
-            if curl -fsS -H 'Accept: application/json' "http://localhost:${E2E_ORD_HOST_PORT}/status" >/dev/null; then
-              echo "cat21-ord ready"
+            if curl -fsS -H 'Accept: application/json' "http://localhost:${E2E_ORD_HOST_PORT}/status" >/dev/null \
+              && curl -fsS -H 'Accept: application/json' "http://localhost:${E2E_ORD_STOCK_HOST_PORT}/status" >/dev/null; then
+              echo "both ords ready"
               exit 0
             fi
             sleep 1
           done
-          echo "cat21-ord never came up"
-          docker compose -f e2e/docker-compose.regtest.yml logs --tail 80 ord
+          echo "cat21-ord or stock ord never came up"
+          docker compose -f e2e/docker-compose.regtest.yml --profile cat21-ord --profile ord-stock logs --tail 80 ord ord-stock
           exit 1
 
       - name: Run ${{ matrix.wallet }} Playwright specs under xvfb
