@@ -7,6 +7,7 @@ import { firstValueFrom, from } from 'rxjs';
 import { hex } from '@scure/base';
 
 import { ContentScanPort, CoreFundingUtxo } from '../cat21-core/ports.js';
+import { IndexPorts, PreviewReads } from '../cat21-core/preview-reads.js';
 import { assertPickUnspent, assertPinnedContentFresh, executeFailure, makeUtxosPort, sameSelection, scanWhile, SnapshotStore, toCoreFundingPin, toCoreFundingUtxo, withShownContent } from '../cat21-core/orchestrator-support.js';
 import { consentedMint, MintCoreParams, previewMint, MintStatus } from '../cat21-core/mint.core.js';
 import { actionInputRefusalOf, type ActionInputRefusal } from '../inscribe/action-input-check.js';
@@ -471,9 +472,11 @@ export class Cat21MintOrchestrator {
   setAssetConsents(consents: ReadonlyArray<AssetConsent>): void {
     if (consents.some(({ token }) => !this.assetConsents.some((given) => given.token === token))) this.exit.inputChanged();
     this.assetConsents = [...consents];
-    void this.recompute();
+    // A checkbox confirms the preview on the page, so no index is asked, unless a click has read the coins since.
+    void this.recompute(this.previewReads.repeating());
   }
   private assetConsents: AssetConsent[] = [];
+  private readonly previewReads = new PreviewReads();
   /** When a failure on screen gives the form back. */
   private readonly exit = new ErrorExit();
 
@@ -519,6 +522,7 @@ export class Cat21MintOrchestrator {
     promptForSignedPsbt?: (unsigned: { base64: string; hex: string }) => Promise<string>,
   ): Promise<{ txId: string }> {
     refuseStalePreview(this.settledSeq, this.recomputeSeq, this.snap.selectedUtxo, (failure) => this.patch({ ...failure }), this.changedThisTick);
+    this.previewReads.clicked();
     const wallet = this.wallet;
     const feeRate = this.snap.feeRate;
     const rec = this.snap.fundingRecommendation;
@@ -659,11 +663,11 @@ export class Cat21MintOrchestrator {
    * the same patch that carries the result for those inputs (`settle`); the
    * execute method refuses while it is false.
    */
-  private recompute(): Promise<void> {
+  private recompute(repeated: IndexPorts | null = null): Promise<void> {
     if (this.snap.previewUpToDate) this.patch({ previewUpToDate: false });
     this.changedThisTick = true;
     queueMicrotask(() => { this.changedThisTick = false; });
-    return this.computePreview();
+    return this.computePreview(repeated ?? this.previewReads.asking(this.deps));
   }
 
   /**
@@ -674,11 +678,12 @@ export class Cat21MintOrchestrator {
   private settle(seq: number): { previewUpToDate?: true } {
     if (seq !== this.recomputeSeq) return {};
     this.settledSeq = seq;
+    this.previewReads.isShown();
     if (this.snap.failureCode === 'preview-stale') this.patch(NO_TX_FAILURE);
     return { previewUpToDate: true };
   }
 
-  private async computePreview(): Promise<void> {
+  private async computePreview(reads: IndexPorts): Promise<void> {
     const seq = ++this.recomputeSeq;
     const wallet = this.wallet;
     const feeRate = this.snap.feeRate;
@@ -728,8 +733,8 @@ export class Cat21MintOrchestrator {
       // offer another coin while it shows the refusal and its checkboxes.
       const { simulation: mintSim, refusal } = await previewMint(this.mintParams(wallet, paymentPublicKey, feeRate), {
         utxos: this.utxosPort(),
-        scan: scanWhile(this.deps.scan, () => seq === this.recomputeSeq),
-        catUtxoContent: this.deps.catUtxoContent,
+        scan: scanWhile(reads.scan, () => seq === this.recomputeSeq),
+        catUtxoContent: reads.catUtxoContent,
       });
       consentRefusal = refusal;
       assetConsentRequests = mintSim.assetConsentRequests;
