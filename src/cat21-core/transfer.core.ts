@@ -26,7 +26,8 @@ import {
   UtxosPort,
 } from './ports.js';
 import { CatUtxoRefusedError, parseCatId, readCatUtxoForTransfer, satpointOfCat, satpointOffset, type CatUtxoContent, type CatUtxoContentPort, type CatUtxoRead } from './cat-utxo-content.js';
-import { assertCatUtxoConsented, type CatUtxoConsentContext } from './cat-utxo-consent.js';
+import { landingInfoFields, type LandingInfoFields } from './asset-names.js';
+import { assertCatUtxoConsented, catUtxoStayInfo, type CatUtxoConsentContext } from './cat-utxo-consent.js';
 import { satDestinationVout, type AssetConsent, type AssetConsentRequest } from './asset-consent.js';
 import { flowTxOfPsbt, scriptHexOf } from './asset-consent-psbt.js';
 import { describeFundingPick, DroppedSelection, FundingPinContent, pickedFundingStatus, selectFunding, unpickedFundingStatus, type FundingStatus } from './select-funding.js';
@@ -100,7 +101,8 @@ export interface TransferCoreParams {
  */
 export type TransferStatus = FundingStatus;
 
-export interface TransferSimulationResult {
+/** `landingInfo` tells which rare sats of the cat's coin stay the wallet's own, as change of a smaller cat coin for example. */
+export interface TransferSimulationResult extends LandingInfoFields {
   /**
    * Everything that moves with the cat: every cat and ord inscription on the
    * cat's sat (`CatUtxoContent.assets`), read before anything is built. A page
@@ -415,6 +417,7 @@ export async function simulateTransfer(
   const assetConsentRequest = consentedTransfer(params, plan.catUtxoRead, plan.built?.psbt ?? null);
   return {
     assetConsentRequest,
+    ...landingInfoFields(plan.built ? catUtxoStayInfo(plan.catUtxoRead.content, transferConsentContext(params, plan.built.psbt)) : []),
     status: plan.status,
     droppedSelection: plan.droppedSelection,
     recommendation: plan.recommendation,

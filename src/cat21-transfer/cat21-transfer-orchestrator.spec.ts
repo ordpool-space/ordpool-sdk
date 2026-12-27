@@ -1,5 +1,6 @@
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
+import { keepNumbersOnOneLine } from '../format/mempool-format.js';
 
 import { Network } from '../network.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
@@ -111,6 +112,43 @@ describe('Cat21TransferOrchestrator (framework-agnostic)', () => {
     // The vsize the fee is priced on: change is emitted, so at 10 sat/vB the fee is exactly 10 x vsize.
     expect({ fee: s.simulation?.feeSats, tenTimesVsize: 10 * (s.simulation?.vsize ?? 0) })
       .toEqual({ fee: s.simulation?.feeSats, tenTimesVsize: s.simulation?.feeSats });
+  });
+
+  describe('a rare sat on the cat\'s coin that comes back as change', () => {
+    const LINE = keepNumbersOnOneLine('The rare sat from block 2016 is not lost: it stays yours.');
+    const page = async (also: number[]) => {
+      const o = new Cat21TransferOrchestrator(deps({
+        catUtxoContent: {
+          inspectCatUtxo: async (outpoint) => ({
+            ...await oneCatUtxoPort.inspectCatUtxo(outpoint),
+            rareSats: [{ sat: '6000', offset: 5_000, block: 2016, kind: 'rare' as const }, ...also.map((offset) => ({ sat: String(offset), offset, block: 51, kind: 'uncommon' as const }))],
+          }),
+        },
+      }));
+      await o.setWallet(wallet);
+      o.setCatUtxo({ ...cat, value: 9_000 });
+      o.setRecipientAddress(FOREIGN_ADDR);
+      o.setTargetPostageSats(546);
+      o.setFeeRate(10);
+      return o;
+    };
+    const told = ({ landingInfo, landingInfoDetails, assetConsentRequest }: TransferSnapshot) =>
+      ({ landingInfo, details: landingInfoDetails.map((d) => d.text), asked: assetConsentRequest?.items.map((i) => i.id) ?? [] });
+
+    it('the page is told in one line and asks nothing; a reset takes the line off', async () => {
+      const o = await page([]);
+      expect(told(await waitFor(o, (s) => s.simulation !== null))).toEqual({ landingInfo: [LINE], details: [LINE], asked: [] });
+      o.reset();
+      expect(told(o.getSnapshot())).toEqual({ landingInfo: [], details: [], asked: [] });
+    });
+
+    it('beside one that goes to the recipient the line stands with the request, before and after the checkbox', async () => {
+      const o = await page([100]);
+      const s = await waitFor(o, (x) => x.assetConsentRequest !== null);
+      expect(told(s)).toEqual({ landingInfo: [LINE], details: [LINE], asked: ['100'] });
+      o.setAssetConsents([{ token: s.assetConsentRequest!.token }]);
+      expect(told(await waitFor(o, (x) => x.simulation !== null))).toEqual({ landingInfo: [LINE], details: [LINE], asked: ['100'] });
+    });
   });
 
   it('recommendation candidates are lifted to TxnOutput — carry status + the scan bucket (picker-ready)', async () => {

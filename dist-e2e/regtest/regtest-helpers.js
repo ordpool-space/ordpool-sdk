@@ -1444,6 +1444,7 @@ async function getStockOrdSatPlace(sat) {
         address: typeof body.address === 'string' ? body.address : null,
         rarity: body.rarity,
         number: body.number,
+        block: body.block,
     };
 }
 /**

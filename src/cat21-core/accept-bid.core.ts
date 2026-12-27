@@ -5,7 +5,8 @@ import { BroadcastOutcome, BroadcastPort } from './ports.js';
 import { broadcastSigned } from './broadcast-spend.js';
 import { assertCatCoinUnspent, readCatUtxoForAccept, type CatUtxoContent, type CatUtxoContentPort } from './cat-utxo-content.js';
 import type { AssetConsentRequest } from './asset-consent.js';
-import { assertCatUtxoConsented } from './cat-utxo-consent.js';
+import { landingInfoFields, type LandingInfoFields } from './asset-names.js';
+import { assertCatUtxoConsented, catUtxoStayInfo } from './cat-utxo-consent.js';
 import { acceptConsentContext, assertSellerCoinValue, assertSettleMatchesBid, validateBid, type AcceptBidCoreParams } from './accept-bid-checks.js';
 
 export * from './accept-bid-checks.js';
@@ -25,7 +26,7 @@ export async function acceptBid(
     /** Called right before the wallet is asked to sign. An error until then says that it was not asked. */
     onWalletAsked?: () => void;
   },
-): Promise<BroadcastOutcome & { catUtxoContent: CatUtxoContent; assetConsentRequest: AssetConsentRequest | null }> {
+): Promise<BroadcastOutcome & LandingInfoFields & { catUtxoContent: CatUtxoContent; assetConsentRequest: AssetConsentRequest | null }> {
   const validation = validateBid(params);
   if (validation.ok !== true) {
     const detail = validation.detail ? ` — ${validation.detail}` : '';
@@ -38,7 +39,9 @@ export async function acceptBid(
     inscriptionIds: params.expectedInscriptionIds,
   });
   assertSellerCoinValue(params, read.content);
-  const assetConsentRequest = assertCatUtxoConsented(read, acceptConsentContext(params), params.assetConsents);
+  const context = acceptConsentContext(params);
+  const assetConsentRequest = assertCatUtxoConsented(read, context, params.assetConsents);
+  const stays = landingInfoFields(catUtxoStayInfo(read.content, context));
   const catUtxoContent = read.content;
 
   // The page may have sent the cat elsewhere while its coin was read.
@@ -64,5 +67,5 @@ export async function acceptBid(
       promptForSignedPsbt: prompt ? (unsigned) => from(prompt(unsigned)) : undefined,
     }),
   );
-  return { txid: txId, channel, catUtxoContent, assetConsentRequest };
+  return { txid: txId, channel, catUtxoContent, assetConsentRequest, ...stays };
 }

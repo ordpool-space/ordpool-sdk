@@ -1,6 +1,7 @@
 import { secp256k1 } from '@noble/curves/secp256k1';
 import { base64, hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
+import { keepNumbersOnOneLine } from '../format/mempool-format.js';
 
 import { Network } from '../network.js';
 import { toPaymentAddress } from '../wallet/address-types.js';
@@ -320,6 +321,38 @@ describe('setWallet identity is the full context, not one address', () => {
 });
 
 /** A real bid whose output 1 pays `sats`. */
+describe('Cat21AcceptBidOrchestrator, a rare sat on the seller\'s coin that stays the seller\'s', () => {
+  const LINE = keepNumbersOnOneLine('The uncommon sat from block 51 is not lost: it stays yours.');
+  const rareAt = (offset: number): AcceptBidOrchestratorDeps['catUtxoContent'] => ({
+    inspectCatUtxo: async (o) => ({ ...await oneCatUtxoPort.inspectCatUtxo(o), rareSats: [{ sat: String(1_000_000 + offset), offset, block: 51, kind: 'uncommon' as const }] }),
+  });
+  /** Output 0 takes 330 of the coin's 546 sats, the rest is paid out with the price. */
+  const smallerCatOutput = () => buildBidBase64(330, PRICE + CAT.value);
+  const shown = async (o: Cat21AcceptBidOrchestrator) => {
+    await new Promise((r) => setTimeout(r, 0));
+    const { landingInfo, landingInfoDetails, assetConsentRequest, assetConsentGiven, acceptRefusal } = o.getSnapshot();
+    return { landingInfo, details: landingInfoDetails.map((d) => d.text), asked: assetConsentRequest?.items.length ?? 0, assetConsentGiven, refused: acceptRefusal?.reason ?? null };
+  };
+
+  it('the page is told in one line and asks nothing; taking the bid off the page takes the line off', async () => {
+    const o = new Cat21AcceptBidOrchestrator(deps({ catUtxoContent: rareAt(400) }));
+    o.setWallet(wallet);
+    fillIntent(o);
+    o.setPastedBid(smallerCatOutput());
+    expect(await shown(o)).toEqual({ landingInfo: [LINE], details: [LINE], asked: 0, assetConsentGiven: true, refused: null });
+    o.setPastedBid('');
+    expect(await shown(o)).toEqual({ landingInfo: [], details: [], asked: 0, assetConsentGiven: true, refused: null });
+  });
+
+  it('one that goes to the buyer is asked about and not told as staying', async () => {
+    const o = new Cat21AcceptBidOrchestrator(deps({ catUtxoContent: rareAt(329) }));
+    o.setWallet(wallet);
+    fillIntent(o);
+    o.setPastedBid(smallerCatOutput());
+    expect(await shown(o)).toEqual({ landingInfo: [], details: [], asked: 1, assetConsentGiven: false, refused: 'rare-sats' });
+  });
+});
+
 const bidPayingOutput1 = (sats: number): Uint8Array => base64.decode(buildBidBase64(undefined, sats));
 
 describe('previewCat21Bid: the bid\'s price without a wallet', () => {

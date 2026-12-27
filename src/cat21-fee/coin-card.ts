@@ -5,6 +5,7 @@
  * verbatim and owns only the layout and the radio.
  */
 
+import { capitalised } from '../format/capitalised.js';
 import { joinTold, moreRareSatsThan, tell, toldOf, type AssetLink, type NamedAsset, type ToldSentence } from '../cat21-core/asset-names.js';
 import { keepNumbersOnOneLine } from '../format/mempool-format.js';
 import { namedAssetOf, namedRareSatOf, namedRuneOf, rareSatGroupInSentence, rareSatGroups, runeLine, type RareSatEntry } from '../cat21-core/named-asset.js';
@@ -323,8 +324,6 @@ function rareSatGroupPart(group: RareSatEntry[], link: CoinLinkFor): CoinAssetPa
   if (group.length === 1) return part;
   return { ...part, label: capitalised(rareSatGroupInSentence(group).replace(/^the /, '')), title: `Sat${NBSP}${group[0].sat}${NBSP}from block${NBSP}${group[0].block}` };
 }
-
-const capitalised = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** Every asset the scan names on the coin, one entry each, by its full name. */
 function namedAssetsOf(assets: UtxoAssetDetail): Record<NamedAsset['kind'], NamedAsset[]> {

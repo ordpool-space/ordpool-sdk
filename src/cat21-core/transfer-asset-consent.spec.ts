@@ -22,6 +22,7 @@ import type { BroadcastPort, CoreFundingUtxo, RareSatOnCoin, SignPort } from './
 import { executeTransfer, simulateTransfer, type TransferCoreParams } from './transfer.core.js';
 import { CatUtxoRefusedError, normalizeInscriptionId, parseCatId, type CatUtxoContent, type CatUtxoContentPort } from './cat-utxo-content.js';
 import type { AssetConsentRequest } from './asset-consent.js';
+import { assetConsentFactsOf } from './asset-consent-facts.js';
 import { keepNumbersOnOneLine as nb } from '../format/mempool-format.js';
 import { OrdHttpStatusError } from '../cat21-ord/ord-http-status-error.js';
 
@@ -211,16 +212,37 @@ describe('transfer: a rare sat on the cat\'s coin', () => {
       .toEqual({ items: [], listed: 2, to: ['recipient'], statements: 1 });
   });
 
-  it('it comes back as change: nothing to confirm', async () => {
-    const big = { catUtxo: { ...CAT_UTXO, value: 9_000 }, targetPostageSats: 546 };
-    const result = await sim(content({ rareSats: [rare(5_000)] }), big);
-    expect({ status: result.status, request: result.assetConsentRequest }).toEqual({ status: 'ready', request: null });
+  const big = { catUtxo: { ...CAT_UTXO, value: 9_000 }, targetPostageSats: 546 };
+
+  it.each<[string, Partial<CatUtxoContent>, string]>([
+    ['one', { rareSats: [rare(5_000)] }, 'The uncommon sat from block 51 is not lost: it stays yours.'],
+    ['two', { rareSats: [rare(5_000), rare(6_000, 'rare', 2016)] }, 'The uncommon sat from block 51 and the rare sat from block 2016 are not lost: they stay yours.'],
+  ])('%s that comes back as change: nothing to confirm, and one line says that it stays', async (_, over, line) => {
+    const result = await sim(content(over), big);
+    expect({ status: result.status, request: result.assetConsentRequest, info: result.landingInfo }).toEqual({ status: 'ready', request: null, info: [nb(line)] });
+  });
+
+  it('one goes to the recipient, one comes back: only the first is asked about, the line beside it names the second', async () => {
+    const err = await refused(content({ rareSats: [rare(0), rare(5_000, 'rare', 2016)] }), big);
+    const info = [nb('The rare sat from block 2016 is not lost: it stays yours.')];
+    expect({ statements: err?.consentRequest?.statements, info: err?.landingInfo, agent: assetConsentFactsOf(err)?.landingInfo })
+      .toEqual({ statements: [toRecipient('the uncommon sat from block 51')], info, agent: info });
+    await expect(sim(content({ rareSats: [rare(0), rare(5_000, 'rare', 2016)] }), { ...big, assetConsents: [{ token: err!.consentRequest!.token }] })).resolves.toMatchObject({ landingInfo: info });
+  });
+
+  it('more rare sats than are listed: told by their number when all of the coin comes back, not at all when some of it leaves', async () => {
+    const many = content({ rareSats: [rare(0), rare(5_000)], moreRareSats: true });
+    const own = await sim(many, { ...big, recipientAddress: ORDINALS.address! });
+    expect({ info: own.landingInfo, counts: own.landingInfoDetails[0].counts.map((c) => [c.label, c.items.length, c.complete]) })
+      .toEqual({ info: [nb('More than 2 rare sats are not lost: they stay yours.')], counts: [[nb('More than 2 rare sats'), 2, false]] });
+    expect((await refused(many, big))?.landingInfo).toEqual([]);
   });
 
   it('to the wallet\'s own address, and with no rare sat on the coin: nothing to confirm', async () => {
     const own = await sim(content({ rareSats: [rare(0)] }), { recipientAddress: ORDINALS.address! });
     const plain = await sim(content());
     expect([own.assetConsentRequest, plain.assetConsentRequest]).toEqual([null, null]);
+    expect([own.landingInfo, plain.landingInfo]).toEqual([[nb('The uncommon sat from block 51 is not lost: it stays yours.')], []]);
   });
 
   it('no coin to pay from: that is what is said, not the rare sat', async () => {

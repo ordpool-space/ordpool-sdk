@@ -88,7 +88,10 @@ export function tell(strings: TemplateStringsArray, ...parts: ReadonlyArray<stri
   };
 }
 
-/** The information lines about the landing sat, as every simulation and snapshot carries them. */
+/**
+ * The information lines, as every simulation and snapshot carries them: what the landing sat of a mint or an inscribe
+ * already carries, and which rare sats of a cat's coin stay the wallet's own.
+ */
 export interface LandingInfoFields {
   /** The sentences, one line each. */
   landingInfo: string[];

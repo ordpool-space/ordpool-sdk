@@ -60,7 +60,7 @@ import { InscribeInputError } from '../inscribe/inscribe-errors.js';
 import type { RuneBalance } from '../cat21-mint/rune-amount.js';
 import { OrdHttpStatusError } from '../cat21-ord/ord-http-status-error.js';
 import { hadFoundSomething, isWithoutAnswer } from './unanswered-read.js';
-import { agentMessageOf, countAssets, formatTold, joinAssetNames, mentionsOf, tell, toldOf, type AssetMention, type SentenceCount, type ToldSentence } from './asset-names.js';
+import { agentMessageOf, countAssets, formatTold, joinAssetNames, landingInfoFields, mentionsOf, tell, toldOf, type AssetMention, type LandingInfoFields, type SentenceCount, type ToldSentence } from './asset-names.js';
 import { mentionOf, namedRareSatOf, namedRuneOf, rareSatGroups } from './named-asset.js';
 import type { RareSatOnCoin } from './ports.js';
 import { canonicalCatIds, parseCatId, type CatId } from './cat-id.js';
@@ -422,7 +422,7 @@ export function assertCatCoinUnspent(outpoint: string, action: OutpointSpentActi
   if (isOwnSpend(outpoint)) throw spentError(outpoint, refusal('spent', null), action);
 }
 
-export class CatUtxoRefusedError extends Error {
+export class CatUtxoRefusedError extends Error implements LandingInfoFields {
   readonly reason: CatUtxoRefusalReason;
   readonly content: CatUtxoContent | null;
   readonly outpoint: string;
@@ -459,8 +459,12 @@ export class CatUtxoRefusedError extends Error {
    * coin was meant for. Null otherwise.
    */
   readonly code: CatUtxoRefusalCode['code'] | null;
+  /** What of the coin stays the wallet's own, told beside `consentRequest` (`catUtxoStayInfo`). */
+  readonly landingInfo: string[];
+  /** The lines of `landingInfo` with the assets behind every count (`LandingInfoFields.landingInfoDetails`). */
+  readonly landingInfoDetails: ToldSentence[];
 
-  constructor(outpoint: string, refusal: CatUtxoRefusal, consentRequest: AssetConsentRequest | null = null, stale: CatUtxoRefusalCode | null = null) {
+  constructor(outpoint: string, refusal: CatUtxoRefusal, consentRequest: AssetConsentRequest | null = null, stale: CatUtxoRefusalCode | null = null, stays: ToldSentence[] = []) {
     const message = toldOf(catUtxoRefusalMessage(refusal, outpoint));
     super(stale?.code === 'asset-consent-stale' ? `${message.text}; a confirmation given matches no current request` : message.text);
     this.consentRequest = consentRequest;
@@ -472,6 +476,7 @@ export class CatUtxoRefusedError extends Error {
     this.catIds = refusal.catIds;
     this.inscriptionIds = refusal.inscriptionIds;
     this.code = stale?.code ?? null;
+    ({ landingInfo: this.landingInfo, landingInfoDetails: this.landingInfoDetails } = landingInfoFields(stays));
     const sentence = formatTold(toldOf(stale?.userMessage ?? (consentRequest && confirmableUnknownSentence(refusal)) ?? catUtxoRefusalSentence(refusal) ?? message), keepNumbersOnOneLine);
     this.userMessage = sentence.text;
     this.userMessageCounts = sentence.counts;

@@ -14,6 +14,9 @@ import {
   CatUtxoRefusedError, satpointOffset,
   type CatUtxoContent, type CatUtxoLeaving, type CatUtxoRead,
 } from './cat-utxo-content.js';
+import { countAssets, formatTold, joinAssetNames, mentionsOf, tell, type ToldSentence } from './asset-names.js';
+import { capitalised } from '../format/capitalised.js';
+import { keepNumbersOnOneLine } from '../format/mempool-format.js';
 import { namedAssetOf, namedRareSatOf, namedRuneOf, rareSatGroups } from './named-asset.js';
 import { isUnanswered } from './unanswered-read.js';
 
@@ -70,6 +73,33 @@ export function catUtxoConsentRequest(leaving: CatUtxoLeaving, content: CatUtxoC
 }
 
 /**
+ * The information line for the rare sats of the coin that stay the wallet's
+ * own in the built transaction, as change, with a bid's payment or at an own
+ * recipient address. Nothing of value leaves, so nothing is confirmed. A sat
+ * whose way is not certain is never told as staying: with more on the coin
+ * than is listed, only a transaction that brings back all of it says so.
+ */
+export function catUtxoStayInfo(content: CatUtxoContent, ctx: CatUtxoConsentContext): ToldSentence[] {
+  const groups = rareSatGroups(content.rareSats);
+  if (content.moreRareSats) {
+    if (leavingDestinationsOfInput(ctx.tx, ctx.inputIndex, ctx.counterparty, ctx.ownScripts).length > 0) return [];
+    return [told(tell`${countAssets('rare-sat', groups.map(namedRareSatOf), false)} are not lost: they stay yours.`)];
+  }
+  const staying = groups.filter((sat) =>
+    destinationOf(ctx.tx, satDestinationVout(ctx.tx, ctx.inputIndex, BigInt(sat[0].offset)), ctx.counterparty, ctx.ownScripts) === 'home');
+  if (staying.length === 0) return [];
+  const names = joinAssetNames(mentionsOf(staying.map(namedRareSatOf)), ', ', ' and ');
+  return [told(staying.length === 1 ? tell`${names} is not lost: it stays yours.` : tell`${names} are not lost: they stay yours.`)];
+}
+
+/** The line as a page shows it: a capital first letter, every number on one line with its word. */
+function told(line: ToldSentence): ToldSentence {
+  const { text, counts } = formatTold(line, keepNumbersOnOneLine);
+  // A label stays the words of the text, also where it opens the line.
+  return { text: capitalised(text), counts: counts.map((c, i) => (i === 0 && text.startsWith(c.label) ? { ...c, label: capitalised(c.label) } : c)) };
+}
+
+/**
  * Throws `CatUtxoRefusedError` unless what leaves is confirmed: the request
  * for the built transaction must be among `consents`. Returns the request
  * (null when nothing leaves), for the result to carry.
@@ -82,6 +112,6 @@ export function assertCatUtxoConsented(
   if (!read.leaving) return null;
   const request = catUtxoConsentRequest(read.leaving, read.content, ctx);
   if (request === 'underivable') throw new CatUtxoRefusedError(ctx.outpoint, read.leaving.refusal);
-  if (request && !consentGiven(request, consents)) throw new CatUtxoRefusedError(ctx.outpoint, read.leaving.refusal, request, consentStaleOf([request], consents));
+  if (request && !consentGiven(request, consents)) throw new CatUtxoRefusedError(ctx.outpoint, read.leaving.refusal, request, consentStaleOf([request], consents), catUtxoStayInfo(read.content, ctx));
   return request;
 }

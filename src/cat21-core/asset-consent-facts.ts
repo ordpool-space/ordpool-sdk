@@ -7,7 +7,7 @@
  * refuse `assetConsents`), so the token never comes back from it; the facts
  * let it report exactly what a person would have been asked.
  */
-import { landingInfoFields, type LandingInfoFields, type SentenceCount } from './asset-names.js';
+import type { LandingInfoFields, SentenceCount } from './asset-names.js';
 import type { AssetConsentRequest } from './asset-consent.js';
 import { CatUtxoRefusedError } from './cat-utxo-content.js';
 import { InscribeInputError } from '../inscribe/inscribe-errors.js';
@@ -32,7 +32,7 @@ export interface AssetConsentFacts extends LandingInfoFields {
  */
 export function assetConsentFactsOf(err: unknown): AssetConsentFacts | null {
   if (err instanceof CatUtxoRefusedError) {
-    return err.consentRequest ? { code: err.reason, userMessage: err.userMessage, userMessageCounts: err.userMessageCounts, requests: [err.consentRequest], ...landingInfoFields([]) } : null;
+    return err.consentRequest ? { code: err.reason, userMessage: err.userMessage, userMessageCounts: err.userMessageCounts, requests: [err.consentRequest], landingInfo: err.landingInfo, landingInfoDetails: err.landingInfoDetails } : null;
   }
   if (err instanceof InscribeInputError) {
     const requests = consentRequestsOf(err);

@@ -1814,15 +1814,16 @@ export async function getStockOrdSat(sat: number): Promise<{ rarity: string; num
  * a rare or inscribed sat by its number; a cat's place comes from cat21-ord
  * (`getOrdInscription`, `waitForCat21OrdSatpoint`).
  */
-export async function getStockOrdSatPlace(sat: number): Promise<{ satpoint: string | null; address: string | null; rarity: string; number: number }> {
+export async function getStockOrdSatPlace(sat: number): Promise<{ satpoint: string | null; address: string | null; rarity: string; number: number; block: number }> {
   const res = await fetch(`${ordStockUrl()}/sat/${sat}`, { headers: { Accept: 'application/json' } });
   if (!res.ok) throw new Error(`stock ord /sat/${sat} returned ${res.status}: ${await res.text()}`);
-  const body = (await res.json()) as { satpoint?: unknown; address?: unknown; rarity: string; number: number };
+  const body = (await res.json()) as { satpoint?: unknown; address?: unknown; rarity: string; number: number; block: number };
   return {
     satpoint: typeof body.satpoint === 'string' ? body.satpoint : null,
     address: typeof body.address === 'string' ? body.address : null,
     rarity: body.rarity,
     number: body.number,
+    block: body.block,
   };
 }
 
