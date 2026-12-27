@@ -12,6 +12,8 @@ export interface NodeMempoolTarget {
      * never got stays missing, so waiting again only delays the red run.
      */
     lossFile?: string;
+    /** What to add to the error of the wait that timed out: what the nodes say about the missing transactions. */
+    explain?: (missing: string[]) => string;
 }
 /**
  * Blocks until bitcoind knows everything the server has accepted; on timeout
@@ -19,7 +21,7 @@ export interface NodeMempoolTarget {
  * still lists is waited for too: it leaves the list with its block.
  * Synchronous, because mining is.
  */
-export declare function waitForNodeMempool({ accepted, known, timeoutMs, pollMs, lossFile }: NodeMempoolTarget): void;
+export declare function waitForNodeMempool({ accepted, known, timeoutMs, pollMs, lossFile, explain }: NodeMempoolTarget): void;
 /** The txids an Esplora server lists as unconfirmed, read synchronously. */
 export declare function esploraMempoolTxids(esploraUrl: string): string[];
 //# sourceMappingURL=node-mempool.d.ts.map

@@ -18,7 +18,7 @@ const node_fs_1 = require("node:fs");
  * still lists is waited for too: it leaves the list with its block.
  * Synchronous, because mining is.
  */
-function waitForNodeMempool({ accepted, known, timeoutMs, pollMs = 50, lossFile }) {
+function waitForNodeMempool({ accepted, known, timeoutMs, pollMs = 50, lossFile, explain }) {
     if (lossFile && (0, node_fs_1.existsSync)(lossFile))
         throw new Error(`${(0, node_fs_1.readFileSync)(lossFile, 'utf8')} (found earlier in this run, so nothing was waited for here)`);
     const deadline = Date.now() + timeoutMs;
@@ -32,7 +32,7 @@ function waitForNodeMempool({ accepted, known, timeoutMs, pollMs = 50, lossFile 
             const message = `bitcoind does not know what the Esplora server accepted, after ${timeoutMs}ms: ${missing.join(', ')}`;
             if (lossFile)
                 (0, node_fs_1.writeFileSync)(lossFile, message);
-            throw new Error(message);
+            throw new Error(explain ? `${message}\n${explain(missing)}` : message);
         }
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, pollMs);
     }

@@ -152,6 +152,30 @@ export function rpcAddressInfo(address: string): RpcAddressInfo {
 }
 
 /**
+ * What bitcoind says about transactions it was never given: whether it would
+ * take them, and what it knows of its peers. It tells a transaction bitcoind
+ * refuses from one that was never offered to it. A question that fails is
+ * reported in its place, so the loss itself stays the error.
+ */
+function askAboutMissing(missing: string[]): string {
+  const ask = (name: string, answer: () => string): string => {
+    try {
+      return `${name}: ${answer()}`;
+    } catch (err) {
+      return `${name}: could not be asked, ${err instanceof Error ? err.message : String(err)}`;
+    }
+  };
+  return [
+    ...missing.map((txid) => ask(`testmempoolaccept ${txid}`, () => {
+      const hexOfTx = execFileSync('curl', ['-sS', '--fail', '--max-time', '10', `${esploraUrl()}/tx/${txid}/hex`], { encoding: 'utf8' }).trim();
+      return rpc('testmempoolaccept', JSON.stringify([hexOfTx]));
+    })),
+    ask('getmempoolinfo', () => rpc('getmempoolinfo')),
+    ask('getpeerinfo', () => rpc('getpeerinfo')),
+  ].join('\n');
+}
+
+/**
  * Blocks until bitcoind knows every transaction the Esplora server has accepted
  * (`waitForNodeMempool`). `postTx` and `mineBlocks` do it themselves; a spec that
  * sends another way calls it before it asks bitcoind about the transaction.
@@ -163,6 +187,7 @@ export function waitForRelay(): void {
     known: () => rpcJson<string[]>('getrawmempool'),
     timeoutMs: e2eTimeoutMs(),
     lossFile: process.env['ORDPOOL_E2E_LOSS_FILE'],
+    explain: askAboutMissing,
   });
 }
 

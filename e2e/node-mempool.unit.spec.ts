@@ -16,7 +16,10 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 const mockCalls: string[] = [];
 let mockIsLost = false;
 const mockRun = (command: string): string => {
-  if (command.startsWith('curl ')) return '["a"]';
+  if (command.startsWith('curl ')) return command.endsWith('/tx/a/hex') ? '00ff\n' : '["a"]';
+  if (command.endsWith('testmempoolaccept ["00ff"]')) return 'refused: why';
+  if (command.endsWith('getpeerinfo')) throw new Error('no answer');
+  if (command.endsWith('getmempoolinfo')) return 'its limits';
   if (command.includes('getrawmempool')) return mockCalls.push('asks') < 2 || mockIsLost ? '[]' : '["a"]';
   if (command.includes('generatetoaddress')) mockCalls.push('mines');
   return command.includes('getblockcount') ? '7' : 'address';
@@ -82,13 +85,15 @@ describe('mineBlocks and postTx', () => {
     expect(mockCalls).toEqual(['asks', 'asks', 'mines']);
   });
 
-  it('one lost transaction: the first wait takes its time, every later one of the run fails at once and names it', () => {
+  it('one lost transaction: the first wait takes its time and tells what bitcoind says about it, and every later one of the run fails at once', () => {
     const folder = mkdtempSync(join(tmpdir(), 'loss-'));
     Object.assign(process.env, { ORDPOOL_E2E_TIMEOUT_MS: '120', ORDPOOL_E2E_LOSS_FILE: join(folder, 'loss') });
     const lost = 'bitcoind does not know what the Esplora server accepted, after 120ms: a';
     try {
       mockIsLost = true;
-      expect(() => mineBlocks(1)).toThrow(new Error(lost));
+      expect(() => mineBlocks(1)).toThrow(new Error([
+        lost, 'testmempoolaccept a: refused: why', 'getmempoolinfo: its limits', 'getpeerinfo: could not be asked, no answer',
+      ].join('\n')));
       const asked = mockCalls.length;
       expect(asked).toBeGreaterThan(1);
       expect(() => mineBlocks(1)).toThrow(new Error(`${lost} (found earlier in this run, so nothing was waited for here)`));
