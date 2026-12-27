@@ -223,6 +223,17 @@ describe('PreviewReads', () => {
     expect(reads.repeating()).toBeNull();
   });
 
+  it('a preview that ends after a click does not bring its answers back, the next one that asks does', () => {
+    const reads = new PreviewReads();
+    reads.asking(new Indexes());
+    reads.clicked();
+    reads.isShown();
+    expect(reads.repeating()).toBeNull();
+    reads.asking(new Indexes());
+    reads.isShown();
+    expect(reads.repeating()).not.toBeNull();
+  });
+
   it('answers and failures come back as they were; a coin without an answer yet, or never asked about, is unanswered', async () => {
     const reads = new PreviewReads();
     const refused = new Error('refused');

@@ -17,7 +17,8 @@ export interface IndexPorts {
  * again before the wallet is asked, and every other input asks the indexes anew.
  */
 export class PreviewReads {
-  private shown = answersOf();
+  /** The answers of the preview asked for last; `null` once a click has read the coins itself. */
+  private shown: ReturnType<typeof answersOf> | null = null;
 
   /**
    * The ports for a preview that asks the indexes, and remembers their answers.
@@ -45,22 +46,23 @@ export class PreviewReads {
    * anew. Otherwise it would confirm the refused contents again and again.
    */
   clicked(): void {
-    this.shown = answersOf();
+    this.shown = null;
   }
 
-  /** The preview that asked is on the page. */
+  /** The preview that asked is on the page. One a click has overtaken stays forgotten. */
   isShown(): void {
-    this.shown.isComplete = true;
+    if (this.shown) this.shown.isComplete = true;
   }
 
   /**
    * The ports that repeat the answers of the shown preview; `null` while there
-   * is none, also after a click. A coin that preview did not ask about, or got no answer for yet,
-   * is unanswered here too, so it stays "not checked".
+   * is none, also after a click. A coin that preview did not ask about, or got
+   * no answer for yet, is unanswered here too, so it stays "not checked".
    */
   repeating(): IndexPorts | null {
-    const { scans, contents, isComplete } = this.shown;
-    return isComplete ? { scan: { classify: async (o) => repeated(scans, o) }, catUtxoContent: { inspectCatUtxo: async (o) => repeated(contents, o) } } : null;
+    if (!this.shown?.isComplete) return null;
+    const { scans, contents } = this.shown;
+    return { scan: { classify: async (o) => repeated(scans, o) }, catUtxoContent: { inspectCatUtxo: async (o) => repeated(contents, o) } };
   }
 }
 
