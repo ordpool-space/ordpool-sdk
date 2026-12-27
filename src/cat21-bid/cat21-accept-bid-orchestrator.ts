@@ -2,7 +2,8 @@ import { sendUnlessOut } from '../cat21-broadcast/send-unless-out.js';
 import type { TxChainStatus } from '../inscribe/inscribe-history.js';
 import { acceptBid as acceptBidCore, AcceptBidCoreParams, acceptConsentContext, assertSellerCoinValue, BidValueDiffersError, readBidCatUtxo } from '../cat21-core/accept-bid.core.js';
 import { OpenSignature, type OpenSignatureFields } from '../cat21-core/open-signature.js';
-import { consentGiven, consentsStillAsked, withConsentStale, type AssetConsent, type AssetConsentRequest, type ConsentStale } from '../cat21-core/asset-consent.js';
+import { consentGiven, withConsentStale, type AssetConsent, type AssetConsentRequest, type ConsentStale } from '../cat21-core/asset-consent.js';
+import { GivenConsents } from '../cat21-core/given-consents.js';
 import { catUtxoConsentRequest } from '../cat21-core/cat-utxo-consent.js';
 import {
   CatUtxoRefusedError,
@@ -277,12 +278,14 @@ export class Cat21AcceptBidOrchestrator {
       });
       return;
     }
+    this.consents.inputChanged();
     this.patch({ pastedBid: trimmed });
     this.revalidate();
   }
 
   setFloorPriceSats(sats: number): void {
     if (!Number.isFinite(sats) || sats < 0 || Math.floor(sats) === this.snap.floorPriceSats) return;
+    this.consents.inputChanged();
     this.patch({ floorPriceSats: Math.floor(sats) });
     this.revalidate();
   }
@@ -301,6 +304,7 @@ export class Cat21AcceptBidOrchestrator {
 
   setExpectedCatUtxo(utxo: CatOutpoint | null): void {
     if (sameInput(utxo, this.snap.expectedCatUtxo)) return;
+    this.consents.inputChanged();
     this.patch({ expectedCatUtxo: utxo });
     this.revalidate();
   }
@@ -329,7 +333,7 @@ export class Cat21AcceptBidOrchestrator {
    * was given for; a different bid or different contents need a new one.
    */
   setAssetConsents(consents: ReadonlyArray<AssetConsent>): void {
-    this.assetConsents = [...consents];
+    this.consents.set(consents);
     const { catUtxoContent, assetConsentRequest } = this.snap;
     // While the coin is read again its request stands (`revalidate`); the read decides `acceptRefusal`.
     this.patch(catUtxoContent === null && assetConsentRequest
@@ -337,7 +341,7 @@ export class Cat21AcceptBidOrchestrator {
       : this.acceptStateOf(catUtxoContent, namedCoinContentOf(this.snap)));
     if (this.isRefusedCoin) this.revalidate();
   }
-  private assetConsents: AssetConsent[] = [];
+  private readonly consents = new GivenConsents();
   /** The last click was refused for what the coin carries, before the wallet was asked: the next checkbox reads the coin again and opens the form. */
   private isRefusedCoin = false;
 
@@ -366,7 +370,7 @@ export class Cat21AcceptBidOrchestrator {
     }));
     if (request === 'underivable') return { ...none, acceptRefusal: checked.leaving.refusal };
     if (request === null) return none;
-    const given = consentGiven(request, this.assetConsents);
+    const given = consentGiven(request, this.consents.given);
     return { acceptRefusal: given ? null : checked.leaving.refusal, assetConsentRequest: request, assetConsentGiven: given };
   }
 
@@ -378,6 +382,7 @@ export class Cat21AcceptBidOrchestrator {
    */
   setExpectedSellerPaymentAddress(address: PaymentAddress | null): void {
     if (address === this.snap.expectedSellerPaymentAddress) return;
+    this.consents.inputChanged();
     this.patch({ expectedSellerPaymentAddress: address });
     this.revalidate();
   }
@@ -419,7 +424,7 @@ export class Cat21AcceptBidOrchestrator {
           expectedInscriptionIds: names.inscriptionIds,
           floorPriceSats: floor,
           expectedSellerPaymentAddress: expectedAddr,
-          assetConsents: this.assetConsents,
+          assetConsents: this.consents.given,
         };
         return acceptBidCore(params, {
           broadcast: {
@@ -441,16 +446,23 @@ export class Cat21AcceptBidOrchestrator {
       this.patch({ state: 'success', successTxId: outcome.txid, channel: outcome.channel });
       return outcome;
     } catch (err) {
+      // Refused for what the coin carries now: the page shows that list, unconfirmed, and confirming it goes on.
+      const consentRequest = !isWalletAsked && err instanceof CatUtxoRefusedError ? err.consentRequest : null;
+      // Every change of the bid, the cat, the terms or the wallet makes a new preview or none.
+      if (consentRequest && (this.snap.preview !== preview || !sameInput(namedCoinContentOf(this.snap), names))) {
+        this.patch({ state: 'idle', ...NO_TX_FAILURE });
+        this.revalidate();
+        throw err;
+      }
       const failed = preSignFailure(err, failure, errorMessage(err));
       this.send.failed(err, failed, wallet.paymentAddress, exported());
       const nothingSent = exported() === null && !failureOutlivesWallet(failed);
-      // Refused for what the coin carries now: the page shows that list, unconfirmed, and confirming it goes on.
-      const consentRequest = !isWalletAsked && err instanceof CatUtxoRefusedError ? err.consentRequest : null;
       this.patch({
         state: 'error', ...failed, canRetryAsIs: retryAsIs({ failureCode: failed.failureCode, nothingSent }),
         ...(consentRequest ? { catUtxoContent: null, assetConsentRequest: consentRequest, assetConsentGiven: false } : {}),
       });
       this.isRefusedCoin = consentRequest !== null;
+      if (consentRequest) this.consents.refused();
       this.mayBeOut = failureOutlivesWallet(this.snap) && !awaitsClick(this.snap);
       throw err;
     }
@@ -578,6 +590,7 @@ export class Cat21AcceptBidOrchestrator {
 
   private resetFormFields(): void {
     this.mayBeOut = false;
+    this.isRefusedCoin = false;
     this.patch({
       pastedBid: null,
       preview: null, unverifiedPreview: null,
@@ -608,8 +621,8 @@ export class Cat21AcceptBidOrchestrator {
    */
   private patch(next: Omit<Partial<AcceptBidSnapshot>, keyof TxFailureSnapshotFields> & TxFailurePatch): void {
     if (next.successTxId === null) this.send.leave();
-    if (next.assetConsentRequest !== undefined) this.assetConsents = consentsStillAsked(this.assetConsents, next.assetConsentRequest ? [next.assetConsentRequest] : []);
-    next = withConsentStale(next, this.assetConsents);
+    if (next.assetConsentRequest !== undefined) this.consents.asked(next.assetConsentRequest ? [next.assetConsentRequest] : []);
+    next = withConsentStale(next, this.consents.given);
     if (this.mayBeOut) {
       const { errorMessage: _raw, userMessage: _told, userMessageCounts: _counts, failureCode: _code, ...rest } = next;
       next = { ...rest, state: 'error' };

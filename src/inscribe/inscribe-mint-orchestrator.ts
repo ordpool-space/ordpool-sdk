@@ -109,10 +109,11 @@ import { batchParentFromInscriptionId } from './parent-resolve.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { ErrorExit } from '../cat21-core/error-exit.js';
+import { GivenConsents } from '../cat21-core/given-consents.js';
 import { PreviewSnapshotFields, refuseStalePreview, sameInput } from '../cat21-core/orchestrator-support.js';
 import { ActionInputExpectation, ActionInputRefusal, actionInputRefusalOf, assertNotOwnSpend, parentUncheckedError } from './action-input-check.js';
 import { assertInscribeConsented, consentedLanding, consentRequestsOf, type ChosenRareSat, type ConsentedLanding, inscribeConsentContext, inscribeFlowOf, inscribeLandingCovered, landingInfoOf, landingRefusalOf, nothingLands, readActionInputs, readFundingLanding, type ActionInputsRead, type InscribeConsentContext, type InscribeFlow, type InscribeLeaving } from './inscribe-asset-consent.js';
-import { consentsStillAsked, type AssetConsent, type AssetConsentRequest } from '../cat21-core/asset-consent.js';
+import { type AssetConsent, type AssetConsentRequest } from '../cat21-core/asset-consent.js';
 import type { CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import { unfundedError } from '../cat21-core/coin-details.js';
 import { awaitsClick, retryAsIs, type RetrySnapshotFields } from '../cat21-core/awaits-click.js';
@@ -765,7 +766,7 @@ export class InscribeMintOrchestrator {
    * no requirement could be measured.
    */
   /** The person's confirmations of what leaves with the action inputs (`setAssetConsents`). */
-  private assetConsents: AssetConsent[] = [];
+  private readonly consents = new GivenConsents();
   private readonly previewReads = new PreviewReads();
   private fundingTarget: number | null = null;
   // Compressing is the expensive step, so each body's result is kept until the
@@ -950,16 +951,21 @@ export class InscribeMintOrchestrator {
    * given for; a later change to what leaves, or where to, needs a new one.
    */
   setAssetConsents(consents: ReadonlyArray<AssetConsent>): void {
-    if (consents.some(({ token }) => !this.assetConsents.some((given) => given.token === token))) this.exit.inputChanged();
-    this.assetConsents = [...consents];
+    if (this.consents.set(consents)) this.exit.inputChanged();
     // A checkbox confirms the preview on the page, so no index is asked, unless a click has read the coins since.
     void this.recompute(this.previewReads.repeating());
+  }
+
+  /** The person changed something in the form. */
+  private inputChanged(): void {
+    this.exit.inputChanged();
+    this.consents.inputChanged();
   }
 
   setFeeRate(rate: number): void {
     if (!isRelayableFeeRate(rate) || rate === this.snap.feeRate) return;
     this.patch({ feeRate: rate });
-    this.exit.inputChanged();
+    this.inputChanged();
     void this.recompute();
   }
 
@@ -978,7 +984,7 @@ export class InscribeMintOrchestrator {
     if (sameSelection(this.snap.selectedUtxo, utxo)) return;
     // A drop describes the PREVIOUS pick; the recompute decides the new one.
     this.patch({ selectedUtxo: withShownContent(utxo, this.snap.fundingRecommendation), droppedSelection: null });
-    this.exit.inputChanged();
+    this.inputChanged();
     void this.recompute();
   }
 
@@ -986,7 +992,7 @@ export class InscribeMintOrchestrator {
     // The same content again, with no batch to clear, changes nothing.
     if (this.snap.batch === null && sameInput(content, this.snap.content)) return;
     this.patch({ content, batch: null });
-    this.exit.inputChanged();
+    this.inputChanged();
     void this.recompute();
   }
 
@@ -998,7 +1004,7 @@ export class InscribeMintOrchestrator {
   setBatch(batch: InscribeBatchContent | null): void {
     if (this.snap.content === null && sameInput(batch, this.snap.batch)) return;
     this.patch({ batch, content: null });
-    this.exit.inputChanged();
+    this.inputChanged();
     void this.recompute();
   }
 
@@ -1079,7 +1085,7 @@ export class InscribeMintOrchestrator {
     try {
       ({ leavings } = await readActionInputs(this.deps.scan, this.deps.catUtxoContent, singleActionInputs(ready)));
     } catch (err) {
-      this.reportMintRefusal(err);
+      this.reportMintRefusal(err, seq);
       throw err;
     }
 
@@ -1099,7 +1105,7 @@ export class InscribeMintOrchestrator {
         return firstValueFrom(
           inscribeAndBroadcast({
             ...this.singleArgs(ready, wallet, feeRate, selected),
-            actionInputs: { leavings: all, assetConsents: this.assetConsents, ownAddresses: [wallet.ordinalsAddress] },
+            actionInputs: { leavings: all, assetConsents: this.consents.given, ownAddresses: [wallet.ordinalsAddress] },
             transport: this.deps.transport,
             beforeSending,
             onAllSigned: () => {
@@ -1122,7 +1128,7 @@ export class InscribeMintOrchestrator {
       this.patch({ state: 'success', successResult: result, signing: null });
       return result;
     } catch (err) {
-      this.reportMintFailure(err, about);
+      this.reportMintFailure(err, about, seq);
       throw err;
     }
   }
@@ -1134,8 +1140,8 @@ export class InscribeMintOrchestrator {
   }
 
   /** Shows why a mint failed, and prices anew when another form of the page has spent a coin of this list. */
-  private reportMintFailure(err: unknown, about: InscribeAttempt): void {
-    if (!about.isWalletAsked && this.reportMintRefusal(err)) return;
+  private reportMintFailure(err: unknown, about: InscribeAttempt, seq: number): void {
+    if (!about.isWalletAsked && this.reportMintRefusal(err, seq)) return;
     const failure = isFundingSelectionChangedError(err)
       ? outpointSpentFailure(err.message, err.message)
       : inscribeFailure(err, failureAfter(this.snap.commitHandedOut));
@@ -1205,7 +1211,7 @@ export class InscribeMintOrchestrator {
         tipAddress: args.tip && args.tip.value > 0 ? args.tip.address : null,
       }),
       chosenRareSat,
-      this.assetConsents,
+      this.consents.given,
     );
   }
 
@@ -1254,7 +1260,7 @@ export class InscribeMintOrchestrator {
         tipAddress: args.tip && args.tip.value > 0 ? args.tip.address : null,
       }),
       chosenRareSat,
-      this.assetConsents,
+      this.consents.given,
     );
   }
 
@@ -1262,12 +1268,17 @@ export class InscribeMintOrchestrator {
    * A coin refused at mint gets the snapshot a refused recompute gets: the
    * CTA off (`resolvedFundingStatus: null`), the refusal and its text, and the
    * flow left `ready` for the person to change the coin. Any other error is
-   * left to the caller.
+   * left to the caller. `seq` is the form the mint was started from.
    */
-  private reportMintRefusal(err: unknown): boolean {
+  private reportMintRefusal(err: unknown, seq: number): boolean {
     const refusal = err instanceof InscribeInputError ? actionInputRefusalOf(err) : null;
     if (refusal === null) return false;
     if (refusal.role === 'parent') this.resolvedParents = new Map();
+    if (seq !== this.recomputeSeq) {
+      // Before the wallet part began, the form was free to follow the change by itself.
+      if (this.snap.state === 'minting') this.showCurrentForm();
+      return true;
+    }
     this.patch({
       state: 'ready',
       signing: null,
@@ -1283,6 +1294,7 @@ export class InscribeMintOrchestrator {
       userMessageCounts: refusal.userMessageCounts,
       failureCode: refusal.code,
     });
+    this.consents.refused();
     return true;
   }
 
@@ -1330,7 +1342,7 @@ export class InscribeMintOrchestrator {
         return firstValueFrom(
           inscribeBatchAndBroadcast({
             ...args,
-            actionInputs: { leavings: all, assetConsents: this.assetConsents, ownAddresses: [wallet.ordinalsAddress] },
+            actionInputs: { leavings: all, assetConsents: this.consents.given, ownAddresses: [wallet.ordinalsAddress] },
             walletType: wallet.type,
             parents: args.parents.length > 0 ? args.parents : undefined,
             transport: this.deps.transport,
@@ -1360,9 +1372,20 @@ export class InscribeMintOrchestrator {
       this.patch({ state: 'success', successResult: result, signing: null });
       return result;
     } catch (err) {
-      this.reportMintFailure(err, about);
+      this.reportMintFailure(err, about, seq);
       throw err;
     }
+  }
+
+  /**
+   * A click was refused for a form that is no longer the one on the page: the
+   * person changed something or left the wallet while the coin was read. That
+   * list belongs to nothing on screen, so the form goes on as it is now. The
+   * open click held back its state and what became of reading the coins, so they are read again.
+   */
+  private showCurrentForm(): void {
+    this.patch({ state: this.wallet ? 'loading-utxos' : 'idle', ...NO_TX_FAILURE, signing: null });
+    if (this.wallet) void this.loadUtxos(this.wallet);
   }
 
   /**
@@ -2299,7 +2322,7 @@ export class InscribeMintOrchestrator {
     if (next.userMessage !== undefined && next.userMessageParts === undefined) next = { ...next, userMessageParts: next.userMessage === null ? [] : [next.userMessage] };
     // Whether the recommendation may be shown as the best fit follows from it,
     // so it is derived with every write of it.
-    if (next.assetConsentRequests) this.assetConsents = consentsStillAsked(this.assetConsents, next.assetConsentRequests);
+    if (next.assetConsentRequests) this.consents.asked(next.assetConsentRequests);
     if (next.fundingRecommendation) next = { ...next, recommendedUsable: recommendedUsable(next.fundingRecommendation) };
     const withFees = next.simulations ? { ...next, candidateFees: candidateFeesOf(next.simulations) } : next;
     // The resolved coin's figure follows from the coin and its row, so it is

@@ -387,6 +387,59 @@ describe('Cat21AcceptBidOrchestrator — seller sign + broadcast (signer mocked)
       expect(o.getSnapshot().state).toBe('success');
     });
 
+    it('a page that clears the checkbox for the new list still says why, until that list is confirmed', async () => {
+      const { o } = await refused();
+      const now = () => { const s = o.getSnapshot(); return [s.state, s.consentStale?.userMessage ?? null, s.assetConsentGiven]; };
+      const why = 'What goes along with this transaction changed after you confirmed it. Read the list below again and confirm what goes along.';
+      for (const _ of [1, 2]) {
+        o.setAssetConsents([]);
+        await settle();
+        expect(now()).toEqual(['parsed', why, false]);
+      }
+      o.setAssetConsents(tokens(o));
+      await settle();
+      expect(now()).toEqual(['parsed', null, true]);
+    });
+
+    it('another floor price ends that sentence', async () => {
+      const { o } = await refused();
+      o.setAssetConsents([]);
+      await settle();
+      o.setFloorPriceSats(1);
+      await settle();
+      expect([o.getSnapshot().state, o.getSnapshot().consentStale, o.getSnapshot().assetConsentGiven]).toEqual(['parsed', null, false]);
+    });
+
+    it.each<[string, (o: Cat21AcceptBidOrchestrator) => void, string, boolean]>([
+      ['the wallet is gone', (o) => o.setWallet(null), 'idle', false],
+      ['another account is connected', (o) => o.setWallet({ ...wallet, ordinalsAddress: BUYER_PAYMENT, paymentAddress: BUYER_PAYMENT }), 'idle', false],
+      ['the form is wiped', (o) => o.reset(), 'idle', false],
+      ['the floor price has changed', (o) => o.setFloorPriceSats(1), 'parsed', true],
+    ])('%s when that refusal comes: the form stays as it is now', async (_name, change, state, isAsked) => {
+      let content = runes('UNCOMMON•GOODS');
+      let gate: Promise<void> | null = null;
+      let reads = 0;
+      const o = new Cat21AcceptBidOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => { reads++; const now = content; await gate; return now; } } }));
+      parsed(o);
+      o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [INSC_C] });
+      await settle();
+      o.setAssetConsents(tokens(o));
+      content = runes('UNCOMMON•GOODS', 'DOG•GO•TO•THE•MOON');
+      let open = (): void => undefined;
+      gate = new Promise((resolve) => { open = resolve; });
+      const before = reads;
+      const click = expect(o.acceptBid()).rejects.toMatchObject({ code: 'asset-consent-stale' });
+      expect(reads).toBe(before + 1);
+      gate = null;
+      change(o);
+      open();
+      await click;
+      await settle();
+      const s = o.getSnapshot();
+      expect([s.state, s.userMessage, s.assetConsentRequest !== null, s.catUtxoContent !== null]).toEqual([state, null, isAsked, isAsked]);
+      expect(mockSignBidAccept).not.toHaveBeenCalled();
+    });
+
     it('an error of the same kind after the wallet was asked is no refused coin: the failure stays on screen', async () => {
       const { o, refusal } = await refused();
       o.setAssetConsents(tokens(o));
