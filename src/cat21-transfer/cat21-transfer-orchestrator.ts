@@ -5,7 +5,8 @@ import { OpenSignature, type OpenSignatureFields } from '../cat21-core/open-sign
 import { firstValueFrom, from } from 'rxjs';
 import { assertCatCoinUnspent, catUtxoAwareFailure, CatUtxoRefusedError, readCatUtxoForTransfer, type CatUtxoContent, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import { ErrorExit } from '../cat21-core/error-exit.js';
-import { consentGiven, consentsStillAsked, withConsentStale, type AssetConsent, type AssetConsentRequest, type ConsentStale } from '../cat21-core/asset-consent.js';
+import { GivenConsents } from '../cat21-core/given-consents.js';
+import { consentGiven, withConsentStale, type AssetConsent, type AssetConsentRequest, type ConsentStale } from '../cat21-core/asset-consent.js';
 import { hex } from '@scure/base';
 
 import {
@@ -402,21 +403,27 @@ export class Cat21TransferOrchestrator {
   setCatUtxo(cat: Cat21Holding | null): void {
     if (sameInput(cat, this.snap.catUtxo)) return;
     this.patch({ catUtxo: cat });
-    this.exit.inputChanged();
+    this.inputChanged();
     void this.recompute();
   }
 
   setRecipientAddress(recipient: string | null): void {
     if (recipient === this.snap.recipientAddress) return;
     this.patch({ recipientAddress: recipient });
-    this.exit.inputChanged();
+    this.inputChanged();
     void this.recompute();
+  }
+
+  /** The person changed something in the form. */
+  private inputChanged(): void {
+    this.exit.inputChanged();
+    this.consents.inputChanged();
   }
 
   setFeeRate(rate: number): void {
     if (!isRelayableFeeRate(rate) || rate === this.snap.feeRate) return;
     this.patch({ feeRate: rate });
-    this.exit.inputChanged();
+    this.inputChanged();
     void this.recompute();
   }
 
@@ -424,7 +431,7 @@ export class Cat21TransferOrchestrator {
     if (sameSelection(this.snap.selectedFundingUtxo, utxo)) return;
     // A drop describes the PREVIOUS pick; the recompute decides the new one.
     this.patch({ selectedFundingUtxo: withShownContent(utxo, this.snap.fundingRecommendation), droppedSelection: null });
-    this.exit.inputChanged();
+    this.inputChanged();
     void this.recompute();
   }
 
@@ -439,7 +446,7 @@ export class Cat21TransferOrchestrator {
     if (sats !== null && (!Number.isFinite(sats) || sats <= 0)) return;
     if (sats === this.snap.targetPostageSats) return;
     this.patch({ targetPostageSats: sats });
-    this.exit.inputChanged();
+    this.inputChanged();
     void this.recompute();
   }
 
@@ -449,12 +456,11 @@ export class Cat21TransferOrchestrator {
    * was given for; a later change to what leaves needs a new one.
    */
   setAssetConsents(consents: ReadonlyArray<AssetConsent>): void {
-    if (consents.some(({ token }) => !this.assetConsents.some((given) => given.token === token))) this.exit.inputChanged();
-    this.assetConsents = [...consents];
+    if (this.consents.set(consents)) this.exit.inputChanged();
     // A checkbox confirms the preview on the page, so no index is asked, unless a click has read the coins since.
     void this.recompute(this.previewReads.repeating());
   }
-  private assetConsents: AssetConsent[] = [];
+  private readonly consents = new GivenConsents();
   private readonly previewReads = new PreviewReads();
   /** When a failure on screen gives the form back. */
   private readonly exit = new ErrorExit();
@@ -473,6 +479,8 @@ export class Cat21TransferOrchestrator {
   ): Promise<{ txId: string }> {
     refuseStalePreview(this.settledSeq, this.recomputeSeq, this.snap.selectedFundingUtxo, (failure) => this.patch({ ...failure }), this.changedThisTick);
     this.previewReads.clicked();
+    // What this click finds out is shown only while the form is the one it was started from.
+    const seq = this.recomputeSeq;
     const wallet = this.wallet;
     const cat = this.snap.catUtxo;
     const recipient = this.snap.recipientAddress;
@@ -528,20 +536,36 @@ export class Cat21TransferOrchestrator {
       this.patch({ state: 'success', successTxId: txId });
       return { txId };
     } catch (err) {
+      // Refused for what the coin carries now: the page shows that list, unconfirmed.
+      const consentRequest = !isWalletAsked && err instanceof CatUtxoRefusedError ? err.consentRequest : null;
+      if (consentRequest && seq !== this.recomputeSeq) {
+        this.showCurrentForm();
+        throw err;
+      }
       const failed = executeFailure(err, failure);
       this.send.failed(err, failed, wallet.paymentAddress, exported());
       const nothingSent = exported() === null && !failureOutlivesWallet(failed);
-      // Refused for what the coin carries now: the page shows that list, unconfirmed.
-      const consentRequest = !isWalletAsked && err instanceof CatUtxoRefusedError ? err.consentRequest : null;
       this.patch({
         state: 'error', ...failed, canRetryAsIs: retryAsIs({ failureCode: failed.failureCode, nothingSent }),
         ...(consentRequest ? { simulation: null, assetConsentRequest: consentRequest, assetConsentGiven: false } : {}),
       });
+      if (consentRequest) this.consents.refused();
       this.exit.attemptFailed({ mayBeOut: failureOutlivesWallet(this.snap), coinGone: this.snap.failureCode === 'outpoint-spent' });
       // Another form of the page may have spent a coin of this list meanwhile.
       if (this.coins.isOutdated) void this.recompute();
       throw err;
     }
+  }
+
+  /**
+   * A click was refused for a form that is no longer the one on the page: the
+   * person changed something or left the wallet while the coin was read. That
+   * list belongs to nothing on screen, so the form goes on as it is now. The
+   * open click held back its state and what became of reading the coins, so they are read again.
+   */
+  private showCurrentForm(): void {
+    this.patch({ state: this.wallet ? 'loading-utxos' : 'idle', ...NO_TX_FAILURE });
+    if (this.wallet) void this.loadUtxos(this.wallet);
   }
 
   /**
@@ -660,7 +684,7 @@ export class Cat21TransferOrchestrator {
       fundingRecommendation: liftRecommendationByOutpoint(sim.recommendation, this.utxos),
       catUtxoContent: sim.catUtxoContent,
       assetConsentRequest: sim.assetConsentRequest,
-      assetConsentGiven: sim.assetConsentRequest === null || consentGiven(sim.assetConsentRequest, this.assetConsents),
+      assetConsentGiven: sim.assetConsentRequest === null || consentGiven(sim.assetConsentRequest, this.consents.given),
       candidateFees: sim.candidateFees,
       fundingRequirementSats: sim.fundingRequirementSats,
       fundingPreferredSats: sim.fundingPreferredSats,
@@ -702,7 +726,7 @@ export class Cat21TransferOrchestrator {
       selectedFundingUtxo: this.snap.selectedFundingUtxo ? toCoreFundingPin(this.snap.selectedFundingUtxo) : undefined,
       fundingTopology: resolveFundingTopology(this.deps.fundingTopology, wallet),
       targetPostageSats: this.snap.targetPostageSats ?? undefined,
-      assetConsents: this.assetConsents,
+      assetConsents: this.consents.given,
     };
   }
 
@@ -719,8 +743,8 @@ export class Cat21TransferOrchestrator {
    */
   private patch(next: Omit<Partial<TransferSnapshot>, keyof TxFailureSnapshotFields> & TxFailurePatch): void {
     if (next.successTxId === null) this.send.leave();
-    if (next.assetConsentRequest !== undefined) this.assetConsents = consentsStillAsked(this.assetConsents, next.assetConsentRequest ? [next.assetConsentRequest] : []);
-    next = withConsentStale(next, this.assetConsents);
+    if (next.assetConsentRequest !== undefined) this.consents.asked(next.assetConsentRequest ? [next.assetConsentRequest] : []);
+    next = withConsentStale(next, this.consents.given);
     this.store.patch(this.signature.hold(withInsufficientFunds(next, payerOf(this.wallet, this.deps.network, next.fundingRequirementSats ?? null))));
     this.watch.follow(this.snap);
   }
