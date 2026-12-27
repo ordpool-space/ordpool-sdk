@@ -474,6 +474,8 @@ describe('inscribe on a chosen sat: the wallet is asked twice', () => {
       }
       prompts[1]();
       if (!isCommitOut) expect([await result, o.getSnapshot().state]).toEqual(['done', 'success']);
+      // RxJS reports the error from a timer of its own, and nothing is awaited once the person gave up.
+      while (reported.length === 0 || (isCommitOut && out.length === 0)) await tick();
       await settle();
       expect([sent.length, out.length]).toEqual(isCommitOut ? [0, 1] : [2, 0]);
       expect(history.entries.map((e) => e.status)).toEqual(['pending']);
