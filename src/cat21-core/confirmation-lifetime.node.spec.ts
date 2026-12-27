@@ -49,7 +49,7 @@ const assetsOn = (outpoint: string, beside: number): CatUtxoAsset[] => (isCat(ou
   ? [{ kind: 'cat', catId: CAT_ID, number: 1, satpoint: `${outpoint}:0`, sat: null }, { kind: 'inscription', inscriptionId: inscriptionOn(outpoint), number: 7, satpoint: `${outpoint}:${beside}`, sat: null }]
   : [{ kind: 'inscription', inscriptionId: inscriptionOn(outpoint), number: 7, satpoint: `${outpoint}:199999`, sat: null }]);
 const reading = (beside: number): CatUtxoContentPort => ({
-  inspectCatUtxo: async (outpoint) => ({ indexed: true, assets: assetsOn(outpoint, beside), runeNames: [], runeBalances: null, spent: false, valueSats: 546 }),
+  inspectCatUtxo: async (outpoint) => ({ indexed: true, assets: assetsOn(outpoint, beside), runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false, valueSats: 546 }),
 });
 const naming: ContentScanPort = {
   classify: async (outpoint) => ({ verdict: 'has-assets', assets: { inscriptionIds: [inscriptionOn(outpoint)], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false } }),

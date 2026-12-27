@@ -12,7 +12,7 @@ import { Network, toScureNetwork } from '../../src/network';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import { toPaymentAddress } from '../../src/wallet/address-types';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
-import { esploraUrl, ordStockUrl, ordUrl, fundCommonSats, postTx, seedListedCat, waitForUtxoAt } from './regtest-helpers';
+import { esploraUrl, ordStockUrl, ordUrl, fundCommonSats, postTx, seedCatCoin, waitForUtxoAt, type CatCoinExtras } from './regtest-helpers';
 import { openSendsWithoutNode } from '../../src/testing/open-sends';
 
 const net = toScureNetwork(Network.Regtest);
@@ -38,25 +38,28 @@ interface BidTerms {
   lockTime?: number;
   /** The sequence of the buyer's coin. Default: what the SDK's bid carries. */
   buyerSequence?: number;
+  /** The value of output 0, where the cat lands. Default: the whole coin; what a smaller one leaves is added to the buyer's change. */
+  catOutputSats?: number;
 }
 
 /** The server the page sends to and asks about its transactions. Default: esplora. */
 interface SendsTo { url: string; send(txHex: string): Promise<string> }
 
-/** A cat on a coin of VALUE_SATS, a funded buyer, the seller's page for a bid between them, and the seller's signature. */
-export async function sellerAndBuyer(coinAt: SellerCoin) {
+/** A cat on a coin of VALUE_SATS with what `extras` adds to it, a funded buyer, the seller's page for a bid between them, and the seller's signature. */
+export async function sellerAndBuyer(coinAt: SellerCoin, extras: CatCoinExtras = {}) {
   const seller = newKey();
   const buyer = newKey();
   const holder = coinAt(seller.pub);
   const paidTo = btc.p2wpkh(newKey().pub, net).address!;
-  const cat = await seedListedCat({ ordinalsAddress: holder.address!, valueSats: VALUE_SATS });
+  const seeded = await seedCatCoin({ ordinalsAddress: holder.address!, valueSats: VALUE_SATS, extras });
+  const cat = { ...seeded, inscriptionId: seeded.cat.id, catNumber: seeded.cat.catNumber };
   const funding = btc.p2wpkh(buyer.pub, net);
   await fundCommonSats(funding.address!, 0.004);
   const coin = await waitForUtxoAt(funding.address!, 400_000);
   const receive = btc.p2tr(schnorr.getPublicKey(buyer.priv), undefined, net).address!;
 
   /** The bid as the buyer signed it, as base64. */
-  const signedBid = ({ stated = VALUE_SATS, lockTime = 21, buyerSequence }: BidTerms = {}): string => {
+  const signedBid = ({ stated = VALUE_SATS, lockTime = 21, buyerSequence, catOutputSats = stated }: BidTerms = {}): string => {
     const built = btc.Transaction.fromPSBT(buildCat21BidPsbt({
       walletType: KnownOrdinalWalletType.xpub, network: Network.Regtest,
       sellerInput: { txid: cat.txid, vout: cat.vout, value: stated, scriptPubKey: holder.script },
@@ -68,7 +71,11 @@ export async function sellerAndBuyer(coinAt: SellerCoin) {
     const bid = new btc.Transaction({ version: 2, lockTime, allowUnknownInputs: true });
     bid.addInput(built.getInput(0));
     bid.addInput({ ...built.getInput(1), ...(buyerSequence === undefined ? {} : { sequence: buyerSequence }) });
-    for (let i = 0; i < built.outputsLength; i++) bid.addOutput(built.getOutput(i));
+    const left = BigInt(stated - catOutputSats);
+    for (let i = 0; i < built.outputsLength; i++) {
+      const output = built.getOutput(i);
+      bid.addOutput({ ...output, amount: output.amount! + (i === 0 ? -left : i === 2 ? left : 0n) });
+    }
     bid.signIdx(buyer.priv, 1, [btc.SigHash.ALL]);
     return base64.encode(bid.toPSBT());
   };

@@ -290,6 +290,8 @@ function assertCatInOutputZero(params: TransferCoreParams, content: CatUtxoConte
 export function consentedTransfer(params: TransferCoreParams, read: CatUtxoRead, psbt: Uint8Array | null): AssetConsentRequest | null {
   if (psbt) assertCatInOutputZero(params, read.content, psbt);
   if (!read.leaving) return null;
+  // A rare sat is asked about with its destination; without a coin to pay from there is none, and that is what is said.
+  if (!psbt && read.leaving.refusal.reason === 'rare-sats') return null;
   if (!psbt) throw new CatUtxoRefusedError(`${params.catUtxo.txid}:${params.catUtxo.vout}`, read.leaving.refusal);
   return assertCatUtxoConsented(read, transferConsentContext(params, psbt), params.assetConsents);
 }

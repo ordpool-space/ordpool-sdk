@@ -135,7 +135,7 @@ describe('called although the preview failed', () => {
     const all = { ...deps, catUtxoContent: given.port, getUtxos: async () => [{ ...SMALL, value: 100_000, status: { confirmed: true } }], ...own };
     return Object.defineProperty(all, 'scan', { get: () => { if (given.isScanAway) throw new Error('the scan is away'); return ports.scan; } });
   };
-  const spentCat = { inspectCatUtxo: async () => ({ indexed: true, assets: [], runeNames: [], runeBalances: null, spent: true }) };
+  const spentCat = { inspectCatUtxo: async () => ({ indexed: true, assets: [], runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: true }) };
 
   const FORMS: Record<string, (given: Given) => Promise<{ o: Shown; act: () => Promise<unknown> }>> = {
     mint: async (given) => {

@@ -7,7 +7,7 @@
 
 import { joinTold, moreRareSatsThan, tell, toldOf, type AssetLink, type NamedAsset, type ToldSentence } from '../cat21-core/asset-names.js';
 import { keepNumbersOnOneLine } from '../format/mempool-format.js';
-import { namedAssetOf, namedRuneOf, runeLine } from '../cat21-core/named-asset.js';
+import { namedAssetOf, namedRareSatOf, namedRuneOf, rareSatGroupInSentence, rareSatGroups, runeLine, type RareSatEntry } from '../cat21-core/named-asset.js';
 import { carriesManyAssets, countRareSats, NAMED_ONE_BY_ONE_MAX, namesAssets } from '../cat21-core/ports.js';
 import { PALINDROME_KINDS } from '../cat21-mint/sat-palindrome.js';
 import type { CatOnOutpoint, UtxoAssetDetail } from '../cat21-core/ports.js';
@@ -22,6 +22,8 @@ import { CandidateFeeRow, classifyCandidateFee, outpointKey } from './candidate-
 import { COST_LINE_LABELS } from './cost-line-labels.js';
 import { COIN_DETAILS_DIFFER_CODE, expertRequiredCause, isRefusedForDetails, LANDING_CHECK_FAILED, recommendationLabel } from './funding-safety.js';
 import type { FundingRecommendationStatus, LandingRefusal } from './funding-safety.js';
+
+export { rareSatGroupInSentence } from '../cat21-core/named-asset.js';
 
 /**
  * The coin list's visible title.
@@ -315,31 +317,6 @@ export function rareSatInSentence(r: { sat: string; block: number; kind: string 
   return rareSatGroupInSentence([r]);
 }
 
-/**
- * One sat that is rare in several ways, named once with every kind, in the
- * order the scan lists them: "the rare sat 5000110005 (Paliblock palindrome,
- * 3D palindrome)", or with a block rarity "the uncommon sat from block 1,
- * also a 2D palindrome" ("..., also a 2D palindrome and a Paliblock
- * palindrome"). `entries` are the scan's entries for that one sat.
- */
-export function rareSatGroupInSentence(entries: ReadonlyArray<{ sat: string; block: number; kind: string }>): string {
-  const palindromes = entries.flatMap((r) => PALINDROME_KINDS.filter((k) => k.kind === r.kind).map((k) => k.label));
-  const block = entries.find((r) => !PALINDROME_KINDS.some((k) => k.kind === r.kind));
-  if (block) {
-    return `the ${block.kind} sat from block${NBSP}${block.block}${palindromes.length > 0 ? `, also a ${palindromes.join(' and a ')}` : ''}`;
-  }
-  return `the rare sat ${entries[0].sat} (${palindromes.join(', ')})`;
-}
-
-type RareSatEntry = { sat: string; block: number; kind: string };
-
-/** The entries of each sat together, in the order the scan lists the sats. */
-function rareSatGroups<T extends RareSatEntry>(entries: ReadonlyArray<T>): T[][] {
-  const bySat = new Map<string, T[]>();
-  for (const r of entries) bySat.set(r.sat, [...(bySat.get(r.sat) ?? []), r]);
-  return [...bySat.values()];
-}
-
 /** One rare sat with every way it is rare, as a sentence names it. */
 function rareSatGroupPart(group: RareSatEntry[], link: CoinLinkFor): CoinAssetPart {
   const part = rareSatPart(group[0], link);
@@ -358,9 +335,7 @@ function namedAssetsOf(assets: UtxoAssetDetail): Record<NamedAsset['kind'], Name
     inscription: assets.inscriptionIds.map((inscriptionId) => namedAssetOf({ kind: 'inscription', inscriptionId })),
     rune: assets.runeNames.map((name) => namedRuneOf(name, assets.runeBalances)),
     cat: cats.map((cat) => namedAssetOf({ kind: 'cat', catId: cat.catId, number: cat.number, sat: cat.sat ?? assets.catSat })),
-    'rare-sat': rareSatGroups(rareSats).map((group) => ({
-      kind: 'rare-sat', id: group[0].sat, name: rareSatGroupInSentence(group), link: { kind: 'sat', ref: group[0].sat },
-    })),
+    'rare-sat': rareSatGroups(rareSats).map(namedRareSatOf),
   };
 }
 

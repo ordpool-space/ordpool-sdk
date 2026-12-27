@@ -2487,6 +2487,12 @@ export interface CatCoinExtras {
    * `catOffset` plain sats. Alone, with no other extra.
    */
   catOffset?: number;
+  /**
+   * A sat stock ord ranks above common at this offset of the coin; 0 is the
+   * cat's own sat. The mint spends a rare sat coin first. Not together with
+   * `inscriptionOnCatSat` or `inscriptionAt`.
+   */
+  rareSatAt?: number;
 }
 
 /** One asset of a seeded coin with where it sits, read back from its index. */
@@ -2511,6 +2517,8 @@ export interface SeededCatCoin {
   inscriptions: SeededAssetPlace[];
   /** The rune on the output, as stock ord spells it; null without `extras.rune`. */
   runeName: string | null;
+  /** The rare sat at `extras.rareSatAt`, with ord's rarity; null without one. */
+  rareSat: { sat: number; rarity: string; satpoint: string } | null;
 }
 
 /**
@@ -2520,7 +2528,7 @@ export interface SeededCatCoin {
  * else throws, naming what the index reported.
  *
  * The mint spends, in this order: the coin that opens output 0 (an inscribed
- * coin for `inscriptionOnCatSat`, else a clean one; worth `inscriptionAt` when
+ * coin for `inscriptionOnCatSat`, a rare sat coin for `rareSatAt`, else a clean one; worth `inscriptionAt` when
  * that is set, else `valueSats`), an inscribed coin for `inscriptionAt`, then
  * the fee coin (a rune coin for `rune`). Output 0 is `valueSats` to
  * `ordinalsAddress`; ord's first-in-first-out assignment puts the cat on its
@@ -2554,7 +2562,15 @@ export async function seedCatCoin(
   const inputs: Array<{ txid: string; vout: number; value: number }> = [];
   const expected: Array<{ id: string; offset: number }> = [];
   const leadSats = at ?? valueSats;
-  if (extras.inscriptionOnCatSat) {
+  const rareAt = extras.rareSatAt;
+  if (rareAt !== undefined && (extras.inscriptionOnCatSat || at !== undefined)) {
+    throw new Error('seedCatCoin: rareSatAt does not go together with an inscription');
+  }
+  let rare: SeededRareSatCoin | null = null;
+  if (rareAt !== undefined) {
+    rare = await seedRareSatCoin({ address: owner, valueSats: leadSats, ...(rareAt > 0 ? { rareAt } : {}) });
+    inputs.push(rare);
+  } else if (extras.inscriptionOnCatSat) {
     const c = await seedInscribedCoin({ address: owner, valueSats: leadSats });
     inputs.push(c);
     expected.push({ id: c.inscriptionId, offset: 0 });
@@ -2608,7 +2624,13 @@ export async function seedCatCoin(
   if (runeNames.length !== (extras.rune ? 1 : 0)) {
     throw new Error(`seedCatCoin: stock ord reports runes [${runeNames.join(', ')}] on ${outpoint}, expected ${extras.rune ? 'one' : 'none'}`);
   }
-  return { txid, vout: 0, value: valueSats, address: options.ordinalsAddress, cat, inscriptions, runeName: runeNames[0] ?? null };
+  let rareSat: SeededCatCoin['rareSat'] = null;
+  if (rare) {
+    const { satpoint } = await getStockOrdSatPlace(rare.sat);
+    if (satpoint !== `${outpoint}:${rareAt}`) throw new Error(`seedCatCoin: sat ${rare.sat} sits at ${String(satpoint)}, expected ${outpoint}:${rareAt}`);
+    rareSat = { sat: rare.sat, rarity: rare.rarity, satpoint };
+  }
+  return { txid, vout: 0, value: valueSats, address: options.ordinalsAddress, cat, inscriptions, runeName: runeNames[0] ?? null, rareSat };
 }
 
 /** `seedRareSatCoin` with `rareAt`. */
@@ -2688,7 +2710,7 @@ function moveKey(seed: string): {
  */
 async function seedCatAtOffset(ordinalsAddress: string, valueSats: number, extras: CatCoinExtras): Promise<SeededCatCoin> {
   const offset = extras.catOffset as number;
-  if (extras.rune || extras.inscriptionOnCatSat || extras.inscriptionAt !== undefined) {
+  if (extras.rune || extras.inscriptionOnCatSat || extras.inscriptionAt !== undefined || extras.rareSatAt !== undefined) {
     throw new Error('seedCatCoin: catOffset is seeded alone, with no other extra');
   }
   if (!Number.isInteger(offset) || offset < 1 || valueSats - offset < 546) {
@@ -2710,7 +2732,7 @@ async function seedCatAtOffset(ordinalsAddress: string, valueSats: number, extra
   return {
     txid, vout: 0, value: valueSats, address: ordinalsAddress,
     cat: { id: minted.cat.id, catNumber: minted.cat.catNumber, satpoint: `${outpoint}:${offset}`, sat: placed.sat },
-    inscriptions: [], runeName: null,
+    inscriptions: [], runeName: null, rareSat: null,
   };
 }
 

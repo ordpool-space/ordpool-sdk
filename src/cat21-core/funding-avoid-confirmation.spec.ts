@@ -60,7 +60,7 @@ const reading = (answers: Record<string, CatUtxoAsset[] | Error>): CatUtxoConten
       reads.push(outpoint);
       const a = answers[outpoint];
       if (a instanceof Error) throw a;
-      return { indexed: true, assets: a ?? [], runeNames: [], runeBalances: null , spent: false};
+      return { indexed: true, assets: a ?? [], runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false};
     },
   };
 };

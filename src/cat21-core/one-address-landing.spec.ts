@@ -48,7 +48,7 @@ const at = (id: typeof INSC, offset: number): CatUtxoAsset => ({ kind: 'inscript
 const reading = (assets: CatUtxoAsset[] | Error): CatUtxoContentPort => ({
   inspectCatUtxo: async () => {
     if (assets instanceof Error) throw assets;
-    return { indexed: true, assets, runeNames: [], runeBalances: null, spent: false };
+    return { indexed: true, assets, runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false };
   },
 });
 
@@ -164,7 +164,7 @@ describe('the notice about a coin still to be picked says what happens to its as
     scan: { classify: async () => ({ verdict: 'has-assets' as const, assets: { ...NOTHING, ...scanned } }) },
     catUtxoContent: { inspectCatUtxo: async () => {
       if (read instanceof Error) throw read;
-      return { indexed: true as const, assets: [], runeNames: [], runeBalances: null, spent: false, ...read };
+      return { indexed: true as const, assets: [], runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false, ...read };
     } },
   });
   const FLOWS = [

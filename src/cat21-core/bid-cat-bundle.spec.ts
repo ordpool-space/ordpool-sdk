@@ -97,7 +97,7 @@ describe('bidCatBundle refusals', () => {
   const at = (catId: CatId, number: number | null): CatUtxoAsset => ({ kind: 'cat', catId, number, satpoint: `${OUT}:0`, sat: null });
   const insc = (number: number): CatUtxoAsset =>
     ({ kind: 'inscription', inscriptionId: normalizeInscriptionId('c'.repeat(64) + 'i0'), number, satpoint: `${OUT}:0`, sat: null });
-  const coin = (assets: CatUtxoAsset[], indexed = true): CatUtxoContent => ({ indexed, assets, runeNames: [], runeBalances: null , spent: false});
+  const coin = (assets: CatUtxoAsset[], indexed = true): CatUtxoContent => ({ indexed, assets, runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false});
   const A = parseCatId('a'.repeat(64));
   const B = parseCatId('b'.repeat(64));
 

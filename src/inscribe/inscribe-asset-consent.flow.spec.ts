@@ -60,7 +60,7 @@ const scanSaying = (detail: Partial<UtxoAssetDetail> | 'clean' | Error): Content
 const readSaying = (content: Partial<CatUtxoContent> | Error): CatUtxoContentPort => ({
   inspectCatUtxo: async () => {
     if (content instanceof Error) throw content;
-    return { indexed: true, assets: [], runeNames: [], runeBalances: null, spent: false, ...content };
+    return { indexed: true, assets: [], runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false, ...content };
   },
 });
 const inscriptionAt = (id: string, offset: number) => ({ kind: 'inscription' as const, inscriptionId: normalizeInscriptionId(id), number: 7, satpoint: satpoint(offset), sat: 1_000_000 + offset });
@@ -208,7 +208,7 @@ describe('the core previews the request and executes only with its token', () =>
       scan: { classify: async (outpoint) => { throw outpoint === OUTPOINT ? onSource : down; } },
       catUtxoContent: { inspectCatUtxo: async () => {
         if (onFunding instanceof Error) throw onFunding;
-        return { indexed: true, assets: [placed], runeNames: [], runeBalances: null, spent: false };
+        return { indexed: true, assets: [placed], runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false };
       } },
     }).then(() => null, (e: unknown) => e);
     const statements = consentRequestsOf(err as InscribeInputError).flatMap((r) => r.statements);

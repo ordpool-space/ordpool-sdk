@@ -74,7 +74,7 @@ const NOTHING: UtxoAssetDetail = {
 };
 const named: UtxoClassification = { verdict: 'has-assets', assets: { ...NOTHING, inscriptionIds: [OTHER] } };
 const reading = (assets: CatUtxoAsset[]): CatUtxoContentPort => ({
-  inspectCatUtxo: async () => ({ indexed: true, assets, runeNames: [], runeBalances: null , spent: false}),
+  inspectCatUtxo: async () => ({ indexed: true, assets, runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false}),
 });
 /** The scan beside a coin read: it names what the read places at that moment, and `named` when the read fails. */
 const scanOf = (read: CatUtxoContentPort): ContentScanPort => ({
@@ -342,7 +342,7 @@ describe('Cat21MintOrchestrator: the new cat goes onto the funding coin\'s first
   it('mint reads the coin again: a cat now on that sat is refused before the wallet', async () => {
     const sign = signer();
     const now: { assets: CatUtxoAsset[] } = { assets: [inscriptionAt(0)] };
-    const o = orchestrator({ inspectCatUtxo: async () => ({ indexed: true, assets: now.assets, runeNames: [], runeBalances: null , spent: false}) });
+    const o = orchestrator({ inspectCatUtxo: async () => ({ indexed: true, assets: now.assets, runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false}) });
     await o.setWallet(wallet);
     o.setFeeRate(10);
     await waitMint(o, mintDecided);

@@ -40,7 +40,7 @@ export async function inspectCatUtxoViaOrd(
   // spender is confirmed only electrs says: ord asks Core with the mempool
   // included (`gettxout`), so its `spent` stands for both.
   if (found?.spent || (outspend !== null && outspend !== 'unspent')) {
-    return { indexed: found?.indexed ?? false, assets: [], runeNames: [], runeBalances: null, spent: true, ...(outspend === 'mempool' ? { spentInMempool: true as const } : {}) };
+    return { indexed: found?.indexed ?? false, assets: [], runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: true, ...(outspend === 'mempool' ? { spentInMempool: true as const } : {}) };
   }
   if (output.status === 'rejected') throw output.reason;
   const c = output.value;
@@ -77,6 +77,8 @@ export async function inspectCatUtxoViaOrd(
     assets,
     runeNames: c.runes ? Object.keys(c.runes) : [],
     runeBalances: readRuneBalances(c.runes),
+    rareSats: c.rareSats,
+    moreRareSats: c.moreRareSats,
     spent: false,
     valueSats: c.valueSats,
   };

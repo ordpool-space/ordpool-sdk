@@ -135,7 +135,7 @@ describe('the previews carry the lists to the page', () => {
   const portsFor = (assets: CatUtxoAsset[]) => ({
     utxos: { spendableUtxos: async () => [{ txid: TXID, vout: 0, value: COIN }] },
     scan: { classify: async () => ({ verdict: 'has-assets' as const, assets: scanned(assets) }) },
-    catUtxoContent: { inspectCatUtxo: async (): Promise<CatUtxoContent> => ({ indexed: true, assets, runeNames: [], runeBalances: null, spent: false }) },
+    catUtxoContent: { inspectCatUtxo: async (): Promise<CatUtxoContent> => ({ indexed: true, assets, runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false }) },
   });
   const common = (recipientAddress: string, assets: CatUtxoAsset[], assetConsents: AssetConsent[]) => ({
     assetConsents,
@@ -192,7 +192,7 @@ describe('the previews carry the lists to the page', () => {
 
 describe('a refused coin lists what its sentence counts', () => {
   const cat: CatUtxoAsset = { kind: 'cat', catId: parseCatId('f'.repeat(64)), number: 7, satpoint: `${TXID}:0:0`, sat: null };
-  const content = (over: Partial<CatUtxoContent>): CatUtxoContent => ({ indexed: true, assets: [cat], runeNames: [], runeBalances: null, spent: false, ...over });
+  const content = (over: Partial<CatUtxoContent>): CatUtxoContent => ({ indexed: true, assets: [cat], runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false, ...over });
   const refused = (c: CatUtxoContent) => {
     const err = new CatUtxoRefusedError(`${TXID}:0`, catUtxoRefusal(c)!);
     return listsOf({ text: err.userMessage, counts: err.userMessageCounts });

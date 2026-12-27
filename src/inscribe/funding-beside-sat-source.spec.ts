@@ -56,7 +56,7 @@ const readOf = (on: OnCoin | null, read: Read = 'answers'): CatUtxoContentPort =
   inspectCatUtxo: async (o) => {
     if (read === 'fails') throw new Error('no answer');
     const here = on && o === `${X}:0` && read === 'answers' ? on : null;
-    return { indexed: true, assets: here?.placed ?? [], runeNames: here?.runes ?? [], runeBalances: null, spent: false };
+    return { indexed: true, assets: here?.placed ?? [], runeNames: here?.runes ?? [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false };
   },
 });
 const coins = (...txids: string[]) => txids.map((txid) => ({ txid, vout: 0, value: VALUE, status: { confirmed: true } }));

@@ -64,7 +64,7 @@ const spentBy = (txHex: string): string[] => {
 };
 
 /** Every coin is read and carries nothing. */
-const noAssetsPort: CatUtxoContentPort = { inspectCatUtxo: async () => ({ indexed: true, assets: [], runeNames: [], runeBalances: null, spent: false, valueSats: null }) };
+const noAssetsPort: CatUtxoContentPort = { inspectCatUtxo: async () => ({ indexed: true, assets: [], runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false, valueSats: null }) };
 
 /** A server and its node: what it lists, what it knows, what it was asked. */
 class Server {

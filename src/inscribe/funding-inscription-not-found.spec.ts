@@ -47,7 +47,7 @@ function serve(routes: Record<string, unknown>): void {
 
 const notFound = (id: typeof A): CatUtxoAsset => ({ kind: 'inscription', inscriptionId: id, number: null, satpoint: null, sat: null, notFound: true });
 const noPosition = (id: typeof A): CatUtxoAsset => ({ kind: 'inscription', inscriptionId: id, number: 1, satpoint: null, sat: null });
-const reading = (assets: CatUtxoAsset[]): CatUtxoContentPort => ({ inspectCatUtxo: async () => ({ indexed: true, assets, runeNames: [], runeBalances: null , spent: false}) });
+const reading = (assets: CatUtxoAsset[]): CatUtxoContentPort => ({ inspectCatUtxo: async () => ({ indexed: true, assets, runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false}) });
 const refusalOf = async (assets: CatUtxoAsset[], action: 'mint' | 'inscribe') => {
   try {
     await readFundingLanding({ txid: X, vout: 0 }, 0, action, reading(assets));

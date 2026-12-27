@@ -34,7 +34,7 @@ const COIN = { txid: X, vout: 0, value: 200_000 };
 const PICK = { ...COIN, bucket: 'assets' as const, assets: ASSETS };
 const scan = { classify: async () => ({ verdict: 'has-assets' as const, assets: ASSETS }) };
 /** An asset without a position: refused outright. */
-const catUtxoContent = { inspectCatUtxo: async () => ({ indexed: true, assets: [{ kind: 'inscription' as const, inscriptionId: INSC, number: 1, satpoint: null, sat: null }], runeNames: [], runeBalances: null, spent: false }) };
+const catUtxoContent = { inspectCatUtxo: async () => ({ indexed: true, assets: [{ kind: 'inscription' as const, inscriptionId: INSC, number: 1, satpoint: null, sat: null }], runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false }) };
 /** The badge of the coin's card, as a page renders it from the recommendation. */
 const badge = (recommendation: Parameters<typeof coinCardView>[1]['recommendation'], picked: boolean) =>
   coinCardView(PICK as never, { recommendation, pickedOutpoint: picked ? `${X}:0` : null, feeRate: 10, fiat: null } as never).badge;

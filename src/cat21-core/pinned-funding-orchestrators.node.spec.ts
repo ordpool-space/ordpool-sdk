@@ -73,7 +73,7 @@ const portNaming = (ids: () => string[]): CatUtxoContentPort => ({
   inspectCatUtxo: async (outpoint) => ({
     indexed: true,
     assets: ids().map((id) => ({ kind: 'inscription', inscriptionId: normalizeInscriptionId(id), number: 7, satpoint: `${outpoint}:500000`, sat: null })),
-    runeNames: [], runeBalances: null, spent: false,
+    runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false,
   }),
 });
 /** The coin read beside a scan: it names what the scan names at that moment. */
