@@ -154,11 +154,14 @@ services:
         condition: service_healthy
     environment:
       - RBITCOIN_IO=pread
+      # Where bitcoind reports what left its mempool. Empty leaves
+      # --core-zmq-sequence out, as core-removals/docker-compose.yml does once.
+      - CORE_ZMQ_PORT=28334
     # --core-zmq-sequence takes an IP address and no name, so the start looks it up.
     command:
       - bash
       - -c
-      - read -r ip _ < <(getent ahostsv4 bitcoind) && exec "$$@" --core-zmq-sequence "$$ip:28334"
+      - read -r ip _ < <(getent ahostsv4 bitcoind) && exec "$$@" $${CORE_ZMQ_PORT:+--core-zmq-sequence "$$ip:$$CORE_ZMQ_PORT"}
       - rbitcoin
       - perl
       - /usr/local/bin/esplora-over-tcp.pl
