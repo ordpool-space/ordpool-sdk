@@ -22,6 +22,8 @@ export async function acceptBid(
     broadcast: BroadcastPort;
     catUtxoContent: CatUtxoContentPort;
     promptForSignedPsbt?: (unsigned: { base64: string; hex: string }) => Promise<string>;
+    /** Called right before the wallet is asked to sign. An error until then says that it was not asked. */
+    onWalletAsked?: () => void;
   },
 ): Promise<BroadcastOutcome & { catUtxoContent: CatUtxoContent; assetConsentRequest: AssetConsentRequest | null }> {
   const validation = validateBid(params);
@@ -45,6 +47,7 @@ export async function acceptBid(
   const prompt = ports.promptForSignedPsbt;
   // signBidAccept only surfaces the txid; capture the broadcast channel here.
   let channel: BroadcastOutcome['channel'] = 'mempool';
+  ports.onWalletAsked?.();
   const { txId } = await firstValueFrom(
     signer.signBidAccept({
       psbtBytes: params.bidPsbt,

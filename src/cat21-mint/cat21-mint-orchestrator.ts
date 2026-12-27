@@ -13,7 +13,7 @@ import { consentedMint, MintCoreParams, previewMint, MintStatus } from '../cat21
 import { actionInputRefusalOf, type ActionInputRefusal } from '../inscribe/action-input-check.js';
 import { consentsStillAsked, type AssetConsent, type AssetConsentRequest } from '../cat21-core/asset-consent.js';
 import type { CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
-import { consentRequestsOf } from '../inscribe/inscribe-asset-consent.js';
+import { consentRequestsOf, landingInfoOf } from '../inscribe/inscribe-asset-consent.js';
 import { InscribeInputError } from '../inscribe/inscribe-errors.js';
 import { DroppedSelection, FundingPinContent, recommendedUsable, resolveFundingPick } from '../cat21-core/select-funding.js';
 import {
@@ -555,6 +555,7 @@ export class Cat21MintOrchestrator {
     const transactionFee = BigInt(row.finalFeeSats);
 
     const { prompt: ask, failure, exported } = handOut(promptForSignedPsbt);
+    let isWalletAsked = false;
     this.send.begin();
     this.exit.clear();
     this.patch({ state: 'minting', ...NO_TX_FAILURE, successTxId: null, historyError: null });
@@ -575,6 +576,7 @@ export class Cat21MintOrchestrator {
         await consentedMint(this.mintParams(wallet, paymentPublicKey, feeRate), selected, tx.toPSBT(0), this.deps.catUtxoContent);
         assertPickUnspent(selected, rec);
         const signer = findSignerOrThrow(wallet.type);
+        isWalletAsked = true;
         return firstValueFrom(
           signer.signSingleFundingInput({
             psbtBytes: tx.toPSBT(0),
@@ -596,6 +598,7 @@ export class Cat21MintOrchestrator {
       this.patch({ state: 'success', successTxId: txId });
       return { txId };
     } catch (err) {
+      if (!isWalletAsked && this.reportRefusedCoin(err)) throw err;
       const failed = executeFailure(err, failure);
       this.send.failed(err, failed, wallet.paymentAddress, exported());
       const nothingSent = exported() === null && !failureOutlivesWallet(failed);
@@ -605,6 +608,25 @@ export class Cat21MintOrchestrator {
       if (this.coins.isOutdated) void this.recompute();
       throw err;
     }
+  }
+
+  /**
+   * A click refused for what the funding coin carries now looks like a preview
+   * refused for it: the sentence, the current list, no checkbox ticked. The
+   * wallet was not asked, so nothing sends the person there. Any other error
+   * is left to the caller, a coin already spent too: that one needs new coins.
+   */
+  private reportRefusedCoin(err: unknown): boolean {
+    if (!(err instanceof InscribeInputError) || err.code === 'outpoint-spent') return false;
+    const refusal = actionInputRefusalOf(err);
+    if (refusal === null) return false;
+    this.patch({
+      state: 'ready', ...NO_TX_FAILURE,
+      actionInputRefusal: refusal, assetConsentRequests: consentRequestsOf(err), assetConsentGiven: false, ...landingInfoOf(err),
+      resolvedFundingStatus: null, insufficientFunds: null,
+    });
+    if (this.coins.isOutdated) void this.recompute();
+    return true;
   }
 
   /**

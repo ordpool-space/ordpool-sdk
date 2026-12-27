@@ -37,6 +37,7 @@ export function signCommitAndRevealAndSend<F>(
     walletType: KnownOrdinalWalletType; paymentPublicKey: Uint8Array; paymentAddress: string; network: Network; transport: InscribeBroadcastTransport;
     beforeSending?(commitIsOut: boolean): void;
     onAllSigned?(): void;
+    onWalletAsked?(): void;
     beforeNextRequest?(): void;
     onCommitSigned?(signedCommitHex: string): void;
     onCommitHandedOut?(kept: InscribeHistoryEntry): void;
@@ -55,6 +56,7 @@ export function signCommitAndRevealAndSend<F>(
     const commit = holdSigned(args.onCommitSigned, first === 'commit' ? args.beforeNextRequest : undefined);
     const reveal = holdSigned(undefined, first === 'reveal' ? args.beforeNextRequest : undefined);
 
+    args.onWalletAsked?.();
     const askForCommit = () => signer.signSingleFundingInput({
       psbtBytes: built.commitPsbt,
       paymentAddress: args.paymentAddress,

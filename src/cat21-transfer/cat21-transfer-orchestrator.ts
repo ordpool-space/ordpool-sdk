@@ -492,6 +492,7 @@ export class Cat21TransferOrchestrator {
     await assertPinnedContentFresh(this.snap.selectedFundingUtxo, this.deps.scan, this.snap.fundingRecommendation, () => void this.recompute());
 
     const { prompt: ask, failure, exported } = handOut(promptForSignedPsbt);
+    let isWalletAsked = false;
     this.send.begin();
     this.exit.clear();
     this.patch({ state: 'transferring', ...NO_TX_FAILURE, successTxId: null });
@@ -505,6 +506,7 @@ export class Cat21TransferOrchestrator {
         assertCatCoinUnspent(`${cat.txid}:${cat.vout}`, 'transfer');
         assertPickUnspent(sim.fundingUtxo, this.snap.fundingRecommendation);
         const signer = findSignerOrThrow(wallet.type);
+        isWalletAsked = true;
         return firstValueFrom(
           signer.signTransfer({
             psbtBytes: built.psbt,
@@ -529,7 +531,12 @@ export class Cat21TransferOrchestrator {
       const failed = executeFailure(err, failure);
       this.send.failed(err, failed, wallet.paymentAddress, exported());
       const nothingSent = exported() === null && !failureOutlivesWallet(failed);
-      this.patch({ state: 'error', ...failed, canRetryAsIs: retryAsIs({ failureCode: failed.failureCode, nothingSent }) });
+      // Refused for what the coin carries now: the page shows that list, unconfirmed.
+      const consentRequest = !isWalletAsked && err instanceof CatUtxoRefusedError ? err.consentRequest : null;
+      this.patch({
+        state: 'error', ...failed, canRetryAsIs: retryAsIs({ failureCode: failed.failureCode, nothingSent }),
+        ...(consentRequest ? { simulation: null, assetConsentRequest: consentRequest, assetConsentGiven: false } : {}),
+      });
       this.exit.attemptFailed({ mayBeOut: failureOutlivesWallet(this.snap), coinGone: this.snap.failureCode === 'outpoint-spent' });
       // Another form of the page may have spent a coin of this list meanwhile.
       if (this.coins.isOutdated) void this.recompute();

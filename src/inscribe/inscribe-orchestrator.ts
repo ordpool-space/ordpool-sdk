@@ -194,6 +194,8 @@ export interface InscribeAndBroadcastArgs {
   beforeSending?(commitIsOut: boolean): void;
   /** Called once every signature of the wallet is in hand, before the pair is checked and stored. What it throws is reported on its own and stops nothing. */
   onAllSigned?(): void;
+  /** Called right before a wallet is asked to sign. An error until then says that no wallet was asked. */
+  onWalletAsked?(): void;
   /**
    * Called when the wallet signs twice (the reveal spends parents or satpoints),
    * between the two requests; a throw means the second is not made, and nothing
@@ -317,6 +319,7 @@ function signMultiInputCommitAndBroadcast(
 ): Observable<InscribeAndBroadcastResult> {
   const signer = findSignerOrThrow(args.walletType);
   const { commit, promptForSignedPsbt, send } = signedCommitOf(built, args, recipients);
+  args.onWalletAsked?.();
   const signedCommit = args.paddingUtxo !== undefined
     ? signer.signPaddedSatCommit({
       psbtBytes: built.commitPsbt,
@@ -355,7 +358,7 @@ function signedCommitOf(built: CreateInscribeTransactionsResult, args: SignAndBr
 /** The funding, signing and broadcast inputs every inscribe orchestrator shares. */
 type SignAndBroadcastArgs = Pick<InscribeAndBroadcastArgs,
   'walletType' | 'paymentPublicKey' | 'paymentAddress' | 'network' | 'transport'
-  | 'beforeSending' | 'onAllSigned' | 'beforeNextRequest' | 'onCommitSigned' | 'onCommitHandedOut' | 'onRemaker' | 'contentId' | 'promptForSignedPsbt'>;
+  | 'beforeSending' | 'onAllSigned' | 'onWalletAsked' | 'beforeNextRequest' | 'onCommitSigned' | 'onCommitHandedOut' | 'onRemaker' | 'contentId' | 'promptForSignedPsbt'>;
 
 /**
  * Sign the commit's single funding input, then send it together with the
@@ -372,6 +375,7 @@ function signAndBroadcast(
   const { commit, promptForSignedPsbt, send, whose } = signedCommitOf(built, args, recipients);
   if (args.satOffset === undefined) args.onRemaker?.(new RevealRemaker(built, whose, args.transport.history.storage));
 
+  args.onWalletAsked?.();
   return signer.signSingleFundingInput({
     psbtBytes: built.commitPsbt,
     paymentAddress: args.paymentAddress,

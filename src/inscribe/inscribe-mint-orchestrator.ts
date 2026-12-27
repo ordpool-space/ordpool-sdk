@@ -377,6 +377,8 @@ interface InscribeAttempt {
   /** The entry kept when the commit was given to a wallet outside the browser. */
   exported: InscribeHistoryEntry | null;
   remaker: RevealRemaker | null;
+  /** Until the wallet was asked, a refused coin leaves the form ready (`reportMintRefusal`). */
+  isWalletAsked: boolean;
 }
 
 /** Everything a consumer template needs, emitted on every state change. */
@@ -1067,7 +1069,7 @@ export class InscribeMintOrchestrator {
     if (!content && !batch) throw new Error('No inscription content set');
     if (batch) return this.mintBatch(seq, wallet, feeRate, batch, selected, repeats, promptForSignedPsbt);
     if (!content) throw new Error('No inscription content set');
-    const about: InscribeAttempt = { contentId: inscribeContentId(content), payer: wallet.paymentAddress, commitHex: null, exported: null, remaker: null };
+    const about: InscribeAttempt = { contentId: inscribeContentId(content), payer: wallet.paymentAddress, commitHex: null, exported: null, remaker: null, isWalletAsked: false };
     await this.ensureBrotli(content);
     // Compressing is cached per body, so this is the same bytes the preview
     // priced rather than a second run of the encoder.
@@ -1105,6 +1107,7 @@ export class InscribeMintOrchestrator {
               this.patch({});
             },
             contentId: about.contentId,
+            onWalletAsked: () => { about.isWalletAsked = true; },
             onRemaker: (remaker) => { about.remaker = remaker; },
             onCommitSigned: (signedHex) => { about.commitHex = signedHex; },
             onCommitHandedOut: (kept) => {
@@ -1132,7 +1135,7 @@ export class InscribeMintOrchestrator {
 
   /** Shows why a mint failed, and prices anew when another form of the page has spent a coin of this list. */
   private reportMintFailure(err: unknown, about: InscribeAttempt): void {
-    if (this.reportMintRefusal(err)) return;
+    if (!about.isWalletAsked && this.reportMintRefusal(err)) return;
     const failure = isFundingSelectionChangedError(err)
       ? outpointSpentFailure(err.message, err.message)
       : inscribeFailure(err, failureAfter(this.snap.commitHandedOut));
@@ -1297,7 +1300,7 @@ export class InscribeMintOrchestrator {
     repeats: readonly string[],
     promptForSignedPsbt?: (unsigned: { base64: string; hex: string }) => Promise<string>,
   ): Promise<InscribeAndBroadcastResult> {
-    const about: InscribeAttempt = { contentId: inscribeBatchContentId(batch), payer: wallet.paymentAddress, commitHex: null, exported: null, remaker: null };
+    const about: InscribeAttempt = { contentId: inscribeBatchContentId(batch), payer: wallet.paymentAddress, commitHex: null, exported: null, remaker: null, isWalletAsked: false };
     const prompts = (batch.parents?.length ?? batch.parentIds?.length ?? 0) > 0 || batch.mode === 'satpoints' ? 2 : 1;
     const revealFirst = prompts === 2 && firstSignedBy(wallet.type) === 'reveal';
     const asked: ReadonlyArray<InscribeSigningStep['what']> = revealFirst ? [revealSignatureKind(batch), 'commit'] : ['commit', revealSignatureKind(batch)];
@@ -1341,6 +1344,7 @@ export class InscribeMintOrchestrator {
               this.patch({ signing: { step: 2, of: 2, what: asked[1] } });
             },
             contentId: about.contentId,
+            onWalletAsked: () => { about.isWalletAsked = true; },
             onRemaker: (remaker) => { about.remaker = remaker; },
             onCommitSigned: (signedHex) => { about.commitHex = signedHex; },
             onCommitHandedOut: (kept) => {
