@@ -11,7 +11,7 @@ import {
   mineIndexed,
   waitForUtxoAt,
   waitForTxConfirmed,
-  rpc,
+  sendFromWalletChangeFirst,
   postTx,
   getUtxos,
   harnessUrl,
@@ -92,7 +92,8 @@ function bytesHex(b: Uint8Array): string {
 
 /** Fund the wallet's payment address with a fresh UTXO and return it. */
 async function fundPaymentAddress(paymentAddress: string): Promise<{ txid: string; vout: number; value: number }> {
-  const fundTxid = rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', paymentAddress, String(FUND_AMOUNT_BTC)).trim();
+  // Common sats: a rare one that leaves would make the wallet ask for a tick.
+  const fundTxid = sendFromWalletChangeFirst(paymentAddress, FUND_AMOUNT_BTC);
   await mineIndexed();
   await waitForUtxoAt(paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
   const utxos = await getUtxos(paymentAddress);

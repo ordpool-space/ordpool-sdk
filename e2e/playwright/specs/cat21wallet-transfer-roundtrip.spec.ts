@@ -11,7 +11,7 @@ import {
   mineIndexed,
   waitForUtxoAt,
   waitForTxConfirmed,
-  rpc,
+  fundCommonSats,
   postTx,
   assertAllInputsSighashAll,
   waitForCatAtAddress,
@@ -95,12 +95,14 @@ async function approveSignPopup(
   knownPages: Set<Page>,
   screenshotTag: string,
   expectedSignAtIndex: number | number[],
+  assetStatement?: string,
 ): Promise<void> {
   await approveCat21WalletSignPopup({
     context: ctx,
     knownPages,
     screenshot: p => shot(p, screenshotTag),
     expectedSignAtIndex,
+    assetStatement,
   });
 }
 
@@ -159,11 +161,11 @@ test('transfer a cat21 on regtest via Cat21 Wallet: mint via popup, transfer via
   expect(wallet.ordinalsAddress).toMatch(/^bcrt1p/);
 
   // ── Fund the wallet's bcrt1q with a single 0.001 BTC UTXO ──
-  const fundTxid = rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', wallet.paymentAddress, String(FUND_AMOUNT_BTC)).trim();
-  await mineIndexed();
+  // Common sats: a rare one would stand beside the cat in what the wallet asks.
+  await fundCommonSats(wallet.paymentAddress, FUND_AMOUNT_BTC);
   const fundUtxo = await waitForUtxoAt(wallet.paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
   // eslint-disable-next-line no-console
-  console.log(`[cat21wallet-transfer] funded via ${fundTxid}, using ${fundUtxo.txid}:${fundUtxo.vout} (${fundUtxo.value} sats)`);
+  console.log(`[cat21wallet-transfer] funded with ${fundUtxo.txid}:${fundUtxo.vout} (${fundUtxo.value} sats)`);
 
   // ── Step 1: MINT via the wallet (1 sign popup) ──
   const mintSignKnown = new Set(context.pages());
@@ -289,7 +291,12 @@ test('transfer a cat21 on regtest via Cat21 Wallet: mint via popup, transfer via
   // single popup. Assert the popup URL carries both signAtIndex values
   // so a wallet bug that dropped one silently is caught here rather
   // than indirectly via "broadcast failed". Closes audit points 3 + 14.
-  await approveSignPopup(context, transferSignKnown, '03-transfer-sign', /* signAtIndex */ [0, 1]);
+  // The wallet asks for a tick, as the cat and its 546 sats leave.
+  const destinationShown = `${destinationAddress.slice(0, 8)}…${destinationAddress.slice(-8)}`;
+  await approveSignPopup(
+    context, transferSignKnown, '03-transfer-sign', /* signAtIndex */ [0, 1],
+    `I give away Cat #${mintedInscription.number} and the 0.00000546 BTC it sits on to ${destinationShown}.`,
+  );
   const transferred = await transferSignedPromise;
   if (transferred.kind !== 'transfer') throw new Error('expected transfer result');
 

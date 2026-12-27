@@ -8,7 +8,7 @@ import {
   mineIndexed,
   waitForUtxoAt,
   waitForTxConfirmed,
-  rpc,
+  fundCommonSats,
   postTx,
   harnessUrl,
 } from '../../regtest/regtest-helpers';
@@ -97,8 +97,8 @@ test('inscribe an artifact on regtest via Cat21 Wallet: build commit+reveal in S
   expect(wallet.paymentAddress).toMatch(/^bcrt1q/);
   expect(wallet.ordinalsAddress).toMatch(/^bcrt1p/);
 
-  rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', wallet.paymentAddress, String(FUND_AMOUNT_BTC));
-  await mineIndexed();
+  // Common sats: a rare one that leaves would make the wallet ask for a tick.
+  await fundCommonSats(wallet.paymentAddress, FUND_AMOUNT_BTC);
   const utxo = await waitForUtxoAt(wallet.paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
 
   const signKnownPages = new Set(context.pages());

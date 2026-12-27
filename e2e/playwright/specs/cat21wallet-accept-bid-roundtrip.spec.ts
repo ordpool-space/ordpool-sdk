@@ -6,6 +6,7 @@ import { secp256k1 } from '@noble/curves/secp256k1';
 import * as btc from '@scure/btc-signer';
 
 import {
+  fundCommonSats,
   mineIndexed,
   waitForUtxoAt,
   waitForTxConfirmed,
@@ -77,12 +78,14 @@ async function approveSignPopup(
   knownPages: Set<Page>,
   screenshotTag: string,
   expectedSignAtIndex: number,
+  assetStatement?: string,
 ): Promise<void> {
   await approveCat21WalletSignPopup({
     context: ctx,
     knownPages,
     screenshot: p => shot(p, screenshotTag),
     expectedSignAtIndex,
+    assetStatement,
   });
 }
 
@@ -137,8 +140,8 @@ test('accept a CAT-21 bid on regtest via Cat21 Wallet: mint, buyer builds PSBT, 
   console.log(`[cat21wallet-accept] wallet payment=${wallet.paymentAddress} ordinals=${wallet.ordinalsAddress}`);
 
   // ── Fund wallet ──
-  rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', wallet.paymentAddress, String(FUND_AMOUNT_BTC));
-  await mineIndexed();
+  // Common sats: a rare one would stand beside the cat in what the wallet asks.
+  await fundCommonSats(wallet.paymentAddress, FUND_AMOUNT_BTC);
   const fundUtxo = await waitForUtxoAt(wallet.paymentAddress, Math.round(FUND_AMOUNT_BTC * 1e8));
 
   // ── Wallet mints (1 popup) ──
@@ -248,7 +251,13 @@ test('accept a CAT-21 bid on regtest via Cat21 Wallet: mint, buyer builds PSBT, 
     },
   );
   // The wallet signs ONLY input 0 (the seller's cat). Pin to signAtIndex=0.
-  await approveSignPopup(context, acceptSignKnown, '03-accept-sign', /* signAtIndex */ 0);
+  // It asks for a tick, as the cat leaves: the 546 sats go with it, and the
+  // seller gets the price of 50,000 sats and those 546 back.
+  const buyerShown = `${buyerAddress.slice(0, 8)}…${buyerAddress.slice(-8)}`;
+  await approveSignPopup(
+    context, acceptSignKnown, '03-accept-sign', /* signAtIndex */ 0,
+    `I give away Cat #${minteInsc.number} and the 0.00000546 BTC it sits on to ${buyerShown} for 0.00050546 BTC.`,
+  );
   const accepted = await acceptPromise;
   if (accepted.kind !== 'acceptBid') throw new Error('expected acceptBid result');
 

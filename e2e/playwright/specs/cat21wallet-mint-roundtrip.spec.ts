@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 
 import { Cat21ParserService, DigitalArtifactType } from 'ordpool-parser';
 
-import { mineIndexed, waitForUtxoAt, waitForTxConfirmed, rpc, postTx, assertAllInputsSighashAll, assertCatLandsAtRecipient, harnessUrl } from '../../regtest/regtest-helpers';
+import { mineIndexed, waitForUtxoAt, waitForTxConfirmed, sendFromWalletChangeFirst, postTx, assertAllInputsSighashAll, assertCatLandsAtRecipient, harnessUrl } from '../../regtest/regtest-helpers';
 import { waitForApprovalPopup, closeLeftoverExtensionPages } from '../approval-popup';
 import { approveCat21WalletConnectPopup, approveCat21WalletSignPopup } from '../cat21wallet-sign-popup';
 import { onboardCat21Wallet } from '../onboard-cat21wallet';
@@ -113,7 +113,8 @@ test('mint a cat21 on regtest via Cat21 Wallet: build PSBT in SDK, sign in popup
   expect(wallet.paymentAddress).toMatch(/^bcrt1q/);
   expect(wallet.ordinalsAddress).toMatch(/^bcrt1p/);
 
-  const fundTxid = rpc('-rpcwallet=ordpool-e2e', 'sendtoaddress', wallet.paymentAddress, String(FUND_AMOUNT_BTC)).trim();
+  // Common sats: a rare one that leaves would make the wallet ask for a tick.
+  const fundTxid = sendFromWalletChangeFirst(wallet.paymentAddress, FUND_AMOUNT_BTC);
   // eslint-disable-next-line no-console
   console.log(`[cat21wallet-mint] funded ${wallet.paymentAddress} with ${FUND_AMOUNT_BTC} BTC in tx ${fundTxid}`);
   await mineIndexed();
