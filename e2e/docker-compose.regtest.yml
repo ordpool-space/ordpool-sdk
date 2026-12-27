@@ -56,6 +56,8 @@ services:
       - -listen=1
       - -zmqpubrawblock=tcp://0.0.0.0:28332
       - -zmqpubrawtx=tcp://0.0.0.0:28333
+      # What left the mempool, for rbitcoin. Inside this network only, no host port.
+      - -zmqpubsequence=tcp://0.0.0.0:28334
       # For regtest only: rbitcoin reads the mempool over p2p (BIP 35), which
       # Core allows a whitelisted peer only. The range is the one Docker takes
       # its networks from; the p2p port is published on the loopback address.
@@ -152,7 +154,12 @@ services:
         condition: service_healthy
     environment:
       - RBITCOIN_IO=pread
+    # --core-zmq-sequence takes an IP address and no name, so the start looks it up.
     command:
+      - bash
+      - -c
+      - read -r ip _ < <(getent ahostsv4 bitcoind) && exec "$$@" --core-zmq-sequence "$$ip:28334"
+      - rbitcoin
       - perl
       - /usr/local/bin/esplora-over-tcp.pl
       - /run/esplora/esplora.sock

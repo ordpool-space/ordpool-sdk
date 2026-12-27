@@ -300,6 +300,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: node scripts/check-net-log.mjs net-log
 
+      - name: Check that rbitcoin follows bitcoind's removals
+        if: ${{ !cancelled() && env.E2E_SLOT != '' }}
+        run: bash e2e/check-core-zmq.sh "$E2E_PREFIX-rbitcoin"
+
       # Tears the slot's compose projects down by name and releases the slot.
       - name: Stop regtest stack
         if: always() && env.E2E_SLOT != ''
