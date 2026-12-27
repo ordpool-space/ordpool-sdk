@@ -1,5 +1,5 @@
-import { NoAnswerError } from './request-limit.js';
-import { checkCoins, LAST_TRY_MS } from './slots.js';
+import { watchingForSilence } from './silent-index.js';
+import { checkCoins } from './slots.js';
 import { FundingUtxo } from '../cat21-fee/coin-selection.helper.js';
 import {
   AnnotatedFundingUtxo,
@@ -416,45 +416,6 @@ export async function recommendAvoidingConfirmation<T extends AnnotatedFundingUt
     return { ...chosen, status: 'asset-notice', recommended: { ...recommended, landingCovered: answer.covered }, candidates };
   }
   return { ...chosen, recommended, candidates };
-}
-
-/** Reads one coin after the other through `port` and notices when it stops answering. */
-function watchingForSilence(port: CatUtxoContentPort) {
-  let isLastTry = false;
-  let silent = false;
-  return {
-    /** The next read has `LAST_TRY_MS`: the index gave no usable answer about this coin before. */
-    expectSilence: () => { isLastTry = true; },
-    /** Whether the last try passed without an answer. */
-    isSilent: () => silent,
-    port: {
-      inspectCatUtxo: async (outpoint: string) => {
-        const wasLastTry = isLastTry;
-        const read = port.inspectCatUtxo(outpoint);
-        try {
-          const content = await (wasLastTry ? withinLastTry(read) : read);
-          isLastTry = false;
-          return content;
-        } catch (err) {
-          isLastTry = err instanceof NoAnswerError;
-          silent = wasLastTry && isLastTry;
-          throw err;
-        }
-      },
-    },
-  };
-}
-
-async function withinLastTry<T>(read: Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const limit = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new NoAnswerError(`no answer within ${LAST_TRY_MS} ms`)), LAST_TRY_MS);
-  });
-  try {
-    return await Promise.race([read, limit]);
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 /**

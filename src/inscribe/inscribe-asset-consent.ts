@@ -36,6 +36,7 @@ import { catUtxoAssetLabel, mentionOf, namedAssetOf, runeLine, type UnplacedAsse
 import {
   countAssets, formatTold, joinAssetNames, joinTold, landingInfoFields, tell, type AssetLink, type AssetMention, type LandingInfoFields, type NamedAsset, type ToldSentence,
 } from '../cat21-core/asset-names.js';
+import { watchingForSilence } from '../cat21-core/silent-index.js';
 import { hadFoundSomething, saysNothing } from '../cat21-core/unanswered-read.js';
 import { classificationAssets, type ContentScanPort, type RareSatOnCoin, type UtxoAssetDetail } from '../cat21-core/ports.js';
 import { rareSatGroupInSentence, shortenIdentifier } from '../cat21-fee/coin-card.js';
@@ -706,7 +707,9 @@ export interface ActionInputsRead {
  * what leaves with each consentable one (`sat-source`, `satpoint`,
  * `padding`). A `parent` keeps its own rule, and its coin is also read for
  * whether a transaction already spends it: the reveal spends that coin, and
- * ord names it until the spending transaction is in a block.
+ * ord names it until the spending transaction is in a block. The coins are
+ * read one after the other, and an index that falls silent is waited for once
+ * (`watchingForSilence`): the coins left over are then unchecked.
  */
 export async function readActionInputs(
   scan: ContentScanPort,
@@ -721,6 +724,7 @@ export async function readActionInputs(
       throw err;
     }),
   }, expected);
+  const { port } = watchingForSilence(catUtxoContent);
   const leavings: InscribeLeaving[] = [];
   let chosenRareSat: ChosenRareSat | null = null;
   for (const [i, e] of expected.entries()) {
@@ -733,7 +737,7 @@ export async function readActionInputs(
     }
     const verdict = judgeActionInput(e, scanned);
     if (e.role === 'parent') {
-      await assertParentSpendable(e, verdict, catUtxoContent);
+      await assertParentSpendable(e, verdict, port);
       continue;
     }
     if (verdict.ok) continue;
@@ -742,7 +746,7 @@ export async function readActionInputs(
       continue;
     }
     const refusal = refusalOf(e, verdict);
-    const read = await readInscribeLeaving({ ...e, role: e.role }, refusal, verdict.reason === 'carries-assets' ? verdict.others : null, chosenEntries, catUtxoContent);
+    const read = await readInscribeLeaving({ ...e, role: e.role }, refusal, verdict.reason === 'carries-assets' ? verdict.others : null, chosenEntries, port);
     if (read instanceof InscribeInputError) throw read;
     leavings.push(scanned === 'failed' && !brokeOffLater.has(`${e.txid}:${e.vout}`) ? { ...read, unanswered: true } : read);
   }
