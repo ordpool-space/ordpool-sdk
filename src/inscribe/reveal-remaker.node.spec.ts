@@ -324,13 +324,13 @@ describe('the page', () => {
     it.each<[string, (p: ReturnType<typeof page>) => string]>([
       ['one sat less', (p) => pay([coin], [{ ...p.amount, amount: p.amount.amount - 1n }, p.lower(5_000n)])],
       ['other sats', (p) => pay([other, coin], [p.amount, p.change])],
-    ])('then replaced by one with %s: this page cannot make it again, so it does not say so', async (_, replacementOf) => {
+    ])('then replaced by one with %s: this page cannot make it again, so it does not say so, and says nothing once it sees the coin spent', async (_, replacementOf) => {
       const p = await raisedOnce();
       p.replace(replacementOf(p));
       await wait(ASK_FIRST_MS * 2);
       expect(warning(p)).toBe(KEEP_FIRST_FEE);
       await wait(10 * 60_000);
-      expect([p.open.list[0].state, p.sent.length, warning(p)]).toEqual(['unclear', 1, KEEP_FIRST_FEE]);
+      expect([p.open.list[0].state, p.sent.length, warning(p)]).toEqual(['unclear', 1, null]);
     });
 
     it('closed as unclear: nothing is made again any more', async () => {

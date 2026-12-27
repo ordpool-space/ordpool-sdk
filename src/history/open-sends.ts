@@ -55,7 +55,7 @@ export interface OpenSend {
    * asked about before the entry is closed (`ONLY_COPY_QUESTION`).
    */
   readonly second: { readonly txid: string; readonly onlyCopy: string | null } | null;
-  /** While the first transaction of an inscribe waits for its block: `KEEP_FIRST_FEE`, or `FEE_RAISED_KEEP_PAGE` once this page made the second one again. Otherwise null. */
+  /** While the first transaction of an inscribe waits for its block: `KEEP_FIRST_FEE`, or `FEE_RAISED_KEEP_PAGE` once this page made the second one again. Otherwise null, also while another transaction spends its coin. */
   readonly feeWarning: string | null;
   /** Why the last question had no readable answer, or why the node refused the second transaction. For a log, not for the page. */
   readonly lastError: string | null;
@@ -132,6 +132,8 @@ interface Kept extends Required<Omit<NewOpenSend, 'failureCode'>> {
   /** Nobody could say whether it went out, and the person has not closed it as sent since. */
   wasUnclear: boolean;
   isFirstConfirmed: boolean;
+  /** Another transaction spends one of its coins, in the mempool or in a block, so there is no fee of the first one left to raise. */
+  isCoinTaken: boolean;
   isDone: boolean;
   /** The first transactions that were replaced, and for which the second one was made again. */
   replacedTxids: readonly string[];
@@ -280,7 +282,7 @@ export class OpenSends {
       sentence: send.sentence ?? BROADCAST_OUTCOME_UNKNOWN_LEAD, failureCode: send.failureCode ?? null,
       second: send.second ?? null, isStored: send.isStored ?? false, contentId: send.contentId ?? null, remaker: send.remaker ?? null,
       id: before?.id ?? `open-${++this.count}`, now: send.state, isClosed: false, wasUnclear: send.state === 'unclear',
-      isFirstConfirmed: false, isDone: false, replacedTxids: [], isRemadeSent: false, missingSince: null, asked: 0, nextAt: Date.now() + ASK_FIRST_MS, lastError: null,
+      isFirstConfirmed: false, isCoinTaken: false, isDone: false, replacedTxids: [], isRemadeSent: false, missingSince: null, asked: 0, nextAt: Date.now() + ASK_FIRST_MS, lastError: null,
     };
     this.entries = [entry, ...this.entries.filter((e) => e !== before)];
     this.changed();
@@ -354,6 +356,7 @@ export class OpenSends {
     const last = await node.txStatus(second?.txid ?? txid);
     const first = second === null || last === 'confirmed' ? last : await node.txStatus(txid);
     entry.isFirstConfirmed = first === 'confirmed';
+    if (first !== 'missing') entry.isCoinTaken = false;
     if (last !== 'missing') {
       markSent(entry);
       entry.isDone = last === 'confirmed';
@@ -371,8 +374,10 @@ export class OpenSends {
     if (countsAsSent(entry)) return;
     if (first === 'missing') {
       const spenders = (await coinByCoin(entry.coins, (coin) => Promise.allSettled([node.spenderOf(coin)]))).flat();
-      if (entry.isTxidFixed && spenders.some((s) => s.status === 'fulfilled' && s.value.by !== null && s.value.by !== txid && s.value.height !== null)) entry.now = 'replaced';
+      const others = entry.isTxidFixed ? spenders.flatMap((s) => (s.status === 'fulfilled' && s.value.by !== null && s.value.by !== txid ? [s.value] : [])) : [];
       const unread = spenders.find((s) => s.status === 'rejected');
+      if (others.length > 0 || !unread) entry.isCoinTaken = others.length > 0;
+      if (others.some((s) => s.height !== null)) entry.now = 'replaced';
       if (unread && entry.now !== 'replaced') throw unread.reason;
       return;
     }
@@ -409,7 +414,7 @@ export class OpenSends {
       if (isGivenUp(entry)) return false;
       // One of them can come back and take the place of its own replacement.
       const replacedTxids = [...entry.replacedTxids, entry.txid].filter((txid): txid is string => txid !== null && txid !== by);
-      Object.assign(entry, sentTx(pair.commit.hex), { second: pair.reveal, isStored, now: 'unclear', wasUnclear: true, missingSince: null, isFirstConfirmed: height !== null, replacedTxids, isShown: true, isClosed: false });
+      Object.assign(entry, sentTx(pair.commit.hex), { second: pair.reveal, isStored, now: 'unclear', wasUnclear: true, missingSince: null, isFirstConfirmed: height !== null, isCoinTaken: false, replacedTxids, isShown: true, isClosed: false });
       const refused = await sendReveal(pair.reveal, node);
       if (refused !== null) throw new Error(refused);
       markSent(entry);
@@ -457,7 +462,7 @@ const mayPayTwice = (e: Kept): boolean => e.now === 'unclear' || (e.now === 'sen
 const onlyCopyOf = (e: Kept): string | null => (e.isStored || e.now !== 'unclear' ? null : e.second?.hex ?? null);
 
 const feeWarningOf = (e: Kept): string | null => {
-  if (e.second === null || e.isFirstConfirmed || e.now === 'replaced') return null;
+  if (e.second === null || e.isFirstConfirmed || e.isCoinTaken || e.now === 'replaced') return null;
   return e.isRemadeSent && !isGivenUp(e) ? FEE_RAISED_KEEP_PAGE : KEEP_FIRST_FEE;
 };
 

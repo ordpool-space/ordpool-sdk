@@ -23,7 +23,7 @@ const inscribe: NewOpenSend = { ...transfer, action: 'inscribe', coins: [`${HIST
 
 function page() {
   const txs: Record<string, 'mempool' | 'confirmed' | 'down'> = {};
-  const spent: Record<string, CoinSpender> = {};
+  const spent: Record<string, CoinSpender | Error> = {};
   const asked: string[] = [];
   const sent: string[] = [];
   const refuse: { reason: string | null } = { reason: null };
@@ -31,7 +31,7 @@ function page() {
   const chain: { block: number | null; tip: number } = { block: 100, tip: 104 };
   const node: OpenSendsNode = {
     txStatus: async (txid) => { asked.push(txid); const s = txs[txid] ?? 'missing'; if (s === 'down') throw new Error('no answer'); return s; },
-    spenderOf: async (coin) => spent[coin] ?? { by: null },
+    spenderOf: async (coin) => { const by = spent[coin] ?? { by: null }; if (by instanceof Error) throw by; return by; },
     txHex: async (txid) => { throw new Error(`no hex of ${txid}`); },
     sendTransaction: async (h) => { if (refuse.reason) throw new Error(refuse.reason); sent.push(h); txs[SECOND.txid] = 'mempool'; return SECOND.txid; },
     blockHeightOf: async () => { if (chain.block === null) throw new Error('no answer'); return chain.block; },
@@ -287,6 +287,35 @@ describe('after a reload', () => {
     p.txs[PLAIN.txid] = 'down';
     await reload(p, mint);
     expect(p.states()).toEqual(['unclear']);
+  });
+
+  it('no advice about the fee of a first transaction while another one spends its coin, and again once the coin is free', async () => {
+    const p = page();
+    const coin = `${HISTORY_PARENT_TXID}:1`;
+    p.spent[coin] = { by: OTHER, height: null };
+    await reload(p, pair);
+    expect([p.states(), p.open.feeWarningOf(FIRST.txid), p.open.list[0].feeWarning]).toEqual([['unclear'], null, null]);
+    expect(p.open.openInscribes('content', Network.Mainnet)).toHaveLength(1);
+    p.spent[coin] = new Error('no answer');
+    await wait(10 * MINUTE);
+    expect([p.open.list[0].lastError, p.open.feeWarningOf(FIRST.txid)]).toEqual(['no answer', null]);
+    p.spent[coin] = { by: null };
+    await wait(10 * MINUTE);
+    expect(p.open.feeWarningOf(FIRST.txid)).toBe(KEEP_FIRST_FEE);
+    p.spent[coin] = { by: OTHER, height: null };
+    await wait(10 * MINUTE);
+    expect(p.open.feeWarningOf(FIRST.txid)).toBeNull();
+    p.txs[FIRST.txid] = 'mempool';
+    p.refuse.reason = 'too low';
+    await wait(10 * MINUTE);
+    expect([p.states(), p.open.feeWarningOf(FIRST.txid)]).toEqual([['unclear'], KEEP_FIRST_FEE]);
+  });
+
+  it('the advice stays while nobody can say who spends the coin', async () => {
+    const p = page();
+    p.spent[`${HISTORY_PARENT_TXID}:1`] = new Error('no answer');
+    await reload(p, pair);
+    expect(p.open.feeWarningOf(FIRST.txid)).toBe(KEEP_FIRST_FEE);
   });
 
   it('what the node knows is left to the history, and an inscribe still warns', async () => {
