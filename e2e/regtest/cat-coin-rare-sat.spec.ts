@@ -3,8 +3,8 @@
  * Real:   simulateTransfer, executeTransfer, the seller's page (Cat21AcceptBidOrchestrator), the cat coin read, bitcoind, esplora, both ords
  * Faked:  the person at the wallet, who signs with throwaway keys
  * Proves: a rare sat on a cat's coin is named, with a checkbox, when it goes to the recipient of a transfer or the buyer
- *         of a bid, also when it is the cat's own sat, and arrives there once confirmed; a rare sat that comes back as
- *         change and a coin with nothing but the cat ask for no checkbox
+ *         of a bid, also when it is the cat's own sat, and arrives there once confirmed; a rare sat that comes back to
+ *         the wallet is told in one line without a checkbox; a coin with nothing but the cat says and asks nothing
  */
 import { beforeAll, describe, expect, it } from '@jest/globals';
 import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
@@ -14,12 +14,13 @@ import { CatUtxoRefusedError } from '../../src/cat21-core/cat-utxo-content';
 import type { AssetConsent, AssetConsentRequest } from '../../src/cat21-core/asset-consent';
 import { executeTransfer, simulateTransfer, type TransferCoreParams } from '../../src/cat21-core/transfer.core';
 import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.service';
+import { keepNumbersOnOneLine as nb } from '../../src/format/mempool-format';
 import { Network, toScureNetwork } from '../../src/network';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
 import {
   fundCommonSats, getStockOrdSatPlace, getUtxos, mempoolApiUrl, mineIndexed, ordStockUrl, ordUrl, postTx, seedCatCoin, waitForOrdReady, waitForOrdStockReady,
-  type CatCoinExtras,
+  type CatCoinExtras, type SeededCatCoin,
 } from './regtest-helpers';
 import { P2WPKH, sellerAndBuyer } from './seller-and-buyer';
 
@@ -60,6 +61,8 @@ async function transferOf(valueSats: number, extras: CatCoinExtras) {
       throw err;
     }
   };
+  /** What the preview tells without asking. */
+  const tells = async (over: Partial<TransferCoreParams> = {}) => (await simulateTransfer(params(over), ports)).landingInfo;
   const send = async (assetConsents: AssetConsent[], over: Partial<TransferCoreParams> = {}) => {
     const { txid } = await executeTransfer(params({ ...over, assetConsents }), {
       ...ports,
@@ -77,12 +80,18 @@ async function transferOf(valueSats: number, extras: CatCoinExtras) {
     await mineIndexed();
     return txid;
   };
-  return { cat, recipientAddress, asks, send };
+  return { cat, recipientAddress, asks, tells, send };
 }
 
 /** The assets a request names and where each goes. */
 const named = (request: AssetConsentRequest | null) =>
   request && request.items.map((i) => ({ kind: i.kind, id: i.id, to: i.destination.kind, address: i.destination.address }));
+
+/** The line for a rare sat that stays with the wallet. */
+const staysYours = async ({ rareSat }: { rareSat: SeededCatCoin['rareSat'] }) => {
+  const { rarity, block } = await getStockOrdSatPlace(rareSat!.sat);
+  return [nb(`The ${rarity} sat from block ${block} is not lost: it stays yours.`)];
+};
 
 describe('a transfer of a cat whose coin also carries a rare sat', () => {
   it.each([
@@ -96,9 +105,10 @@ describe('a transfer of a cat whose coin also carries a rare sat', () => {
     expect((await getStockOrdSatPlace(t.cat.rareSat!.sat)).satpoint).toBe(`${txid}:0:${rareSatAt}`);
   });
 
-  it('comes back as change of a smaller cat coin: no checkbox', async () => {
+  it('comes back as change of a smaller cat coin: one line says so, no checkbox', async () => {
     const t = await transferOf(9_000, { rareSatAt: 5_000 });
     expect(named(await t.asks({ targetPostageSats: 546 }))).toBeNull();
+    expect(await t.tells({ targetPostageSats: 546 })).toEqual(await staysYours(t.cat));
     const txid = await t.send([], { targetPostageSats: 546 });
     expect((await getStockOrdSatPlace(t.cat.rareSat!.sat)).satpoint).toBe(`${txid}:1:${5_000 - 546}`);
   });
@@ -106,6 +116,7 @@ describe('a transfer of a cat whose coin also carries a rare sat', () => {
   it('no rare sat on the coin: no checkbox', async () => {
     const t = await transferOf(9_000, {});
     expect(named(await t.asks())).toBeNull();
+    expect(await t.tells()).toEqual([]);
   });
 });
 
@@ -122,10 +133,10 @@ describe("a bid on a cat whose coin also carries a rare sat, on the seller's pag
     expect((await getStockOrdSatPlace(cat.rareSat!.sat)).satpoint).toBe(`${txid}:0:60000`);
   });
 
-  it("comes back to the seller with the price when the buyer's output is smaller than the coin: no checkbox", async () => {
+  it("comes back to the seller with the price when the buyer's output is smaller than the coin: one line says so, no checkbox", async () => {
     const { cat, signedBid, pageWith, sellerSigns } = await sellerAndBuyer(P2WPKH, { rareSatAt: 60_000 });
     const { o, read } = await pageWith(signedBid({ catOutputSats: 10_000 }));
-    expect({ named: named(read.assetConsentRequest), given: read.assetConsentGiven }).toEqual({ named: null, given: true });
+    expect({ named: named(read.assetConsentRequest), given: read.assetConsentGiven, told: read.landingInfo }).toEqual({ named: null, given: true, told: await staysYours(cat) });
     const { txid } = await o.acceptBid(sellerSigns);
     await mineIndexed();
     expect((await getStockOrdSatPlace(cat.rareSat!.sat)).satpoint).toBe(`${txid}:1:50000`);
@@ -134,6 +145,6 @@ describe("a bid on a cat whose coin also carries a rare sat, on the seller's pag
   it('no rare sat on the coin: no checkbox', async () => {
     const { signedBid, pageWith } = await sellerAndBuyer(P2WPKH);
     const { read } = await pageWith(signedBid());
-    expect({ named: named(read.assetConsentRequest), given: read.assetConsentGiven }).toEqual({ named: null, given: true });
+    expect({ named: named(read.assetConsentRequest), given: read.assetConsentGiven, told: read.landingInfo }).toEqual({ named: null, given: true, told: [] });
   });
 });

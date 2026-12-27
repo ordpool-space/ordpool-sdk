@@ -71,8 +71,8 @@ export interface AcceptBidCoreParams {
 
 /**
  * How what leaves the seller's coin is judged: the coin is input 0 of the
- * bid, the buyer is the counterparty, and only the seller's ordinals
- * address (the wallet the coin sits at) counts as home.
+ * bid, the buyer is the counterparty, and the seller's ordinals address and
+ * the address the seller is paid at count as home.
  */
 export function acceptConsentContext(params: Pick<AcceptBidCoreParams, 'network' | 'ordinalsAddress' | 'bidPsbt' | 'expectedSellerUtxo' | 'expectedSellerPaymentAddress'>): CatUtxoConsentContext {
   return {

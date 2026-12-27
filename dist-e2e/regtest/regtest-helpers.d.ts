@@ -791,6 +791,7 @@ export declare function getStockOrdSatPlace(sat: number): Promise<{
     address: string | null;
     rarity: string;
     number: number;
+    block: number;
 }>;
 /**
  * Wait until cat21-ord reports the cat `catKey` (its cat21-ord key) at

@@ -4,7 +4,9 @@ import { acceptBid as acceptBidCore, AcceptBidCoreParams, acceptConsentContext, 
 import { OpenSignature, type OpenSignatureFields } from '../cat21-core/open-signature.js';
 import { consentGiven, withConsentStale, type AssetConsent, type AssetConsentRequest, type ConsentStale } from '../cat21-core/asset-consent.js';
 import { GivenConsents } from '../cat21-core/given-consents.js';
-import { catUtxoConsentRequest } from '../cat21-core/cat-utxo-consent.js';
+import { landingInfoFields, type LandingInfoFields } from '../cat21-core/asset-names.js';
+import { askedBy, NOTHING_ASKED } from '../cat21-core/cat-coin-asked.js';
+import { catUtxoConsentRequest, catUtxoStayInfo } from '../cat21-core/cat-utxo-consent.js';
 import {
   CatUtxoRefusedError,
   acceptCheck,
@@ -98,7 +100,7 @@ export interface AcceptBidPreview {
   sellerInputValueSats: number;
 }
 
-export interface AcceptBidSnapshot extends TxFailureSnapshotFields, RetrySnapshotFields, OpenSignatureFields {
+export interface AcceptBidSnapshot extends TxFailureSnapshotFields, RetrySnapshotFields, OpenSignatureFields, LandingInfoFields {
   state: AcceptBidOrchestratorState;
   pastedBid: string | null;
   floorPriceSats: number | null;
@@ -159,7 +161,7 @@ export interface AcceptBidSnapshot extends TxFailureSnapshotFields, RetrySnapsho
 }
 
 /** No question about the seller's coin, and nothing refused. */
-const NOTHING_ASKED = { acceptRefusal: null, assetConsentRequest: null, assetConsentGiven: true } as const;
+const NOTHING_REFUSED = { acceptRefusal: null, ...NOTHING_ASKED };
 
 /**
  * Maximum acceptable paste size in bytes. PSBTs above this are rejected before
@@ -193,7 +195,7 @@ export class Cat21AcceptBidOrchestrator {
     unverifiedPreview: null,
     validationResult: null,
     catUtxoContent: null,
-    acceptRefusal: null, assetConsentRequest: null, assetConsentGiven: true, consentStale: null,
+    ...NOTHING_REFUSED, consentStale: null,
     errorMessage: null,
     userMessage: null,
     userMessageCounts: [],
@@ -267,13 +269,13 @@ export class Cat21AcceptBidOrchestrator {
     const trimmed = paste && paste.trim() ? paste.trim() : null;
     if (trimmed === this.snap.pastedBid) return;
     if (!trimmed) {
-      this.patch({ pastedBid: null, preview: null, unverifiedPreview: null, validationResult: null, ...NOTHING_ASKED, state: 'idle' });
+      this.patch({ pastedBid: null, preview: null, unverifiedPreview: null, validationResult: null, ...NOTHING_REFUSED, state: 'idle' });
       return;
     }
     if (trimmed.length > MAX_PASTED_BID_BYTES) {
       const msg = `Pasted bid too large: ${trimmed.length} bytes > ${MAX_PASTED_BID_BYTES} cap`;
       this.patch({
-        pastedBid: trimmed, ...bidUnreadableFailure(msg), preview: null, unverifiedPreview: null, ...NOTHING_ASKED, state: 'invalid',
+        pastedBid: trimmed, ...bidUnreadableFailure(msg), preview: null, unverifiedPreview: null, ...NOTHING_REFUSED, state: 'invalid',
         validationResult: { ok: false, reason: 'malformed-bid-psbt', detail: msg },
       });
       return;
@@ -356,8 +358,8 @@ export class Cat21AcceptBidOrchestrator {
    * beyond the names becomes `assetConsentRequest`, and its refusal stays
    * until it is confirmed.
    */
-  private acceptStateOf(content: CatUtxoContent | null, names: NamedCoinContent | null): Pick<AcceptBidSnapshot, 'acceptRefusal' | 'assetConsentRequest' | 'assetConsentGiven'> {
-    const none = NOTHING_ASKED;
+  private acceptStateOf(content: CatUtxoContent | null, names: NamedCoinContent | null): Pick<AcceptBidSnapshot, 'acceptRefusal' | 'assetConsentRequest' | 'assetConsentGiven' | keyof LandingInfoFields> {
+    const none = NOTHING_REFUSED;
     const preview = this.snap.preview;
     const cat = this.snap.expectedCatUtxo;
     const paidTo = this.snap.expectedSellerPaymentAddress;
@@ -371,13 +373,15 @@ export class Cat21AcceptBidOrchestrator {
     }
     if (isCatUtxoRefusal(checked)) return { ...none, acceptRefusal: checked };
     if (!checked.leaving) return none;
-    const request = catUtxoConsentRequest(checked.leaving, checked.content, acceptConsentContext({
+    const context = acceptConsentContext({
       network: this.deps.network, ordinalsAddress: this.wallet.ordinalsAddress, bidPsbt: preview.psbtBytes, expectedSellerUtxo: cat, expectedSellerPaymentAddress: paidTo,
-    }));
+    });
+    const request = catUtxoConsentRequest(checked.leaving, checked.content, context);
     if (request === 'underivable') return { ...none, acceptRefusal: checked.leaving.refusal };
-    if (request === null) return none;
+    const stays = landingInfoFields(catUtxoStayInfo(checked.content, context));
+    if (request === null) return { ...none, ...stays };
     const given = consentGiven(request, this.consents.given);
-    return { acceptRefusal: given ? null : checked.leaving.refusal, assetConsentRequest: request, assetConsentGiven: given };
+    return { acceptRefusal: given ? null : checked.leaving.refusal, assetConsentRequest: request, assetConsentGiven: given, ...stays };
   }
 
   /**
@@ -453,9 +457,9 @@ export class Cat21AcceptBidOrchestrator {
       return outcome;
     } catch (err) {
       // Refused for what the coin carries now: the page shows that list, unconfirmed, and confirming it goes on.
-      const consentRequest = !isWalletAsked && err instanceof CatUtxoRefusedError ? err.consentRequest : null;
+      const refused = !isWalletAsked && err instanceof CatUtxoRefusedError && err.consentRequest ? err : null;
       // Every change of the bid, the cat, the terms or the wallet makes a new preview or none.
-      if (consentRequest && (this.snap.preview !== preview || !sameInput(namedCoinContentOf(this.snap), names))) {
+      if (refused && (this.snap.preview !== preview || !sameInput(namedCoinContentOf(this.snap), names))) {
         this.patch({ state: 'idle', ...NO_TX_FAILURE });
         this.revalidate();
         throw err;
@@ -465,10 +469,10 @@ export class Cat21AcceptBidOrchestrator {
       const nothingSent = exported() === null && !failureOutlivesWallet(failed);
       this.patch({
         state: 'error', ...failed, canRetryAsIs: retryAsIs({ failureCode: failed.failureCode, nothingSent }),
-        ...(consentRequest ? { catUtxoContent: null, assetConsentRequest: consentRequest, assetConsentGiven: false } : {}),
+        ...(refused ? { catUtxoContent: null, ...askedBy(refused) } : {}),
       });
-      this.isRefusedCoin = consentRequest !== null;
-      if (consentRequest) this.consents.refused();
+      this.isRefusedCoin = refused !== null;
+      if (refused) this.consents.refused();
       this.mayBeOut = failureOutlivesWallet(this.snap) && !awaitsClick(this.snap);
       throw err;
     }
@@ -505,7 +509,7 @@ export class Cat21AcceptBidOrchestrator {
     if (!paste) {
       // An error without a pasted bid outlived its wallet (`setWallet`); a change to the form does not answer it.
       const state = this.snap.state === 'error' ? 'error' : 'idle';
-      this.patch({ preview: null, unverifiedPreview: null, validationResult: null, ...NOTHING_ASKED, state });
+      this.patch({ preview: null, unverifiedPreview: null, validationResult: null, ...NOTHING_REFUSED, state });
       return;
     }
     let psbtBytes: Uint8Array;
@@ -514,7 +518,7 @@ export class Cat21AcceptBidOrchestrator {
     } catch (err) {
       const msg = errorMessage(err);
       this.patch({
-        ...bidUnreadableFailure(msg), preview: null, unverifiedPreview: null, ...NOTHING_ASKED, state: 'invalid',
+        ...bidUnreadableFailure(msg), preview: null, unverifiedPreview: null, ...NOTHING_REFUSED, state: 'invalid',
         validationResult: { ok: false, reason: 'malformed-bid-psbt', detail: msg },
       });
       return;
@@ -527,7 +531,7 @@ export class Cat21AcceptBidOrchestrator {
       // Form incomplete: never run the validator (see setPastedBid doc). Stay
       // idle, with what the bid claims for a page shown before connecting.
       const claim = previewCat21Bid({ psbt: psbtBytes });
-      this.patch({ state: 'idle', preview: null, unverifiedPreview: claim.ok ? claim : null, ...NOTHING_ASKED });
+      this.patch({ state: 'idle', preview: null, unverifiedPreview: claim.ok ? claim : null, ...NOTHING_REFUSED });
       return;
     }
 
@@ -554,12 +558,12 @@ export class Cat21AcceptBidOrchestrator {
         unverifiedPreview: null,
         preview: { psbtBytes, catUtxo: expectedCat, pricePaidSats: validation.pricePaidSats, postageSats: validation.postageSats, sellerInputValueSats: validation.sellerInputValueSats },
         catUtxoContent: null,
-        ...(sameCoin && this.snap.assetConsentRequest ? {} : NOTHING_ASKED),
+        ...(sameCoin && this.snap.assetConsentRequest ? {} : NOTHING_REFUSED),
         state: 'parsed',
       });
       void this.readCatUtxo(expectedCat);
     } else {
-      this.patch({ validationResult: validation, ...NO_TX_FAILURE, preview: null, unverifiedPreview: null, catUtxoContent: null, acceptRefusal: null, assetConsentRequest: null, assetConsentGiven: true, state: 'invalid' });
+      this.patch({ validationResult: validation, ...NO_TX_FAILURE, preview: null, unverifiedPreview: null, catUtxoContent: null, ...NOTHING_REFUSED, state: 'invalid' });
     }
   }
 
@@ -585,12 +589,12 @@ export class Cat21AcceptBidOrchestrator {
       if (seq !== this.readSeq || this.snap.state !== 'parsed') return;
       if (err instanceof BidValueDiffersError) {
         this.patch({
-          catUtxoContent: null, preview: null, ...NOTHING_ASKED, state: 'invalid', ...bidValueDiffersFailure(err.detail),
+          catUtxoContent: null, preview: null, ...NOTHING_REFUSED, state: 'invalid', ...bidValueDiffersFailure(err.detail),
           validationResult: { ok: false, reason: 'wrong-seller-input-value', detail: err.detail },
         });
         return;
       }
-      this.patch({ catUtxoContent: null, acceptRefusal: null, assetConsentRequest: null, assetConsentGiven: true, state: 'error', ...catUtxoAwareFailure(err, previewFailure, errorMessage(err)) });
+      this.patch({ catUtxoContent: null, ...NOTHING_REFUSED, state: 'error', ...catUtxoAwareFailure(err, previewFailure, errorMessage(err)) });
     }
   }
 
@@ -602,7 +606,7 @@ export class Cat21AcceptBidOrchestrator {
       preview: null, unverifiedPreview: null,
       validationResult: null,
       catUtxoContent: null,
-      acceptRefusal: null, assetConsentRequest: null, assetConsentGiven: true,
+      ...NOTHING_REFUSED,
       // Reset floor to null so the "explicit floor required" gate fires again
       // on the next paste. Human-UI opt-out keeps 0 across resets.
       floorPriceSats: this.humanUiOptOut ? 0 : null,

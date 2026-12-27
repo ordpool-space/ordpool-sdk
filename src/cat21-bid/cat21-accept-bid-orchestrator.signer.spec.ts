@@ -129,7 +129,7 @@ describe('Cat21AcceptBidOrchestrator — seller sign + broadcast (signer mocked)
     expect(o.getSnapshot().state).toBe('parsed');
     const outcome = await o.acceptBid();
     const settled = txidOf(settleHex(mockSignBidAccept.mock.calls[0][0].psbtBytes));
-    expect(outcome).toEqual({ txid: settled, channel: 'mempool', catUtxoContent: await oneCatUtxoPort.inspectCatUtxo(`${CAT.txid}:${CAT.vout}`), assetConsentRequest: null });
+    expect(outcome).toEqual({ txid: settled, channel: 'mempool', catUtxoContent: await oneCatUtxoPort.inspectCatUtxo(`${CAT.txid}:${CAT.vout}`), assetConsentRequest: null, landingInfo: [], landingInfoDetails: [] });
     expect(o.getSnapshot().state).toBe('success');
     expect(o.getSnapshot().successTxId).toBe(settled);
     expect(o.getSnapshot().channel).toBe('mempool');
