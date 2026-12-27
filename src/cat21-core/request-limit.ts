@@ -5,6 +5,15 @@
  */
 export const READ_TIMEOUT_MS = 30_000;
 
+/**
+ * A server gave no complete answer in time, which is a different fact from a
+ * refusal or a failed connection. A `ContentScanPort` that rejects with it lets
+ * the check of a long list end early (`checkCoins`).
+ */
+export class NoAnswerError extends Error {
+  override readonly name = 'NoAnswerError';
+}
+
 export interface ReadLimit {
   /** Cancels the read, and every other one it is handed to. */
   signal?: AbortSignal;
@@ -24,7 +33,7 @@ export async function withinReadLimit<T>(limit: ReadLimit, request: (signal: Abo
   const cancel = () => own.abort(signal?.reason);
   if (signal?.aborted) cancel();
   signal?.addEventListener('abort', cancel);
-  const timer = setTimeout(() => own.abort(new Error(`no complete answer within ${timeoutMs} ms`)), timeoutMs);
+  const timer = setTimeout(() => own.abort(new NoAnswerError(`no complete answer within ${timeoutMs} ms`)), timeoutMs);
   try {
     return await request(own.signal);
   } finally {

@@ -21,7 +21,7 @@
  *                 spendable.
  */
 
-import { coinByCoin } from '../../cat21-core/slots.js';
+import { checkCoins } from '../../cat21-core/slots.js';
 import { assertAddressOnScanNetwork, type ContentScanSetting } from '../../cat21-mint/content-scan-setting.js';
 import { checkedUtxos } from '../../cat21-core/dedupe-utxos.js';
 import { catsAtAddress } from './cats-at-address.js';
@@ -67,25 +67,21 @@ export function makeWatchOnlyProbe(
       catsAtAddress(address, { cat21OrdApiUrl: config.cat21OrdApiUrl, signal: config.signal, timeoutMs: config.timeoutMs }),
     ]);
 
-    const classified = await coinByCoin(utxos, async (u) => {
-      try {
-        const c = await classifyOutpoint(`${u.txid}:${u.vout}`, {
-          ordApiUrl: config.ordApiUrl,
-          cat21OrdApiUrl: config.cat21OrdApiUrl,
-          contentScan: config.contentScan,
-          signal: config.signal,
-          timeoutMs: config.timeoutMs,
-          catNumbers: false,
-        });
-        return { value: u.value, clean: c.clean };
-      } catch {
-        // Unclassifiable outpoint (ord 404 / network): exclude from
-        // spendable funds rather than risk spending ordinals content.
-        return { value: u.value, clean: false };
-      }
-    });
+    const answers = await checkCoins(utxos, (u) => classifyOutpoint(`${u.txid}:${u.vout}`, {
+      ordApiUrl: config.ordApiUrl,
+      cat21OrdApiUrl: config.cat21OrdApiUrl,
+      contentScan: config.contentScan,
+      signal: config.signal,
+      timeoutMs: config.timeoutMs,
+      catNumbers: false,
+    }));
 
-    const spendable = classified.filter((r) => r.clean);
+    // Unclassifiable outpoint (ord 404 / network): exclude from
+    // spendable funds rather than risk spending ordinals content.
+    const spendable = utxos.filter((_, i) => {
+      const answer = answers[i];
+      return answer.status === 'fulfilled' && answer.value.clean;
+    });
     return {
       funded: spendable.length > 0,
       fundedSats: spendable.reduce((sum, r) => sum + r.value, 0),

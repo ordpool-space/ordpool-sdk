@@ -159,7 +159,8 @@ export type UtxoScanState =
   | { kind: 'scanning' }
   | { kind: 'scanned-clean' }
   | { kind: 'scanned-with-assets'; content: UtxoContent }
-  | { kind: 'scan-failed'; message: string };
+  /** `noAnswer`: an index gave no complete answer in time, instead of a refusal or an answer that cannot be read. */
+  | { kind: 'scan-failed'; message: string; noAnswer?: true };
 
 /**
  * Helper for templates — true iff the state name describes a completed

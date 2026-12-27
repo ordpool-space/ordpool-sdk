@@ -1,6 +1,7 @@
-import { catReads, COIN_CHECKS_AT_ONCE, coinChecks } from '../cat21-core/slots.js';
+import { NoAnswerError } from '../cat21-core/request-limit.js';
+import { catReads, checkCoins, coinChecks } from '../cat21-core/slots.js';
 import { readRuneBalances } from './rune-amount.js';
-import { EMPTY, BehaviorSubject, Observable, catchError, defer, firstValueFrom, forkJoin, from, mergeMap, of, shareReplay, tap } from 'rxjs';
+import { BehaviorSubject, Observable, catchError, defer, firstValueFrom, forkJoin, mergeMap, of, shareReplay, tap } from 'rxjs';
 
 import { CatOnOutpoint, ContentScanPort, UtxoAssetDetail, UtxoClassification } from '../cat21-core/ports.js';
 import { Cat21SdkConfig } from './cat21-sdk-config.js';
@@ -27,14 +28,6 @@ import {
  * a deliberate-payment shape.
  */
 export const AUTO_SCAN_MAX_VALUE_SAT = 50_000;
-
-/**
- * Concurrency ceiling for `autoScan` HTTP fan-out. Each scan fires two
- * ord requests in parallel; six is the de-facto browser per-host
- * connection limit so we batch 5 outpoints (= 10 requests) at a time
- * to leave one slot for unrelated traffic.
- */
-const AUTO_SCAN_CONCURRENCY = COIN_CHECKS_AT_ONCE;
 
 /** `check`, subscribed to once `coinChecks` has a place. `signal` ends the waiting. */
 function withPlace<T>(check: Observable<T>, signal: AbortSignal): Observable<T> {
@@ -137,7 +130,8 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
     // different fact from "carries assets". Rejecting makes `selectFunding`
     // bucket the coin as `failed`, so `recommendFunding` blocks it on every
     // wallet topology and `expertRequiredCause` reports `unknown-content`.
-    throw new Error(`content of ${outpoint} is unknown: ${state.kind}`);
+    const message = `content of ${outpoint} is unknown: ${state.kind}`;
+    throw state.kind === 'scan-failed' && state.noAnswer ? new NoAnswerError(message) : new Error(message);
   }
 
   /**
@@ -204,7 +198,7 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
     const flight: Observable<UtxoScanState> = withPlace(check, signal).pipe(
       catchError((err: unknown): Observable<UtxoScanState> => {
         const message = err instanceof Error ? err.message : String(err);
-        return of<UtxoScanState>({ kind: 'scan-failed', message });
+        return of<UtxoScanState>({ kind: 'scan-failed', message, ...(err instanceof NoAnswerError ? { noAnswer: true as const } : {}) });
       }),
       tap((state) => {
         // A scan `reset()` stopped belongs to the previous wallet: whoever
@@ -222,11 +216,13 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
 
   /**
    * Convenience batch scanner. Scans every outpoint whose UTXO value
-   * is at or below `AUTO_SCAN_MAX_VALUE_SAT`. Throttles HTTP fan-out
-   * via `mergeMap` with `AUTO_SCAN_CONCURRENCY` so a wallet with 30
-   * UTXOs doesn't try to open 60 simultaneous TCP connections (browser
-   * per-host cap is 6, anything above queues anyway). Returns nothing
-   * — the caller reads results off the `states$` stream.
+   * is at or below `AUTO_SCAN_MAX_VALUE_SAT`, a few at a time
+   * (`checkCoins`), so a wallet with 30 UTXOs doesn't try to open 60
+   * simultaneous TCP connections: each scan fires two ord requests, and
+   * a browser opens six per host. While the index is silent the rest is
+   * not asked about and stays `not-scanned`, so the next call takes it
+   * up again. Returns nothing: the caller reads results off the
+   * `states$` stream.
    *
    * `minValueSat` skips coins too small to fund the action at all. Pass the
    * flow's `fundingRequirementSats`: a coin below it can never be selected, so
@@ -253,10 +249,13 @@ export class UtxoContentScanner implements ContentScanPort, CatUtxoContentPort {
     }
     if (targets.length === 0) return;
     const { signal } = this.scans;
-    from(targets).pipe(
+    // `checkCoins` never rejects, and `scan` tells its failure in the state.
+    void checkCoins(targets, async (outpoint) => {
       // The queue ends with the wallet it was made for.
-      mergeMap((outpoint) => (signal.aborted ? EMPTY : this.scan(outpoint)), AUTO_SCAN_CONCURRENCY),
-    ).subscribe();
+      if (signal.aborted) return;
+      const state = await firstValueFrom(this.scan(outpoint));
+      if (state.kind === 'scan-failed' && state.noAnswer) throw new NoAnswerError(state.message);
+    });
   }
 
   /**

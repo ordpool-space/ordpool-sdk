@@ -1,4 +1,4 @@
-import { coinByCoin } from './slots.js';
+import { checkCoins } from './slots.js';
 import { FundingUtxo } from '../cat21-fee/coin-selection.helper.js';
 import {
   AnnotatedFundingUtxo,
@@ -16,9 +16,11 @@ import {
 import { coversEverything } from '../cat21-fee/funding-notice-view.js';
 import { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
 import type { CatUtxoContentPort } from './cat-utxo-content.js';
-import { carriesManyAssets, classificationAssets, classificationVerdict, ContentScanPort, namesAssets, UtxoAssetDetail } from './ports.js';
+import { carriesManyAssets, classificationAssets, classificationVerdict, ContentScanPort, namesAssets, UtxoAssetDetail, UtxoClassification } from './ports.js';
 
 const outpoint = (u: { txid: string; vout: number }): string => `${u.txid}:${u.vout}`;
+
+type CoinContent = Required<Pick<FundingPinContent, 'bucket'>> & Pick<FundingPinContent, 'assets'>;
 
 /**
  * One coin's content as the funding policy reads it: the port's verdict as a
@@ -30,17 +32,20 @@ const outpoint = (u: { txid: string; vout: number }): string => `${u.txid}:${u.v
 export async function classifyFundingCoin(
   scan: ContentScanPort,
   outpointKey: string,
-): Promise<Required<Pick<FundingPinContent, 'bucket'>> & Pick<FundingPinContent, 'assets'>> {
+): Promise<CoinContent> {
   try {
-    const classification = await scan.classify(outpointKey);
-    const assets = classificationAssets(classification);
-    return {
-      bucket: classificationVerdict(classification) === 'clean' ? 'clean' : 'assets',
-      ...(assets ? { assets } : {}),
-    };
+    return contentOf(await scan.classify(outpointKey));
   } catch {
     return { bucket: 'failed' };
   }
+}
+
+function contentOf(classification: UtxoClassification): CoinContent {
+  const assets = classificationAssets(classification);
+  return {
+    bucket: classificationVerdict(classification) === 'clean' ? 'clean' : 'assets',
+    ...(assets ? { assets } : {}),
+  };
 }
 
 /**
@@ -112,8 +117,11 @@ export async function selectFunding<T extends FundingUtxo & Pick<AnnotatedFundin
 
   const bucketByOutpoint = new Map<string, UtxoScanBucket>();
   const assetsByOutpoint = new Map<string, UtxoAssetDetail>();
-  await coinByCoin(utxos.filter((u) => u.value >= targetSats && !isRefusedForDetails(u)), async (u) => {
-    const content = await classifyFundingCoin(scan, outpoint(u));
+  const covering = utxos.filter((u) => u.value >= targetSats && !isRefusedForDetails(u));
+  const answers = await checkCoins(covering, async (u) => contentOf(await scan.classify(outpoint(u))));
+  covering.forEach((u, i) => {
+    const answer = answers[i];
+    const content: CoinContent = answer.status === 'fulfilled' ? answer.value : { bucket: 'failed' };
     bucketByOutpoint.set(outpoint(u), content.bucket);
     if (content.assets) {
       assetsByOutpoint.set(outpoint(u), content.assets);

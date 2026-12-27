@@ -1,6 +1,6 @@
 /**
  * @test-kind unit
- * Real:   Slots, coinByCoin, selectFunding, scanActionInputs, scanWatchOnly,
+ * Real:   Slots, coinByCoin, checkCoins, selectFunding, scanActionInputs, scanWatchOnly,
  *         classifyOutpoint, UtxoContentScanner
  * Faked:  the scan port and the watch-only probe, held open by the test; `fetch`, answering the captured
  *         clean outputs of both indexes
@@ -8,13 +8,17 @@
  *         every coin is still checked; a check that fails, is cancelled or never answers gives its place
  *         back; a check cancelled while it waits never starts; coins that read their cats while they hold
  *         every place are checked to the end; a single check does not wait for a long list; the time limit
- *         of a check counts from its start, which its caller is told
+ *         of a check counts from its start, which its caller is told; a silent index is waited for once and one last
+ *         try, however long the list, and every coin without an answer is told as not checked, never as clean;
+ *         coins that hang do not end the check of the others
  */
-import { afterEach, describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import { ContentScanPort } from './ports.js';
 import { selectFunding } from './select-funding.js';
-import { COIN_CHECKS_AT_ONCE, Slots } from './slots.js';
+import { NoAnswerError, READ_TIMEOUT_MS } from './request-limit.js';
+import { checkCoins, COIN_CHECKS_AT_ONCE, LAST_TRY_MS, Slots } from './slots.js';
+import { makeWatchOnlyProbe } from '../wallet/xpub/make-watch-only-probe.js';
 import { Network } from '../network.js';
 import { classifyOutpoint } from '../wallet/xpub/classify-outpoint.js';
 import { scanWatchOnly } from '../wallet/xpub/scan-watch-only.js';
@@ -264,5 +268,115 @@ describe('everything that asks the indexes about coins shares the five places', 
     const hung = coins.slice(0, COIN_CHECKS_AT_ONCE).map((c) => classifyOutpoint(`${c.txid}:0`, { ...urls, timeoutMs: 30 }).then(() => 'answered', (e: Error) => e.message));
     expect((await classifyOutpoint(good, urls)).clean).toBe(true);
     expect(await Promise.all(hung)).toEqual(new Array(COIN_CHECKS_AT_ONCE).fill('no complete answer within 30 ms'));
+  });
+});
+
+describe('an index that is silent', () => {
+  const originalFetch = globalThis.fetch;
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(async () => {
+    // Requests still open hold places every test shares; they end at their limit.
+    await jest.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+    jest.useRealTimers();
+    globalThis.fetch = originalFetch;
+  });
+
+  const MANY = Array.from({ length: 200 }, (_, vout) => ({ txid: 'e'.repeat(64), vout, value: 10_000 }));
+  const urls = { ordApiUrl: 'https://ord.test', cat21OrdApiUrl: 'https://cat21ord.test', contentScan: SCAN_WITHOUT_PALINDROMES };
+  const CLEAN = cleanOutputFixture();
+  /** The indexes: `answers` says which output they know something about, the others never get an answer. */
+  function indexes(answers: (vout: number) => 'clean' | 'slow' | 'refused' | 'silent') {
+    const asked = new Set<number>();
+    globalThis.fetch = ((input: string, init: RequestInit) => {
+      if (input.includes('/utxo')) return Promise.resolve(new Response(JSON.stringify(MANY)));
+      if (!input.includes('/output/')) return Promise.resolve(new Response(JSON.stringify({ cat_numbers: [] })));
+      const vout = Number(input.split(':').pop());
+      asked.add(vout);
+      const answer = answers(vout);
+      if (answer === 'refused') return Promise.resolve(new Response('busy', { status: 503 }));
+      if (answer !== 'silent') return new Promise((r) => setTimeout(r, answer === 'slow' ? 9_000 : 0)).then(() => new Response(JSON.stringify(input.startsWith(urls.ordApiUrl) ? CLEAN.ord : CLEAN.cat21Ord)));
+      return new Promise((_resolve, reject) => { init.signal!.addEventListener('abort', () => reject(init.signal!.reason)); });
+    }) as unknown as typeof fetch;
+    return asked;
+  }
+  /** What `work` answers, and after how many milliseconds. */
+  async function timed<T>(work: Promise<T>): Promise<{ answer: T; ms: number }> {
+    const from = Date.now();
+    let ms: number | null = null;
+    const answer = work.then((value) => { ms = Date.now() - from; return value; });
+    for (let waited = 0; ms === null && waited < 30 * 60_000; waited += 1_000) await jest.advanceTimersByTimeAsync(1_000);
+    if (ms === null) throw new Error('no answer within half an hour');
+    return { answer: await answer, ms };
+  }
+  const scanner = () => new UtxoContentScanner({ ...urls, mempoolApiUrl: '', cat21ApiUrl: '' });
+  const ONCE = READ_TIMEOUT_MS + LAST_TRY_MS;
+
+  it('selectFunding: no coin of 200 is clean after one wait and one last try', async () => {
+    const asked = indexes(() => 'silent');
+    const { answer, ms } = await timed(selectFunding(MANY, 2_000, scanner()));
+    expect([answer.status, new Set(answer.candidates.map((c) => c.bucket))]).toEqual(['expert-required', new Set(['failed'])]);
+    expect({ ms, asked: asked.size }).toEqual({ ms: ONCE, asked: 2 * COIN_CHECKS_AT_ONCE });
+  });
+
+  it('scanActionInputs: each of 200 is told as failed', async () => {
+    indexes(() => 'silent');
+    const { answer, ms } = await timed(scanActionInputs(scanner(), MANY.map(({ txid, vout }) => ({ role: 'sat-source' as const, txid, vout, offset: 0 }))));
+    expect([answer.length, new Set(answer), ms]).toEqual([MANY.length, new Set(['failed']), ONCE]);
+  });
+
+  it('makeWatchOnlyProbe: nothing is spendable', async () => {
+    indexes(() => 'silent');
+    const probe = makeWatchOnlyProbe({ ...urls, esploraApiUrl: 'https://esplora.test' });
+    const { answer, ms } = await timed(probe('bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080').catch((e: Error) => e.message));
+    expect({ answer, ms }).toEqual({ answer: { funded: false, fundedSats: 0, hasCat: false }, ms: ONCE });
+  });
+
+  it('autoScan: the coins it did not ask about stay unscanned, and the next call takes them up', async () => {
+    let isBack = false;
+    const asked = indexes(() => (isBack ? 'clean' : 'silent'));
+    const page = scanner();
+    page.autoScan(MANY);
+    await jest.advanceTimersByTimeAsync(10 * 60_000);
+    expect([asked.size, page.getState(`${MANY[0].txid}:0`).kind, page.getState(`${MANY[199].txid}:199`).kind]).toEqual([2 * COIN_CHECKS_AT_ONCE, 'scan-failed', 'not-scanned']);
+    isBack = true;
+    page.autoScan(MANY);
+    await jest.advanceTimersByTimeAsync(1_000);
+    expect([asked.size, page.getState(`${MANY[199].txid}:199`).kind]).toEqual([MANY.length, 'scanned-clean']);
+  });
+
+  it('the first five hang and the others are answered slowly: every other coin is checked', async () => {
+    const asked = indexes((vout) => (vout < COIN_CHECKS_AT_ONCE ? 'silent' : 'slow'));
+    const { answer } = await timed(selectFunding(MANY, 2_000, scanner()));
+    expect([answer.status, answer.candidates.filter((c) => c.bucket === 'failed').map((c) => c.vout), asked.size]).toEqual(['auto', [0, 1, 2, 3, 4], MANY.length]);
+  });
+
+  it('a refusal is an answer: every coin is asked about', async () => {
+    const asked = indexes(() => 'refused');
+    const { answer } = await timed(selectFunding(MANY, 2_000, scanner()));
+    expect([answer.status, asked.size]).toEqual(['expert-required', MANY.length]);
+  });
+
+  it('the next call asks again', async () => {
+    let isBack = false;
+    indexes(() => (isBack ? 'clean' : 'silent'));
+    const scan = scanner();
+    await timed(selectFunding(MANY, 2_000, scan));
+    // The last requests of the first call are still open; they end at their own limit.
+    await jest.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+    isBack = true;
+    expect((await timed(selectFunding(MANY, 2_000, scan))).answer.status).toBe('auto');
+  });
+
+  it('selectFunding: a scan answer that cannot be read is told as failed, and the others count', async () => {
+    const broken = { classify: async (outpoint: string) => (outpoint.endsWith(':0') ? undefined as unknown as 'clean' : 'clean' as const) };
+    const { candidates } = await selectFunding(MANY.slice(0, 2), 2_000, broken);
+    expect(candidates.map((c) => c.bucket)).toEqual(['failed', 'clean']);
+  });
+
+  it('checkCoins: answers and failures in the order of the list, also of a check that throws at once', async () => {
+    const boom = new Error('boom');
+    const answers = checkCoins([1, 2, 3], (n) => { if (n === 2) throw boom; return Promise.resolve(n * 10); });
+    expect(await answers).toEqual([{ status: 'fulfilled', value: 10 }, { status: 'rejected', reason: boom }, { status: 'fulfilled', value: 30 }]);
+    expect(await checkCoins([], () => Promise.reject(new NoAnswerError('never asked')))).toEqual([]);
   });
 });

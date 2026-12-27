@@ -190,6 +190,25 @@ describe('InscribeMintOrchestrator: sourcing the padding coin', () => {
     expect({ padding: s.padding?.utxo.value, peak }).toEqual({ padding: 250, peak: 5 });
   });
 
+  it('a check that failed is asked again at the next change, and the coin is used once it is clean', async () => {
+    let isBack = false;
+    const o = new InscribeMintOrchestrator(deps({
+      scan: {
+        classify: async () => {
+          if (!isBack) throw new Error('the index is away');
+          return 'clean';
+        },
+      },
+    }));
+    const failed = await settle(o, content());
+    expect([failed.padding, failed.errorMessage]).toEqual([null, expect.stringContaining('no spendable coin covers it')]);
+    isBack = true;
+    o.setFeeRate(11);
+    const s = await waitFor(o, (x) => x.padding !== null);
+    expect(s.padding).toEqual({ utxo: coin('c', 250), shortfallSats: SHORTFALL, automatic: true });
+    // A coin that is not asked about again never becomes the padding, so the wait has a short end.
+  }, 5_000);
+
   it('never offers the padding coin as funding as well', async () => {
     const o = new InscribeMintOrchestrator(deps());
     await settle(o, content());

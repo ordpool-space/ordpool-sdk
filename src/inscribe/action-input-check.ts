@@ -28,7 +28,7 @@
  * would be lost. Every refusal names what is on the coin.
  */
 
-import { coinByCoin } from '../cat21-core/slots.js';
+import { checkCoins } from '../cat21-core/slots.js';
 import {
   classificationAssets,
   classificationVerdict,
@@ -173,14 +173,9 @@ export async function checkActionInputs(scan: ContentScanPort, expected: Readonl
 }
 
 /** Each action input's scan answer, in order; a rejected scan is `'failed'`, which `judgeActionInput` reads as unchecked. */
-export function scanActionInputs(scan: ContentScanPort, expected: ReadonlyArray<ActionInputExpectation>): Promise<Array<UtxoClassification | 'failed'>> {
-  return coinByCoin(expected, async (e) => {
-    try {
-      return await scan.classify(`${e.txid}:${e.vout}`);
-    } catch {
-      return 'failed' as const;
-    }
-  });
+export async function scanActionInputs(scan: ContentScanPort, expected: ReadonlyArray<ActionInputExpectation>): Promise<Array<UtxoClassification | 'failed'>> {
+  const answers = await checkCoins(expected, (e) => scan.classify(`${e.txid}:${e.vout}`));
+  return answers.map((answer) => (answer.status === 'fulfilled' ? answer.value : 'failed'));
 }
 
 /**

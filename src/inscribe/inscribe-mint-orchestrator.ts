@@ -61,7 +61,7 @@ import { inscribeBatchContentId, inscribeContentId } from '../history/inscribe-c
 import { sentTx } from '../history/one-send.js';
 import { REPEAT_INSCRIBE, type OpenSends } from '../history/open-sends.js';
 import type { InscribeHistoryEntry } from '../history/wallet-history.js';
-import { coinByCoin } from '../cat21-core/slots.js';
+import { checkCoins } from '../cat21-core/slots.js';
 import { assertPickUnspent, assertPinnedContentFresh, sameSelection, scanWhile, SnapshotStore, withShownContent } from '../cat21-core/orchestrator-support.js';
 import {
   createInscribeTransactionsOf,
@@ -2179,14 +2179,12 @@ export class InscribeMintOrchestrator {
   private async cleanCoins(utxos: ReadonlyArray<TxnOutput>, exclude: ReadonlyArray<string>): Promise<TxnOutput[]> {
     const excluded = new Set(exclude);
     const eligible = utxos.filter((u) => !excluded.has(`${u.txid}:${u.vout}`));
-    await coinByCoin(eligible, async (u) => {
-      const outpoint = `${u.txid}:${u.vout}`;
-      if (this.scanVerdicts.has(outpoint)) return;
-      try {
-        this.scanVerdicts.set(outpoint, classificationVerdict(await this.deps.scan.classify(outpoint)) === 'clean');
-      } catch {
-        this.scanVerdicts.set(outpoint, false);
-      }
+    const unread = eligible.map((u) => `${u.txid}:${u.vout}`).filter((outpoint) => !this.scanVerdicts.has(outpoint));
+    const answers = await checkCoins(unread, async (outpoint) => classificationVerdict(await this.deps.scan.classify(outpoint)) === 'clean');
+    unread.forEach((outpoint, i) => {
+      const answer = answers[i];
+      // A failure says nothing about the coin, so the next recompute asks again.
+      if (answer.status === 'fulfilled') this.scanVerdicts.set(outpoint, answer.value);
     });
     return eligible.filter((u) => this.scanVerdicts.get(`${u.txid}:${u.vout}`) === true);
   }
