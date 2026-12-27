@@ -493,7 +493,7 @@ export function withConsentStale<T extends { assetConsentGiven?: boolean; assetC
 }
 
 /** Stands for confirmations whose request is gone: it matches no request, so `consentStaleOf` still tells of them. */
-const LAPSED: AssetConsent = { token: '' };
+export const LAPSED: AssetConsent = { token: '' };
 
 /**
  * The confirmations that outlive `requests`, the ones on screen now: a

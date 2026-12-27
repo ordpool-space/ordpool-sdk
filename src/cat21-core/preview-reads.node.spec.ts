@@ -56,6 +56,8 @@ class Indexes {
   isSilent = false;
   /** The scan calls the paying coins clean: a transfer asks about the cat's coin, and only once a coin pays. */
   isPayingClean = false;
+  /** What single coins carry, instead of what holds for all: an inscription on the last sat, or nothing. */
+  readonly carried = new Map<string, string | null>();
   /** Answers about contents wait for this; what is asked after it is taken away does not. */
   gate: Promise<void> | null = null;
   waiting = 0;
@@ -66,6 +68,10 @@ class Indexes {
       if (this.gate) {
         this.waiting++;
         await this.gate;
+      }
+      const own = this.carried.get(outpoint);
+      if (own !== undefined) {
+        return { ...await oneCatUtxoPort.inspectCatUtxo(outpoint), assets: own === null ? [] : [{ kind: 'inscription', inscriptionId: normalizeInscriptionId(own), number: null, satpoint: `${outpoint}:${PICKED.value - 1}`, sat: null }] };
       }
       if (this.isSilent || (outpoint !== CAT_COIN && !this.landed && !this.isSpent)) throw new NoAnswerError(outpoint);
       return { ...await oneCatUtxoPort.inspectCatUtxo(outpoint), spent: this.isSpent, assets: [
@@ -110,11 +116,11 @@ const common = (o: { getSnapshot(): Snap; setAssetConsents(c: AssetConsent[]): v
 const shared = (indexes: Indexes) => ({ scan: indexes.scan, catUtxoContent: indexes.catUtxoContent, openSends: openSendsWithoutNode(), getUtxos: async () => COINS, network: Network.Mainnet });
 const sends = { history: memoryWalletHistory(), broadcast: async () => 'e'.repeat(64), txStatus: async () => 'missing' as const };
 
-async function inscribePage(indexes: Indexes, batch: boolean, onSource = false): Promise<Page> {
+async function inscribePage(indexes: Indexes, batch: boolean, onSource = false, destination: string = ordinalsAddress): Promise<Page> {
   const o = new InscribeMintOrchestrator({ ...shared(indexes), fundingTopology: 'derive', transport: recordingInscribeTransport() });
   await o.setWallet(wallet);
   const source = { kind: 'file' as const, body: new Uint8Array([1]), contentType: 'text/plain' };
-  if (batch) o.setBatch(onSource ? { mode: 'satpoints', inscriptions: [{ source, satpoint: SOURCE, destination: ordinalsAddress }] } : { mode: 'shared-output', inscriptions: [{ source }, { source }] });
+  if (batch) o.setBatch(onSource ? { mode: 'satpoints', inscriptions: [{ source, satpoint: SOURCE, destination }] } : { mode: 'shared-output', inscriptions: [{ source }, { source }] });
   else o.setContent({ source, ...(onSource ? { satTarget: { kind: 'in-utxo', utxo: SOURCE, offset: 0 } } : {}) });
   o.setFeeRate(3);
   await until(() => o.getSnapshot().previewUpToDate);
@@ -396,5 +402,36 @@ describe('PreviewReads', () => {
     await expect(repeated.scan.classify(outpoint(3))).rejects.toBeInstanceOf(NoAnswerError);
     await expect(repeated.catUtxoContent.inspectCatUtxo(outpoint(0))).resolves.toEqual(await oneCatUtxoPort.inspectCatUtxo(outpoint(0)));
     await expect(repeated.catUtxoContent.inspectCatUtxo(outpoint(1))).rejects.toBeInstanceOf(NoAnswerError);
+  });
+});
+
+/** Forms that ask about two coins: the one that pays and the one the inscription goes onto. */
+const TWO_COIN_PAGES: typeof PAGES = [
+  ['inscribe onto a chosen coin', (indexes) => inscribePage(indexes, false, true)],
+  ['a batch onto a chosen coin, for somebody else', (indexes) => inscribePage(indexes, true, true, FOREIGN)],
+];
+
+describe.each(TWO_COIN_PAGES)('%s: two coins to confirm', (_name, open) => {
+  afterEach(() => { jest.restoreAllMocks(); });
+  it('a page that clears its checkboxes after a refusal has confirmed nothing, also when only the coin that did not change is still asked about', async () => {
+    const indexes = new Indexes();
+    const page = await open(indexes);
+    await until(() => page.isCurrent() && page.requests().length === 2);
+    const both = page.requests().map(({ token }) => token);
+    page.tick(both.map((token) => ({ token })));
+    await until(() => page.isReady() && page.isGiven());
+    indexes.carried.set(`${PICKED.txid}:${PICKED.vout}`, LANDED);
+    await expect(page.click()).rejects.toMatchObject({ code: 'asset-consent-stale' });
+    expect(page.requests().filter(({ token }) => both.includes(token))).toHaveLength(1);
+    expect(page.requests()).toHaveLength(2);
+    indexes.carried.set(`${PICKED.txid}:${PICKED.vout}`, null);
+    page.tick([]);
+    await until(() => page.isCurrent() && page.requests().length === 1);
+    expect(both).toContain(page.requests()[0]!.token); // why: the wait above ends with exactly one request
+    expect([page.isGiven(), page.isReady(), page.aboveCheckbox()]).toEqual([false, false, STALE]);
+    await expect(page.click()).rejects.not.toThrow('window is not defined');
+    page.tick(page.requests().map(({ token }) => ({ token })));
+    await until(() => page.isReady() && page.isGiven());
+    await expect(page.click()).rejects.toThrow('window is not defined');
   });
 });
