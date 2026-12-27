@@ -3,15 +3,21 @@
  * Real:   waitForNodeMempool, both mineBlocks, postTx
  * Faked:  the server's list and bitcoind's mempool; for mineBlocks what `docker` and `curl` answer
  * Proves: a block is mined only once bitcoind knows every transaction the server accepted; one that never arrives is
- *         named instead of left out of the block; a sent transaction is handed back once bitcoind knows it
+ *         named instead of left out of the block, and later waits of the run fail with it at once; a sent transaction
+ *         is handed back once bitcoind knows it
  */
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 /** What bitcoind was asked for, in order. It knows the transaction from the second question on. */
 const mockCalls: string[] = [];
+let mockIsLost = false;
 const mockRun = (command: string): string => {
   if (command.startsWith('curl ')) return '["a"]';
-  if (command.includes('getrawmempool')) return mockCalls.push('asks') < 2 ? '[]' : '["a"]';
+  if (command.includes('getrawmempool')) return mockCalls.push('asks') < 2 || mockIsLost ? '[]' : '["a"]';
   if (command.includes('generatetoaddress')) mockCalls.push('mines');
   return command.includes('getblockcount') ? '7' : 'address';
 };
@@ -61,6 +67,7 @@ describe('mineBlocks and postTx', () => {
   const before = { ...process.env };
   beforeEach(() => {
     mockCalls.length = 0;
+    mockIsLost = false;
     Object.assign(process.env, slotEnv(0, 'regtest', 'rbitcoin'), { ORDPOOL_E2E_TIMEOUT_MS: '5000' });
   });
   afterEach(() => { process.env = { ...before }; });
@@ -73,6 +80,22 @@ describe('mineBlocks and postTx', () => {
   ])('%s mines only once bitcoind knows what the server accepted', (_name, mine) => {
     mine();
     expect(mockCalls).toEqual(['asks', 'asks', 'mines']);
+  });
+
+  it('one lost transaction: the first wait takes its time, every later one of the run fails at once and names it', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'loss-'));
+    Object.assign(process.env, { ORDPOOL_E2E_TIMEOUT_MS: '120', ORDPOOL_E2E_LOSS_FILE: join(folder, 'loss') });
+    const lost = 'bitcoind does not know what the Esplora server accepted, after 120ms: a';
+    try {
+      mockIsLost = true;
+      expect(() => mineBlocks(1)).toThrow(new Error(lost));
+      const asked = mockCalls.length;
+      expect(asked).toBeGreaterThan(1);
+      expect(() => mineBlocks(1)).toThrow(new Error(`${lost} (found earlier in this run, so nothing was waited for here)`));
+      expect(mockCalls).toHaveLength(asked);
+    } finally {
+      rmSync(folder, { recursive: true });
+    }
   });
 
   it('postTx answers once bitcoind knows the transaction', async () => {

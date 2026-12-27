@@ -76,6 +76,7 @@ export declare function rpcAddressInfo(address: string): RpcAddressInfo;
  * Blocks until bitcoind knows every transaction the Esplora server has accepted
  * (`waitForNodeMempool`). `postTx` and `mineBlocks` do it themselves; a spec that
  * sends another way calls it before it asks bitcoind about the transaction.
+ * `ORDPOOL_E2E_LOSS_FILE` is the run's `lossFile`; without it every call waits for itself.
  */
 export declare function waitForRelay(): void;
 /**

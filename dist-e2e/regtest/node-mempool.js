@@ -11,13 +11,16 @@ exports.esploraMempoolTxids = esploraMempoolTxids;
  * asks bitcoind itself, so there both sides know the transaction at once.
  */
 const node_child_process_1 = require("node:child_process");
+const node_fs_1 = require("node:fs");
 /**
  * Blocks until bitcoind knows everything the server has accepted; on timeout
  * the error names what is missing. A transaction already mined that the server
  * still lists is waited for too: it leaves the list with its block.
  * Synchronous, because mining is.
  */
-function waitForNodeMempool({ accepted, known, timeoutMs, pollMs = 50 }) {
+function waitForNodeMempool({ accepted, known, timeoutMs, pollMs = 50, lossFile }) {
+    if (lossFile && (0, node_fs_1.existsSync)(lossFile))
+        throw new Error(`${(0, node_fs_1.readFileSync)(lossFile, 'utf8')} (found earlier in this run, so nothing was waited for here)`);
     const deadline = Date.now() + timeoutMs;
     for (;;) {
         const listed = accepted();
@@ -26,7 +29,10 @@ function waitForNodeMempool({ accepted, known, timeoutMs, pollMs = 50 }) {
         if (missing.length === 0)
             return;
         if (Date.now() >= deadline) {
-            throw new Error(`bitcoind does not know what the Esplora server accepted, after ${timeoutMs}ms: ${missing.join(', ')}`);
+            const message = `bitcoind does not know what the Esplora server accepted, after ${timeoutMs}ms: ${missing.join(', ')}`;
+            if (lossFile)
+                (0, node_fs_1.writeFileSync)(lossFile, message);
+            throw new Error(message);
         }
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, pollMs);
     }

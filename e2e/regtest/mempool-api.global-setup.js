@@ -3,7 +3,10 @@
 // answers esplora under /api like api.ordpool.space, so a reader that builds a
 // URL against another form fails here as it would in production. Ready means
 // /healthz answers; a stub that never answers fails the run.
+// Also names the file the specs share when a transaction is lost (`waitForRelay`).
 const { spawn } = require('node:child_process');
+const { mkdtempSync } = require('node:fs');
+const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { chainStack, stackPort, stackUrl } = require('../../dist-e2e/stack-ports.js');
 
@@ -27,6 +30,7 @@ async function start(service, esploraUrl) {
 
 module.exports = async function startMempoolApi() {
   const { urls } = chainStack(); // a run without a stack of its own ends here, before anything starts
+  process.env.ORDPOOL_E2E_LOSS_FILE = path.join(mkdtempSync(path.join(tmpdir(), 'ordpool-e2e-')), 'lost-transaction');
   globalThis.__MEMPOOL_API_STUBS__ = [];
   await start('feesStub', urls.esplora);
 };

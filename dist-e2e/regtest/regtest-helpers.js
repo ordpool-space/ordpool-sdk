@@ -226,9 +226,15 @@ function rpcAddressInfo(address) {
  * Blocks until bitcoind knows every transaction the Esplora server has accepted
  * (`waitForNodeMempool`). `postTx` and `mineBlocks` do it themselves; a spec that
  * sends another way calls it before it asks bitcoind about the transaction.
+ * `ORDPOOL_E2E_LOSS_FILE` is the run's `lossFile`; without it every call waits for itself.
  */
 function waitForRelay() {
-    (0, node_mempool_1.waitForNodeMempool)({ accepted: () => (0, node_mempool_1.esploraMempoolTxids)((0, stack_ports_1.esploraUrl)()), known: () => rpcJson('getrawmempool'), timeoutMs: (0, e2e_timeout_1.e2eTimeoutMs)() });
+    (0, node_mempool_1.waitForNodeMempool)({
+        accepted: () => (0, node_mempool_1.esploraMempoolTxids)((0, stack_ports_1.esploraUrl)()),
+        known: () => rpcJson('getrawmempool'),
+        timeoutMs: (0, e2e_timeout_1.e2eTimeoutMs)(),
+        lossFile: process.env['ORDPOOL_E2E_LOSS_FILE'],
+    });
 }
 /**
  * Mine N blocks to a throwaway address. Returns the new tip height. What the

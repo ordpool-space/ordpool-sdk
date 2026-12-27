@@ -7,6 +7,7 @@
  * asks bitcoind itself, so there both sides know the transaction at once.
  */
 import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
 export interface NodeMempoolTarget {
   /** The txids the Esplora server lists as unconfirmed. */
@@ -16,6 +17,12 @@ export interface NodeMempoolTarget {
   timeoutMs: number;
   /** Pause between two polls; 50 ms unless a spec passes less. */
   pollMs?: number;
+  /**
+   * Shared by every spec of one run. The first wait that times out writes its
+   * error there, and every later wait throws it at once: a transaction bitcoind
+   * never got stays missing, so waiting again only delays the red run.
+   */
+  lossFile?: string;
 }
 
 /**
@@ -24,7 +31,8 @@ export interface NodeMempoolTarget {
  * still lists is waited for too: it leaves the list with its block.
  * Synchronous, because mining is.
  */
-export function waitForNodeMempool({ accepted, known, timeoutMs, pollMs = 50 }: NodeMempoolTarget): void {
+export function waitForNodeMempool({ accepted, known, timeoutMs, pollMs = 50, lossFile }: NodeMempoolTarget): void {
+  if (lossFile && existsSync(lossFile)) throw new Error(`${readFileSync(lossFile, 'utf8')} (found earlier in this run, so nothing was waited for here)`);
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     const listed = accepted();
@@ -32,7 +40,9 @@ export function waitForNodeMempool({ accepted, known, timeoutMs, pollMs = 50 }: 
     const missing = listed.filter((txid) => !here.has(txid));
     if (missing.length === 0) return;
     if (Date.now() >= deadline) {
-      throw new Error(`bitcoind does not know what the Esplora server accepted, after ${timeoutMs}ms: ${missing.join(', ')}`);
+      const message = `bitcoind does not know what the Esplora server accepted, after ${timeoutMs}ms: ${missing.join(', ')}`;
+      if (lossFile) writeFileSync(lossFile, message);
+      throw new Error(message);
     }
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, pollMs);
   }
