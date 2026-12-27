@@ -70,17 +70,18 @@ async function refusedTransfer(
 }
 
 describe('what an agent is told', () => {
-  it('a transfer that takes an inscription along: who has to confirm, and the statement', async () => {
+  it('a transfer that takes an inscription and a rare sat along: who has to confirm, and both statements', async () => {
     const [inscriptionId] = Object.keys(catWithInscriptionAt1000CoinAnswers().ordInscriptions);
     const err = await refusedTransfer();
-    expect(err.consentRequest?.statements).toHaveLength(1);
-    expect(err.agentMessage).toBe(`${NEEDED}${err.consentRequest?.statements[0]}`);
+    expect(err.consentRequest?.statements).toHaveLength(2);
+    expect(err.agentMessage).toBe(`${NEEDED}${err.consentRequest?.statements.join(' ')}`);
+    expect(err.agentMessage).toContain(nb(`I know that the uncommon sat from block 4 goes to the recipient (${recipientAddress}).`));
     expect(err.agentMessage).toContain(nb(`Inscription ${inscriptionId} goes to the recipient (${recipientAddress}).`));
   });
 
   it('a confirmation of something that has changed since: said as such, with the current statement', async () => {
     const err = await refusedTransfer(undefined, [{ token: 'of an earlier request' }]);
-    expect([err.code, err.agentMessage]).toEqual(['asset-consent-stale', `${CHANGED}${err.consentRequest?.statements[0]}`]);
+    expect([err.code, err.agentMessage]).toEqual(['asset-consent-stale', `${CHANGED}${err.consentRequest?.statements.join(' ')}`]);
   });
 
   it('a refusal no confirmation lifts reads as userMessage', async () => {
@@ -92,7 +93,7 @@ describe('what an agent is told', () => {
     const id = normalizeInscriptionId(`${'d'.repeat(64)}i0`);
     const coin = 'a'.repeat(64);
     const catUtxoContent: CatUtxoContentPort = {
-      inspectCatUtxo: async () => ({ indexed: true, assets: [{ kind: 'inscription', inscriptionId: id, number: 1, satpoint: `${coin}:0:0`, sat: null }], runeNames: [], runeBalances: null, spent: false }),
+      inspectCatUtxo: async () => ({ indexed: true, assets: [{ kind: 'inscription', inscriptionId: id, number: 1, satpoint: `${coin}:0:0`, sat: null }], runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false }),
     };
     const assets = { inscriptionIds: [id], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false };
     const refusal = async (assetConsents?: Array<{ token: string }>) => (await previewMint(
@@ -149,7 +150,7 @@ describe('a coin nobody could read just now', () => {
   });
 
   const down = async (): Promise<never> => { throw new Error('ord down'); };
-  const behindWith = (runeNames: string[]) => async () => ({ indexed: false, assets: [], runeNames, runeBalances: null, spent: false });
+  const behindWith = (runeNames: string[]) => async () => ({ indexed: false, assets: [], runeNames, runeBalances: null, rareSats: [], moreRareSats: false, spent: false });
   it.each<[string, 'failed' | 'assets', CatUtxoContentPort['inspectCatUtxo'], string]>([
     ['the read fails', 'failed', down, AGAIN],
     ['the index is behind', 'failed', behindWith([]), AGAIN],

@@ -71,7 +71,7 @@ const readSaying = (content: Partial<CatUtxoContent> | Error): CatUtxoContentPor
     inspectCatUtxo: async (outpoint) => {
       reads.push(outpoint);
       if (content instanceof Error) throw content;
-      return { indexed: true, assets: [], runeNames: [], runeBalances: null, spent: false, ...content };
+      return { indexed: true, assets: [], runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false, ...content };
     },
   };
 };

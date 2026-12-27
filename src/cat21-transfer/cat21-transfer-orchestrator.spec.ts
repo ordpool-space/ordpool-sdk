@@ -59,7 +59,7 @@ const SAME_SAT_SET = {
     { kind: 'cat' as const, catId: parseCatId('a'.repeat(64)), number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
     { kind: 'inscription' as const, inscriptionId: normalizeInscriptionId('c'.repeat(64) + 'i0'), number: 7, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
   ],
-  runeNames: [], runeBalances: null, spent: false,
+  runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false,
 };
 const deps = (over: Partial<TransferOrchestratorDeps> = {}): TransferOrchestratorDeps => ({
   openSends: openSendsWithoutNode(),
@@ -253,7 +253,7 @@ describe('Cat21TransferOrchestrator (framework-agnostic)', () => {
   it('a cat UTXO that also carries runes ends the preview in state error, the sentence naming the runes', async () => {
     const o = new Cat21TransferOrchestrator(deps({
       catUtxoContent: {
-        inspectCatUtxo: async () => ({ indexed: true, assets: [{ kind: 'cat', catId: parseCatId('a'.repeat(64)), number: 1, satpoint: satpointOf(1), sat: 1 }], runeNames: ['UNCOMMON•GOODS'], runeBalances: null , spent: false}),
+        inspectCatUtxo: async () => ({ indexed: true, assets: [{ kind: 'cat', catId: parseCatId('a'.repeat(64)), number: 1, satpoint: satpointOf(1), sat: 1 }], runeNames: ['UNCOMMON•GOODS'], runeBalances: null, rareSats: [], moreRareSats: false, spent: false}),
       },
     }));
     await o.setWallet(wallet);

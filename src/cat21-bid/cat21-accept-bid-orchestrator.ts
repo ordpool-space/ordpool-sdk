@@ -360,7 +360,8 @@ export class Cat21AcceptBidOrchestrator {
     const none = NOTHING_ASKED;
     const preview = this.snap.preview;
     const cat = this.snap.expectedCatUtxo;
-    if (!content || !names || !preview || !cat || !this.wallet) return none;
+    const paidTo = this.snap.expectedSellerPaymentAddress;
+    if (!content || !names || !preview || !cat || !paidTo || !this.wallet) return none;
     let checked: ReturnType<typeof acceptCheck>;
     try {
       checked = acceptCheck(content, names);
@@ -371,7 +372,7 @@ export class Cat21AcceptBidOrchestrator {
     if (isCatUtxoRefusal(checked)) return { ...none, acceptRefusal: checked };
     if (!checked.leaving) return none;
     const request = catUtxoConsentRequest(checked.leaving, checked.content, acceptConsentContext({
-      network: this.deps.network, ordinalsAddress: this.wallet.ordinalsAddress, bidPsbt: preview.psbtBytes, expectedSellerUtxo: cat,
+      network: this.deps.network, ordinalsAddress: this.wallet.ordinalsAddress, bidPsbt: preview.psbtBytes, expectedSellerUtxo: cat, expectedSellerPaymentAddress: paidTo,
     }));
     if (request === 'underivable') return { ...none, acceptRefusal: checked.leaving.refusal };
     if (request === null) return none;

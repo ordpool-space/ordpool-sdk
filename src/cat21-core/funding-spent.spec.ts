@@ -37,8 +37,8 @@ const scan: ContentScanPort = { classify: async () => ({ verdict: 'has-assets', 
 const at = (txid: string, offset: number): CatUtxoAsset => ({ kind: 'inscription', inscriptionId: INSC, number: 1, satpoint: `${txid}:0:${offset}`, sat: null });
 const reading: CatUtxoContentPort = {
   inspectCatUtxo: async (o) => (o.startsWith(X)
-    ? { indexed: true, assets: [], runeNames: [], runeBalances: null, spent: true }
-    : { indexed: true, assets: [at(Y, 50_000)], runeNames: [], runeBalances: null, spent: false }),
+    ? { indexed: true, assets: [], runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: true }
+    : { indexed: true, assets: [at(Y, 50_000)], runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false }),
 };
 
 const mintParams = (over: Partial<MintCoreParams> = {}): MintCoreParams => ({

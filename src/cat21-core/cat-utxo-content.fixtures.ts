@@ -21,7 +21,7 @@ export const oneCatUtxoPort: CatUtxoContentPort = {
   inspectCatUtxo: async (): Promise<CatUtxoContent> => ({
     indexed: true,
     assets: [{ kind: 'cat', catId: ONE_CAT_ID, number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 }],
-    runeNames: [], runeBalances: null, spent: false, valueSats: 546,
+    runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false, valueSats: 546,
   }),
 };
 
@@ -49,7 +49,7 @@ export const inscriptionOffFirstSat = (idOn: (outpoint: string) => string): CatU
   inspectCatUtxo: async (outpoint: string): Promise<CatUtxoContent> => ({
     indexed: true,
     assets: [{ kind: 'inscription', inscriptionId: normalizeInscriptionId(idOn(outpoint)), number: 7, satpoint: `${outpoint}:10000`, sat: null }],
-    runeNames: [], runeBalances: null, spent: false,
+    runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false,
   }),
 });
 
@@ -62,5 +62,5 @@ export const inscriptionOffFirstSatPort: CatUtxoContentPort = inscriptionOffFirs
  * answer `inspectCatUtxoViaOrd` gives for a plain bitcoin coin.
  */
 export const nothingOnCoinPort: CatUtxoContentPort = {
-  inspectCatUtxo: async (): Promise<CatUtxoContent> => ({ indexed: true, assets: [], runeNames: [], runeBalances: null , spent: false}),
+  inspectCatUtxo: async (): Promise<CatUtxoContent> => ({ indexed: true, assets: [], runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false}),
 };

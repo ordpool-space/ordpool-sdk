@@ -12,7 +12,7 @@ import { BroadcastOutcomeUnknownError } from '../cat21-broadcast/broadcast-respo
 import { BroadcastPort } from './ports.js';
 import { AcceptBidCoreParams, acceptBid, assertSettleMatchesBid, readBidCatUtxo, validateBid } from './accept-bid.core.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
-import { normalizeInscriptionId, type CatUtxoAsset, type CatUtxoContentPort } from './cat-utxo-content.js';
+import { CatUtxoRefusedError, normalizeInscriptionId, type CatUtxoAsset, type CatUtxoContentPort } from './cat-utxo-content.js';
 
 /**
  * A satpoint for a sat in these fixtures: one satpoint per sat, the same sat the same satpoint (`<txid>:<vout>:<offset>`).
@@ -113,7 +113,7 @@ describe('accept-bid.core — acceptBid', () => {
         inspectCatUtxo: async (outpoint) => {
           asked.push(outpoint);
           // The cat on the coin's first sat: only the runes stand in the way.
-          return { indexed: true, assets: [{ kind: 'cat', catId: ONE_CAT_ID, number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 }], runeNames: ['UNCOMMON•GOODS'], runeBalances: null , spent: false, valueSats: 546 };
+          return { indexed: true, assets: [{ kind: 'cat', catId: ONE_CAT_ID, number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 }], runeNames: ['UNCOMMON•GOODS'], runeBalances: null, rareSats: [], moreRareSats: false, spent: false, valueSats: 546 };
         },
       },
       broadcast: broadcastPort(),
@@ -121,6 +121,44 @@ describe('accept-bid.core — acceptBid', () => {
     })).rejects.toMatchObject({ name: 'CatUtxoRefusedError', reason: 'runes', consentRequest: { action: 'accept-bid', reason: 'runes' } });
     expect(asked).toEqual([`${CAT.txid}:${CAT.vout}`]);
     expect(prompt).not.toHaveBeenCalled();
+  });
+
+  describe('a rare sat on the seller\'s coin', () => {
+    const withRareAt = (offset: number): CatUtxoContentPort => ({
+      inspectCatUtxo: async (o) => ({ ...await oneCatUtxoPort.inspectCatUtxo(o), rareSats: [{ sat: String(1_000_000 + offset), offset, block: 51, kind: 'uncommon' as const }] }),
+    });
+    /** A bid whose output 0 takes 330 of the coin's 546 sats; the rest is paid out with the price. */
+    function bidWithSmallerCatOutput(): Uint8Array {
+      const tx = btc.Transaction.fromPSBT(buildBidPsbt());
+      const small = new btc.Transaction({ lockTime: 21 });
+      small.addInput({ ...tx.getInput(0) });
+      const { partialSig: _signed, ...funding } = tx.getInput(1);
+      small.addInput(funding);
+      small.addOutputAddress(BUYER_RECEIVE, 330n, btc.NETWORK);
+      small.addOutputAddress(SELLER_PAYMENT, BigInt(PRICE + CAT.value), btc.NETWORK);
+      small.signIdx(BUYER_PRIV, 1);
+      return small.toPSBT();
+    }
+    const accept = async (port: CatUtxoContentPort, over: Partial<AcceptBidCoreParams> = {}) => {
+      const prompt = jest.fn((_u: { base64: string; hex: string }) => Promise.reject(new Error('handed to the wallet')));
+      const err = await acceptBid(params({ walletType: KnownOrdinalWalletType.xpub, ...over }), { catUtxoContent: port, broadcast: broadcastPort(), promptForSignedPsbt: prompt })
+        .then(() => null, (e: unknown) => e);
+      return { request: err instanceof CatUtxoRefusedError ? err.consentRequest : null, asked: prompt.mock.calls.length };
+    };
+
+    it('goes to the buyer: named before the seller is prompted, and prompted once confirmed', async () => {
+      const { request, asked } = await accept(withRareAt(0));
+      expect({ items: request?.items.map((i) => [i.kind, i.destination.kind, i.destination.address]), asked }).toEqual({ items: [['rare-sat', 'buyer', BUYER_RECEIVE]], asked: 0 });
+      expect(await accept(withRareAt(0), { assetConsents: [{ token: request!.token }] })).toEqual({ request: null, asked: 1 });
+    });
+
+    it('behind a smaller output 0 it comes back with the price: nothing to confirm', async () => {
+      expect(await accept(withRareAt(400), { bidPsbt: bidWithSmallerCatOutput() })).toEqual({ request: null, asked: 1 });
+    });
+
+    it('in front of that border it goes to the buyer', async () => {
+      expect((await accept(withRareAt(329), { bidPsbt: bidWithSmallerCatOutput() })).request?.items).toHaveLength(1);
+    });
   });
 
   it('a valid bid reaches the seller signer (watch-only prompt fires)', async () => {
@@ -260,14 +298,14 @@ describe('readBidCatUtxo: what the seller hands over', () => {
     { kind: 'cat' as const, catId: ONE_CAT_ID, number: 1, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
     { kind: 'inscription' as const, inscriptionId: INSC_C, number: 7, satpoint: satpointOf(1_000_000), sat: 1_000_000 },
   ];
-  const port = (on: CatUtxoAsset[], runeNames: string[] = []): CatUtxoContentPort => ({ inspectCatUtxo: async () => ({ indexed: true, assets: on, runeNames, runeBalances: null , spent: false}) });
+  const port = (on: CatUtxoAsset[], runeNames: string[] = []): CatUtxoContentPort => ({ inspectCatUtxo: async () => ({ indexed: true, assets: on, runeNames, runeBalances: null, rareSats: [], moreRareSats: false, spent: false}) });
   const otherSat = [assets[0], { ...assets[1], satpoint: satpointOf(1_000_400), sat: 1_000_400 }];
 
   it('with every item named: returns every asset on the UTXO, read at the seller\'s outpoint', async () => {
     const asked: string[] = [];
     const content = await readBidCatUtxo(
       { ...params(), expectedCatIds: [ONE_CAT_ID], expectedInscriptionIds: [INSC_C] },
-      { inspectCatUtxo: async (o) => { asked.push(o); return { indexed: true, assets, runeNames: [], runeBalances: null , spent: false}; } },
+      { inspectCatUtxo: async (o) => { asked.push(o); return { indexed: true, assets, runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false}; } },
       'accept',
     );
     expect(asked).toEqual([`${CAT.txid}:${CAT.vout}`]);
@@ -289,7 +327,7 @@ describe('readBidCatUtxo: what the seller hands over', () => {
   });
 
   it('a spent coin is told in the words of what the seller is doing, with names and without', async () => {
-    const spent: CatUtxoContentPort = { inspectCatUtxo: async () => ({ indexed: true, assets: [], runeNames: [], runeBalances: null, spent: true }) };
+    const spent: CatUtxoContentPort = { inspectCatUtxo: async () => ({ indexed: true, assets: [], runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: true }) };
     const unnamed = { ...params(), expectedCatIds: null, expectedInscriptionIds: null };
     const accept = 'The coin this bid asks for has already been spent, so the bid cannot be accepted.';
     const ask = "This cat's coin has already been spent, so it cannot be listed for sale. Load the cat again.";

@@ -27,6 +27,7 @@ import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { cat21OrdCatInscriptionFixture, cat21OrdOutputWithCatFixture, ordInscriptionFixture } from '../cat21-ord/cats-at-output.fixtures.js';
 import { catIdOfCat21OrdKey } from '../cat21-ord/cat21-ord-cat-key.js';
 import { inspectCatUtxoViaOrd } from '../cat21-ord/inspect-cat-utxo.js';
+import { RARE_SAT_MAX_LISTED } from '../cat21-mint/utxo-content.types.js';
 import { OrdHttpStatusError } from '../cat21-ord/ord-http-status-error.js';
 import {
   CatUtxoAsset,
@@ -66,7 +67,7 @@ const SAT = 1_000_000;
 const cat = (catId: CatId, sat: number, number: number | null = null): CatUtxoAsset => ({ kind: 'cat', catId, number, satpoint: satpointOf(sat), sat });
 const insc = (inscriptionId: InscriptionId, sat: number): CatUtxoAsset => ({ kind: 'inscription', inscriptionId, number: 7, satpoint: satpointOf(sat), sat });
 const oneCat = (over: Partial<CatUtxoContent> = {}): CatUtxoContent => ({
-  indexed: true, assets: [cat(CAT_A, SAT, 1)], runeNames: [], runeBalances: null, spent: false, ...over,
+  indexed: true, assets: [cat(CAT_A, SAT, 1)], runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false, ...over,
 });
 /** The cat plus `extra` assets. */
 const withAssets = (...extra: CatUtxoAsset[]): CatUtxoContent => oneCat({ assets: [cat(CAT_A, SAT, 1), ...extra] });
@@ -256,8 +257,19 @@ describe('inspectCatUtxoViaOrd', () => {
           { kind: 'inscription', inscriptionId: ordInscriptionFixture.id, number: ordInscriptionFixture.number, satpoint: `${OUT}:0`, sat: ordInscriptionFixture.sat },
         ],
         runeNames: ['UNCOMMON•GOODS'], runeBalances: { 'UNCOMMON•GOODS': { amount: '1', divisibility: 0, symbol: '⧉' } },
-        spent: false, valueSats: 546,
+        rareSats: [], moreRareSats: false, spent: false, valueSats: 546,
       });
+  });
+
+  it('lists the rare sats of the output with their offset, and says when there are more than listed', async () => {
+    const read = (firstSat: number, blocks: number) => {
+      route(ordOutput({ sat_ranges: [[firstSat, firstSat + blocks * 5_000_000_000]] }), onCatSat);
+      return inspectCatUtxoViaOrd(OUT, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21ORD, esploraApiUrl: ELECTRS, contentScan: SCAN_WITHOUT_PALINDROMES });
+    };
+    const one = await read(5_000_000_000 - 100, 1);
+    expect([one.rareSats, one.moreRareSats]).toEqual([[{ sat: '5000000000', offset: 100, block: 1, kind: 'uncommon' }], false]);
+    const many = await read(5_000_000_000, RARE_SAT_MAX_LISTED + 1);
+    expect([many.rareSats.length, many.moreRareSats]).toEqual([RARE_SAT_MAX_LISTED, true]);
   });
 
   it('an ord running without --index-sats (no sat number) still places the inscription by satpoint, and it moves with the cat', async () => {
@@ -381,6 +393,12 @@ describe('simulateCreateBid reads the seller cat UTXO first', () => {
 
   it('builds when the seller UTXO holds one cat, named', async () => {
     await expect(bid(portAnswering(oneCat()), { catIds: [CAT_A], inscriptionIds: [] })).resolves.toMatchObject({ status: 'ready' });
+  });
+
+  it('a rare sat on the seller UTXO is no reason to refuse the buyer, with names and without', async () => {
+    const rare = oneCat({ rareSats: [{ sat: String(SAT), offset: 0, block: 51, kind: 'uncommon' }] });
+    await expect(bid(portAnswering(rare), { catIds: [CAT_A], inscriptionIds: [] })).resolves.toMatchObject({ status: 'ready' });
+    await expect(bid(portAnswering(rare), null)).resolves.toMatchObject({ catUtxoContent: { rareSats: rare.rareSats } });
   });
 
   it('without names it lists runes on the seller UTXO with the rest', async () => {

@@ -619,7 +619,7 @@ describe('InscribeMintOrchestrator: a coin the inscription spends for its own sa
     const o = new InscribeMintOrchestrator({
       ...depsAnswering({ [`${satpointCoin.txid}:0`]: detail({ runeNames: ['UNCOMMON•GOODS'] }) }),
       // Both indexes read the coin: nothing placed on a sat, the rune on the output.
-      catUtxoContent: { inspectCatUtxo: async () => ({ indexed: true, assets: [], runeNames: ['UNCOMMON•GOODS'], runeBalances: null , spent: false}) },
+      catUtxoContent: { inspectCatUtxo: async () => ({ indexed: true, assets: [], runeNames: ['UNCOMMON•GOODS'], runeBalances: null, rareSats: [], moreRareSats: false, spent: false}) },
     });
     await o.setWallet(wallet);
     o.setFeeRate(10);
@@ -667,7 +667,7 @@ describe('InscribeMintOrchestrator: a coin the inscription spends for its own sa
       } },
       catUtxoContent: { inspectCatUtxo: async () => {
         if (second !== 'not indexed') throw new Error('no answer');
-        return { indexed: false, assets: [], runeNames: [], runeBalances: null, spent: false };
+        return { indexed: false, assets: [], runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false };
       } },
     });
     await o.setWallet(wallet);
@@ -731,7 +731,7 @@ describe('InscribeMintOrchestrator: a coin the inscription spends for its own sa
       });
       return { o, s: await failed(o) };
     };
-    const content = { indexed: true, assets: [], runeNames: [], runeBalances: null };
+    const content = { indexed: true, assets: [], runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false };
     const UNCHECKED = 'We could not check where the parent inscription is just now, so nothing was signed. Try again in a moment.';
 
     it('being moved in the mempool: refused with its own sentence, nothing is priced', async () => {
@@ -888,7 +888,7 @@ describe('InscribeMintOrchestrator: a coin the inscription spends for its own sa
     const o = new InscribeMintOrchestrator({
       ...depsAnswering({ [`${satSource.txid}:0`]: detail({ inscriptionIds: [other] }) }),
       // Placed on the sat right after the chosen one: it rides along to the recipient.
-      catUtxoContent: { inspectCatUtxo: async () => ({ indexed: true, assets: [{ kind: 'inscription', inscriptionId: other, number: 7, satpoint: `${satSource.txid}:0:1`, sat: 2 }], runeNames: [], runeBalances: null , spent: false}) },
+      catUtxoContent: { inspectCatUtxo: async () => ({ indexed: true, assets: [{ kind: 'inscription', inscriptionId: other, number: 7, satpoint: `${satSource.txid}:0:1`, sat: 2 }], runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false}) },
     });
     await o.setWallet(wallet);
     o.setContent(content({ satTarget: { kind: 'in-utxo', utxo: { ...satSource, offset: 0 }, offset: 0 }, recipient: FOREIGN }));

@@ -1059,6 +1059,12 @@ export interface CatCoinExtras {
      * `catOffset` plain sats. Alone, with no other extra.
      */
     catOffset?: number;
+    /**
+     * A sat stock ord ranks above common at this offset of the coin; 0 is the
+     * cat's own sat. The mint spends a rare sat coin first. Not together with
+     * `inscriptionOnCatSat` or `inscriptionAt`.
+     */
+    rareSatAt?: number;
 }
 /** One asset of a seeded coin with where it sits, read back from its index. */
 export interface SeededAssetPlace {
@@ -1083,6 +1089,12 @@ export interface SeededCatCoin {
     inscriptions: SeededAssetPlace[];
     /** The rune on the output, as stock ord spells it; null without `extras.rune`. */
     runeName: string | null;
+    /** The rare sat at `extras.rareSatAt`, with ord's rarity; null without one. */
+    rareSat: {
+        sat: number;
+        rarity: string;
+        satpoint: string;
+    } | null;
 }
 /**
  * Mint a real cat to `ordinalsAddress` on a coin that also carries what
@@ -1091,7 +1103,7 @@ export interface SeededCatCoin {
  * else throws, naming what the index reported.
  *
  * The mint spends, in this order: the coin that opens output 0 (an inscribed
- * coin for `inscriptionOnCatSat`, else a clean one; worth `inscriptionAt` when
+ * coin for `inscriptionOnCatSat`, a rare sat coin for `rareSatAt`, else a clean one; worth `inscriptionAt` when
  * that is set, else `valueSats`), an inscribed coin for `inscriptionAt`, then
  * the fee coin (a rune coin for `rune`). Output 0 is `valueSats` to
  * `ordinalsAddress`; ord's first-in-first-out assignment puts the cat on its

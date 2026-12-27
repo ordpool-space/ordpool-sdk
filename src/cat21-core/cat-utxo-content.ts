@@ -22,7 +22,9 @@
  * refuses on a transfer: a cat or an ord inscription on another sat, and any
  * rune. Moving it anyway hands it to the recipient without anyone having said
  * so.
- * A rare sat is not refused: ord does not refuse it either.
+ * A rare sat is no reason for ord to refuse, so it never stops a bid. A
+ * transfer and an accept name it and ask for a confirmation when it leaves
+ * the wallet (`rare-sats`), also when it is the sat the cat sits on.
  *
  * Accepting a bid follows ord's `wallet offer accept`
  * (`src/subcommand/wallet/offer/accept.rs`, ord 5a0d2d77): the seller names
@@ -58,8 +60,9 @@ import { InscribeInputError } from '../inscribe/inscribe-errors.js';
 import type { RuneBalance } from '../cat21-mint/rune-amount.js';
 import { OrdHttpStatusError } from '../cat21-ord/ord-http-status-error.js';
 import { hadFoundSomething, isWithoutAnswer } from './unanswered-read.js';
-import { agentMessageOf, formatTold, joinAssetNames, mentionsOf, tell, toldOf, type AssetMention, type SentenceCount, type ToldSentence } from './asset-names.js';
-import { mentionOf, namedRuneOf } from './named-asset.js';
+import { agentMessageOf, countAssets, formatTold, joinAssetNames, mentionsOf, tell, toldOf, type AssetMention, type SentenceCount, type ToldSentence } from './asset-names.js';
+import { mentionOf, namedRareSatOf, namedRuneOf, rareSatGroups } from './named-asset.js';
+import type { RareSatOnCoin } from './ports.js';
 import { canonicalCatIds, parseCatId, type CatId } from './cat-id.js';
 import { canonicalInscriptionIds, normalizeInscriptionId, type InscriptionId } from './inscription-id.js';
 import { errorMessage } from '../wallet/wallet-error.js';
@@ -153,6 +156,10 @@ export interface CatUtxoContent {
    * runes map; a name without an entry has an unreadable amount.
    */
   runeBalances: Record<string, RuneBalance> | null;
+  /** The rare sats on the output with their offset, as the funding scan finds them (`UtxoAssetDetail.rareSats`). */
+  rareSats: RareSatOnCoin[];
+  /** The output carries more rare sats than `rareSats` lists; where the others sit is not known. */
+  moreRareSats: boolean;
   /**
    * True when the output is already spent, in a block or in the mempool: ord
    * or electrs' outspend says so. A spent coin is refused before
@@ -197,6 +204,8 @@ export type CatUtxoRefusalReason =
   | 'additional-inscriptions'
   /** Runes on the output (ord: output contains runes). */
   | 'runes'
+  /** Transfer and accept: a rare sat on the output (no ord counterpart). Only ever lifted by a confirmation, and never a reason to refuse a bid. */
+  | 'rare-sats'
   /** Accept: a cat or an inscription was named more than once (ord: "inscription X passed more than once"). */
   | 'duplicate-name'
   /** Accept: the outgoing input carries no cat and no inscription (ord: "outgoing input contains no inscriptions"). */
@@ -525,6 +534,11 @@ function catUtxoRefusalMessage(refusal: CatUtxoRefusal, outpoint: string): strin
       const runes = (c?.runeNames ?? []).map((name) => namedRuneOf(name, c?.runeBalances ?? null));
       return tell`This coin also carries ${joinAssetNames(mentionsOf(runes), ', ', ' and ')}. Moving it would move ${runes.length === 1 ? 'the rune' : 'them'} too.`;
     }
+    case 'rare-sats': {
+      const sats = rareSatGroups(c?.rareSats ?? []).map(namedRareSatOf);
+      const names = c?.moreRareSats ? countAssets('rare-sat', sats, false) : joinAssetNames(mentionsOf(sats), ', ', ' and ');
+      return tell`This coin also carries ${names}. Moving it would move ${sats.length === 1 && !c?.moreRareSats ? 'it' : 'them'} too.`;
+    }
     // The accept refusals keep ord's wording (accept.rs, ord 5a0d2d77) and
     // name a cat as a cat.
     case 'duplicate-name':
@@ -623,7 +637,9 @@ export async function assertBidAcceptable(
   if (duplicate) throw new CatUtxoRefusedError(outpoint, duplicate);
   return checkedRead(port, outpoint, (content) => {
     const checked = acceptCheck(content, expected);
-    return isCatUtxoRefusal(checked) ? checked : checked.leaving?.refusal ?? null;
+    if (isCatUtxoRefusal(checked)) return checked;
+    // A rare sat goes to the buyer with the cat; the seller confirms it, and ord does not refuse it.
+    return checked.leaving && checked.leaving.refusal.reason !== 'rare-sats' ? checked.leaving.refusal : null;
   }, action);
 }
 
@@ -679,6 +695,8 @@ export interface CatUtxoLeaving {
   assets: CatUtxoAsset[];
   /** True when the coin carries runes, which leave too. */
   runes: boolean;
+  /** True when the coin carries rare sats (`CatUtxoContent.rareSats`); the built transaction says which of them leave. */
+  rareSats: boolean;
   /** True when the coin's content could not be checked. */
   unchecked: boolean;
 }
@@ -694,7 +712,7 @@ export interface CatUtxoRead {
   leaving: CatUtxoLeaving | null;
 }
 
-const UNREAD: CatUtxoContent = { indexed: false, assets: [], runeNames: [], runeBalances: null , spent: false};
+const UNREAD: CatUtxoContent = { indexed: false, assets: [], runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false };
 
 /** Reads the coin; a rejected read is unknown content with its cause. */
 async function readOrUnknown(port: CatUtxoContentPort, outpoint: string): Promise<CatUtxoContent | CatUtxoRefusal> {
@@ -715,9 +733,21 @@ function isRefusal(x: CatUtxoContent | CatUtxoRefusal): x is CatUtxoRefusal {
   return 'reason' in x;
 }
 
+const carriesRareSats = (content: CatUtxoContent): boolean => content.rareSats.length > 0 || content.moreRareSats;
+
+/** A coin nothing else is said about: what may leave with it is a rare sat, or nothing. */
+function withRareSats(content: CatUtxoContent): CatUtxoRead {
+  return {
+    content,
+    leaving: carriesRareSats(content)
+      ? { refusal: refusal('rare-sats', content), assets: [], runes: false, rareSats: true, unchecked: false }
+      : null,
+  };
+}
+
 /** Unknown content that a confirmation may lift: anything but an asset the index cannot place. */
 function uncheckedLeaving(r: CatUtxoRefusal): CatUtxoLeaving | null {
-  return r.reason !== 'content-unknown' || r.unknownCause?.kind === 'unplaced' ? null : { refusal: r, assets: [], runes: false, unchecked: true };
+  return r.reason !== 'content-unknown' || r.unknownCause?.kind === 'unplaced' ? null : { refusal: r, assets: [], runes: false, rareSats: false, unchecked: true };
 }
 
 /** `catUtxoRefusal`, and the cat to move has to be on the coin: that is said before what else is on it. */
@@ -741,7 +771,7 @@ export async function readCatUtxoForTransfer(port: CatUtxoContentPort, outpoint:
   if (isRefusal(read) && read.reason === 'spent') throw spentError(outpoint, read, 'transfer');
   const content = isRefusal(read) ? null : read;
   const refused = isRefusal(read) ? read : transferRefusal(read, catId);
-  if (!refused) return { content: content ?? UNREAD, leaving: null };
+  if (!refused) return content ? withRareSats(content) : { content: UNREAD, leaving: null };
   if (refused.reason === 'content-unknown') {
     const leaving = uncheckedLeaving(refused);
     if (!leaving) throw new CatUtxoRefusedError(outpoint, refused);
@@ -755,6 +785,7 @@ export async function readCatUtxoForTransfer(port: CatUtxoContentPort, outpoint:
       refusal: refused,
       assets: content.assets.filter((a) => a.satpoint !== satpoint),
       runes: content.runeNames.length > 0,
+      rareSats: carriesRareSats(content),
       unchecked: false,
     },
   };
@@ -802,12 +833,12 @@ export function acceptCheck(content: CatUtxoContent, expected: NamedCoinContent)
   const hard = notOnInputRefusal(content, named) ?? offsetRefusal(content);
   if (hard) return hard;
   const first = bidAcceptRefusal(content, expected);
-  if (!first) return { content, leaving: null };
+  if (!first) return withRareSats(content);
   const notNamed = difference(idsOf(content.assets), named);
   const unnamed = notNamed
     ? content.assets.filter((a) => (a.kind === 'cat' ? notNamed.catIds.includes(a.catId) : notNamed.inscriptionIds.includes(a.inscriptionId)))
     : [];
-  return { content, leaving: { refusal: first, assets: unnamed, runes: content.runeNames.length > 0, unchecked: false } };
+  return { content, leaving: { refusal: first, assets: unnamed, runes: content.runeNames.length > 0, rareSats: carriesRareSats(content), unchecked: false } };
 }
 
 /** True for a `CatUtxoRefusal`, false for a `CatUtxoRead`. */

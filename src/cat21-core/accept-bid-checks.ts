@@ -74,7 +74,7 @@ export interface AcceptBidCoreParams {
  * bid, the buyer is the counterparty, and only the seller's ordinals
  * address (the wallet the coin sits at) counts as home.
  */
-export function acceptConsentContext(params: Pick<AcceptBidCoreParams, 'network' | 'ordinalsAddress' | 'bidPsbt' | 'expectedSellerUtxo'>): CatUtxoConsentContext {
+export function acceptConsentContext(params: Pick<AcceptBidCoreParams, 'network' | 'ordinalsAddress' | 'bidPsbt' | 'expectedSellerUtxo' | 'expectedSellerPaymentAddress'>): CatUtxoConsentContext {
   return {
     network: params.network,
     action: 'accept-bid',
@@ -83,7 +83,8 @@ export function acceptConsentContext(params: Pick<AcceptBidCoreParams, 'network'
     tx: flowTxOfPsbt(params.bidPsbt, params.network),
     inputIndex: 0,
     counterparty: 'buyer',
-    ownScripts: new Set([scriptHexOf(params.ordinalsAddress, params.network)]),
+    // Where the seller is paid is the seller's own too: output 0 may be smaller than the coin, and the sats behind it then come back with the price.
+    ownScripts: new Set([scriptHexOf(params.ordinalsAddress, params.network), scriptHexOf(params.expectedSellerPaymentAddress, params.network)]),
   };
 }
 

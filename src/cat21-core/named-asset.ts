@@ -1,9 +1,11 @@
 /**
- * How one cat, inscription or rune is named, in a list and in a sentence.
+ * How one cat, inscription, rune or rare sat is named, in a list and in a sentence.
  * Apart from the coin read, so the funding cards name assets without loading
  * it.
  */
 import { formatRunePile, type RuneBalance } from '../cat21-mint/rune-amount.js';
+import { PALINDROME_KINDS } from '../cat21-mint/sat-palindrome.js';
+import { NBSP } from '../format/mempool-format.js';
 import { shortenIdentifier } from '../format/short-id.js';
 import type { AssetMention, NamedAsset } from './asset-names.js';
 
@@ -50,4 +52,35 @@ export function namedRuneOf(name: string, balances: Record<string, RuneBalance> 
  */
 export function mentionOf(a: UnplacedAsset): AssetMention {
   return { name: a.kind === 'inscription' ? `Inscription ${shortenIdentifier(a.inscriptionId)}` : catUtxoAssetLabel(a), asset: namedAssetOf(a) };
+}
+
+/** What naming a rare sat needs of the scan's entry. */
+export type RareSatEntry = { sat: string; block: number; kind: string };
+
+/** The entries of each sat together, in the order the scan lists the sats. */
+export function rareSatGroups<T extends RareSatEntry>(entries: ReadonlyArray<T>): T[][] {
+  const bySat = new Map<string, T[]>();
+  for (const r of entries) bySat.set(r.sat, [...(bySat.get(r.sat) ?? []), r]);
+  return [...bySat.values()];
+}
+
+/**
+ * One sat that is rare in several ways, named once with every kind, in the
+ * order the scan lists them: "the rare sat 5000110005 (Paliblock palindrome,
+ * 3D palindrome)", or with a block rarity "the uncommon sat from block 1,
+ * also a 2D palindrome" ("..., also a 2D palindrome and a Paliblock
+ * palindrome"). `entries` are the scan's entries for that one sat.
+ */
+export function rareSatGroupInSentence(entries: ReadonlyArray<{ sat: string; block: number; kind: string }>): string {
+  const palindromes = entries.flatMap((r) => PALINDROME_KINDS.filter((k) => k.kind === r.kind).map((k) => k.label));
+  const block = entries.find((r) => !PALINDROME_KINDS.some((k) => k.kind === r.kind));
+  if (block) {
+    return `the ${block.kind} sat from block${NBSP}${block.block}${palindromes.length > 0 ? `, also a ${palindromes.join(' and a ')}` : ''}`;
+  }
+  return `the rare sat ${entries[0].sat} (${palindromes.join(', ')})`;
+}
+
+/** A rare sat with its page, named by every way it is rare: `entries` are the scan's entries for that one sat. */
+export function namedRareSatOf(entries: ReadonlyArray<RareSatEntry>): NamedAsset & { kind: 'rare-sat' } {
+  return { kind: 'rare-sat', id: entries[0].sat, name: rareSatGroupInSentence(entries), link: { kind: 'sat', ref: entries[0].sat } };
 }

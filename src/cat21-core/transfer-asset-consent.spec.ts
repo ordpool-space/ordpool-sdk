@@ -18,7 +18,7 @@ import * as btc from '@scure/btc-signer';
 
 import { Network } from '../network.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
-import type { BroadcastPort, CoreFundingUtxo, SignPort } from './ports.js';
+import type { BroadcastPort, CoreFundingUtxo, RareSatOnCoin, SignPort } from './ports.js';
 import { executeTransfer, simulateTransfer, type TransferCoreParams } from './transfer.core.js';
 import { CatUtxoRefusedError, normalizeInscriptionId, parseCatId, type CatUtxoContent, type CatUtxoContentPort } from './cat-utxo-content.js';
 import type { AssetConsentRequest } from './asset-consent.js';
@@ -43,7 +43,7 @@ const content = (over: Partial<CatUtxoContent> = {}): CatUtxoContent => ({
   indexed: true,
   assets: [{ kind: 'cat', catId: CAT_ID, number: 1, satpoint: SATPOINT(0), sat: 1_000_000 }],
   runeNames: [],
-  runeBalances: null, spent: false,
+  runeBalances: null, rareSats: [], moreRareSats: false, spent: false,
   ...over,
 });
 const withInscriptionAt = (offset: number, id = INSC) => content({
@@ -168,6 +168,64 @@ describe('transfer: what leaves beyond the cat\'s sat needs a confirmation of ex
 
   it('a recipient whose script is not one of the wallet\'s own addresses needs a confirmation, even when it is the caller\'s choice', async () => {
     await expect(sim(withInscriptionAt(400), { recipientAddress: OTHER_FOREIGN.address! })).rejects.toMatchObject({ consentRequest: { reason: 'additional-inscriptions' } });
+  });
+});
+
+describe('transfer: a rare sat on the cat\'s coin', () => {
+  const rare = (offset: number, kind: RareSatOnCoin['kind'] = 'uncommon', block = 51): RareSatOnCoin => ({ sat: String(1_000_000 + offset), offset, block, kind });
+  const toRecipient = (what: string) => nb(`I know that ${what} goes to the recipient (${FOREIGN.address!}).`);
+  const refused = (c: CatUtxoContent, over: Partial<TransferCoreParams> = {}) => sim(c, over).then(() => null, (e: unknown) => e as CatUtxoRefusedError);
+
+  it.each([['the sat of the cat', 0], ['another sat of the coin', 400]])('%s: named above the checkbox and in it, and it builds once confirmed', async (_, offset) => {
+    const c = content({ rareSats: [rare(offset)] });
+    const err = await refused(c);
+    expect({ reason: err?.reason, userMessage: err?.userMessage, statements: err?.consentRequest?.statements }).toEqual({
+      reason: 'rare-sats',
+      userMessage: nb('This coin also carries the uncommon sat from block 51. Moving it would move it too.'),
+      statements: [toRecipient('the uncommon sat from block 51')],
+    });
+    await expect(sim(c, { assetConsents: [{ token: err!.consentRequest!.token }] })).resolves.toMatchObject({ status: 'ready' });
+  });
+
+  it('two rare sats: both named', async () => {
+    const err = await refused(content({ rareSats: [rare(0), rare(400, 'rare', 2016)] }));
+    expect({ userMessage: err?.userMessage, statements: err?.consentRequest?.statements }).toEqual({
+      userMessage: nb('This coin also carries the uncommon sat from block 51 and the rare sat from block 2016. Moving it would move them too.'),
+      statements: [toRecipient('the uncommon sat from block 51'), toRecipient('the rare sat from block 2016')],
+    });
+  });
+
+  it('one sat that is rare in two ways is one item', async () => {
+    const err = await refused(content({ rareSats: [rare(0), rare(0, 'palindrome-2d')] }));
+    expect(err?.consentRequest?.statements).toEqual([toRecipient('the uncommon sat from block 51, also a 2D palindrome')]);
+  });
+
+  it('beside an inscription: both are named, each with its own statement', async () => {
+    const c = { ...withInscriptionAt(400), rareSats: [rare(0)] };
+    expect((await refused(c))?.consentRequest?.items.map((i) => i.kind)).toEqual(['inscription', 'rare-sat']);
+  });
+
+  it('more rare sats than are listed: one statement for all of them', async () => {
+    const request = (await refused(content({ rareSats: [rare(0), rare(400)], moreRareSats: true })))?.consentRequest;
+    expect({ items: request?.items, listed: request?.moreRareSats?.items.length, to: request?.moreRareSats?.destinations.map((d) => d.kind), statements: request?.statements.length })
+      .toEqual({ items: [], listed: 2, to: ['recipient'], statements: 1 });
+  });
+
+  it('it comes back as change: nothing to confirm', async () => {
+    const big = { catUtxo: { ...CAT_UTXO, value: 9_000 }, targetPostageSats: 546 };
+    const result = await sim(content({ rareSats: [rare(5_000)] }), big);
+    expect({ status: result.status, request: result.assetConsentRequest }).toEqual({ status: 'ready', request: null });
+  });
+
+  it('to the wallet\'s own address, and with no rare sat on the coin: nothing to confirm', async () => {
+    const own = await sim(content({ rareSats: [rare(0)] }), { recipientAddress: ORDINALS.address! });
+    const plain = await sim(content());
+    expect([own.assetConsentRequest, plain.assetConsentRequest]).toEqual([null, null]);
+  });
+
+  it('no coin to pay from: that is what is said, not the rare sat', async () => {
+    const ports = { ...readPorts(content({ rareSats: [rare(0)] })), utxos: { spendableUtxos: async () => [] } };
+    await expect(simulateTransfer(params(), ports)).resolves.toMatchObject({ status: 'insufficient', assetConsentRequest: null });
   });
 });
 
