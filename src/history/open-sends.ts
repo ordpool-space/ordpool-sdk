@@ -134,6 +134,12 @@ export interface NewOpenSend {
   second?: HistoryTx | null;
   /** Whether the signed second transaction is kept in the wallet history. */
   isStored?: boolean;
+  /**
+   * Stores the pair with its one-time key when `isStored` is false. The list
+   * tries it in its rhythm until the browser has room, so a later page can
+   * still get the amount back.
+   */
+  store?: (() => Promise<void>) | null;
   contentId?: string | null;
   /** Makes the second transaction again when the first one is replaced. Without it a replaced inscribe is told as `replaced`. */
   remaker?: RevealRemaker | null;
@@ -174,7 +180,7 @@ interface Kept extends Required<Omit<NewOpenSend, 'failureCode'>> {
   /** The signed way back of the amount, once it was sent, also while nobody knows whether it went out. */
   backHex: string | null;
   /** What the entry said before the way back was sent, until the node had it once: a refusal offers the amount again. */
-  offerBefore: Pick<Kept, 'txid' | 'isTxidFixed' | 'coins' | 'second' | 'contentId'> | null;
+  offerBefore: Pick<Kept, 'txid' | 'isTxidFixed' | 'coins' | 'second' | 'contentId' | 'store'> | null;
   missingSince: number | null;
   asked: number;
   nextAt: number;
@@ -291,20 +297,23 @@ export class OpenSends {
       throw new AmountBackError(describeTxFailure(why).userMessage, why);
     }
     const { entry, wayBack, back } = offered;
+    await storeNow(entry);
     const preview = await wayBack.preview(back);
     const refusal = amountBackRefusal(preview, consents);
     if (refusal !== null) throw new AmountBackError(refusal, preview.lastError ?? 'what goes to the miner is not confirmed');
     const failed = (why: string, cause?: unknown) => new AmountBackError(describeTxFailure(why).userMessage, why, { cause });
-    const { txid, isTxidFixed, coins, second, contentId } = entry;
+    const { txid, isTxidFixed, coins, second, contentId, store } = entry;
+    /** While the browser has no room the way back waits for it with the pair. */
+    const storeBoth = store && txid !== null ? async () => { await store(); await wayBack.keep(txid, back); } : null;
     /** From here on the entry is about this transaction: the content was never inscribed. */
     const follow = (now: OpenSendState, offerBefore: Kept['offerBefore']) => {
-      Object.assign(entry, sentTx(back.hex), { second: null, contentId: null, now, backHex: back.hex, offerBefore, wasUnclear: false, isShown: true, isClosed: false, isDone: false, missingSince: null, asked: 0, nextAt: Date.now() + ASK_FIRST_MS });
+      Object.assign(entry, sentTx(back.hex), { second: null, contentId: null, store: storeBoth, now, backHex: back.hex, offerBefore, wasUnclear: false, isShown: true, isClosed: false, isDone: false, missingSince: null, asked: 0, nextAt: Date.now() + ASK_FIRST_MS });
       this.changed();
     };
     // The person gets their money also when the browser has no room for it: the page follows it then.
     const unsaved = txid === null ? null : await wayBack.keep(txid, back).then(() => null, errorMessage);
     const refused = await sendReveal(back, this.node(entry.network)).catch((err: unknown) => {
-      follow('unclear', { txid, isTxidFixed, coins, second, contentId });
+      follow('unclear', { txid, isTxidFixed, coins, second, contentId, store });
       throw failed(errorMessage(err), err);
     });
     if (refused !== null) {
@@ -370,8 +379,8 @@ export class OpenSends {
         ...send, remaker: remakerOfEntry(whole, history.storage), wayBack: WayBack.ofEntry(whole, history.storage, network, coinReader),
       }, { isShown: false, isFromHistory: true });
       if (of.kind === 'inscribe' && of.amountBack) {
-        const { txid, isTxidFixed, coins, second, contentId } = entry;
-        Object.assign(entry, sentTx(of.amountBack.hex), { second: null, contentId: null, backHex: of.amountBack.hex, offerBefore: { txid, isTxidFixed, coins, second, contentId }, wasUnclear: false });
+        const { txid, isTxidFixed, coins, second, contentId, store } = entry;
+        Object.assign(entry, sentTx(of.amountBack.hex), { second: null, contentId: null, backHex: of.amountBack.hex, offerBefore: { txid, isTxidFixed, coins, second, contentId, store }, wasUnclear: false });
       }
       return { of, entry };
     });
@@ -409,7 +418,7 @@ export class OpenSends {
     const entry: Kept = {
       ...send, ...how,
       sentence: send.sentence ?? BROADCAST_OUTCOME_UNKNOWN_LEAD, failureCode: send.failureCode ?? null,
-      second: send.second ?? null, isStored: send.isStored ?? false, contentId: send.contentId ?? null, remaker: send.remaker ?? null, wayBack: send.wayBack ?? null,
+      second: send.second ?? null, isStored: send.isStored ?? false, store: send.store ?? null, contentId: send.contentId ?? null, remaker: send.remaker ?? null, wayBack: send.wayBack ?? null,
       id: before?.id ?? `open-${++this.count}`, now: send.state, isClosed: false, wasUnclear: send.state === 'unclear',
       isFirstConfirmed: false, isCoinTaken: false, isDone: false, replacedTxids: [], isRemadeSent: false, left: null, backHex: null, offerBefore: null, missingSince: null, asked: 0, nextAt: Date.now() + ASK_FIRST_MS, lastError: null,
     };
@@ -422,7 +431,7 @@ export class OpenSends {
   private changed(): void {
     this.entries = this.entries.filter((e) => {
       if (e.isFromHistory && amountBackOf(e) === null && (e.now === 'replaced' || (e.now === 'sent' && e.contentId === null))) return false;
-      return !e.isClosed || (e.contentId !== null && e.now !== 'replaced' && (!e.isDone || e.wasUnclear));
+      return !e.isClosed || isUnsavedAmount(e) || (e.contentId !== null && e.now !== 'replaced' && (!e.isDone || e.wasUnclear));
     });
     const shown = this.entries.filter((e) => e.isShown && !e.isClosed).map(asShown);
     // A flow also follows what is not shown: whether its content is open and whether to warn about the fee.
@@ -470,7 +479,8 @@ export class OpenSends {
   private async ask(entry: Kept): Promise<void> {
     const before = entry.now;
     try {
-      await this.look(entry, this.node(entry.network));
+      await storeNow(entry);
+      if (entry.now !== 'replaced') await this.look(entry, this.node(entry.network));
       entry.lastError = null;
     } catch (err) {
       entry.lastError = errorMessage(err);
@@ -578,7 +588,7 @@ export class OpenSends {
       if (isGivenUp(entry)) return false;
       // One of them can come back and take the place of its own replacement.
       const replacedTxids = [...entry.replacedTxids, entry.txid].filter((txid): txid is string => txid !== null && txid !== by);
-      Object.assign(entry, sentTx(pair.commit.hex), { second: pair.reveal, isStored, now: 'unclear', wasUnclear: true, missingSince: null, isFirstConfirmed: height !== null, isCoinTaken: false, replacedTxids, isShown: true, isClosed: false });
+      Object.assign(entry, sentTx(pair.commit.hex), { second: pair.reveal, isStored, store: () => remaker.keep(pair), now: 'unclear', wasUnclear: true, missingSince: null, isFirstConfirmed: height !== null, isCoinTaken: false, replacedTxids, isShown: true, isClosed: false });
       const refused = await sendReveal(pair.reveal, node);
       if (refused !== null) throw new Error(refused);
       markSent(entry);
@@ -597,6 +607,15 @@ async function storedWithKeys({ storage }: WalletHistoryStores): Promise<WalletH
   } catch {
     return [];
   }
+}
+
+/** Stores what the browser could not keep before. Not for one the person gave up. */
+async function storeNow(entry: Kept): Promise<void> {
+  const { store } = entry;
+  if (store === null || entry.isStored || isGivenUp(entry)) return;
+  const isStored = await store().then(() => true, () => false);
+  // A click can have put something else in its place meanwhile.
+  if (entry.store === store) entry.isStored = isStored;
 }
 
 /** The node has it, for an inscribe the second transaction. */
@@ -628,8 +647,11 @@ function countsAsSent(entry: Kept): boolean {
 /** Closed while nobody knew whether it went out. */
 const isGivenUp = (e: Kept): boolean => e.isClosed && e.now === 'unclear';
 
+/** Only this page can get the amount back until the browser has stored its key, so the list goes on trying also once it is closed. */
+const isUnsavedAmount = (e: Kept): boolean => e.store !== null && !e.isStored && amountBackOf(e) === 'offered';
+
 /** An entry nobody sees is asked about only for an inscribe, whose second transaction and repeat depend on it. */
-const isAskedAbout = (e: Kept): boolean => e.txid !== null && !e.isDone && e.now !== 'replaced' && ((e.isShown && !e.isClosed) || e.second !== null);
+const isAskedAbout = (e: Kept): boolean => isUnsavedAmount(e) || (e.txid !== null && !e.isDone && e.now !== 'replaced' && ((e.isShown && !e.isClosed) || e.second !== null));
 
 const mayPayTwice = (e: Kept): boolean => e.now === 'unclear' || (e.now === 'sent' && e.wasUnclear);
 

@@ -968,6 +968,7 @@ describe('inscribe: the same content again while the last one may have been sent
     const [entry] = open.list;
     expect([entry.failureCode, entry.second?.onlyCopy ?? null]).toEqual([failureCode, isOnlyCopy ? expect.stringMatching(/^[0-9a-f]+$/) : null]);
     if (isOnlyCopy) expect(txidOf(entry.second?.onlyCopy ?? '')).toBe(entry.second?.txid);
+    expect(JSON.stringify(open.list)).not.toContain('oneTimeKey');
     expect(open.close(entry.id)).toBe(!isOnlyCopy);
   });
 
@@ -989,6 +990,33 @@ describe('inscribe: the same content again while the last one may have been sent
     expect([open.list, f.o.getSnapshot().successResult?.unsavedRevealHex]).toEqual([[], sent[0]]);
     await goOn(f.o);
     expect(open.list).toEqual([expect.objectContaining({ action: 'inscribe', state: 'sent', second: { txid: txidOf(sent[0]), onlyCopy: null } })]);
+  });
+
+  it.each<[string, boolean]>([['a success', false], ['one nobody could tell, exported and lost by the browser', true]])('%s, and the browser could not keep the pair: stored with its key once there is room', async (_, isExported) => {
+    jest.useFakeTimers({ advanceTimers: true });
+    try {
+      let isFull = false;
+      const { history, ...transport } = recordingInscribeTransport();
+      const open = new OpenSends(() => ({
+        txStatus: async () => 'mempool', spenderOf: async () => ({ by: null }), txHex: async () => { throw new Error('not reached'); }, sendTransaction: async () => { throw new Error('not reached'); }, blockHeightOf: async () => null, tipHeight: async () => 0,
+      }));
+      const f = form(open, {
+        ...transport,
+        testPackage: async (hexes) => (hexes.length === 1 ? transport.testPackage(hexes) : hexes.map((h, i) => ({ txid: txidOf(h), allowed: false, 'reject-reason': i === 0 && !isExported ? 'txn-already-in-mempool' : 'bad-txns-inputs-missingorspent' }))),
+        ...(isExported ? { txStatus: async () => { throw new Error('no answer'); } } : {}),
+        sendTransaction: async (h) => txidOf(h),
+        history: { ...history, storage: { ...history.storage, save: async (h) => { if (isFull) throw new Error('QuotaExceededError'); await history.storage.save(h); } } },
+      });
+      await f.ready('hello', 1, isExported ? { ...wallet, type: KnownOrdinalWalletType.xpub } : undefined);
+      const answer = await f.mint(undefined, () => { isFull = true; history.entries.length = 0; });
+      expect(answer === 'done').toBe(!isExported);
+      expect(history.entries).toEqual([]);
+      isFull = false;
+      await jest.advanceTimersByTimeAsync(20_000);
+      expect(history.entries).toEqual([expect.objectContaining({ kind: 'inscribe', status: 'pending', oneTimeKey: expect.stringMatching(/^[0-9a-f]{64}$/), payer: wallet.paymentAddress })]);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('a success warns about the fee of the first transaction until that is in a block', async () => {

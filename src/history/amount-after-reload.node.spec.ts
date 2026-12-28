@@ -13,12 +13,13 @@ import { hex } from '@scure/base';
 import { forgetOwnSpendsForTests } from '../cat21-core/own-spends.js';
 import { WayBack, type CoinReader } from '../inscribe/amount-back.js';
 import { BEFORE_THE_SAT, COIN, OTHER, PARENT, PARSE, amount, at, built, change, commit, commitHex, oneTimeKey, outputsOf, pair, pay, payment, paymentAddress, recipientAddress, reveal, withChosenSat, withParent } from '../inscribe/set-aside.fixtures.js';
+import { pairKeeper } from '../inscribe/keep-pair.js';
 import { txidOf } from '../inscribe/wire-txid.js';
 import { Network } from '../network.js';
 import { memoryWalletHistory } from '../testing/inscribe-transport.js';
 import { coinsOf, type CoinSpender, type HistoryNodePorts } from './check-history-entry.js';
 import { historySentence } from './history-sentences.js';
-import { AMOUNT_BACK_SENT, OPEN_INSCRIBE_AMOUNT_LEFT, OPEN_INSCRIBE_REMADE, OpenSends, SENT_GONE_MS } from './open-sends.js';
+import { AMOUNT_BACK_SENT, OPEN_INSCRIBE_AMOUNT_LEFT, OPEN_INSCRIBE_REMADE, OpenSends, ASK_FIRST_MS, SENT_GONE_MS } from './open-sends.js';
 import type { InscribeHistoryEntry } from './wallet-history.js';
 import { loadWalletHistory, recordWalletHistory, refreshWalletHistory } from './wallet-history-store.js';
 
@@ -169,6 +170,50 @@ it.each<[string, InscribeHistoryEntry, [string, number][]]>([
   await open.getAmountBack(open.list[0].id, 2);
   expect(b.sent).toHaveLength(1);
   expect(b.stored()[0].amountBack?.hex).toBe(b.sent[0]);
+});
+
+describe('the browser had no room for the pair, and the inscription is impossible', () => {
+  const whose = { inscriptionCount: 1, recipients: [recipientAddress], payer: paymentAddress, contentId: 'content', oneTimeKey };
+  async function page() {
+    const b = await browser();
+    const { save } = b.history.storage;
+    b.history.storage.save = async () => { throw new Error('QuotaExceededError'); };
+    b.add(TOO_LITTLE, 90);
+    const open = new OpenSends(() => b.node);
+    const keep = pairKeeper(b.history.storage, whose);
+    const id = open.add({
+      action: 'inscribe', state: 'unclear', network: Network.Mainnet, sendingAddress: paymentAddress, coins: [at(COIN)], txid: commit.txid, isTxidFixed: true,
+      second: reveal, isStored: false, store: () => keep({ commit: { txid: commit.txid, hex: commitHex }, reveal: { txid: reveal.txid, hex: reveal.hex } }), contentId: 'content', wayBack: WayBack.ofEntry(ENTRY, b.history.storage, Network.Mainnet, reader),
+    });
+    await jest.advanceTimersByTimeAsync(ASK_FIRST_MS);
+    expect(open.list).toMatchObject([{ amountBack: 'offered' }]);
+    expect(b.stored()).toEqual([]);
+    return { ...b, open, id, makeRoom: async () => { b.history.storage.save = save; await jest.advanceTimersByTimeAsync(5 * 60_000); } };
+  }
+
+  it.each([false, true])('once there is room the next page offers the amount too, with the entry closed: %s', async (isClosed) => {
+    const p = await page();
+    if (isClosed) expect([p.open.close(p.id), p.open.list]).toEqual([true, []]);
+    await p.makeRoom();
+    expect(p.stored()).toMatchObject([{ oneTimeKey, commit: { txid: commit.txid } }]);
+    expect((await p.load()).list).toMatchObject([{ amountBack: 'offered' }]);
+  });
+
+  it('it was sent before there was room: the next page follows it', async () => {
+    const p = await page();
+    const txid = await p.open.getAmountBack(p.id, 2);
+    expect(p.stored()).toEqual([]);
+    await p.makeRoom();
+    expect(p.stored()).toMatchObject([{ oneTimeKey, amountBack: { txid } }]);
+    expect((await p.load()).list).toMatchObject([{ amountBack: 'sent', txid }]);
+  });
+
+  it('there is room again at the click: the pair is stored before the amount goes', async () => {
+    const p = await page();
+    void p.makeRoom();
+    const txid = await p.open.getAmountBack(p.id, 2);
+    expect(p.stored()).toMatchObject([{ oneTimeKey, amountBack: { txid } }]);
+  });
 });
 
 describe('nothing is offered', () => {

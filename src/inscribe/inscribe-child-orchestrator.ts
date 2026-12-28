@@ -13,6 +13,7 @@ import { ChildRevealParent } from './inscription-child-reveal.helper.js';
 import { OrdEnvelopeField } from './inscription-envelope.js';
 import type { InscriptionContentEncoding } from './inscribe-compression.helper.js';
 import type { InscribeBroadcastTransport } from './inscribe-package-broadcast.js';
+import type { KeptPair } from './keep-pair.js';
 import type { SetAside } from './set-aside.js';
 import { signCommitAndRevealAndSend } from './sign-commit-and-reveal.js';
 import { assertBuiltInscribeConsented, type ActionInputsChecked } from './inscribe-orchestrator.js';
@@ -88,6 +89,8 @@ export interface InscribeChildAndBroadcastArgs {
   onCommitHandedOut?(kept: InscribeHistoryEntry): void;
   /** See `InscribeAndBroadcastArgs.onSetAside`. */
   onSetAside?(setAside: SetAside): void;
+  /** See `InscribeAndBroadcastArgs.onKeeper`. */
+  onKeeper?(keep: (pair: KeptPair) => Promise<void>): void;
   /** See `InscribeAndBroadcastArgs.contentId`. */
   contentId?: string;
   promptForSignedPsbt?(unsigned: { base64: string; hex: string }): Observable<string>;
