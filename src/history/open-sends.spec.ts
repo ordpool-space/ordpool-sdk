@@ -54,7 +54,7 @@ describe('one transaction', () => {
     const id = p.open.add(transfer);
     expect(p.open.list).toEqual([{
       id, action: 'transfer', state: 'unclear', sentence: 'May be out.', failureCode: 'network-unreachable', network: Network.Mainnet, sendingAddress: 'payer',
-      coins: transfer.coins, txid: PLAIN.txid, replacedTxids: [], second: null, feeWarning: null, lastError: null,
+      coins: transfer.coins, txid: PLAIN.txid, replacedTxids: [], second: null, feeWarning: null, amountBack: null, lastError: null,
     }]);
     p.txs[PLAIN.txid] = 'mempool';
     await wait(ASK_FIRST_MS);

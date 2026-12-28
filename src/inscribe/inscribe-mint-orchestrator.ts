@@ -1495,7 +1495,7 @@ export class InscribeMintOrchestrator {
   private reportSent(about: InscribeAttempt, { commitTxId, revealTxId, unsavedRevealHex }: InscribeAndBroadcastResult): void {
     const id = this.deps.openSends.add({
       action: 'inscribe', state: 'sent', network: this.deps.network, sendingAddress: about.payer, contentId: about.contentId,
-      ...sentTx(about.commitHex), txid: commitTxId, second: { txid: revealTxId, hex: unsavedRevealHex }, isStored: unsavedRevealHex === null, remaker: about.remaker,
+      ...sentTx(about.commitHex), txid: commitTxId, second: { txid: revealTxId, hex: unsavedRevealHex }, isStored: unsavedRevealHex === null, remaker: about.remaker, coinReader: this.deps,
     }, { isShown: false });
     this.unsavedSuccess = unsavedRevealHex === null ? null : id;
   }
@@ -1513,7 +1513,7 @@ export class InscribeMintOrchestrator {
     const kept = err instanceof InscribeInputError ? err.details['kept'] : undefined;
     const isStored = typeof kept === 'boolean' ? kept : exported !== null;
     this.deps.openSends.add({
-      action: 'inscribe', state: 'unclear', sentence, failureCode, network: this.deps.network, sendingAddress: about.payer, contentId: about.contentId, isStored, remaker: about.remaker,
+      action: 'inscribe', state: 'unclear', sentence, failureCode, network: this.deps.network, sendingAddress: about.payer, contentId: about.contentId, isStored, remaker: about.remaker, coinReader: this.deps,
       ...(pair !== null
         ? { ...sentTx(pair.commit.hex), txid: pair.commit.txid, second: pair.reveal }
         // The reveal names the commit's id, so only an id that a signature cannot change is ever handed out.

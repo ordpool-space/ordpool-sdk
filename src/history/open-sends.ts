@@ -7,11 +7,15 @@
  * and only while something is open and the page is visible.
  */
 import { BROADCAST_OUTCOME_UNKNOWN_LEAD } from '../cat21-broadcast/broadcast-leads.js';
+import { describeTxFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { scriptOnNetwork } from '../cat21-core/own-spends.js';
 import { coinByCoin } from '../cat21-core/slots.js';
+import type { AssetConsent } from '../cat21-core/asset-consent.js';
+import { BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE } from '../cat21-fee/min-relay-fee.js';
+import { amountBackRefusal, previewAmountBack, type AmountBackPreview, type CoinReader } from '../inscribe/amount-back.js';
 import type { Network } from '../network.js';
 import { errorMessage } from '../wallet/wallet-error.js';
-import type { RevealRemaker } from '../inscribe/reveal-remaker.js';
+import type { AmountReturn, RevealRemaker } from '../inscribe/reveal-remaker.js';
 import { txidOf } from '../inscribe/wire-txid.js';
 import { coinsOf, isDeep, sendReveal, type HistoryNodePorts } from './check-history-entry.js';
 import { sentTx } from './one-send.js';
@@ -23,7 +27,8 @@ export type OpenSendAction = 'mint' | 'transfer' | 'accept' | 'inscribe';
 /**
  * - `unclear`: nobody can say yet whether it went out;
  * - `sent`: the node knows it, for an inscribe both transactions;
- * - `replaced`: another transaction in a block spent its coin.
+ * - `replaced`: another transaction in a block spent its coin. An inscribe can
+ *   still have its amount to get back (`OpenSend.amountBack`).
  */
 export type OpenSendState = 'unclear' | 'sent' | 'replaced';
 
@@ -57,6 +62,14 @@ export interface OpenSend {
   readonly second: { readonly txid: string; readonly onlyCopy: string | null } | null;
   /** While the first transaction of an inscribe waits for its block: `KEEP_FIRST_FEE`, or `FEE_RAISED_KEEP_PAGE` once this page made the second one again. Otherwise null, also while another transaction spends its coin. */
   readonly feeWarning: string | null;
+  /**
+   * The first transaction of this inscribe was replaced by one in a block that
+   * pays too little for the second: `offered` until the person takes the amount
+   * back (`previewAmountBack`, `getAmountBack`), then `sent`, and `txid` is the
+   * transaction that brings it, sent again by itself while the node does not
+   * know it. Null on every other entry.
+   */
+  readonly amountBack: 'offered' | 'sent' | null;
   /** Why the last question had no readable answer, or why the node refused the second transaction. For a log, not for the page. */
   readonly lastError: string | null;
 }
@@ -73,6 +86,11 @@ export const KEEP_FIRST_FEE =
 /** In place of `KEEP_FIRST_FEE` once the second transaction was made again and sent: only this page holds the key to do that another time. */
 export const FEE_RAISED_KEEP_PAGE =
   'If you raise the fee again, keep this page open until your inscription is in a block. If you close it earlier, the inscription may not go through any more, and then the sats set aside for it are lost.';
+/** With the button `GET_AMOUNT_BACK`. */
+export const OPEN_INSCRIBE_TOO_LITTLE =
+  'The first transaction was replaced, and what it pays is not enough for the inscription. You can get the amount back.';
+export const GET_AMOUNT_BACK = 'Get the amount back';
+export const AMOUNT_BACK_SENT = 'The amount is on its way back to your payment address.';
 /** Before the same content is inscribed again while `openInscribes` is not empty: the warning, and the label of its checkbox. */
 export const REPEAT_INSCRIBE = {
   file: { warning: 'Your last inscription of this file may have been sent. If you inscribe it again now, you could pay twice.', confirm: 'Inscribe it again anyway' },
@@ -85,6 +103,15 @@ export const ONLY_COPY_QUESTION = {
   keep: 'Keep it',
   close: 'Close anyway',
 } as const;
+
+/** Asked before an entry is closed whose amount is not on its way back yet. */
+export const AMOUNT_BACK_QUESTION = {
+  question: 'Only this page can get the amount back. If you close this, the amount is lost.',
+  keep: 'Keep it',
+  close: 'Close anyway',
+} as const;
+
+export type { AmountBackPreview };
 
 /** What the object asks a node. `esploraHistoryNode` implements it. */
 export type OpenSendsNode = Pick<HistoryNodePorts, 'txStatus' | 'spenderOf' | 'txHex' | 'sendTransaction' | 'blockHeightOf' | 'tipHeight'>;
@@ -117,6 +144,16 @@ export interface NewOpenSend {
   contentId?: string | null;
   /** Makes the second transaction again when the first one is replaced. Without it a replaced inscribe is told as `replaced`. */
   remaker?: RevealRemaker | null;
+  /** Reads what is on the amount before it goes back. Without it the amount is offered and cannot be sent. */
+  coinReader?: CoinReader | null;
+}
+
+/** The amount did not go back. `userMessage` is for the person; nothing was sent unless the node gave no answer. */
+export class AmountBackError extends Error {
+  override readonly name = 'AmountBackError';
+  constructor(readonly userMessage: string, message: string, options?: { cause?: unknown }) {
+    super(message, options);
+  }
 }
 
 interface Kept extends Required<Omit<NewOpenSend, 'failureCode'>> {
@@ -139,6 +176,12 @@ interface Kept extends Required<Omit<NewOpenSend, 'failureCode'>> {
   replacedTxids: readonly string[];
   /** The second one that was made again went out, and no replacement since was one it cannot be made for. */
   isRemadeSent: boolean;
+  /** The transaction in a block that pays too little for the second one, signed. */
+  tooLittleHex: string | null;
+  /** The signed way back of the amount, once it was sent, also while nobody knows whether it went out. */
+  backHex: string | null;
+  /** What the entry said before the way back was sent, until the node had it once: a refusal offers the amount again. */
+  offerBefore: Pick<Kept, 'txid' | 'isTxidFixed' | 'coins' | 'second' | 'contentId'> | null;
   missingSince: number | null;
   asked: number;
   nextAt: number;
@@ -175,7 +218,9 @@ export class OpenSends {
   /**
    * The person closes an entry. The one that holds the only copy of a signed
    * transaction stays, and the answer is `false`, unless `losesOnlyCopy` says
-   * that the person was asked (`ONLY_COPY_QUESTION`).
+   * that the person was asked (`ONLY_COPY_QUESTION`). So does an amount
+   * that is not on its way back yet: only this page can get it
+   * (`AMOUNT_BACK_QUESTION`).
    *
    * An inscribe that is still unclear goes on warning before the same content
    * is inscribed again (`openInscribes`).
@@ -183,7 +228,8 @@ export class OpenSends {
   close(id: string, { losesOnlyCopy = false }: { losesOnlyCopy?: boolean } = {}): boolean {
     const entry = this.entries.find((e) => e.id === id);
     if (!entry) return true;
-    if (onlyCopyOf(entry) !== null && !losesOnlyCopy) return false;
+    const isAmountOpen = amountBackOf(entry) !== null && entry.now !== 'sent';
+    if ((onlyCopyOf(entry) !== null || isAmountOpen) && !losesOnlyCopy) return false;
     entry.isClosed = true;
     if (entry.now === 'sent') entry.wasUnclear = false;
     this.changed();
@@ -212,6 +258,65 @@ export class OpenSends {
     const entry = this.entries.find((e) => e.replacedTxids.includes(commitTxid));
     if (!entry || entry.txid === null || entry.second === null) return null;
     return { commitTxId: entry.txid, revealTxId: entry.second.txid, unsavedRevealHex: entry.isStored ? null : entry.second.hex };
+  }
+
+  /**
+   * What the way back of an `offered` amount would bring at this fee rate, and
+   * what has to be confirmed first. It reads the coin, so a page asks again when
+   * the fee rate changes or after `blocked`. Null when there is nothing to get
+   * back, also when the fee would leave less than an output may hold.
+   */
+  async previewAmountBack(id: string, feeRatePerVbyte: number): Promise<AmountBackPreview | null> {
+    const offered = this.offeredBack(id, feeRatePerVbyte);
+    return offered && previewAmountBack(offered.back, offered.entry.network, offered.entry.coinReader);
+  }
+
+  /**
+   * The person clicked: sends the amount back to the address that paid. The coin
+   * is read once more, and `consents` has to cover what would go to the miner. A
+   * second click while the first one runs gets the same answer. Returns the id
+   * of the transaction, rejects with an `AmountBackError`.
+   */
+  getAmountBack(id: string, feeRatePerVbyte: number, consents: readonly AssetConsent[] = []): Promise<string> {
+    const running = this.goingBack.get(id);
+    if (running) return running;
+    const going = this.sendBack(id, feeRatePerVbyte, consents).finally(() => this.goingBack.delete(id));
+    this.goingBack.set(id, going);
+    return going;
+  }
+  private readonly goingBack = new Map<string, Promise<string>>();
+
+  private offeredBack(id: string, feeRatePerVbyte: number): { entry: Kept; back: AmountReturn } | null {
+    const entry = this.entries.find((e) => e.id === id);
+    if (!entry || amountBackOf(entry) !== 'offered' || entry.tooLittleHex === null) return null;
+    const back = entry.remaker?.returnFor(entry.tooLittleHex, feeRatePerVbyte) ?? null;
+    return back && { entry, back };
+  }
+
+  private async sendBack(id: string, feeRatePerVbyte: number, consents: readonly AssetConsent[]): Promise<string> {
+    const offered = this.offeredBack(id, feeRatePerVbyte);
+    if (offered === null) {
+      const why = `no amount to get back for ${id} at ${feeRatePerVbyte} sat/vB`;
+      throw new AmountBackError(describeTxFailure(why).userMessage, why);
+    }
+    const { entry, back } = offered;
+    const preview = await previewAmountBack(back, entry.network, entry.coinReader);
+    const refusal = amountBackRefusal(preview, consents);
+    if (refusal !== null) throw new AmountBackError(refusal, preview.lastError ?? 'what goes to the miner is not confirmed');
+    const failed = (why: string, cause?: unknown) => new AmountBackError(describeTxFailure(why).userMessage, why, { cause });
+    const { txid, isTxidFixed, coins, second, contentId } = entry;
+    /** From here on the entry is about this transaction: the content was never inscribed. */
+    const follow = (now: OpenSendState, offerBefore: Kept['offerBefore']) => {
+      Object.assign(entry, sentTx(back.hex), { second: null, contentId: null, now, backHex: back.hex, offerBefore, wasUnclear: false, isShown: true, isClosed: false, isDone: false, missingSince: null, asked: 0, nextAt: Date.now() + ASK_FIRST_MS });
+      this.changed();
+    };
+    const refused = await sendReveal(back, this.node(entry.network)).catch((err: unknown) => {
+      follow('unclear', { txid, isTxidFixed, coins, second, contentId });
+      throw failed(errorMessage(err), err);
+    });
+    if (refused !== null) throw failed(refused);
+    follow('sent', null);
+    return back.txid;
   }
 
   /**
@@ -280,9 +385,9 @@ export class OpenSends {
     const entry: Kept = {
       ...send, ...how,
       sentence: send.sentence ?? BROADCAST_OUTCOME_UNKNOWN_LEAD, failureCode: send.failureCode ?? null,
-      second: send.second ?? null, isStored: send.isStored ?? false, contentId: send.contentId ?? null, remaker: send.remaker ?? null,
+      second: send.second ?? null, isStored: send.isStored ?? false, contentId: send.contentId ?? null, remaker: send.remaker ?? null, coinReader: send.coinReader ?? null,
       id: before?.id ?? `open-${++this.count}`, now: send.state, isClosed: false, wasUnclear: send.state === 'unclear',
-      isFirstConfirmed: false, isCoinTaken: false, isDone: false, replacedTxids: [], isRemadeSent: false, missingSince: null, asked: 0, nextAt: Date.now() + ASK_FIRST_MS, lastError: null,
+      isFirstConfirmed: false, isCoinTaken: false, isDone: false, replacedTxids: [], isRemadeSent: false, tooLittleHex: null, backHex: null, offerBefore: null, missingSince: null, asked: 0, nextAt: Date.now() + ASK_FIRST_MS, lastError: null,
     };
     this.entries = [entry, ...this.entries.filter((e) => e !== before)];
     this.changed();
@@ -362,6 +467,14 @@ export class OpenSends {
       entry.isDone = last === 'confirmed';
       return;
     }
+    if (entry.backHex !== null && first === 'missing') {
+      // The person confirmed this very transaction, and no other one can take its place: the key is nowhere else.
+      const refused = await sendReveal({ txid, hex: entry.backHex }, node);
+      if (refused === null) return markSent(entry);
+      if (entry.offerBefore !== null) Object.assign(entry, entry.offerBefore, { now: 'replaced', backHex: null, offerBefore: null });
+      else countsAsSent(entry);
+      throw new Error(refused);
+    }
     if (first === 'missing') {
       try {
         if (await this.remake(entry, node)) return;
@@ -407,7 +520,11 @@ export class OpenSends {
       const replacementHex = await node.txHex(by);
       if (txidOf(replacementHex) !== by) throw new Error(`the node answered ${by} with another transaction`);
       const pair = remaker.remakeFor(replacementHex);
-      if (pair === null) continue;
+      if (pair === null) {
+        // Until a block has it, it can be replaced once more, and ord does not know what is on its outputs.
+        if (height !== null && remaker.returnFor(replacementHex, BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE) !== null) entry.tooLittleHex = replacementHex;
+        continue;
+      }
       // It can be closed during every question.
       if (isGivenUp(entry)) return false;
       const isStored = await remaker.keep(pair).then(() => true, () => false);
@@ -430,6 +547,7 @@ export class OpenSends {
 function markSent(entry: Kept): void {
   entry.now = 'sent';
   entry.missingSince = null;
+  entry.offerBefore = null;
   entry.isRemadeSent = entry.replacedTxids.length > 0;
 }
 
@@ -466,12 +584,21 @@ const feeWarningOf = (e: Kept): string | null => {
   return e.isRemadeSent && !isGivenUp(e) ? FEE_RAISED_KEEP_PAGE : KEEP_FIRST_FEE;
 };
 
+const amountBackOf = (e: Kept): OpenSend['amountBack'] => (e.backHex !== null ? 'sent' : e.tooLittleHex !== null && e.now === 'replaced' ? 'offered' : null);
+
+function sentenceOf(e: Kept): string {
+  if (e.backHex !== null) return e.now === 'unclear' ? BROADCAST_OUTCOME_UNKNOWN_LEAD : AMOUNT_BACK_SENT;
+  if (amountBackOf(e) === 'offered') return OPEN_INSCRIBE_TOO_LITTLE;
+  if (e.now === 'sent') return e.replacedTxids.length > 0 ? OPEN_INSCRIBE_REMADE : OPEN_SEND_SENT;
+  if (e.now === 'replaced') return e.action === 'inscribe' ? OPEN_INSCRIBE_REPLACED : OPEN_SEND_REPLACED;
+  return e.sentence;
+}
+
 const asShown = (e: Kept): OpenSend => ({
-  id: e.id, action: e.action, state: e.now,
-  sentence: e.now === 'sent' ? (e.replacedTxids.length > 0 ? OPEN_INSCRIBE_REMADE : OPEN_SEND_SENT) : e.now === 'replaced' ? (e.action === 'inscribe' ? OPEN_INSCRIBE_REPLACED : OPEN_SEND_REPLACED) : e.sentence,
+  id: e.id, action: e.action, state: e.now, sentence: sentenceOf(e),
   failureCode: e.failureCode, network: e.network, sendingAddress: e.sendingAddress, coins: [...e.coins], txid: e.txid, replacedTxids: [...e.replacedTxids],
   second: e.second && { txid: e.second.txid, onlyCopy: onlyCopyOf(e) },
-  feeWarning: feeWarningOf(e), lastError: e.lastError,
+  feeWarning: feeWarningOf(e), amountBack: amountBackOf(e), lastError: e.lastError,
 });
 
 /** An entry of the wallet history as an open one. */
