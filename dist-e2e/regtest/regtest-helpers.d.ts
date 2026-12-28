@@ -651,19 +651,14 @@ export interface SeededInscribedCoin {
  * Mines and waits for esplora and both ords ({@link mineIndexed}), so the coin
  * is scannable on return.
  *
- * **The coin usually carries a notable sat too, so never assert on a generic
- * "has content" signal.** Every coin on regtest descends from a coinbase, and
- * a coinbase output opens on its block's first sat, which ordinal theory calls
- * `uncommon`; both ords run with `--index-sats`, so both report it. A spec that
- * checks only "an asset was found" therefore passes whether the inscription was
- * detected or not, which is the shape that cannot fail and proves nothing.
- * Assert the INSCRIPTION ID specifically: it comes from the stock ord's
- * `inscriptions` field, the one cat21-ord does not have, so it is the only
- * assertion the mutation can move.
+ * **The inscription is the coin's only asset**: ord's wallet is funded with
+ * common sats ({@link fundCommonSats}), so a coinbase's block-first sat, which
+ * ord calls `uncommon`, never rides along. A coin that is to carry a rare sat
+ * comes from `seedRareSatCoin`.
  *
- * Observed 2026-09-14: a consumer's guard spec went green against cat21-ord
- * because the generic asset badge fired on that rare sat; re-asserting on the
- * rendered inscription id made the same mutation go red.
+ * Assert the INSCRIPTION ID, never a generic "has content" signal: the id comes
+ * from the stock ord's `inscriptions` field, the one cat21-ord does not have,
+ * so it is the only assertion that reds when a guard reads the wrong ord.
  */
 export declare function seedInscribedCoin(options: {
     address: string;
@@ -936,8 +931,12 @@ export declare function ordStockWalletBatch(walletName: string, batchYaml: strin
  * One funding UTXO is enough for a whole spec: each ord inscribe spends it
  * and returns change, and every caller mines a block after inscribing, so the
  * change is confirmed before the next inscribe needs it.
+ *
+ * The payment opens on the funder coin's first sat, which is `uncommon` when
+ * that coin is a coinbase. `pay` replaces it for a caller whose coin must
+ * carry common sats only.
  */
-export declare function fundOrdStockWallet(walletName: string, btc?: string): Promise<string>;
+export declare function fundOrdStockWallet(walletName: string, btc?: string, pay?: (address: string, btc: string) => Promise<unknown>): Promise<string>;
 /**
  * Pay `outputs` (address -> BTC amount string) from ONE `ordpool-e2e` coin
  * that stock ord reports as carrying no inscription, then mine a block and

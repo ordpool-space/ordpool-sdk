@@ -1444,19 +1444,14 @@ function uniqueSeedWalletName(base: string): string {
  * Mines and waits for esplora and both ords ({@link mineIndexed}), so the coin
  * is scannable on return.
  *
- * **The coin usually carries a notable sat too, so never assert on a generic
- * "has content" signal.** Every coin on regtest descends from a coinbase, and
- * a coinbase output opens on its block's first sat, which ordinal theory calls
- * `uncommon`; both ords run with `--index-sats`, so both report it. A spec that
- * checks only "an asset was found" therefore passes whether the inscription was
- * detected or not, which is the shape that cannot fail and proves nothing.
- * Assert the INSCRIPTION ID specifically: it comes from the stock ord's
- * `inscriptions` field, the one cat21-ord does not have, so it is the only
- * assertion the mutation can move.
+ * **The inscription is the coin's only asset**: ord's wallet is funded with
+ * common sats ({@link fundCommonSats}), so a coinbase's block-first sat, which
+ * ord calls `uncommon`, never rides along. A coin that is to carry a rare sat
+ * comes from `seedRareSatCoin`.
  *
- * Observed 2026-09-14: a consumer's guard spec went green against cat21-ord
- * because the generic asset badge fired on that rare sat; re-asserting on the
- * rendered inscription id made the same mutation go red.
+ * Assert the INSCRIPTION ID, never a generic "has content" signal: the id comes
+ * from the stock ord's `inscriptions` field, the one cat21-ord does not have,
+ * so it is the only assertion that reds when a guard reads the wrong ord.
  */
 export async function seedInscribedCoin(
   options: {
@@ -1488,7 +1483,7 @@ export async function seedInscribedCoin(
 
   // Fund ord's own wallet with room for the postage plus fees.
   const needBtc = ((postageSats + 1_000_000) / 1e8).toFixed(8);
-  await fundOrdStockWallet(walletName, needBtc);
+  await fundOrdStockWallet(walletName, needBtc, (address, btc) => fundCommonSats(address, Number(btc)));
 
   const body = `seeded inscription for the funding-safety guard ${Date.now()}`;
   const path = `/tmp/seed-inscribed-${Date.now()}.txt`;
@@ -2185,11 +2180,19 @@ export function ordStockWalletBatch(
  * One funding UTXO is enough for a whole spec: each ord inscribe spends it
  * and returns change, and every caller mines a block after inscribing, so the
  * change is confirmed before the next inscribe needs it.
+ *
+ * The payment opens on the funder coin's first sat, which is `uncommon` when
+ * that coin is a coinbase. `pay` replaces it for a caller whose coin must
+ * carry common sats only.
  */
-export async function fundOrdStockWallet(walletName: string, btc = '2.0'): Promise<string> {
+export async function fundOrdStockWallet(
+  walletName: string,
+  btc = '2.0',
+  pay: (address: string, btc: string) => Promise<unknown> = (address, amount) => sendFromCleanFunderCoin({ [address]: amount }),
+): Promise<string> {
   const addr = ordStockCreateWallet(walletName);
   const wantSats = Math.round(Number(btc) * 1e8);
-  await sendFromCleanFunderCoin({ [addr]: btc });
+  await pay(addr, btc);
 
   const balance = JSON.parse(ordStockWalletCli(walletName, 'balance')) as { cardinal?: number };
   if ((balance.cardinal ?? 0) < wantSats) {
