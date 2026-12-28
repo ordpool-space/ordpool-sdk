@@ -3,7 +3,8 @@
  * Real:   RevealRemaker, OpenSends, the inscribe builders and engines, keys and signatures, the wallet history
  * Faked:  the node, answering per transaction and coin; the clock; the person at the wallet
  * Proves: for which replacement of the first transaction the second one is made again and sent without asking,
- *         that nothing is sent for any other, and what the page is told
+ *         that nothing is sent for any other, and what the page is told; that an amount too small for it goes back
+ *         only on a click, once, and never with an asset for the miner that was not confirmed by name
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
@@ -12,8 +13,15 @@ import * as btc from '@scure/btc-signer';
 import { firstValueFrom, of } from 'rxjs';
 
 import { forgetOwnSpendsForTests } from '../cat21-core/own-spends.js';
+import type { CatUtxoContent } from '../cat21-core/cat-utxo-content.js';
+import { BROADCAST_OUTCOME_UNKNOWN_LEAD } from '../cat21-broadcast/broadcast-leads.js';
+import { keepNumbersOnOneLine } from '../format/mempool-format.js';
+import { normalizeInscriptionId } from '../cat21-core/inscription-id.js';
+import type { UtxoAssetDetail, UtxoClassification } from '../cat21-core/ports.js';
+import { CONSENT_STALE } from '../cat21-core/asset-consent.js';
+import { AMOUNT_BACK_UNREAD } from './amount-back.js';
 import type { CoinSpender } from '../history/check-history-entry.js';
-import { ASK_FIRST_MS, FEE_RAISED_KEEP_PAGE, KEEP_FIRST_FEE, OPEN_INSCRIBE_REMADE, OPEN_INSCRIBE_REPLACED, OpenSends, SENT_GONE_MS, type NewOpenSend } from '../history/open-sends.js';
+import { AMOUNT_BACK_SENT, AmountBackError, ASK_FIRST_MS, FEE_RAISED_KEEP_PAGE, KEEP_FIRST_FEE, OPEN_INSCRIBE_REMADE, OPEN_INSCRIBE_REPLACED, OPEN_INSCRIBE_TOO_LITTLE, OpenSends, SENT_GONE_MS, type NewOpenSend } from '../history/open-sends.js';
 import { Network } from '../network.js';
 import { memoryWalletHistory, recordingInscribeTransport } from '../testing/inscribe-transport.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
@@ -231,26 +239,30 @@ describe('the page', () => {
   const wait = (ms: number) => jest.advanceTimersByTimeAsync(ms);
   const outpoint = `${coin.txid}:${coin.vout}`;
 
-  function page(over: Partial<NewOpenSend> = {}, how?: { isShown: boolean }) {
-    const made = inscribe();
+  function page(over: Partial<NewOpenSend> = {}, how?: { isShown: boolean }, more?: Parameters<typeof inscribe>[0]) {
+    const made = inscribe(more);
     const txs: Record<string, 'mempool' | 'confirmed'> = {};
     const hexes: Record<string, string> = {};
     const spent: { by: CoinSpender } = { by: { by: null } };
     const sent: string[] = [];
     const storedWhenSent: string[][] = [];
     const refuse: { reason: string | null } = { reason: null };
+    /** The node takes the transaction or not, and its answer gets lost. */
+    const lost: { answer: 'taken' | 'not taken' | null } = { answer: null };
     /** What happens while the node is asked, per question. */
     const during: { spenderOf?: () => void; txHex?: () => void } = {};
     const stored = () => made.history.entries.map((e) => (e.kind === 'inscribe' ? e.reveal.txid : ''));
     const open = new OpenSends(() => ({
-      txStatus: async (txid) => txs[txid] ?? 'missing',
+      txStatus: async (txid) => { if (lost.answer !== null) throw new Error('Failed to fetch'); return txs[txid] ?? 'missing'; },
       spenderOf: async () => { during.spenderOf?.(); return spent.by; },
       txHex: async (txid) => { during.txHex?.(); return hexes[txid]; },
       sendTransaction: async (h) => {
         if (refuse.reason) throw new Error(refuse.reason);
+        if (lost.answer === 'not taken') throw new Error('Failed to fetch');
         sent.push(h);
         storedWhenSent.push(stored());
         txs[txidOf(h)] = 'mempool';
+        if (lost.answer === 'taken') throw new Error('Failed to fetch');
         return txidOf(h);
       },
       blockHeightOf: async () => null,
@@ -271,7 +283,7 @@ describe('the page', () => {
       spent.by = { by, height };
       return by;
     };
-    return { ...made, open, id, txs, hexes, spent, sent, storedWhenSent, refuse, during, stored, replace };
+    return { ...made, open, id, txs, hexes, spent, sent, storedWhenSent, refuse, lost, during, stored, replace };
   }
 
   it('the replaced first one: the second is made again, kept before it is sent, and the page says so', async () => {
@@ -283,7 +295,7 @@ describe('the page', () => {
     expect(isSignedFor({ commit: { txid: by, hex: p.hexes[by] }, reveal })).toBe(true);
     expect(p.open.list).toEqual([{
       id: p.id, action: 'inscribe', state: 'sent', sentence: OPEN_INSCRIBE_REMADE, failureCode: 'reveal-pending', network: Network.Mainnet, sendingAddress: paymentAddress,
-      coins: [outpoint], txid: by, replacedTxids: [p.built.commitTxid], second: { txid: reveal.txid, onlyCopy: null }, feeWarning: FEE_RAISED_KEEP_PAGE, lastError: null,
+      coins: [outpoint], txid: by, replacedTxids: [p.built.commitTxid], second: { txid: reveal.txid, onlyCopy: null }, feeWarning: FEE_RAISED_KEEP_PAGE, amountBack: null, lastError: null,
     }]);
     expect(p.storedWhenSent).toEqual([[reveal.txid]]);
     expect(p.history.entries).toEqual([expect.objectContaining({
@@ -558,5 +570,214 @@ describe('the page', () => {
     p.replace(p.raised());
     await wait(ASK_FIRST_MS);
     expect(p.open.list).toMatchObject([{ state: 'sent', sentence: OPEN_INSCRIBE_REMADE }]);
+  });
+
+  describe('the replacement pays too little for the second transaction', () => {
+    const ID = normalizeInscriptionId(`${'a'.repeat(64)}i0`);
+    const NOTHING: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false };
+    /** A page whose replacement set 9,000 sats aside for an inscription of 10,000, and what the indexes say about that coin. */
+    function tooLittle({ height = 9 }: { height?: number | null } = {}) {
+      const says: { scan: UtxoClassification | Error; at: number | 'unplaced' | null } = { scan: 'clean', at: null };
+      const read: string[] = [];
+      let coinThere = '';
+      const inscriptionAt = (offset: number) => { says.scan = { verdict: 'has-assets', assets: { ...NOTHING, inscriptionIds: [ID] } }; says.at = offset; };
+      const p = page({
+        coinReader: {
+          scan: { classify: async (o) => { read.push(o); if (says.scan instanceof Error) throw says.scan; return says.scan; } },
+          catUtxoContent: {
+            inspectCatUtxo: async (o): Promise<CatUtxoContent> => ({
+              indexed: true, spent: false, runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false,
+              assets: says.at === null ? [] : [{ kind: 'inscription', inscriptionId: ID, number: null, sat: null, satpoint: says.at === 'unplaced' ? null : `${o}:${says.at}` }],
+            }),
+          },
+        },
+      }, undefined, { postageSats: 10_000 });
+      const replaceNow = (at: number | null) => { const by = p.replace(pay([coin], [{ ...p.amount, amount: 9_000n }, p.lower(2_000n)]), at); coinThere = `${by}:0`; return by; };
+      const by = replaceNow(height);
+      return { ...p, says, read, by, coinThere: () => coinThere, inscriptionAt, replaceNow };
+    }
+
+    it('in a block: the page offers the amount, with what arrives and the fee, and a click sends it', async () => {
+      const p = tooLittle();
+      await wait(ASK_FIRST_MS);
+      expect(p.open.list).toMatchObject([{ state: 'replaced', sentence: OPEN_INSCRIBE_TOO_LITTLE, amountBack: 'offered' }]);
+      const preview = await p.open.previewAmountBack(p.id, 2);
+      expect(preview).toMatchObject({ address: paymentAddress, assetConsentRequest: null, blocked: null });
+      expect((preview?.amountSats ?? 0) + (preview?.feeSats ?? 0)).toBe(9_000);
+      expect(p.sent).toEqual([]);
+
+      const txid = await p.open.getAmountBack(p.id, 2);
+      expect(p.sent.map(txidOf)).toEqual([txid]);
+      expect(outputsOf(p.sent[0])).toEqual([{ script: payment.script, amount: BigInt(preview?.amountSats ?? 0) }]);
+      expect(p.open.list).toMatchObject([{ state: 'sent', sentence: AMOUNT_BACK_SENT, amountBack: 'sent', txid, coins: [p.coinThere()], second: null, feeWarning: null }]);
+      // Read for the preview and once more for the click.
+      expect(p.read).toEqual([p.coinThere(), p.coinThere()]);
+      expect(p.open.close(p.id)).toBe(true);
+    });
+
+    it('not in a block yet: nothing is offered, because it can be replaced once more', async () => {
+      const p = tooLittle({ height: null });
+      await wait(ASK_FIRST_MS);
+      expect(p.open.list).toMatchObject([{ state: 'unclear', amountBack: null }]);
+      expect(await p.open.previewAmountBack(p.id, 2)).toBeNull();
+      await expect(p.open.getAmountBack(p.id, 2)).rejects.toBeInstanceOf(AmountBackError);
+      p.replaceNow(9);
+      await wait(5 * 60_000);
+      expect(p.open.list).toMatchObject([{ state: 'replaced', amountBack: 'offered' }]);
+      expect(p.sent).toEqual([]);
+    });
+
+    it('replaced once more by one that sets nothing aside: nothing is offered', async () => {
+      const p = tooLittle({ height: null });
+      await wait(ASK_FIRST_MS);
+      p.replace(pay([coin], [p.lower(2_000n)]), 9);
+      await wait(5 * 60_000);
+      expect(p.open.list).toMatchObject([{ state: 'replaced', sentence: OPEN_INSCRIBE_REPLACED, amountBack: null }]);
+      expect(await p.open.previewAmountBack(p.id, 2)).toBeNull();
+    });
+
+    it('two clicks at once send it once', async () => {
+      const p = tooLittle();
+      await wait(ASK_FIRST_MS);
+      const [a, b] = await Promise.all([p.open.getAmountBack(p.id, 2), p.open.getAmountBack(p.id, 5)]);
+      expect([a, p.sent.length]).toEqual([b, 1]);
+    });
+
+    it('an inscription at the end of it would go to the miner: only with a confirmation that names it', async () => {
+      const p = tooLittle();
+      p.inscriptionAt(8_999);
+      await wait(ASK_FIRST_MS);
+      const request = (await p.open.previewAmountBack(p.id, 2))?.assetConsentRequest;
+      expect(request?.statements).toEqual([keepNumbersOnOneLine(`I know that Inscription ${ID} goes to the miner as fee and is lost.`)]);
+      await expect(p.open.getAmountBack(p.id, 2)).rejects.toMatchObject({ userMessage: request?.statements[0] });
+      await expect(p.open.getAmountBack(p.id, 2, [{ token: 'of something else' }])).rejects.toMatchObject({ userMessage: CONSENT_STALE.userMessage });
+      expect(p.sent).toEqual([]);
+      await p.open.getAmountBack(p.id, 2, [{ token: request?.token ?? '' }]);
+      expect(p.sent).toHaveLength(1);
+    });
+
+    it('an inscription that came onto it after the preview stops the click', async () => {
+      const p = tooLittle();
+      await wait(ASK_FIRST_MS);
+      expect(await p.open.previewAmountBack(p.id, 2)).toMatchObject({ assetConsentRequest: null, blocked: null });
+      p.inscriptionAt(8_999);
+      await expect(p.open.getAmountBack(p.id, 2)).rejects.toBeInstanceOf(AmountBackError);
+      expect(p.sent).toEqual([]);
+    });
+
+    it('an inscription in front of it arrives with the amount, so nothing is asked', async () => {
+      const p = tooLittle();
+      p.inscriptionAt(0);
+      await wait(ASK_FIRST_MS);
+      expect(await p.open.previewAmountBack(p.id, 2)).toMatchObject({ assetConsentRequest: null, blocked: null });
+    });
+
+    it.each<[string, (p: ReturnType<typeof tooLittle>) => void]>([
+      ['the scan has no answer', (p) => { p.says.scan = new Error('no answer'); }],
+      ['the scan names nothing of what is there', (p) => { p.says.scan = 'has-assets'; }],
+      ['the scan names an inscription the index does not list', (p) => { p.inscriptionAt(0); p.says.at = null; }],
+      ['the index lists an inscription and not on which sat it is', (p) => { p.inscriptionAt(0); p.says.at = 'unplaced'; }],
+    ])('%s: it stays where it is, and can be sent once the coin can be read', async (_, unread) => {
+      const p = tooLittle();
+      unread(p);
+      await wait(ASK_FIRST_MS);
+      expect(await p.open.previewAmountBack(p.id, 2)).toMatchObject({ blocked: AMOUNT_BACK_UNREAD, assetConsentRequest: null });
+      await expect(p.open.getAmountBack(p.id, 2)).rejects.toMatchObject({ userMessage: AMOUNT_BACK_UNREAD });
+      expect(p.sent).toEqual([]);
+      p.says.scan = 'clean';
+      await p.open.getAmountBack(p.id, 2);
+      expect(p.sent).toHaveLength(1);
+    });
+
+    it('refused by the node: the amount is still offered, and the next click tries again', async () => {
+      const p = tooLittle();
+      await wait(ASK_FIRST_MS);
+      p.refuse.reason = 'min relay fee not met';
+      await expect(p.open.getAmountBack(p.id, 0.1)).rejects.toMatchObject({ message: 'min relay fee not met' });
+      expect(p.open.list).toMatchObject([{ state: 'replaced', amountBack: 'offered' }]);
+      p.refuse.reason = null;
+      await p.open.getAmountBack(p.id, 2);
+      expect(p.open.list).toMatchObject([{ amountBack: 'sent' }]);
+    });
+
+    describe('the answer to it got lost', () => {
+      async function clicked(answer: 'taken' | 'not taken') {
+        const p = tooLittle();
+        await wait(ASK_FIRST_MS);
+        p.lost.answer = answer;
+        await expect(p.open.getAmountBack(p.id, 2)).rejects.toMatchObject({ message: 'Failed to fetch' });
+        expect(p.open.list).toMatchObject([{ state: 'unclear', sentence: BROADCAST_OUTCOME_UNKNOWN_LEAD, amountBack: 'sent' }]);
+        // A second one with another fee would push the first one out.
+        await expect(p.open.getAmountBack(p.id, 5)).rejects.toBeInstanceOf(AmountBackError);
+        expect(p.open.close(p.id)).toBe(false);
+        p.lost.answer = null;
+        return p;
+      }
+
+      it('and the node has it: the page says that it is on its way', async () => {
+        const p = await clicked('taken');
+        await wait(5 * 60_000);
+        expect(p.open.list).toMatchObject([{ state: 'sent', sentence: AMOUNT_BACK_SENT, txid: txidOf(p.sent[0]) }]);
+        expect([p.sent.length, p.open.close(p.id)]).toEqual([1, true]);
+      });
+
+      it('and the node had it once and refuses it later: it may still be with others, so no second one is offered', async () => {
+        const p = await clicked('taken');
+        await wait(5 * 60_000);
+        delete p.txs[txidOf(p.sent[0])];
+        p.refuse.reason = 'mempool min fee not met';
+        await wait(10 * 60_000);
+        expect(p.open.list).toMatchObject([{ state: 'unclear', amountBack: 'sent', txid: txidOf(p.sent[0]) }]);
+      });
+
+      it('and the node does not have it: the same one is sent again by itself', async () => {
+        const p = await clicked('not taken');
+        const { txid } = p.open.list[0];
+        await wait(5 * 60_000);
+        expect(p.sent.map(txidOf)).toEqual([txid]);
+        expect(p.open.list).toMatchObject([{ state: 'sent', sentence: AMOUNT_BACK_SENT, txid }]);
+      });
+
+      it('and the node refuses it afterwards: the amount is offered again, and a click with another fee sends it', async () => {
+        const p = await clicked('not taken');
+        p.refuse.reason = 'mempool min fee not met';
+        await wait(5 * 60_000);
+        expect(p.open.list).toMatchObject([{ state: 'replaced', sentence: OPEN_INSCRIBE_TOO_LITTLE, amountBack: 'offered', txid: p.built.commitTxid, coins: [outpoint], lastError: 'mempool min fee not met' }]);
+        p.refuse.reason = null;
+        const txid = await p.open.getAmountBack(p.id, 5);
+        expect(p.sent.map(txidOf)).toEqual([txid]);
+      });
+    });
+
+    it('the node loses it: the same transaction goes out again by itself, and while the node refuses it nobody is told that it is on its way', async () => {
+      const p = tooLittle();
+      await wait(ASK_FIRST_MS);
+      const txid = await p.open.getAmountBack(p.id, 2);
+      p.spent.by = { by: null };
+      delete p.txs[txid];
+      p.refuse.reason = 'mempool min fee not met';
+      await wait(4 * SENT_GONE_MS);
+      expect(p.open.list).toMatchObject([{ state: 'unclear', sentence: BROADCAST_OUTCOME_UNKNOWN_LEAD, amountBack: 'sent', lastError: 'mempool min fee not met' }]);
+      p.refuse.reason = null;
+      await wait(5 * 60_000);
+      expect(p.open.list).toMatchObject([{ state: 'sent', sentence: AMOUNT_BACK_SENT, txid }]);
+      expect(p.sent).toEqual([p.sent[0], p.sent[0]]);
+    });
+
+    it('closed only after the question, because only this page has the key', async () => {
+      const p = tooLittle();
+      await wait(ASK_FIRST_MS);
+      expect([p.open.close(p.id), p.open.list.length]).toEqual([false, 1]);
+      expect([p.open.close(p.id, { losesOnlyCopy: true }), p.open.list.length]).toEqual([true, 0]);
+    });
+
+    it('without a way to read coins it is offered and never sent', async () => {
+      const p = page({}, undefined, { postageSats: 10_000 });
+      p.replace(pay([coin], [{ ...p.amount, amount: 9_000n }, p.lower(2_000n)]), 9);
+      await wait(ASK_FIRST_MS);
+      expect(await p.open.previewAmountBack(p.id, 2)).toMatchObject({ blocked: AMOUNT_BACK_UNREAD });
+      await expect(p.open.getAmountBack(p.id, 2)).rejects.toMatchObject({ userMessage: AMOUNT_BACK_UNREAD });
+      expect(p.sent).toEqual([]);
+    });
   });
 });

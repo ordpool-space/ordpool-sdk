@@ -86,6 +86,19 @@ openSends.subscribe((open) => render(open));
 
 A success stands with its flow for as long as the flow shows it, and moves to the list when the flow forgets it.
 
+### Getting an amount back
+
+A wallet can replace the first transaction of an inscribe by one that sets aside too little for the second. Once that one is in a block, `amountBack` on the entry is `offered`. Only the page that began the inscribe can get the amount back, because the key is nowhere else.
+
+1. Ask for `previewAmountBack(id, feeRate)` and show `amountSats`, `feeSats` and `address`. Ask again when the fee rate changes. It is null when the fee would leave less than an output may hold.
+2. While `blocked` is not null, show it and keep the button off. The coin could not be read; ask for the preview again.
+3. While `assetConsentRequest` is not null, show it like every other one, with its checkbox. It names what would go to the miner.
+4. The button is `GET_AMOUNT_BACK`. It calls `getAmountBack(id, feeRate, consents)`, which reads the coin once more and rejects with an `AmountBackError`; show its `userMessage`.
+
+After that `amountBack` is `sent`, and `txid` is the transaction that brings the amount. It is sent again by itself while the node does not know it. When nobody can say whether it went out, `state` is `unclear`; when the node refuses it then, the amount is `offered` again.
+
+`close(id)` answers `false` until the amount is on its way: ask `AMOUNT_BACK_QUESTION` instead of `ONLY_COPY_QUESTION` when `amountBack` is not null.
+
 ### The same content again
 
 `openInscribes` on the inscribe snapshot names the inscribes of the present content that may have been sent without the person knowing it. While it is not empty:

@@ -8,7 +8,8 @@
  *         stored history alone, after a reload and also when the older of two exports was the one sent; a transaction
  *         whose answer got lost stays on the page's list after a disconnect until the node says what became of it, and
  *         the second one of an inscribe follows by itself; when the wallet replaced the first one with a higher fee,
- *         the second one is made again and the inscription arrives, and nothing is sent when other sats would carry it
+ *         the second one is made again and the inscription arrives, and nothing is sent when other sats would carry it;
+ *         an amount too small for it comes back on a click, once the replacement is in a block, as an ordinary coin
  */
 import { beforeAll, describe, expect, it } from '@jest/globals';
 import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
@@ -28,7 +29,7 @@ import { esploraInscribeTransport } from '../../src/inscribe/inscribe-package-br
 import { InscribeMintOrchestrator } from '../../src/inscribe/inscribe-mint-orchestrator';
 import { esploraHistoryNode } from '../../src/history/esplora-history-node';
 import { refreshWalletHistory, type WalletHistoryStores } from '../../src/history/wallet-history-store';
-import { FEE_RAISED_KEEP_PAGE, KEEP_FIRST_FEE, OPEN_INSCRIBE_REMADE, OPEN_INSCRIBE_REPLACED, OPEN_SEND_REPLACED, OPEN_SEND_SENT, OpenSends, REPEAT_INSCRIBE, SENT_GONE_MS, type OpenSend } from '../../src/history/open-sends';
+import { AMOUNT_BACK_SENT, FEE_RAISED_KEEP_PAGE, KEEP_FIRST_FEE, OPEN_INSCRIBE_REMADE, OPEN_INSCRIBE_REPLACED, OPEN_INSCRIBE_TOO_LITTLE, OPEN_SEND_REPLACED, OPEN_SEND_SENT, OpenSends, REPEAT_INSCRIBE, SENT_GONE_MS, type OpenSend } from '../../src/history/open-sends';
 import { historyEntryTxid } from '../../src/history/wallet-history';
 import { Network, toScureNetwork } from '../../src/network';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
@@ -39,7 +40,7 @@ import { SPENT_ON_REFUSAL } from '../chain/esplora-differences';
 import { esploraServer } from '../stack-ports';
 import {
   esploraUrl, mempoolApiUrl, ordStockUrl, ordUrl,
-  cat21OrdKeyOfMint, fundCommonSats, getOrdInscription, getStockOrdContent, getUtxos, mineBlocks, mineIndexed, postTx, seedInscribedCoin, seedListedCat, waitForCatAtAddress,
+  cat21OrdKeyOfMint, fundCommonSats, getCat21OrdOutputCats, getOrdInscription, getStockOrdContent, getStockOrdOutputInscriptions, getUtxos, mineBlocks, mineIndexed, postTx, seedInscribedCoin, seedListedCat, waitForCatAtAddress,
   rpc, waitForEsploraSync, waitForOrdReady, waitForRelay, waitForOrdStockInscription, waitForOrdStockReady, waitForOrdStockSync, waitForOrdSync, waitForTxConfirmed, waitForUtxoAt,
 } from './regtest-helpers';
 import { openSendsWithoutNode } from '../../src/testing/open-sends';
@@ -509,6 +510,27 @@ describe('the wallet replaced the first transaction of an inscribe', () => {
     await until(open, 'an entry that is replaced', (list: readonly OpenSend[]) => list.length === 1 && list[0].state === 'replaced', 3 * SENT_GONE_MS);
     expect(open.list[0].sentence).toBe(OPEN_INSCRIBE_REPLACED);
     expect(await node.spenderOf(`${txid}:${vout}`)).toEqual({ by: null });
+  }, 240_000);
+
+  it('by one that pays too little for the inscription: a click brings the amount back as an ordinary coin', async () => {
+    const { w, coin, open, amount, less, replaceBy } = await sentInscribe((o, t) => o.setContent({ source: file(t), postageSats: 10_000 }));
+    const txid = replaceBy([coin], [{ ...amount, amount: 9_000n }, less(5_000n)]);
+    await mineAndIndex();
+    await until(open, 'an amount to get back', (list: readonly OpenSend[]) => list.length === 1 && list[0].amountBack === 'offered', 3 * SENT_GONE_MS);
+    const { id, sentence } = open.list[0];
+    expect(sentence).toBe(OPEN_INSCRIBE_TOO_LITTLE);
+    const preview = await open.previewAmountBack(id, 2);
+    expect(preview).toMatchObject({ address: w.context.paymentAddress, assetConsentRequest: null, blocked: null });
+    expect(await node.spenderOf(`${txid}:0`)).toEqual({ by: null });
+
+    const back = await open.getAmountBack(id, 2);
+    expect(open.list).toMatchObject([{ state: 'sent', sentence: AMOUNT_BACK_SENT, amountBack: 'sent', txid: back, coins: [`${txid}:0`] }]);
+    waitForRelay();
+    await mineAndIndex();
+    await waitForTxConfirmed(back);
+    expect(await waitForUtxoAt(w.context.paymentAddress, preview?.amountSats ?? 0)).toMatchObject({ txid: back, vout: 0 });
+    expect(await getStockOrdOutputInscriptions(`${back}:0`)).toEqual([]);
+    expect(await getCat21OrdOutputCats(`${back}:0`)).toEqual([]);
   }, 240_000);
 });
 

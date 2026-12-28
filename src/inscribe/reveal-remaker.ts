@@ -29,6 +29,10 @@ export interface AmountReturn {
   /** What arrives. */
   readonly amountSats: number;
   readonly feeSats: number;
+  /** Where it arrives: the address that paid for the inscribe. */
+  readonly address: string;
+  /** The coin it spends: what the replacement set aside. */
+  readonly coin: { readonly txid: string; readonly vout: number; readonly value: number };
 }
 
 /**
@@ -106,10 +110,11 @@ export class RevealRemaker {
     const script = scriptOnNetwork(payer, this.#network);
     if (script === null) throw new Error('the address that paid for an inscribe is one of its network');
 
+    const coin = { txid: txidOf(replacementHex), vout: now.vout, value: Number(now.amount) };
     const signed = (amount: bigint): btc.Transaction => {
       const tx = new btc.Transaction({ allowUnknownOutputs: true });
       tx.addInput({
-        txid: txidOf(replacementHex), index: now.vout, sequence: REVEAL_INPUT_SEQUENCE,
+        txid: coin.txid, index: coin.vout, sequence: REVEAL_INPUT_SEQUENCE,
         witnessUtxo: { script: hex.decode(paid.script), amount: now.amount },
         tapInternalKey: controlBlock.subarray(1, 33), tapMerkleRoot: tapLeafHash(leafScript, controlBlock[0] & 0xfe),
       });
@@ -120,10 +125,10 @@ export class RevealRemaker {
     };
     // A key signature has a fixed length, so the size does not depend on the amount.
     const feeSats = feeSatsAtRate(signed(now.amount).vsize, feeRatePerVbyte);
-    const amountSats = Number(now.amount) - feeSats;
+    const amountSats = coin.value - feeSats;
     if (amountSats < getMinimumUtxoSize(payer)) return null;
     const tx = signed(BigInt(amountSats));
-    return { txid: tx.id, hex: tx.hex, amountSats, feeSats };
+    return { txid: tx.id, hex: tx.hex, amountSats, feeSats, address: payer, coin };
   }
 
   /**
