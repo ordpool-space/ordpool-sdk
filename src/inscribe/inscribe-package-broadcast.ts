@@ -14,9 +14,10 @@
  *
  *  1. `testmempoolaccept` over the pair. It validates both together and sends
  *     nothing; any refusal stops here with the funds untouched.
- *  2. The signed pair goes into the wallet history (`transport.history`).
- *     Without the reveal a commit is lost, and a closed tab forgets it, so a
- *     pair that cannot be stored is not sent.
+ *  2. The signed pair and the key of the commit output go into the wallet
+ *     history (`transport.history`) in one write. Without them a commit is
+ *     lost, and a closed tab forgets them, so what cannot be stored is not
+ *     sent.
  *  3. `submitpackage`. Success is `package_msg === "success"`, never the HTTP
  *     status.
  *  4. If the commit may be in the mempool without the reveal (the mempool
@@ -108,10 +109,12 @@ export interface SignedCommitAndReveal {
   walletType: KnownOrdinalWalletType;
   /** What is inscribed (`inscribeContentId`), kept with the pair so that a later page can warn before it is inscribed again. */
   contentId?: string;
+  /** The private key of the commit output, 32 bytes as hex. It goes into the wallet history with the pair and nowhere else. */
+  oneTimeKey: string;
 }
 
 /** What a signed pair is for, known before it is signed. */
-export type SignedFor = Pick<SignedCommitAndReveal, 'inscriptionCount' | 'recipients' | 'payer' | 'walletType' | 'contentId'>;
+export type SignedFor = Pick<SignedCommitAndReveal, 'inscriptionCount' | 'recipients' | 'payer' | 'walletType' | 'contentId' | 'oneTimeKey'>;
 
 /** Said when the commit may have gone out by the wallet's own hand and the reveal is kept. */
 const IF_SENT_YOURSELF = 'If you sent the first transaction from your wallet, keep this page open or come back in this browser, so the second one can follow.';
@@ -185,7 +188,7 @@ export async function broadcastCommitAndReveal(
   const ids = Array.from({ length: pair.inscriptionCount }, (_, i) => `${pair.revealTxId}i${i}`);
   const entry: InscribeHistoryEntry = {
     v: 2, kind: 'inscribe', createdAt: Date.now(), recipients: [...new Set(pair.recipients)], payer: pair.payer, ...signedPair,
-    inscriptionIds: ids, commitInputs: coinsOf(signedPair.commit), status: 'pending',
+    inscriptionIds: ids, commitInputs: coinsOf(signedPair.commit), status: 'pending', oneTimeKey: pair.oneTimeKey,
     ...(pair.contentId === undefined ? {} : { contentId: pair.contentId }),
   };
   const { storage } = transport.history;

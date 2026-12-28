@@ -2,8 +2,9 @@
  * @test-kind unit
  * Real:   the inscribe orchestrators, the watch-only signer, keys and signatures, the wallet history, the open sends
  * Faked:  the coins, the scan, the node's answers, the person at the wallet
- * Proves: the private key of the commit output is in no result, error, page state, open send, stored entry, question
- *         to the wallet or console line; only the pure builders hand it to their caller
+ * Proves: the private key of the commit output is in no result, error, page state, open send, list of the history,
+ *         question to the wallet or console line; the storage holds it in its own field, and only the pure builders hand
+ *         it to their caller
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
@@ -14,6 +15,8 @@ import { inspect } from 'util';
 
 import { forgetOwnSpendsForTests } from '../cat21-core/own-spends.js';
 import { oneCatUtxoPort } from '../cat21-core/cat-utxo-content.fixtures.js';
+import type { WalletHistoryEntry } from '../history/wallet-history.js';
+import { loadWalletHistory, type WalletHistoryStores } from '../history/wallet-history-store.js';
 import { Network } from '../network.js';
 import { recordingInscribeTransport } from '../testing/inscribe-transport.js';
 import { openSendsWithoutNode } from '../testing/open-sends.js';
@@ -108,6 +111,12 @@ const revealNeverTaken = (): Partial<InscribeBroadcastTransport> => ({
   sendTransaction: async () => { throw new Error('min relay fee not met, 0 < 12'); },
 });
 
+/** What a page reads of the history, and what is stored beside the one field for the key. */
+async function historyWithout(history: WalletHistoryStores & { readonly entries: WalletHistoryEntry[] }): Promise<unknown> {
+  return [await loadWalletHistory(history), history.entries.map((e) => ({ ...e, oneTimeKey: null }))];
+}
+const storedKeys = (entries: readonly WalletHistoryEntry[]) => entries.map((e) => (e.kind === 'inscribe' ? e.oneTimeKey : undefined));
+
 describe('the search itself', () => {
   it('finds the key in what a pure builder returns, which is the one place that hands it out', () => {
     const built = createInscribeTransactions({ ...common, ...content });
@@ -165,7 +174,8 @@ describe.each(flows)('%s', (_, act) => {
     expect(outcome.code).toBe(code);
     expect(drawn).toHaveLength(1);
     expect(asked.length).toBeGreaterThan(0);
-    expect(['outcome', outcome, 'asked', asked, 'history', recording.history.entries, 'console', printed].filter(holdsAKey)).toEqual([]);
+    expect(['outcome', outcome, 'asked', asked, 'history', await historyWithout(recording.history), 'console', printed].filter(holdsAKey)).toEqual([]);
+    expect(storedKeys(recording.history.entries)).toEqual([hex.encode(drawn[0])]);
   });
 });
 
@@ -192,6 +202,7 @@ describe('the page', () => {
     const answer = await o.mint(async (u) => signed(u)).then((r) => r, (e: unknown) => e);
     expect(o.getSnapshot().state).toBe(state);
     expect(drawn.length).toBeGreaterThan(0);
-    expect(['answer', answer, 'states', states, 'open', openSends, 'history', recording.history.entries, 'console', printed].filter(holdsAKey)).toEqual([]);
+    expect(['answer', answer, 'states', states, 'open', openSends, 'history', await historyWithout(recording.history), 'console', printed].filter(holdsAKey)).toEqual([]);
+    expect(storedKeys(recording.history.entries)).toEqual([hex.encode(drawn[drawn.length - 1])]);
   });
 });

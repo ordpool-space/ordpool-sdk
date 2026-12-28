@@ -45,6 +45,7 @@ const PAIR: SignedCommitAndReveal = {
   recipients: ['bcrt1pto', 'bcrt1pto'],
   payer: 'bcrt1qpayer',
   walletType: KnownOrdinalWalletType.xverse,
+  oneTimeKey: '1f'.repeat(32),
 };
 
 const BOTH_ALLOWED: PackageAcceptResult[] = [
@@ -599,7 +600,7 @@ describe('the signed pair is kept before it is sent', () => {
   const full = () => { throw new Error('QuotaExceededError'); };
   const COMMIT_OUT: PackageAcceptResult[] = [{ txid: COMMIT_TXID, allowed: false, 'reject-reason': 'txn-already-in-mempool' }];
 
-  it('after the check and before the send, as an open entry with who paid, where it goes and every inscription id', async () => {
+  it('after the check and before the send, as an open entry with who paid, where it goes, every inscription id and the one-time key', async () => {
     const kept: WalletHistoryEntry[] = [];
     const t = scripted({ save: (h) => { kept.push(h[0]); } });
     await broadcastCommitAndReveal(t, PAIR);
@@ -608,7 +609,7 @@ describe('the signed pair is kept before it is sent', () => {
       v: 2, kind: 'inscribe', status: 'pending', createdAt: expect.any(Number),
       recipients: ['bcrt1pto'], payer: 'bcrt1qpayer', commitInputs: [`${HISTORY_PARENT_TXID}:1`],
       commit: { txid: COMMIT_TXID, hex: COMMIT.hex }, reveal: { txid: REVEAL_TXID, hex: REVEAL.hex },
-      inscriptionIds: [`${REVEAL_TXID}i0`, `${REVEAL_TXID}i1`],
+      inscriptionIds: [`${REVEAL_TXID}i0`, `${REVEAL_TXID}i1`], oneTimeKey: '1f'.repeat(32),
     }]);
   });
 

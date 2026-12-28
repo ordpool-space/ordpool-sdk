@@ -18,6 +18,7 @@ const COIN = `${'cd'.repeat(32)}:0`;
 const base = { v: 2 as const, createdAt: 5, recipients: ['bc1pmine'], payer: 'bc1qmine' };
 const inscribe: InscribeHistoryEntry = { ...base, kind: 'inscribe', commit: COMMIT, reveal: REVEAL, inscriptionIds: [`${REVEAL.txid}i0`], commitInputs: [COIN], status: 'pending' };
 const mint: CatMintHistoryEntry = { ...base, kind: 'cat-mint', tx: MINT, status: 'pending' };
+const keyed: InscribeHistoryEntry = { ...inscribe, oneTimeKey: '1f'.repeat(32) };
 const exported: InscribeHistoryEntry = { ...inscribe, status: 'exported', commit: { txid: COMMIT.txid, hex: null } };
 
 describe('reading an entry', () => {
@@ -25,6 +26,7 @@ describe('reading an entry', () => {
     ['an inscribe', inscribe],
     ['an inscribe whose coins are not known', { ...inscribe, commitInputs: null }],
     ['an exported commit', exported],
+    ['an inscribe with its one-time key', keyed],
     ['a confirmed inscribe', settledHistoryEntry(inscribe)],
     ['a cat mint', mint],
     ['a cat mint the node lost', { ...mint, status: 'missing' }],
@@ -54,6 +56,10 @@ describe('reading an entry', () => {
     expect([readWalletHistory([mint, stored]), unreadableWalletHistoryEntries([mint, stored])]).toEqual([[mint], [stored]]);
   });
 
+  it.each([['too short', '1f'], ['no hex', 'zz'.repeat(32)], ['a number', 7]])('a one-time key that is none (%s) is left out, and the signed transactions stay', (_, oneTimeKey) => {
+    expect(readWalletHistory([{ ...inscribe, oneTimeKey }])).toEqual([inscribe]);
+  });
+
   it('nothing stored is an empty history, and a value that is no list is one unreadable entry', () => {
     expect([readWalletHistory(null), unreadableWalletHistoryEntries(undefined), unreadableWalletHistoryEntries('{"cut')]).toEqual([[], [], ['{"cut']]);
   });
@@ -65,6 +71,10 @@ describe('keeping entries', () => {
       { ...inscribe, status: 'confirmed', commit: { txid: COMMIT.txid, hex: null }, reveal: { txid: REVEAL.txid, hex: null } },
       { ...mint, status: 'confirmed', tx: { txid: MINT.txid, hex: null } },
     ]);
+  });
+
+  it('a confirmed entry drops the one-time key', () => {
+    expect(settledHistoryEntry(keyed)).toEqual(settledHistoryEntry(inscribe));
   });
 
   it('newest first, and an entry for the same transaction is replaced', () => {

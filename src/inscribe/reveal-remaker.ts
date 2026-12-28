@@ -58,12 +58,12 @@ export class RevealRemaker {
   readonly #network: Network;
 
   constructor(
-    built: { commitPsbt: Uint8Array; revealHex: string; ephemeral: { privKey: Uint8Array } },
+    built: { commitPsbt: Uint8Array; revealHex: string },
     whose: SignedFor,
     storage: WalletHistoryStorage,
     network: Network,
   ) {
-    this.#key = built.ephemeral.privKey;
+    this.#key = hex.decode(whose.oneTimeKey);
     this.#unsignedCommit = built.commitPsbt;
     this.#revealHex = built.revealHex;
     this.#whose = whose;
@@ -158,11 +158,11 @@ export class RevealRemaker {
    * can still be the one that counts. Rejects when the browser cannot keep it.
    */
   keep({ commit, reveal }: RemadePair): Promise<void> {
-    const { inscriptionCount, recipients, payer, contentId } = this.#whose;
+    const { inscriptionCount, recipients, payer, contentId, oneTimeKey } = this.#whose;
     const ids = Array.from({ length: inscriptionCount }, (_, i) => `${reveal.txid}i${i}`);
     const entry: InscribeHistoryEntry = {
       v: 2, kind: 'inscribe', createdAt: Date.now(), recipients: [...new Set(recipients)], payer, commit, reveal,
-      inscriptionIds: ids, commitInputs: coinsOf(commit), status: 'pending',
+      inscriptionIds: ids, commitInputs: coinsOf(commit), status: 'pending', oneTimeKey,
       ...(contentId === undefined ? {} : { contentId }),
     };
     return recordWalletHistory(this.#storage, entry);

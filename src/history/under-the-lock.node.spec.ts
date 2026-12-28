@@ -65,7 +65,7 @@ function watched() {
 const PAIR = {
   commitHex: COMMIT.hex, revealHex: REVEAL.hex, commitTxId: COMMIT.txid, revealTxId: REVEAL.txid, commitAddress: 'bcrt1pcommit',
   inscriptionCount: 1, recipients: ['bcrt1pto'], payer: 'bcrt1qpayer',
-  walletType: KnownOrdinalWalletType.xpub,
+  walletType: KnownOrdinalWalletType.xpub, oneTimeKey: '1f'.repeat(32),
 };
 
 it.each<[string, (w: ReturnType<typeof watched>) => Promise<unknown>, string[]]>([

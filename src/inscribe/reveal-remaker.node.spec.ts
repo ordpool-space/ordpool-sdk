@@ -66,7 +66,7 @@ function inscribe(more: { postageSats?: number } = {}) {
     return { script, amount };
   });
   const history = memoryWalletHistory();
-  const whose = { inscriptionCount: 1, recipients: [recipientAddress], payer: paymentAddress, walletType: KnownOrdinalWalletType.xpub, contentId: 'content' };
+  const whose = { inscriptionCount: 1, recipients: [recipientAddress], payer: paymentAddress, walletType: KnownOrdinalWalletType.xpub, contentId: 'content', oneTimeKey: hex.encode(built.ephemeral.privKey) };
   const lower = (sats: bigint): Out => ({ ...change, amount: change.amount - sats });
   return {
     built, history, amount, change, lower,
@@ -298,6 +298,7 @@ describe('the page', () => {
       coins: [outpoint], txid: by, replacedTxids: [p.built.commitTxid], second: { txid: reveal.txid, onlyCopy: null }, feeWarning: FEE_RAISED_KEEP_PAGE, amountBack: null, lastError: null,
     }]);
     expect(p.storedWhenSent).toEqual([[reveal.txid]]);
+    expect(p.history.entries.map((e) => e.kind === 'inscribe' && e.oneTimeKey)).toEqual([hex.encode(p.built.ephemeral.privKey)]);
     expect(p.history.entries).toEqual([expect.objectContaining({
       kind: 'inscribe', status: 'pending', payer: paymentAddress, recipients: [recipientAddress], contentId: 'content', commitInputs: [outpoint],
       commit: { txid: by, hex: p.hexes[by] }, reveal, inscriptionIds: [`${reveal.txid}i0`],

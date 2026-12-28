@@ -1,7 +1,7 @@
 import { Observable, defer, from, switchMap } from 'rxjs';
 
 import { coinsOfPsbt } from '../history/check-history-entry.js';
-import { readWalletHistory, type InscribeHistoryEntry } from '../history/wallet-history.js';
+import { readWalletHistory, withoutOneTimeKey, type InscribeHistoryEntry } from '../history/wallet-history.js';
 import { recordWalletHistory, type WalletHistoryStorage } from '../history/wallet-history-store.js';
 import { InscribeInputError } from './inscribe-errors.js';
 import type { SignedCommitAndReveal } from './inscribe-package-broadcast.js';
@@ -23,7 +23,7 @@ interface ExportArgs {
  *
  * Such a wallet can send the commit by itself, and only the reveal gets the
  * inscription out of it. So the reveal is kept before the commit is handed
- * out, and a storage that cannot keep it means nothing is handed out. The
+ * out, with the key of the commit output, and a storage that cannot keep them means nothing is handed out. The
  * entry stays when the person closes the dialog: whether the commit was sent
  * is seen by the node (`refreshWalletHistory`). `onCommitHandedOut` is called
  * between the two: before it nothing can have been sent.
@@ -32,7 +32,7 @@ export function keptBeforeExport(
   { promptForSignedPsbt: prompt, onCommitHandedOut }: ExportArgs,
   storage: WalletHistoryStorage,
   built: Pick<CreateInscribeTransactionsResult, 'commitPsbt' | 'commitTxid' | 'revealHex' | 'revealTxid'>,
-  whose: Pick<SignedCommitAndReveal, 'inscriptionCount' | 'recipients' | 'payer' | 'contentId'>,
+  whose: Pick<SignedCommitAndReveal, 'inscriptionCount' | 'recipients' | 'payer' | 'contentId' | 'oneTimeKey'>,
 ): ExportArgs['promptForSignedPsbt'] {
   if (!prompt) return undefined;
   const ids = Array.from({ length: whose.inscriptionCount }, (_, i) => `${built.revealTxid}i${i}`);
@@ -40,11 +40,11 @@ export function keptBeforeExport(
     const entry: InscribeHistoryEntry = {
       v: 2, kind: 'inscribe', createdAt: Date.now(), recipients: [...new Set(whose.recipients)], payer: whose.payer,
       commit: { txid: built.commitTxid, hex: null }, reveal: { txid: built.revealTxid, hex: built.revealHex },
-      inscriptionIds: ids, commitInputs: coinsOfPsbt(built.commitPsbt), status: 'exported',
+      inscriptionIds: ids, commitInputs: coinsOfPsbt(built.commitPsbt), status: 'exported', oneTimeKey: whose.oneTimeKey,
       ...(whose.contentId === undefined ? {} : { contentId: whose.contentId }),
     };
     return from(keep(storage, entry)).pipe(switchMap(() => {
-      onCommitHandedOut?.(entry);
+      onCommitHandedOut?.(withoutOneTimeKey(entry));
       return prompt(unsigned);
     }));
   });

@@ -11,7 +11,7 @@ import { errorMessage } from '../wallet/wallet-error.js';
 import { readInscribeHistory, unreadableInscribeEntries, type InscribeHistoryRecord, type InscribeHistoryStorage } from '../inscribe/inscribe-history.js';
 import { checkHistoryEntry, type CheckedHistoryEntry, type HistoryNodePorts } from './check-history-entry.js';
 import {
-  addToWalletHistory, historyEntryTxid, isSettledEntry, readWalletHistory, unreadableWalletHistoryEntries, type InscribeHistoryEntry, type WalletHistoryEntry,
+  addToWalletHistory, historyEntryTxid, isSettledEntry, readWalletHistory, unreadableWalletHistoryEntries, withoutOneTimeKey, type InscribeHistoryEntry, type WalletHistoryEntry,
 } from './wallet-history.js';
 
 /** Where a page keeps the list. `browserInscribeHistory` makes one over a browser storage. */
@@ -40,8 +40,13 @@ export function entryOfRecord(record: InscribeHistoryRecord): InscribeHistoryEnt
   return { v: 2, kind: 'inscribe', createdAt, recipients: [], payer: null, commit, reveal, inscriptionIds, commitInputs: null, status };
 }
 
-/** Both stored lists as one, newest first, without asking the node. */
+/** Both stored lists as one, newest first, without asking the node. No entry carries its one-time key. */
 export async function loadWalletHistory(stores: WalletHistoryStores): Promise<Pick<WalletHistoryRefresh, 'entries' | 'unreadable'>> {
+  const { entries, unreadable } = await loadStored(stores);
+  return { entries: entries.map((e) => withoutOneTimeKey(e)), unreadable };
+}
+
+async function loadStored(stores: WalletHistoryStores): Promise<Pick<WalletHistoryRefresh, 'entries' | 'unreadable'>> {
   const [own, earlier] = [await stores.storage.load(), await stores.earlier?.load()];
   return {
     entries: joined(readWalletHistory(own), readInscribeHistory(earlier)),
@@ -58,10 +63,12 @@ export async function loadWalletHistory(stores: WalletHistoryStores): Promise<Pi
 export async function recordWalletHistory(storage: WalletHistoryStorage, entry: WalletHistoryEntry): Promise<void> {
   return storage.exclusive(async () => {
     const before = await storage.load();
-    await saveMakingRoom(storage, addToWalletHistory(readWalletHistory(before), entry), unreadableWalletHistoryEntries(before));
-    const kept = readWalletHistory(await storage.load()).find((e) => historyEntryTxid(e) === historyEntryTxid(entry));
+    const next = addToWalletHistory(readWalletHistory(before), entry);
+    await saveMakingRoom(storage, next, unreadableWalletHistoryEntries(before));
+    const same = (e: WalletHistoryEntry) => historyEntryTxid(e) === historyEntryTxid(entry);
+    const kept = readWalletHistory(await storage.load()).find(same);
     // Read through the same reader on both sides, so the order of the fields does not matter.
-    if (!kept || JSON.stringify(kept) !== JSON.stringify(readWalletHistory([entry])[0])) {
+    if (!kept || JSON.stringify(kept) !== JSON.stringify(readWalletHistory(next.filter(same))[0])) {
       throw new Error('the storage does not return the entry it was given');
     }
   });
@@ -94,7 +101,7 @@ export async function removeFromWalletHistory(stores: WalletHistoryStores, txid:
  */
 export async function refreshWalletHistory(stores: WalletHistoryStores, ports: HistoryNodePorts): Promise<WalletHistoryRefresh> {
   const outcomes = new Map<string, { asked: WalletHistoryEntry; outcome: CheckedHistoryEntry }>();
-  for (const asked of (await loadWalletHistory(stores)).entries) {
+  for (const asked of (await loadStored(stores)).entries) {
     if (!isSettledEntry(asked)) outcomes.set(historyEntryTxid(asked), { asked, outcome: await checkHistoryEntry(asked, ports) });
   }
   const checked = Object.fromEntries([...outcomes].map(([txid, { outcome: { finding, reason } }]) => [txid, { finding, ...(reason === undefined ? {} : { reason }) }]));
@@ -113,7 +120,11 @@ export async function refreshWalletHistory(stores: WalletHistoryStores, ports: H
     const records = readInscribeHistory(old).map((record) => ({ record, entry: after(entryOfRecord(record)) }));
     const moving = records.flatMap(({ entry }) => (entry && isSettledEntry(entry) ? [entry] : []));
     const staying = records.flatMap(({ record, entry }) => (entry && !isSettledEntry(entry) ? [{ ...record, status: entry.status as InscribeHistoryRecord['status'] }] : []));
-    let entries = moving.reduce(addToWalletHistory, readWalletHistory(own).flatMap((stored) => after(stored) ?? []));
+    let entries = withoutSpentKeys(readWalletHistory(own).flatMap((stored) => {
+      const entry = after(stored);
+      return entry ? [{ stored, entry }] : [];
+    }));
+    entries = moving.reduce(addToWalletHistory, entries);
     let saveError: string | null = null;
     try {
       entries = await saveMakingRoom(stores.storage, entries, unreadable.own);
@@ -122,8 +133,19 @@ export async function refreshWalletHistory(stores: WalletHistoryStores, ports: H
     } catch (err) {
       saveError = errorMessage(err);
     }
-    return { entries: joined(entries, staying), checked, unreadable: [...unreadable.own, ...unreadable.old], saveError };
+    return { entries: joined(entries, staying).map((e) => withoutOneTimeKey(e)), checked, unreadable: [...unreadable.own, ...unreadable.old], saveError };
   });
+}
+
+/**
+ * The entries after a check. Once the first transaction was replaced, two
+ * entries hold the same key, and only one of them can settle: its key goes from
+ * the other one too.
+ */
+function withoutSpentKeys(checked: readonly { stored: WalletHistoryEntry; entry: WalletHistoryEntry }[]): WalletHistoryEntry[] {
+  const keyOf = (e: WalletHistoryEntry) => (e.kind === 'inscribe' ? e.oneTimeKey : undefined);
+  const spent = new Set(checked.filter(({ entry }) => isSettledEntry(entry)).map(({ stored }) => keyOf(stored)));
+  return checked.map(({ entry }) => (spent.has(keyOf(entry)) ? withoutOneTimeKey(entry) : entry));
 }
 
 /** `work` alone on both lists. Always the page's own first: two tabs that take two locks in different orders wait for each other forever. */

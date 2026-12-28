@@ -124,6 +124,7 @@ describe('a fee bump of an inscribe commit built for cat21wallet (regtest)', () 
       recipients: [],
       payer: built.commitAddress,
       walletType: KnownOrdinalWalletType.xverse,
+      oneTimeKey: hex.encode(built.ephemeral.privKey),
     });
     expect([inMempool(built.commitTxid), inMempool(built.revealTxid)]).toEqual([true, true]);
 
