@@ -49,8 +49,8 @@ function pay(coins: Coin[], outputs: Out[]): string {
 }
 
 /** An inscribe as it went out, and its first transaction with other coins or outputs. */
-function inscribe() {
-  const built = createInscribeTransactions({ ...common, ...content });
+function inscribe(more: { postageSats?: number } = {}) {
+  const built = createInscribeTransactions({ ...common, ...content, ...more });
   const unsigned = btc.Transaction.fromPSBT(built.commitPsbt, PARSE);
   const [amount, change] = [0, 1].map((i): Out => {
     const { script, amount } = unsigned.getOutput(i);
@@ -63,7 +63,7 @@ function inscribe() {
   return {
     built, history, amount, change, lower,
     raised: (sats = 2_000n) => pay([coin], [amount, lower(sats)]),
-    remaker: new RevealRemaker(built, whose, history.storage),
+    remaker: new RevealRemaker(built, whose, history.storage, Network.Mainnet),
   };
 }
 
@@ -127,6 +127,72 @@ describe('which replacement gets a second transaction', () => {
   ])('none for one with %s', (_, replacementOf) => {
     const made = inscribe();
     expect(made.remaker.remakeFor(replacementOf(made))).toBeNull();
+  });
+});
+
+describe('the way back of an amount that is too small for the second transaction', () => {
+  /** What the second transaction needs at least: its outputs, and 0.1 sat for each of its vbytes. */
+  const neededBy = (revealHex: string): bigint => {
+    const outputs = outputsOf(revealHex).reduce((sum, o) => sum + (o.amount ?? 0n), 0n);
+    return outputs + BigInt(Math.ceil(btc.Transaction.fromRaw(hex.decode(revealHex), PARSE).vsize / 10));
+  };
+  const paying = ({ amount, change }: ReturnType<typeof inscribe>, sats: bigint) => pay([coin], [{ ...amount, amount: sats }, change]);
+
+  it('goes to the address that paid, less the fee, signed by the key alone and without the content', () => {
+    const made = inscribe();
+    const replacement = paying(made, 550n);
+    const back = made.remaker.returnFor(replacement, 1);
+    if (back === null) throw new Error('nothing was made');
+    const tx = btc.Transaction.fromRaw(hex.decode(back.hex), PARSE);
+    const { txid, index, finalScriptWitness } = tx.getInput(0);
+    expect([tx.inputsLength, hex.encode(txid ?? new Uint8Array()), index]).toEqual([1, txidOf(replacement), 0]);
+    expect(outputsOf(back.hex)).toEqual([{ script: payment.script, amount: BigInt(back.amountSats) }]);
+    expect([back.txid, back.feeSats, back.amountSats]).toEqual([txidOf(back.hex), tx.vsize, 550 - tx.vsize]);
+    // Lock time 21 would mint a cat onto the coin that comes back.
+    expect(tx.lockTime).toBe(0);
+    // One signature and no script: with the script, the inscription would be made on the paying address.
+    expect(finalScriptWitness?.length).toBe(1);
+    const message = tx.preimageWitnessV1(0, [made.amount.script], btc.SigHash.DEFAULT, [550n]);
+    expect(schnorr.verify(finalScriptWitness?.[0] ?? '', message, made.amount.script.subarray(2))).toBe(true);
+  });
+
+  it('of a larger inscription, which 9,000 sats do not pay for', () => {
+    const made = inscribe({ postageSats: 10_000 });
+    const back = made.remaker.returnFor(paying(made, 9_000n), 3);
+    expect(back && back.amountSats + back.feeSats).toBe(9_000);
+    expect(outputsOf(back?.hex ?? '')).toEqual([{ script: payment.script, amount: BigInt(back?.amountSats ?? 0) }]);
+  });
+
+  it('at a fractional fee rate, rounded up', () => {
+    const made = inscribe();
+    const back = made.remaker.returnFor(paying(made, 550n), 0.15);
+    expect(back?.feeSats).toBe(Math.ceil(btc.Transaction.fromRaw(hex.decode(back?.hex ?? ''), PARSE).vsize * 0.15));
+  });
+
+  it('only below what the second transaction needs at the lowest fee', () => {
+    const made = inscribe();
+    const needed = neededBy(made.built.revealHex);
+    expect(made.remaker.returnFor(paying(made, needed - 1n), 0.1)?.amountSats).toBeGreaterThan(546);
+    expect(made.remaker.returnFor(paying(made, needed), 0.1)).toBeNull();
+    expect(made.remaker.returnFor(made.raised(), 0.1)).toBeNull();
+  });
+
+  it('only while what arrives is not dust at the paying address', () => {
+    const made = inscribe();
+    const fee = made.remaker.returnFor(paying(made, 550n), 1)?.feeSats ?? 0;
+    expect(made.remaker.returnFor(paying(made, BigInt(294 + fee)), 1)?.amountSats).toBe(294);
+    expect(made.remaker.returnFor(paying(made, BigInt(293 + fee)), 1)).toBeNull();
+  });
+
+  it.each<[string, (i: ReturnType<typeof inscribe>, small: Out) => string]>([
+    ['a further coin in front, which puts other sats into the output', ({ change }, small) => pay([other, coin], [small, change])],
+    ['the outputs swapped, which puts other sats into the output', ({ lower }, small) => pay([coin], [lower(2_000n), small])],
+    ['no output to the address of the inscribe', ({ lower }) => pay([coin], [lower(2_000n)])],
+    ['two outputs to it', ({ change }, small) => pay([coin], [small, small, change])],
+    ['another coin', (_, small) => pay([other], [small])],
+  ])('none for a replacement with %s', (_, replacementOf) => {
+    const made = inscribe();
+    expect(made.remaker.returnFor(replacementOf(made, { ...made.amount, amount: 550n }), 1)).toBeNull();
   });
 });
 
