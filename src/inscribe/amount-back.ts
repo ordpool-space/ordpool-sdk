@@ -14,15 +14,77 @@ import * as btc from '@scure/btc-signer';
 import { consentGiven, consentStaleOf, type AssetConsent, type AssetConsentRequest } from '../cat21-core/asset-consent.js';
 import type { CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import type { ContentScanPort } from '../cat21-core/ports.js';
+import type { HistoryNodePorts } from '../history/check-history-entry.js';
+import { recordWalletHistory, type WalletHistoryStorage } from '../history/wallet-history-store.js';
+import { readWalletHistory, type InscribeHistoryEntry } from '../history/wallet-history.js';
 import type { Network } from '../network.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { inscribeConsentRequest, readActionInputs, type InscribeFlow } from './inscribe-asset-consent.js';
-import type { AmountReturn } from './reveal-remaker.js';
+import { SetAside, amountLeftBy, type AmountReturn, type InscribedPair, type SetAsideCoin } from './set-aside.js';
 
 /** How the content of a coin is read: the two ports every inscribe has. */
 export interface CoinReader {
   scan: ContentScanPort;
   catUtxoContent: CatUtxoContentPort;
+}
+
+/**
+ * Only the two readers: what a list of the page holds must not lead to the
+ * storage with the keys. Each is taken from `deps` when a coin is read, so one
+ * that cannot be had fails that reading and nothing before it.
+ */
+export const coinReaderOf = (deps: CoinReader): CoinReader => ({
+  get scan() { return deps.scan; },
+  get catUtxoContent() { return deps.catUtxoContent; },
+});
+
+/**
+ * The way back of the amount of one inscribe: finds it, signs for it and stores
+ * what it signed. A page holds this in its list, so the key and the storage are
+ * in private fields.
+ */
+export class WayBack {
+  readonly #setAside: SetAside;
+  readonly #storage: WalletHistoryStorage;
+
+  constructor(
+    setAside: SetAside,
+    storage: WalletHistoryStorage,
+    private readonly to: { readonly payer: string; readonly network: Network },
+    private readonly reader: CoinReader | null,
+  ) {
+    this.#setAside = setAside;
+    this.#storage = storage;
+  }
+
+  /** Of a stored entry. Null without a key, and when the key does not fit its second transaction. */
+  static ofEntry({ oneTimeKey, reveal, payer }: InscribeHistoryEntry, storage: WalletHistoryStorage, network: Network, reader: CoinReader | null): WayBack | null {
+    const setAside = oneTimeKey === undefined || reveal.hex === null ? null : SetAside.of(oneTimeKey, reveal.hex);
+    return setAside === null || payer === null ? null : new WayBack(setAside, storage, { payer, network }, reader);
+  }
+
+  /** See `amountLeftBy`. */
+  leftBy(pair: InscribedPair, node: Pick<HistoryNodePorts, 'spenderOf' | 'txHex'>): Promise<SetAsideCoin | null> {
+    return amountLeftBy(this.#setAside, pair, node);
+  }
+
+  make(coin: SetAsideCoin, feeRatePerVbyte: number): AmountReturn | null {
+    return this.#setAside.returnTo(this.to.payer, coin, feeRatePerVbyte, this.to.network);
+  }
+
+  preview(back: AmountReturn): Promise<AmountBackPreview> {
+    return previewAmountBack(back, this.to.network, this.reader);
+  }
+
+  /** Adds it to the stored entry of the inscribe, so a later page follows it too; null takes it out. Rejects when there is no entry to add it to or it cannot be stored. */
+  async keep(commitTxid: string, back: AmountReturn | null): Promise<void> {
+    const entry = readWalletHistory(await this.#storage.load()).find((e) => e.kind === 'inscribe' && e.commit.txid === commitTxid);
+    if (entry?.kind !== 'inscribe') {
+      if (back === null) return;
+      throw new Error(`the history does not hold ${commitTxid}`);
+    }
+    await recordWalletHistory(this.#storage, { ...entry, amountBack: back === null ? undefined : { txid: back.txid, hex: back.hex } });
+  }
 }
 
 export const AMOUNT_BACK_UNREAD = 'This coin could not be read, so it cannot be moved safely. Try again.';

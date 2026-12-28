@@ -824,12 +824,15 @@ export const ORD_WALLET_PARITY_MAPPING: readonly MappingRow[] = [
   {
     id: 'INS-13',
     source: 'the commit recovery key is imported into the wallet before the commit is broadcast, unless --no-backup (plan.rs:124-126, :676-709)',
-    code: 'no wallet import; when the reveal cannot be sent after the commit landed, both signed txs go to the caller as InscribeRevealPendingError, without the key (inscribe/inscribe-errors.ts:189-228, inscribe-package-broadcast.ts)',
+    code: 'the one-time key is stored with both signed txs in the browser\'s wallet history before the commit is broadcast, and deleted once the inscription or the refund has six confirmations; when the browser refuses to store, nothing is sent; only a commit that is already out is still followed by its reveal, and then the page alone holds the key (inscribe/inscribe-package-broadcast.ts, inscribe/keep-before-export.ts, history/wallet-history-store.ts, inscribe/set-aside.ts)',
     variants: 'inscribe',
     status: 'deliberate',
-    note: 'The SDK is not a wallet; the caller holds the signed reveal, which needs no key to be sent again, and decides how to keep it',
+    note: 'The SDK is not a wallet and cannot import a key into one; like ord it saves the key before the commit leaves, so the commit amount can be spent again when the reveal is lost',
     tests: [
       { file: 'src/inscribe/inscribe-package-broadcast.spec.ts', title: 'hands out the recovery data when the reveal cannot be sent after the commit landed' },
+      { file: 'src/inscribe/inscribe-package-broadcast.spec.ts', title: 'after the check and before the send, as an open entry with who paid, where it goes, every inscription id and the one-time key' },
+      { file: 'src/history/wallet-history-store.spec.ts', title: 'the inscription has %s confirmations: whether the one-time key is still stored' },
+      { file: 'e2e/regtest/sent-by-own-wallet.spec.ts', title: 'a batch, by one that pays too little, and the page is loaded again: the stored key brings the amount back, and goes once that is six blocks deep' },
     ],
   },
   {

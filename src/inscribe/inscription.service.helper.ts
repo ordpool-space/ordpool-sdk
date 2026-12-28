@@ -59,8 +59,7 @@ import { vsizeWithMaxSignatures } from '../cat21-fee/compute-psbt-vsize.helper.j
  * caller hands in the funding UTXO + wallet payment context + the
  * inscription content + feeRate; we hand back an unsigned commit
  * PSBT + a default signed reveal hex + the **ephemeral key material**
- * needed to build any other reveal shape (redirect, RBF, recover-
- * to-self, bundle).
+ * needed to spend the commit output in any other way.
  *
  * # Free cats (the "ordpool inscribers get cats" design)
  *
@@ -105,20 +104,17 @@ import { vsizeWithMaxSignatures } from '../cat21-fee/compute-psbt-vsize.helper.j
  * output is spent on chain. Treat it with the same care as any
  * other money-bearing key:
  *
- *   - Phase 1 storage: `localStorage` keyed by `commitTxid` is fine
- *     for typical low-value inscriptions. The key lives only
- *     between commit broadcast and reveal broadcast (seconds to
- *     hours typically).
- *   - For higher-value flows, encrypt at rest with the wallet
- *     password — same posture as any other hot key.
- *   - Lose the key with no reveal broadcast and the postage is
- *     permanently locked. Save it before discarding the result.
+ *   - The orchestrators store it with the signed pair in the wallet
+ *     history before the commit leaves, and delete it once the
+ *     inscription or the way back of the amount has six
+ *     confirmations. It is worth nothing once the output is spent.
+ *   - A caller of the pure builders keeps it itself. Lose it with no
+ *     reveal broadcast and the postage is permanently locked.
  *
  * This is byte-equivalent to the `ord` reference client's design
  * (`src/wallet/batch/plan.rs` lines 367-382 + 676-709) — ord
  * persists the ephemeral key into Bitcoin Core's wallet under a
- * `commit tx recovery key` label; we hand it to the consumer to
- * persist however it wants.
+ * `commit tx recovery key` label, we store it in the browser.
  */
 
 export interface CreateInscribeTransactionsArgs {

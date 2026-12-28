@@ -109,7 +109,7 @@ export async function refreshWalletHistory(stores: WalletHistoryStores, ports: H
   const after = (stored: WalletHistoryEntry): WalletHistoryEntry | null => {
     const found = outcomes.get(historyEntryTxid(stored));
     if (!found) return stored;
-    const unchanged = found.asked.createdAt === stored.createdAt && found.asked.status === stored.status;
+    const unchanged = found.asked.createdAt === stored.createdAt && found.asked.status === stored.status && backOf(found.asked) === backOf(stored);
     return unchanged || found.outcome.finding === 'confirmed' ? found.outcome.entry : stored;
   };
 
@@ -122,7 +122,8 @@ export async function refreshWalletHistory(stores: WalletHistoryStores, ports: H
     const staying = records.flatMap(({ record, entry }) => (entry && !isSettledEntry(entry) ? [{ ...record, status: entry.status as InscribeHistoryRecord['status'] }] : []));
     let entries = withoutSpentKeys(readWalletHistory(own).flatMap((stored) => {
       const entry = after(stored);
-      return entry ? [{ stored, entry }] : [];
+      // One that is dropped with its amount back takes its key along.
+      return entry || backOf(stored) !== null ? [{ stored, entry }] : [];
     }));
     entries = moving.reduce(addToWalletHistory, entries);
     let saveError: string | null = null;
@@ -140,13 +141,16 @@ export async function refreshWalletHistory(stores: WalletHistoryStores, ports: H
 /**
  * The entries after a check. Once the first transaction was replaced, two
  * entries hold the same key, and only one of them can settle: its key goes from
- * the other one too.
+ * the other one too. The same when the amount came back.
  */
-function withoutSpentKeys(checked: readonly { stored: WalletHistoryEntry; entry: WalletHistoryEntry }[]): WalletHistoryEntry[] {
+function withoutSpentKeys(checked: readonly { stored: WalletHistoryEntry; entry: WalletHistoryEntry | null }[]): WalletHistoryEntry[] {
   const keyOf = (e: WalletHistoryEntry) => (e.kind === 'inscribe' ? e.oneTimeKey : undefined);
-  const spent = new Set(checked.filter(({ entry }) => isSettledEntry(entry)).map(({ stored }) => keyOf(stored)));
-  return checked.map(({ entry }) => (spent.has(keyOf(entry)) ? withoutOneTimeKey(entry) : entry));
+  const spent = new Set(checked.filter(({ entry }) => entry === null || isSettledEntry(entry)).map(({ stored }) => keyOf(stored)));
+  return checked.flatMap(({ entry }) => (entry === null ? [] : [spent.has(keyOf(entry)) ? withoutOneTimeKey(entry) : entry]));
 }
+
+/** The transaction that brings the amount of an entry back, by its id. */
+const backOf = (e: WalletHistoryEntry): string | null => (e.kind === 'inscribe' ? e.amountBack?.txid ?? null : null);
 
 /** `work` alone on both lists. Always the page's own first: two tabs that take two locks in different orders wait for each other forever. */
 function exclusiveOnBoth<T>({ storage, earlier }: WalletHistoryStores, work: () => Promise<T>): Promise<T> {

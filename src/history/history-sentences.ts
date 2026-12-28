@@ -1,5 +1,6 @@
 import type { HistoryFinding } from './check-history-entry.js';
-import type { WalletHistoryEntry } from './wallet-history.js';
+import { AMOUNT_BACK_SENT, OPEN_INSCRIBE_AMOUNT_LEFT } from './open-sends.js';
+import type { InscribeHistoryEntry, WalletHistoryEntry } from './wallet-history.js';
 
 /**
  * - `resend`: send the kept signed transaction again (`resendFromWalletHistory`);
@@ -58,8 +59,13 @@ const FINDING_OF_STATUS: Record<WalletHistoryEntry['status'], HistoryFinding> = 
  * `finding` is the entry's in the last refresh (`WalletHistoryRefresh.checked`),
  * undefined when it has none: then the stored status speaks, without a button,
  * because what may be done depends on what the node knows now.
+ *
+ * No button removes an entry whose amount waits or is on its way back: the key
+ * would go with it.
  */
-export function historySentence(entry: Pick<WalletHistoryEntry, 'kind' | 'status'>, finding: HistoryFinding | undefined): Told {
+export function historySentence(entry: Pick<WalletHistoryEntry, 'kind' | 'status'> & Pick<InscribeHistoryEntry, 'amountWaits' | 'amountBack'>, finding: HistoryFinding | undefined): Told {
+  if (entry.amountBack) return told(AMOUNT_BACK_SENT);
+  if (entry.amountWaits) return told(OPEN_INSCRIBE_AMOUNT_LEFT);
   const sentences: Partial<Record<HistoryFinding, Told>> = entry.kind === 'inscribe' ? INSCRIBE : CAT_MINT;
   const found = sentences[finding ?? FINDING_OF_STATUS[entry.status]] ?? BOTH.unavailable;
   return finding === undefined ? { ...found, action: null } : found;

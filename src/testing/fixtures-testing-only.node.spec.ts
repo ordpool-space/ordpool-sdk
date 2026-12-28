@@ -23,6 +23,7 @@ import * as utxoContent from '../cat21-mint/utxo-content.fixtures.js';
 import * as catsAtOutput from '../cat21-ord/cats-at-output.fixtures.js';
 import * as previousTransaction from '../cat21-script/previous-transaction.fixtures.js';
 import * as historyTxs from '../history/history-tx.fixtures.js';
+import * as setAside from '../inscribe/set-aside.fixtures.js';
 
 const SRC = path.resolve(__dirname, '..');
 
@@ -38,6 +39,7 @@ const FIXTURES: Record<string, { where: 'testing' | 'internal'; module: Record<s
   'cat21-ord/cats-at-output.fixtures.ts': { where: 'testing', module: catsAtOutput },
   'cat21-script/previous-transaction.fixtures.ts': { where: 'internal', module: previousTransaction },
   'history/history-tx.fixtures.ts': { where: 'internal', module: historyTxs },
+  'inscribe/set-aside.fixtures.ts': { where: 'internal', module: setAside },
 };
 
 function fixtureFiles(dir: string): string[] {

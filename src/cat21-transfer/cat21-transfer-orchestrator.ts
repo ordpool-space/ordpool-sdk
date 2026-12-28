@@ -1,3 +1,4 @@
+import { coinReaderOf } from '../inscribe/amount-back.js';
 import { sendUnlessOut } from '../cat21-broadcast/send-unless-out.js';
 import type { TxChainStatus } from '../inscribe/inscribe-history.js';
 import { insufficientFunds, payerOf, withInsufficientFunds, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
@@ -290,7 +291,7 @@ export class Cat21TransferOrchestrator {
     this.coins = new PaymentCoins({
       getUtxos: (address) => deps.getUtxos(address),
       txStatus: (txid) => deps.txStatus(txid),
-      adoptKept: async () => { await Promise.all([adoptKeptSpends(deps.history, deps.network), deps.openSends.adopt(deps.history, deps.network)]); },
+      adoptKept: async () => { await Promise.all([adoptKeptSpends(deps.history, deps.network), deps.openSends.adopt(deps.history, deps.network, coinReaderOf(deps))]); },
     });
     this.watch = new OwnSpendWatch({ network: deps.network, txStatus: (txid) => deps.txStatus(txid), doubted: () => this.coins.doubted, reload: () => this.reloadCoins() });
   }

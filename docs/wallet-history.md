@@ -1,10 +1,10 @@
 # Wallet history: what a page has to do
 
-The SDK keeps what a wallet sent or exported (`src/history/`): an inscribe with both signed transactions, a cat mint with its one. Once a block has it, only the ids stay. The page brings the storage, shows the list and asks the node.
+The SDK keeps what a wallet sent or exported (`src/history/`): an inscribe with both signed transactions and the one-time key of the amount set aside for the second, a cat mint with its one transaction. Until it has six confirmations the entry holds all of that; after them only the ids stay. The page brings the storage, shows the list and asks the node.
 
 ## Requirements
 
-- **The page is served over https** (or from localhost). Several tabs read and write the same lists, and `browserInscribeHistory` keeps them apart with a Web Lock per key. Browsers offer Web Locks only to such pages. Without them two tabs writing in the same moment can overwrite each other, and with it the only copy of a second transaction; the work is then kept apart within one page only.
+- **The page is served over https** (or from localhost). Several tabs read and write the same lists, and `browserInscribeHistory` keeps them apart with a Web Lock per key. Browsers offer Web Locks only to such pages. Without them two tabs writing in the same moment can overwrite each other, and with it the only copy of a second transaction or of a key; the work is then kept apart within one page only.
 - **A storage of your own brings `exclusive`** with the same promise. `pageQueue()` is one for a value no other tab can reach. It is not reentrant.
 - One key per network, and a different one for `earlier`. Two lists under one key would wait for each other forever.
 
@@ -47,6 +47,14 @@ Give your own `broadcast` a time limit, as above: without one a server that neve
    - `discard`: the same, after the person confirmed `DISCARD_EXPORT_CONFIRMATION`. Offered only while the node does not know the commit, which is why there is no button before the first refresh.
 4. A finding `exported-obsolete` belongs to an entry that is already gone: keep its row until the next load and show the sentence there.
 5. Entries in `unreadable` stay stored. Say that they are there, never delete them.
+6. An entry with `amountWaits` or `amountBack` is an inscription that is impossible and whose amount can be fetched back or is on its way. Its sentence says so and it has no button: the row of `OpenSends` has the one that fetches it, and removing the entry would remove the key.
+
+### The one-time key
+
+Every inscribe has a random key of its own, a batch one for all. It can spend the amount set aside for the second transaction until that is spent, and nothing else of the wallet. The history stores it in the same write as the signed pair, before the first transaction leaves the page or is handed to a wallet outside the browser. What cannot be stored is not sent.
+
+- `loadWalletHistory` and `refreshWalletHistory` return entries without it, and no error, log or copyable text of the SDK carries it. Never read the storage around them.
+- It is deleted once the inscription or the way back of the amount has six confirmations, when surely nothing was sent, and when the person removes the entry. The first transaction alone never deletes it.
 
 A waiting cat has no number and no traits yet. Its picture is `MooncatParser.parsePlaceholder()` of `ordpool-parser`; the history stores none.
 
@@ -88,16 +96,16 @@ A success stands with its flow for as long as the flow shows it, and moves to th
 
 ### Getting an amount back
 
-A wallet can replace the first transaction of an inscribe by one that sets aside too little for the second. Once that one is in a block, `amountBack` on the entry is `offered`. Only the page that began the inscribe can get the amount back, because the key is nowhere else.
+A wallet can replace the first transaction of an inscribe by one that sets aside too little for the second. It can also pay with other sats than the ones the person saw, or a coin the second transaction needs beside the first, like a parent, can be spent elsewhere. Once a block makes the inscription impossible and the amount is still there, `amountBack` on the entry is `offered`, on the page that began the inscribe and on every later one in the same browser. While the second transaction can still go through nothing is offered.
 
 1. Ask for `previewAmountBack(id, feeRate)` and show `amountSats`, `feeSats` and `address`. Ask again when the fee rate changes. It is null when the fee would leave less than an output may hold.
 2. While `blocked` is not null, show it and keep the button off. The coin could not be read; ask for the preview again.
 3. While `assetConsentRequest` is not null, show it like every other one, with its checkbox. It names what would go to the miner.
 4. The button is `GET_AMOUNT_BACK`. It calls `getAmountBack(id, feeRate, consents)`, which reads the coin once more and rejects with an `AmountBackError`; show its `userMessage`.
 
-After that `amountBack` is `sent`, and `txid` is the transaction that brings the amount. It is sent again by itself while the node does not know it. When nobody can say whether it went out, `state` is `unclear`; when the node refuses it then, the amount is `offered` again.
+After that `amountBack` is `sent`, and `txid` is the transaction that brings the amount. The history keeps it, so it is sent again by itself while the node does not know it, also by a later page. When the browser could not store it, `lastError` says why, and only the present page sends it again. When nobody can say whether it went out, `state` is `unclear`; when the node refuses it then, the amount is `offered` again.
 
-`close(id)` answers `false` until the amount is on its way: ask `AMOUNT_BACK_QUESTION` instead of `ONLY_COPY_QUESTION` when `amountBack` is not null.
+Closing the entry needs no question: the next page offers the amount again.
 
 ### The same content again
 
@@ -126,8 +134,8 @@ One object asks for the whole page, and only while an entry is open and the page
 
 ### After a reload
 
-The list lives in the memory of the page. Afterwards it takes the open mints and inscribes from the wallet history. What the node knows by then is not listed, the history shows it; an inscribe still counts for `openInscribes`. A transfer and an accepted bid are not in it any more, because the wallet history keeps neither.
+The list lives in the memory of the page. Afterwards it takes the open mints and inscribes from the wallet history. What the node knows by then is not listed, the history shows it; an inscribe still counts for `openInscribes`. With the stored key an inscribe is looked after as before: when only the fee of its first transaction was raised, the second one is made again and sent, and an amount to get back is offered. The orchestrators pass what reads the coin; a page changes nothing. A transfer and an accepted bid are not in it any more, because the wallet history keeps neither.
 
 ## Before a page goes back to an older version
 
-A version that knows only the records under the other key sees neither the entries kept here nor the exported ones. Check first that nobody waits for a second transaction that only this list holds.
+A version that knows only the records under the other key sees neither the entries kept here nor the exported ones. A version that knows this list but not the key drops the key from every entry it writes, and an amount that waited for it is lost. Check first that nobody waits for a second transaction or an amount that only this list holds.

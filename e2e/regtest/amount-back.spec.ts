@@ -1,6 +1,6 @@
 /**
  * @test-kind chain
- * Real:   the inscribe builder, RevealRemaker, bitcoind, esplora, cat21-ord, stock ord
+ * Real:   the inscribe builder, RevealRemaker, SetAside, bitcoind, esplora, cat21-ord, stock ord
  * Faked:  the wallet: signs with a throwaway key and replaces the first transaction with one that pays too little
  * Proves: the amount comes back to the address that paid, bitcoind takes the transaction, and the coin that arrives
  *         carries no inscription and no cat; spent through the script instead, the same amount would carry both
@@ -13,6 +13,7 @@ import * as btc from '@scure/btc-signer';
 import { createInscribeTransactions } from '../../src/inscribe/inscription.service.helper';
 import { signRevealInput } from '../../src/inscribe/inscription-reveal.helper';
 import { RevealRemaker } from '../../src/inscribe/reveal-remaker';
+import { SetAside } from '../../src/inscribe/set-aside';
 import { Network, toScureNetwork } from '../../src/network';
 import { memoryWalletHistory } from '../../src/testing/inscribe-transport';
 import { KnownOrdinalWalletType } from '../../src/wallet/wallet.service.types';
@@ -37,7 +38,9 @@ async function replacedByLess() {
     body: new TextEncoder().encode(`comes back to ${paymentAddress}`), contentType: 'text/plain', feeRatePerVbyte: 2, postageSats: 10_000,
   });
   const whose = { inscriptionCount: 1, recipients: [paymentAddress], payer: paymentAddress, walletType: KnownOrdinalWalletType.xpub, oneTimeKey: hex.encode(built.ephemeral.privKey) };
-  const remaker = new RevealRemaker(built, whose, memoryWalletHistory().storage, Network.Regtest);
+  const remaker = new RevealRemaker(built, whose, memoryWalletHistory().storage);
+  const setAside = SetAside.of(whose.oneTimeKey, built.revealHex);
+  if (setAside === null) throw new Error('the key of the builder fits its own second transaction');
 
   const there = btc.Transaction.fromPSBT(built.commitPsbt, PARSE).getOutput(0).script;
   if (!there) throw new Error('the first output has a script');
@@ -48,7 +51,7 @@ async function replacedByLess() {
   tx.sign(key);
   tx.finalize();
   await send(tx.hex);
-  return { built, remaker, replacement: tx, there, script, paymentAddress };
+  return { built, remaker, setAside, replacement: tx, there, script, paymentAddress };
 }
 
 async function send(signedHex: string): Promise<void> {
@@ -67,9 +70,11 @@ describe('an amount that is too small for the second transaction of an inscribe'
   });
 
   it('comes back to the paying address as an ordinary coin', async () => {
-    const { remaker, replacement, paymentAddress } = await replacedByLess();
+    const { remaker, setAside, replacement, paymentAddress } = await replacedByLess();
     expect(remaker.remakeFor(replacement.hex)).toBeNull();
-    const back = remaker.returnFor(replacement.hex, 2);
+    const coin = setAside.coinIn(replacement.hex);
+    expect(coin).toEqual({ txid: replacement.id, vout: 0, value: SET_ASIDE });
+    const back = coin && setAside.returnTo(paymentAddress, coin, 2, Network.Regtest);
     if (back === null) throw new Error('nothing was made');
     await send(back.hex);
     expect(back.amountSats + back.feeSats).toBe(SET_ASIDE);

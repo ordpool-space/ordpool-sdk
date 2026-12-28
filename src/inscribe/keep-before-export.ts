@@ -23,8 +23,8 @@ interface ExportArgs {
  *
  * Such a wallet can send the commit by itself, and only the reveal gets the
  * inscription out of it. So the reveal is kept before the commit is handed
- * out, with the key of the commit output, and a storage that cannot keep them means nothing is handed out. The
- * entry stays when the person closes the dialog: whether the commit was sent
+ * out, with the key of the commit output, and a storage that cannot keep them
+ * means nothing is handed out. The entry stays when the person closes the dialog: whether the commit was sent
  * is seen by the node (`refreshWalletHistory`). `onCommitHandedOut` is called
  * between the two: before it nothing can have been sent.
  */

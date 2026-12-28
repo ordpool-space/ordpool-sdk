@@ -270,7 +270,7 @@ describe('after a reload', () => {
   const reload = async (p: ReturnType<typeof page>, ...entries: WalletHistoryEntry[]) => {
     const history = memoryWalletHistory();
     await history.storage.save(entries);
-    await p.open.adopt(history, Network.Mainnet);
+    await p.open.adopt(history, Network.Mainnet, null);
   };
 
   it('what the node does not know is there once the page is ready', async () => {
@@ -381,7 +381,7 @@ describe('after a reload', () => {
       const history = memoryWalletHistory();
       await history.storage.save([pair]);
       const ports = { ...p.node, txHex: async () => FIRST.hex!, refusalOf: async () => null }; // why: the fixture always holds its bytes
-      const adopted = p.open.adopt(history, Network.Mainnet);
+      const adopted = p.open.adopt(history, Network.Mainnet, null);
       const refreshed = refreshWalletHistory(history, ports);
       await wait(0);
       return { p, posted, answers, adopted, refreshed, history, ports };
@@ -416,8 +416,8 @@ describe('after a reload', () => {
     const history = memoryWalletHistory();
     const other: WalletHistoryEntry = { ...pair, commit: SECOND, reveal: PLAIN, contentId: 'other', payer: TESTNET };
     await history.storage.save([pair, other]);
-    await p.open.adopt(history, Network.Mainnet);
-    await p.open.adopt(history, Network.Testnet3);
+    await p.open.adopt(history, Network.Mainnet, null);
+    await p.open.adopt(history, Network.Testnet3, null);
     const warned = (id: string) => [Network.Mainnet, Network.Testnet3].map((n) => p.open.openInscribes(id, n).length);
     expect([warned('content'), warned('other')]).toEqual([[1, 0], [0, 1]]);
   });
@@ -426,8 +426,8 @@ describe('after a reload', () => {
     const p = page();
     const history = memoryWalletHistory();
     await history.storage.save([{ ...pair, payer: null }]);
-    await p.open.adopt(history, Network.Mainnet);
-    await p.open.adopt(history, Network.Testnet3);
+    await p.open.adopt(history, Network.Mainnet, null);
+    await p.open.adopt(history, Network.Testnet3, null);
     expect([Network.Mainnet, Network.Testnet3].map((n) => p.open.openInscribes('content', n).length)).toEqual([1, 1]);
   });
 
