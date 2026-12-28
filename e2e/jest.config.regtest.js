@@ -28,7 +28,8 @@ module.exports = {
   modulePathIgnorePatterns: ['<rootDir>/dist/'],
   // Compares electrs with rbitcoin, so it needs both: jest.config.electrs.js runs it.
   // core-removals starts a stack of its own: jest.config.core-removals.js runs it.
-  testPathIgnorePatterns: ['/node_modules/', '/e2e/chain/(esplora-servers|core-removals)\\.chain\\.spec\\.ts$'],
+  // consumer-stack-removals needs the stack of the apps: jest.config.consumer-stack.js runs it.
+  testPathIgnorePatterns: ['/node_modules/', '/e2e/chain/(esplora-servers|core-removals|consumer-stack-removals)\\.chain\\.spec\\.ts$'],
 
   // Same sats-connect-v4 ESM workaround as jest.config.node.js. The
   // regtest specs transitively import from src/network.ts, which

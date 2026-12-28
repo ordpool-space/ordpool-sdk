@@ -5,7 +5,8 @@
  * Faked:  nothing; every environment is a plain object passed in
  * Proves: slot 0 publishes the ports a CI runner uses, slot N moves every host port by 10 N, no two services of
  *         any supported slots share a port, the compose files and scripts publish only env-driven host ports
- *         without a default, every registry image is pinned by digest, and the service URLs the helpers and the
+ *         without a default, both stacks start bitcoind and rbitcoin with the same commands and end without
+ *         rbitcoin's connection to bitcoind's removals, every registry image is pinned by digest, and the service URLs the helpers and the
  *         browser launch read follow the slot
  */
 import * as fs from 'node:fs';
@@ -230,6 +231,29 @@ describe('the compose files and scripts', () => {
     const ords = [...text.matchAll(/^    command:\n((?: {6}.*\n)+)/gm)].map((m) => m[1]).filter((c) => /^ {6}- ord$/m.test(c));
     expect(ords.map((c) => ({ cats: c.includes('- --index-cat21\n'), noHtml: c.includes('- --disable-html\n') })))
       .toEqual([{ cats: true, noHtml: true }, { cats: false, noHtml: false }]);
+  });
+
+  /** What the specs of this repo prove about the chain holds for the stack of the apps only while both start the same. */
+  it.each(['bitcoind', 'rbitcoin'])('both stacks start %s with the same command and environment', (service) => {
+    const [own, consumer] = files.map((file) => {
+      const text = fs.readFileSync(path.join(e2eDir, file), 'utf8').replace(/^ *#.*\n/gm, '');
+      const block = new RegExp(`^  ${service}:\\n((?: {4}.*\\n|\\n)+)`, 'm').exec(text)?.[1] ?? '';
+      return ['environment', 'command'].map((key) => new RegExp(`^    ${key}:\\n((?: {6}.*\\n)+)`, 'm').exec(block)?.[1].trim().split(/\n\s*/));
+    });
+    expect(own[1]?.length).toBeGreaterThan(10);
+    expect(consumer).toEqual(own);
+    expect(own.flat()).toContain({ bitcoind: '- -zmqpubsequence=tcp://0.0.0.0:28334', rbitcoin: '- CORE_ZMQ_PORT=28334' }[service]);
+  });
+
+  it.each([
+    ['regtest-bootstrap.sh', 'bash "$(dirname "$0")/check-core-zmq.sh" "${E2E_PREFIX}-rbitcoin" >&2', 'docker-compose.regtest.yml'],
+    ['consumer-environment-bootstrap.sh', 'bash "$HERE/check-core-zmq.sh" "${E2E_PREFIX}-consumer-rbitcoin" >&2', 'docker-compose.consumer-environment.yml'],
+  ])('%s ends unless rbitcoin follows the removals of bitcoind', (script, call, file) => {
+    const lines = fs.readFileSync(path.join(e2eDir, script), 'utf8').split('\n');
+    expect(lines).toContain('set -euo pipefail');
+    expect(lines).toContain(call);
+    const container = /\}(-[a-z-]*rbitcoin)"/.exec(call)?.[1];
+    expect(fs.readFileSync(path.join(e2eDir, file), 'utf8')).toMatch(new RegExp(`^    container_name: \\S.*\\}${container}$`, 'm'));
   });
 
   it.each(files)('%s publishes only host ports from the slot variables, with no default', (file) => {

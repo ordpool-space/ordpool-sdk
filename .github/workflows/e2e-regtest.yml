@@ -218,6 +218,65 @@ jobs:
         working-directory: ordpool-sdk
         run: node scripts/e2e-slots.mjs down "$E2E_SLOT" --force
 
+  # The stack the apps start from this package, started as they start it: the
+  # bootstrap ends with an error unless every service answers and rbitcoin
+  # follows bitcoind's removals, and a spec proves that a removed one leaves.
+  consumer-stack:
+    if: inputs.specs == ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          path: ordpool-sdk
+
+      - name: Read the build pins
+        run: grep -E '^[A-Z0-9_]+=' ordpool-sdk/e2e/build-pins.env >> "$GITHUB_ENV"
+
+      # The bootstrap compares this checkout with its pin. Nothing is built from it here.
+      - name: Checkout cat21-ord (sibling)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          repository: ordpool-space/cat21-ord
+          ref: ${{ env.CAT21_ORD_SHA }}
+          path: cat21-ord
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 26
+
+      - name: Install deps
+        working-directory: ordpool-sdk
+        run: npm ci
+
+      - name: Acquire the stack slot
+        working-directory: ordpool-sdk
+        run: node scripts/e2e-slots.mjs acquire --kind consumer --owner-pid "$PPID" --label "consumer-stack" --format github | tee -a "$GITHUB_ENV"
+
+      - name: Start the stack of the apps
+        working-directory: ordpool-sdk
+        run: ./e2e/consumer-environment-bootstrap.sh --with-redis
+
+      - name: A transaction bitcoind drops also leaves rbitcoin
+        working-directory: ordpool-sdk
+        run: npm run test:e2e:regtest:consumer-stack
+
+      - name: Container logs on failure
+        if: failure()
+        run: |
+          echo "=== bitcoind ==="
+          docker logs "$E2E_PREFIX-consumer-bitcoind" || true
+          echo "=== rbitcoin ==="
+          docker logs "$E2E_PREFIX-consumer-rbitcoin" || true
+          echo "=== mariadb ==="
+          docker logs "$E2E_PREFIX-consumer-mariadb" || true
+
+      - name: Tear down
+        if: always() && env.E2E_SLOT != ''
+        working-directory: ordpool-sdk
+        run: node scripts/e2e-slots.mjs down "$E2E_SLOT" --force
+
   # The fallback server: what the SDK asks of an Esplora server, on
   # ordpool-electrs, and its answers compared with rbitcoin's.
   electrs:

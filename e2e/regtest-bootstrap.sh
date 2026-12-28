@@ -106,6 +106,8 @@ fi
 TIP=$($RPC getblockcount)
 . "$(dirname "$0")/esplora-tip.sh"
 wait_for_esplora_tip "http://localhost:${E2E_ESPLORA_HOST_PORT}" "$TIP" "$($RPC getblockhash "$TIP")"
+# stdout is the JSON below.
+bash "$(dirname "$0")/check-core-zmq.sh" "${E2E_PREFIX}-rbitcoin" >&2
 
 # --- emit the credentials and the slot as JSON ---
 BALANCE=$($RPC -rpcwallet="$WALLET" getbalance)

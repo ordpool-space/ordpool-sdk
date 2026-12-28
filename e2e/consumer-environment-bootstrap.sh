@@ -194,6 +194,8 @@ fi
 TIP=$($RPC getblockcount)
 . "$HERE/esplora-tip.sh"
 wait_for_esplora_tip "${ESPLORA_HTTP_URL}" "$TIP" "$($RPC getblockhash "$TIP")"
+# stdout is the JSON descriptor.
+bash "$HERE/check-core-zmq.sh" "${E2E_PREFIX}-consumer-rbitcoin" >&2
 
 ORDPOOL_BACKEND_BLOCK='null'
 if [ "$WITH_ORDPOOL_BACKEND" = 1 ]; then

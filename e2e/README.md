@@ -129,7 +129,10 @@ the ports and container names above.
 helpers (`esploraUrl()`), the fees stub, the wallets. It is `rbitcoin`
 when unset; `electrs` is its fallback; any other value
 throws. Both bootstraps print the chosen server and prove it, and end with an
-error when another one answers. rbitcoin is the pinned release, fetched and
+error when another one answers. They also end with an error when rbitcoin has not
+subscribed to what bitcoind reports as removed from its mempool
+(`e2e/check-core-zmq.sh <container>`; a lane that starts a compose file itself
+calls it). rbitcoin is the pinned release, fetched and
 compared with its checksums by `e2e/fetch-rbitcoin.sh`, which the bootstraps run
 when `RBITCOIN_DIR` is not set.
 
