@@ -157,20 +157,22 @@ describe('a coin nobody could read just now', () => {
 
   const down = async (): Promise<never> => { throw new Error('ord down'); };
   const behindWith = (runeNames: string[]) => async () => ({ indexed: false, assets: [], runeNames, runeBalances: null, rareSats: [], moreRareSats: false, spent: false });
-  it.each<[string, 'failed' | 'assets', CatUtxoContentPort['inspectCatUtxo'], string]>([
+  const RUNE = nb(`I know that Rune UNCOMMON•GOODS (amount unknown) goes to the recipient (${recipientAddress}).`);
+  const UNCHECKED = nb(`I know that the contents of this coin could not be checked, and whatever is on it goes to the recipient (${recipientAddress}) and the miner as fee, where it is lost.`);
+  it.each<[string, 'failed' | 'assets', CatUtxoContentPort['inspectCatUtxo'], string, string[]?]>([
     ['the read fails', 'failed', down, AGAIN],
     ['the index is behind', 'failed', behindWith([]), AGAIN],
-    ['the index is behind and lists runes', 'failed', behindWith(['UNCOMMON•GOODS']), NEEDED],
+    ['the index is behind and lists runes', 'failed', behindWith(['UNCOMMON•GOODS']), NEEDED, [RUNE, UNCHECKED]],
     ['the read breaks off after something was found', 'failed', async () => { throw afterSomethingFound(new Error('ord down')); }, NEEDED],
     ['the scan found something it cannot name', 'assets', down, NEEDED],
-  ])('a mint from a coin the person picked, %s', async (_name, bucket, inspectCatUtxo, sentence) => {
+  ])('a mint from a coin the person picked, %s', async (_name, bucket, inspectCatUtxo, sentence, stated = [UNCHECKED]) => {
     const coin = { txid: 'a'.repeat(64), vout: 0, value: 60_000 };
     const { refusal, simulation } = await previewMint(
       { ...wallet, ownAddresses: [], fundingTopology: 'separate-payment-address', selectedFundingUtxo: { ...coin, bucket } },
       { utxos: { spendableUtxos: async () => [coin] }, scan: { classify: bucket === 'failed' ? down : async () => 'has-assets' }, catUtxoContent: { inspectCatUtxo } },
     );
     const statements = simulation.assetConsentRequests.flatMap((r) => r.statements);
-    expect([statements.length, refusal?.agentMessage]).toEqual([1, `${sentence}${statements[0]}`]);
+    expect([statements, refusal?.agentMessage]).toEqual([stated, `${sentence}${stated.join(' ')}`]);
   });
 });
 
