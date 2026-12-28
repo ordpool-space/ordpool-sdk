@@ -130,11 +130,13 @@ The content decides whether two inscribes are the same, not the fee, the coin, t
 
 One object asks for the whole page, and only while an entry is open and the page is visible: 15 seconds after an entry came up, then after twice the time each, up to every 4 minutes, and never two entries within 5 seconds. A state that changes starts again at 15 seconds. It ends once the transaction is in a block, was replaced, or the person closed the entry. A closed inscribe is still asked about, because it goes on warning before a repeat; nothing is sent for it.
 
+A pair the browser had no room for is stored by the list itself, with its one-time key, as soon as there is room. Until then `second.onlyCopy` holds the second transaction. A page that keeps such a pair on its own cannot store the key with it, so it leaves the storing to the list.
+
 `sent` falls back to `unclear` only after the node said twice, at least a minute apart, that it does not know the transaction. An error or a timeout changes nothing.
 
 ### After a reload
 
-The list lives in the memory of the page. Afterwards it takes the open mints and inscribes from the wallet history. What the node knows by then is not listed, the history shows it; an inscribe still counts for `openInscribes`. With the stored key an inscribe is looked after as before: when only the fee of its first transaction was raised, the second one is made again and sent, and an amount to get back is offered. The orchestrators pass what reads the coin; a page changes nothing. A transfer and an accepted bid are not in it any more, because the wallet history keeps neither.
+The list lives in the memory of the page. Afterwards it takes the open mints and inscribes from the wallet history. What the node knows by then is not listed, the history shows it; an inscribe still counts for `openInscribes`. With the stored key an inscribe is looked after as before: when only the fee of its first transaction was raised, the second one is made again and sent, and an amount to get back is offered. The orchestrators pass what reads the coin, and they take the history over when the coins of a connected wallet are loaded. A page that shows the history without a wallet calls `openSends.adopt(history, network, { scan, catUtxoContent })` when it starts: getting an amount back needs no wallet, so the button is there with the sentence. The orchestrators then take the same list. A transfer and an accepted bid are not in it any more, because the wallet history keeps neither.
 
 ## Before a page goes back to an older version
 

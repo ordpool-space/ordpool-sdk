@@ -72,6 +72,7 @@ import {
   inscribeAndBroadcast,
   inscribeBatchAndBroadcast,
 } from './inscribe-orchestrator.js';
+import type { KeptPair } from './keep-pair.js';
 import type { RevealRemaker } from './reveal-remaker.js';
 import { WayBack, coinReaderOf } from './amount-back.js';
 import type { SetAside } from './set-aside.js';
@@ -381,6 +382,8 @@ interface InscribeAttempt {
   exported: InscribeHistoryEntry | null;
   remaker: RevealRemaker | null;
   wayBack: WayBack | null;
+  /** Stores the pair with its key when the browser could not before it went out. */
+  keep: ((pair: KeptPair) => Promise<void>) | null;
   /** Until the wallet was asked, a refused coin leaves the form ready (`reportMintRefusal`). */
   isWalletAsked: boolean;
 }
@@ -1078,7 +1081,7 @@ export class InscribeMintOrchestrator {
     if (!content && !batch) throw new Error('No inscription content set');
     if (batch) return this.mintBatch(seq, wallet, feeRate, batch, selected, repeats, promptForSignedPsbt);
     if (!content) throw new Error('No inscription content set');
-    const about: InscribeAttempt = { contentId: inscribeContentId(content), payer: wallet.paymentAddress, commitHex: null, exported: null, remaker: null, wayBack: null, isWalletAsked: false };
+    const about: InscribeAttempt = { contentId: inscribeContentId(content), payer: wallet.paymentAddress, commitHex: null, exported: null, remaker: null, wayBack: null, keep: null, isWalletAsked: false };
     await this.ensureBrotli(content);
     // Compressing is cached per body, so this is the same bytes the preview
     // priced rather than a second run of the encoder.
@@ -1119,6 +1122,7 @@ export class InscribeMintOrchestrator {
             onWalletAsked: () => { about.isWalletAsked = true; },
             onRemaker: (remaker) => { about.remaker = remaker; },
             onSetAside: (setAside) => { about.wayBack = this.wayBackOf(setAside, about.payer); },
+            onKeeper: (keep) => { about.keep = keep; },
             onCommitSigned: (signedHex) => { about.commitHex = signedHex; },
             onCommitHandedOut: (kept) => {
               about.exported = kept;
@@ -1316,7 +1320,7 @@ export class InscribeMintOrchestrator {
     repeats: readonly string[],
     promptForSignedPsbt?: (unsigned: { base64: string; hex: string }) => Promise<string>,
   ): Promise<InscribeAndBroadcastResult> {
-    const about: InscribeAttempt = { contentId: inscribeBatchContentId(batch), payer: wallet.paymentAddress, commitHex: null, exported: null, remaker: null, wayBack: null, isWalletAsked: false };
+    const about: InscribeAttempt = { contentId: inscribeBatchContentId(batch), payer: wallet.paymentAddress, commitHex: null, exported: null, remaker: null, wayBack: null, keep: null, isWalletAsked: false };
     const prompts = (batch.parents?.length ?? batch.parentIds?.length ?? 0) > 0 || batch.mode === 'satpoints' ? 2 : 1;
     const revealFirst = prompts === 2 && firstSignedBy(wallet.type) === 'reveal';
     const asked: ReadonlyArray<InscribeSigningStep['what']> = revealFirst ? [revealSignatureKind(batch), 'commit'] : ['commit', revealSignatureKind(batch)];
@@ -1363,6 +1367,7 @@ export class InscribeMintOrchestrator {
             onWalletAsked: () => { about.isWalletAsked = true; },
             onRemaker: (remaker) => { about.remaker = remaker; },
             onSetAside: (setAside) => { about.wayBack = this.wayBackOf(setAside, about.payer); },
+            onKeeper: (keep) => { about.keep = keep; },
             onCommitSigned: (signedHex) => { about.commitHex = signedHex; },
             onCommitHandedOut: (kept) => {
               about.exported = kept;
@@ -1502,9 +1507,12 @@ export class InscribeMintOrchestrator {
 
   /** The pair is out. This flow shows that; the page's list follows it for `feeWarning` and takes it over when the node loses it. */
   private reportSent(about: InscribeAttempt, { commitTxId, revealTxId, unsavedRevealHex }: InscribeAndBroadcastResult): void {
+    const { commitHex, keep } = about;
     const id = this.deps.openSends.add({
       action: 'inscribe', state: 'sent', network: this.deps.network, sendingAddress: about.payer, contentId: about.contentId,
-      ...sentTx(about.commitHex), txid: commitTxId, second: { txid: revealTxId, hex: unsavedRevealHex }, isStored: unsavedRevealHex === null, remaker: about.remaker, wayBack: about.wayBack,
+      ...sentTx(commitHex), txid: commitTxId, second: { txid: revealTxId, hex: unsavedRevealHex }, isStored: unsavedRevealHex === null,
+      store: keep === null || commitHex === null || unsavedRevealHex === null ? null : () => keep({ commit: { txid: commitTxId, hex: commitHex }, reveal: { txid: revealTxId, hex: unsavedRevealHex } }),
+      remaker: about.remaker, wayBack: about.wayBack,
     }, { isShown: false });
     this.unsavedSuccess = unsavedRevealHex === null ? null : id;
   }
@@ -1516,13 +1524,15 @@ export class InscribeMintOrchestrator {
    */
   private reportOpen(err: unknown, sentence: string, failureCode: string, about: InscribeAttempt): void {
     const pair = err instanceof InscribeInputError ? err.signedPair : null;
-    const { exported } = about;
+    const { exported, keep } = about;
     if ((pair === null && exported === null) || inscribeSentNothing(err, this.snap.commitHandedOut)) return;
     // What the failure says goes first: an export was kept once, and the browser can have lost it since.
     const kept = err instanceof InscribeInputError ? err.details['kept'] : undefined;
     const isStored = typeof kept === 'boolean' ? kept : exported !== null;
     this.deps.openSends.add({
-      action: 'inscribe', state: 'unclear', sentence, failureCode, network: this.deps.network, sendingAddress: about.payer, contentId: about.contentId, isStored, remaker: about.remaker, wayBack: about.wayBack,
+      action: 'inscribe', state: 'unclear', sentence, failureCode, network: this.deps.network, sendingAddress: about.payer, contentId: about.contentId, isStored,
+      store: keep === null || pair === null ? null : () => keep(pair),
+      remaker: about.remaker, wayBack: about.wayBack,
       ...(pair !== null
         ? { ...sentTx(pair.commit.hex), txid: pair.commit.txid, second: pair.reveal }
         // The reveal names the commit's id, so only an id that a signature cannot change is ever handed out.

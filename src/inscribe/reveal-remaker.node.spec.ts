@@ -22,12 +22,14 @@ import { CONSENT_STALE } from '../cat21-core/asset-consent.js';
 import { AMOUNT_BACK_UNREAD, WayBack, type CoinReader } from './amount-back.js';
 import { SetAside } from './set-aside.js';
 import type { CoinSpender } from '../history/check-history-entry.js';
+import { recordWalletHistory } from '../history/wallet-history-store.js';
 import { AMOUNT_BACK_SENT, AmountBackError, ASK_FIRST_MS, FEE_RAISED_KEEP_PAGE, KEEP_FIRST_FEE, OPEN_INSCRIBE_REMADE, OPEN_INSCRIBE_REPLACED, OPEN_INSCRIBE_AMOUNT_LEFT, OpenSends, SENT_GONE_MS, type NewOpenSend } from '../history/open-sends.js';
 import { Network } from '../network.js';
 import { memoryWalletHistory, recordingInscribeTransport } from '../testing/inscribe-transport.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { inscribeAndBroadcast, inscribeBatchAndBroadcast } from './inscribe-orchestrator.js';
 import { createInscribeTransactions } from './inscription.service.helper.js';
+import { pairKeeper } from './keep-pair.js';
 import { RevealRemaker } from './reveal-remaker.js';
 import { txidOf } from './wire-txid.js';
 
@@ -70,7 +72,7 @@ function inscribe(more: { postageSats?: number } = {}) {
   const whose = { inscriptionCount: 1, recipients: [recipientAddress], payer: paymentAddress, walletType: KnownOrdinalWalletType.xpub, contentId: 'content', oneTimeKey: hex.encode(built.ephemeral.privKey) };
   const lower = (sats: bigint): Out => ({ ...change, amount: change.amount - sats });
   return {
-    built, history, amount, change, lower,
+    built, history, whose, amount, change, lower,
     raised: (sats = 2_000n) => pay([coin], [amount, lower(sats)]),
     remaker: new RevealRemaker(built, whose, history.storage),
   };
@@ -174,7 +176,7 @@ describe('the page', () => {
   const wait = (ms: number) => jest.advanceTimersByTimeAsync(ms);
   const outpoint = `${coin.txid}:${coin.vout}`;
 
-  function page(over: Partial<NewOpenSend> = {}, how?: { isShown: boolean }, more?: Parameters<typeof inscribe>[0], reader: CoinReader | null = null) {
+  function page(over: Partial<NewOpenSend> = {}, how?: { isShown: boolean }, more?: Parameters<typeof inscribe>[0], reader: CoinReader | null = null, also: (made: ReturnType<typeof inscribe>) => Partial<NewOpenSend> = () => ({})) {
     const made = inscribe(more);
     const txs: Record<string, 'mempool' | 'confirmed'> = {};
     const hexes: Record<string, string> = {};
@@ -210,7 +212,7 @@ describe('the page', () => {
     const id = open.add({
       action: 'inscribe', state: 'unclear', sentence: 'May be out.', failureCode: 'reveal-pending', network: Network.Mainnet, sendingAddress: paymentAddress,
       coins: [outpoint], txid: built.commitTxid, isTxidFixed: true, second: { txid: built.revealTxid, hex: built.revealHex }, isStored: true, contentId: 'content',
-      remaker: made.remaker, wayBack: setAside && new WayBack(setAside, made.history.storage, { payer: paymentAddress, network: Network.Mainnet }, reader), ...over,
+      remaker: made.remaker, wayBack: setAside && new WayBack(setAside, made.history.storage, { payer: paymentAddress, network: Network.Mainnet }, reader), ...over, ...also(made),
     }, how);
     /** The wallet replaces what is out now by this transaction. */
     const replace = (replacement: string, height: number | null = null) => {
@@ -396,6 +398,67 @@ describe('the page', () => {
     p.refuse.reason = null;
     await wait(5 * 60_000);
     expect(p.sent).toEqual([onlyCopy]);
+  });
+
+  describe('the browser had no room for the pair', () => {
+    /** The browser is full until `makeRoom`. The first pair went out unsaved. */
+    function full(p: ReturnType<typeof page>) {
+      const { save } = p.history.storage;
+      const tries = { count: 0 };
+      p.history.storage.save = async () => { tries.count++; throw new Error('QuotaExceededError'); };
+      return { tries, makeRoom: () => { p.history.storage.save = save; } };
+    }
+    const unsaved = (made: ReturnType<typeof inscribe>): Partial<NewOpenSend> => {
+      const first = btc.Transaction.fromPSBT(made.built.commitPsbt, PARSE);
+      first.sign(PAYMENT_KEY);
+      first.finalize();
+      const keep = pairKeeper(made.history.storage, made.whose);
+      return { isStored: false, store: () => keep({ commit: { txid: first.id, hex: first.hex }, reveal: { txid: made.built.revealTxid, hex: made.built.revealHex } }) };
+    };
+    const keyOf = (p: ReturnType<typeof page>) => hex.encode(p.built.ephemeral.privKey);
+
+    it.each(['unclear', 'sent'] as const)('%s: stored with its key as soon as there is room, and then it is not the only copy', async (state) => {
+      const p = page({ state }, undefined, undefined, null, unsaved);
+      if (state === 'sent') p.txs[p.built.revealTxid] = 'mempool';
+      const { makeRoom } = full(p);
+      p.refuse.reason = 'mempool min fee not met';
+      await wait(ASK_FIRST_MS);
+      expect(p.history.entries).toEqual([]);
+      makeRoom();
+      await wait(5 * 60_000);
+      expect(p.history.entries).toMatchObject([{ status: 'pending', commit: { txid: p.built.commitTxid }, reveal: { hex: p.built.revealHex }, oneTimeKey: keyOf(p), payer: paymentAddress, contentId: 'content' }]);
+      expect(p.open.list).toMatchObject([{ second: { txid: p.built.revealTxid, onlyCopy: null } }]);
+      expect(JSON.stringify(p.open.list)).not.toContain(keyOf(p));
+    });
+
+    it('nor for the one that was made again: that is stored with its key later', async () => {
+      const p = page();
+      const { makeRoom } = full(p);
+      const by = p.replace(p.raised());
+      await wait(ASK_FIRST_MS);
+      expect([p.sent.length, p.history.entries.length]).toEqual([1, 0]);
+      makeRoom();
+      await wait(5 * 60_000);
+      expect(p.history.entries).toMatchObject([{ commit: { txid: by }, reveal: { hex: p.sent[0] }, oneTimeKey: keyOf(p) }]);
+    });
+
+    it('given up by the person: not stored either', async () => {
+      const p = page({}, undefined, undefined, null, unsaved);
+      p.open.close(p.id, { losesOnlyCopy: true });
+      await wait(5 * 60_000);
+      expect(p.history.entries).toEqual([]);
+    });
+
+    it('an export that is stored with its key stays an export', async () => {
+      const p = page({}, undefined, undefined, null, unsaved);
+      await recordWalletHistory(p.history.storage, {
+        v: 2, kind: 'inscribe', createdAt: 1, recipients: [recipientAddress], payer: paymentAddress, commit: { txid: p.built.commitTxid, hex: null }, reveal: { txid: p.built.revealTxid, hex: p.built.revealHex },
+        inscriptionIds: [`${p.built.revealTxid}i0`], commitInputs: [outpoint], status: 'exported', oneTimeKey: keyOf(p),
+      });
+      await wait(5 * 60_000);
+      expect(p.history.entries).toMatchObject([{ status: 'exported', oneTimeKey: keyOf(p) }]);
+      expect(p.open.list).toMatchObject([{ second: { onlyCopy: null } }]);
+    });
   });
 
   it.each<[string, Parameters<ReturnType<typeof page>['replace']>[1], string]>([

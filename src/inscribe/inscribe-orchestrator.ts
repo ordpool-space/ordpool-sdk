@@ -26,6 +26,7 @@ import { OrdEnvelopeField } from './inscription-envelope.js';
 import type { InscribeBroadcastTransport } from './inscribe-package-broadcast.js';
 import { keptBeforeExport } from './keep-before-export.js';
 import { holdSigned, sendPair } from './inscribe-signed-pair.js';
+import type { KeptPair } from './keep-pair.js';
 import { RevealRemaker } from './reveal-remaker.js';
 import { tellSetAside, type SetAside } from './set-aside.js';
 import { signCommitAndRevealAndSend } from './sign-commit-and-reveal.js';
@@ -231,6 +232,8 @@ export interface InscribeAndBroadcastArgs {
    * for the second transaction; for the page's list (`NewOpenSend.wayBack`).
    */
   onSetAside?(setAside: SetAside): void;
+  /** Called with it: stores the signed pair with its key later, when the browser could not before it went out (`NewOpenSend.store`). */
+  onKeeper?(keep: (pair: KeptPair) => Promise<void>): void;
   /** What is inscribed (`inscribeContentId`), kept with the pair. */
   contentId?: string;
   /**
@@ -365,7 +368,7 @@ function signedCommitOf(built: CreateInscribeTransactionsResult, args: SignAndBr
 /** The funding, signing and broadcast inputs every inscribe orchestrator shares. */
 type SignAndBroadcastArgs = Pick<InscribeAndBroadcastArgs,
   'walletType' | 'paymentPublicKey' | 'paymentAddress' | 'network' | 'transport'
-  | 'beforeSending' | 'onAllSigned' | 'onWalletAsked' | 'beforeNextRequest' | 'onCommitSigned' | 'onCommitHandedOut' | 'onRemaker' | 'onSetAside' | 'contentId' | 'promptForSignedPsbt'>;
+  | 'beforeSending' | 'onAllSigned' | 'onWalletAsked' | 'beforeNextRequest' | 'onCommitSigned' | 'onCommitHandedOut' | 'onRemaker' | 'onSetAside' | 'onKeeper' | 'contentId' | 'promptForSignedPsbt'>;
 
 /**
  * Sign the commit's single funding input, then send it together with the

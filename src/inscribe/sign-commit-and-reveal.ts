@@ -8,6 +8,7 @@ import { signsOutsideTheBrowser, type KnownOrdinalWalletType } from '../wallet/w
 import type { InscribeBroadcastTransport, SignedFor } from './inscribe-package-broadcast.js';
 import { type SentInscribePair, holdSigned, sendPair } from './inscribe-signed-pair.js';
 import { keptBeforeExport } from './keep-before-export.js';
+import type { KeptPair } from './keep-pair.js';
 import { tellSetAside, type SetAside } from './set-aside.js';
 
 /** What the wallet is asked for first when a reveal needs its signature too. */
@@ -44,6 +45,7 @@ export function signCommitAndRevealAndSend<F>(
     onCommitSigned?(signedCommitHex: string): void;
     onCommitHandedOut?(kept: InscribeHistoryEntry): void;
     onSetAside?(setAside: SetAside): void;
+    onKeeper?(keep: (pair: KeptPair) => Promise<void>): void;
     contentId?: string;
     promptForSignedPsbt?(unsigned: { base64: string; hex: string }): Observable<string>;
   },

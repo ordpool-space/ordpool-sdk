@@ -18,8 +18,10 @@ import { coinByCoin } from '../cat21-core/slots.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 import { getMinimumUtxoSize } from '../cat21-script/address-format.js';
 import type { HistoryNodePorts } from '../history/check-history-entry.js';
+import type { WalletHistoryStorage } from '../history/wallet-history-store.js';
 import type { Network } from '../network.js';
 import { REVEAL_INPUT_SEQUENCE } from './inscription-reveal.helper.js';
+import { pairKeeper, type KeptFor, type KeptPair } from './keep-pair.js';
 import { txidOf } from './wire-txid.js';
 
 const LENIENT = { allowUnknownInputs: true, allowUnknownOutputs: true, disableScriptCheck: true } as const;
@@ -131,9 +133,17 @@ export interface InscribedPair {
   readonly commitInputs: readonly string[];
 }
 
-/** Hands the page what signs for the amount. */
-export function tellSetAside(args: { onSetAside?(setAside: SetAside): void }, { oneTimeKey }: { oneTimeKey: string }, revealHex: string): void {
-  const setAside = args.onSetAside && SetAside.of(oneTimeKey, revealHex);
+/** What the page's list gets for the time after the pair went out. The key is in none of it that a page can read. */
+interface ForTheList {
+  onSetAside?(setAside: SetAside): void;
+  onKeeper?(keep: (pair: KeptPair) => Promise<void>): void;
+  transport: { history: { storage: WalletHistoryStorage } };
+}
+
+/** Hands the page what signs for the amount, and what stores the pair when the browser could not before it went out. */
+export function tellSetAside(args: ForTheList, whose: KeptFor, revealHex: string): void {
+  args.onKeeper?.(pairKeeper(args.transport.history.storage, whose));
+  const setAside = args.onSetAside && SetAside.of(whose.oneTimeKey, revealHex);
   if (setAside) args.onSetAside?.(setAside);
 }
 

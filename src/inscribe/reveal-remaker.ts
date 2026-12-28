@@ -1,20 +1,13 @@
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
-import { coinsOf } from '../history/check-history-entry.js';
 import type { InscribeHistoryEntry } from '../history/wallet-history.js';
-import { recordWalletHistory, type WalletHistoryStorage } from '../history/wallet-history-store.js';
-import type { SignedFor } from './inscribe-package-broadcast.js';
+import type { WalletHistoryStorage } from '../history/wallet-history-store.js';
 import { signRevealInput } from './inscription-reveal.helper.js';
+import { keepPair, type KeptFor, type KeptPair } from './keep-pair.js';
 import { txidOf } from './wire-txid.js';
 
 const LENIENT = { allowUnknownInputs: true, allowUnknownOutputs: true, disableScriptCheck: true } as const;
-
-/** The two transactions of an inscribe as they are after the first one was replaced. */
-export interface RemadePair {
-  readonly commit: { readonly txid: string; readonly hex: string };
-  readonly reveal: { readonly txid: string; readonly hex: string };
-}
 
 /** What makes a second transaction again: the first pair and the key of the output between them. */
 interface SignedOnce {
@@ -22,9 +15,6 @@ interface SignedOnce {
   readonly revealHex: string;
   readonly key: Uint8Array;
 }
-
-/** What of a signed pair the new one keeps. */
-type RemadeFor = Pick<SignedFor, 'inscriptionCount' | 'recipients' | 'payer' | 'contentId' | 'oneTimeKey'>;
 
 /**
  * Makes the second transaction of an inscribe again when the first one was
@@ -40,12 +30,12 @@ type RemadeFor = Pick<SignedFor, 'inscriptionCount' | 'recipients' | 'payer' | '
  */
 export class RevealRemaker {
   readonly #once: SignedOnce;
-  readonly #whose: RemadeFor;
+  readonly #whose: KeptFor;
   readonly #storage: WalletHistoryStorage;
 
   constructor(
     built: { revealHex: string } & ({ commitPsbt: Uint8Array } | { first: btc.Transaction }),
-    whose: RemadeFor,
+    whose: KeptFor,
     storage: WalletHistoryStorage,
   ) {
     const first = 'commitPsbt' in built ? btc.Transaction.fromPSBT(built.commitPsbt, LENIENT) : built.first;
@@ -55,7 +45,7 @@ export class RevealRemaker {
   }
 
   /** See `signAgain`. */
-  remakeFor(replacementHex: string): RemadePair | null {
+  remakeFor(replacementHex: string): KeptPair | null {
     return signAgain(this.#once, replacementHex);
   }
 
@@ -64,15 +54,8 @@ export class RevealRemaker {
    * The entry of the first pair stays: until a block has one of the two, either
    * can still be the one that counts. Rejects when the browser cannot keep it.
    */
-  keep({ commit, reveal }: RemadePair): Promise<void> {
-    const { inscriptionCount, recipients, payer, contentId, oneTimeKey } = this.#whose;
-    const ids = Array.from({ length: inscriptionCount }, (_, i) => `${reveal.txid}i${i}`);
-    const entry: InscribeHistoryEntry = {
-      v: 2, kind: 'inscribe', createdAt: Date.now(), recipients: [...new Set(recipients)], payer, commit, reveal,
-      inscriptionIds: ids, commitInputs: coinsOf(commit), status: 'pending', oneTimeKey,
-      ...(contentId === undefined ? {} : { contentId }),
-    };
-    return recordWalletHistory(this.#storage, entry);
+  keep(pair: KeptPair): Promise<void> {
+    return keepPair(this.#storage, this.#whose, pair);
   }
 }
 
@@ -82,7 +65,7 @@ export class RevealRemaker {
  * amount, on the same sats: as far from the start of the transaction, behind
  * the same coins in the same order.
  */
-function signAgain({ first, revealHex, key }: SignedOnce, replacementHex: string): RemadePair | null {
+function signAgain({ first, revealHex, key }: SignedOnce, replacementHex: string): KeptPair | null {
   const replacement = btc.Transaction.fromRaw(hex.decode(replacementHex), LENIENT);
   const reveal = btc.Transaction.fromRaw(hex.decode(revealHex), LENIENT);
 
