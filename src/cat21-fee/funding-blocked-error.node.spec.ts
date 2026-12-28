@@ -277,6 +277,7 @@ describe.each(SCENARIOS)('core flows throw FundingBlockedError, cause $cause', (
     await expectBlocked(
       executeInscribe(
         {
+          ordinalsAddress: ORDINALS_ADDR,
           walletType: KnownOrdinalWalletType.cat21wallet,
           network: Network.Mainnet,
           paymentPublicKey: hex.decode(PAYMENT_PUB),

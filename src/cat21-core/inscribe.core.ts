@@ -36,7 +36,7 @@ import { refusedCoinRow } from '../cat21-fee/candidate-fees.js';
  * core selects it) and the transport (injected as ports).
  */
 export interface InscribeCoreParams
-  extends Omit<InscribeAndBroadcastArgs, 'paymentOutput' | 'transport' | 'promptForSignedPsbt' | 'actionInputs'> {
+  extends Omit<InscribeAndBroadcastArgs, 'paymentOutput' | 'ordinalsAddress' | 'transport' | 'promptForSignedPsbt' | 'actionInputs'> {
   /**
    * Confirmations of what leaves with the coin holding the chosen sat or the
    * padding coin (`AssetConsentRequest`, from a refusal's `consentRequest`
@@ -552,7 +552,7 @@ function simulationOf(plan: InscribePlan, params: InscribeCoreParams): InscribeS
  * adapted internally).
  */
 export async function executeInscribe(
-  params: InscribeCoreParams,
+  params: InscribeCoreParams & Pick<InscribeAndBroadcastArgs, 'ordinalsAddress'>,
   ports: InscribePlanPorts & {
     /** Where the signed commit and reveal go, validated and sent together. */
     transport: InscribeBroadcastTransport;

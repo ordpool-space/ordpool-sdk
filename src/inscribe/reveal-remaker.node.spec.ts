@@ -16,8 +16,9 @@ import { forgetOwnSpendsForTests } from '../cat21-core/own-spends.js';
 import type { CatUtxoContent } from '../cat21-core/cat-utxo-content.js';
 import { BROADCAST_OUTCOME_UNKNOWN_LEAD } from '../cat21-broadcast/broadcast-leads.js';
 import { keepNumbersOnOneLine } from '../format/mempool-format.js';
+import { parseCatId } from '../cat21-core/cat-id.js';
 import { normalizeInscriptionId } from '../cat21-core/inscription-id.js';
-import type { UtxoAssetDetail, UtxoClassification } from '../cat21-core/ports.js';
+import type { RareSatOnCoin, UtxoAssetDetail, UtxoClassification } from '../cat21-core/ports.js';
 import { CONSENT_STALE } from '../cat21-core/asset-consent.js';
 import { AMOUNT_BACK_UNREAD, WayBack, type CoinReader } from './amount-back.js';
 import { SetAside } from './set-aside.js';
@@ -37,7 +38,9 @@ const PAYMENT_KEY = new Uint8Array(32).fill(0xab);
 const paymentPublicKey = secp256k1.getPublicKey(PAYMENT_KEY, true);
 const payment = btc.p2wpkh(paymentPublicKey, btc.NETWORK);
 const recipient = btc.p2tr(schnorr.getPublicKey(new Uint8Array(32).fill(0xcd)), undefined, btc.NETWORK);
-const [paymentAddress, recipientAddress] = [payment.address, recipient.address].map((a) => { if (!a) throw new Error('no address'); return a; });
+/** The wallet's own ordinals address, another one than the recipient. */
+const ordinals = btc.p2tr(schnorr.getPublicKey(new Uint8Array(32).fill(0xce)), undefined, btc.NETWORK);
+const [paymentAddress, recipientAddress, ordinalsAddress] = [payment.address, recipient.address, ordinals.address].map((a) => { if (!a) throw new Error('no address'); return a; });
 const coin = { txid: 'c'.repeat(64), vout: 0, status: { confirmed: true }, value: 100_000 };
 const other = { txid: 'd'.repeat(64), vout: 1, value: 50_000 };
 const content = { body: new TextEncoder().encode('hello'), contentType: 'text/plain' };
@@ -69,7 +72,7 @@ function inscribe(more: { postageSats?: number } = {}) {
     return { script, amount };
   });
   const history = memoryWalletHistory();
-  const whose = { inscriptionCount: 1, recipients: [recipientAddress], payer: paymentAddress, walletType: KnownOrdinalWalletType.xpub, contentId: 'content', oneTimeKey: hex.encode(built.ephemeral.privKey) };
+  const whose = { inscriptionCount: 1, recipients: [recipientAddress], payer: paymentAddress, ordinalsAddress, walletType: KnownOrdinalWalletType.xpub, contentId: 'content', oneTimeKey: hex.encode(built.ephemeral.privKey) };
   const lower = (sats: bigint): Out => ({ ...change, amount: change.amount - sats });
   return {
     built, history, whose, amount, change, lower,
@@ -142,7 +145,7 @@ describe('which replacement gets a second transaction', () => {
 });
 
 describe('who may have it made without asking', () => {
-  const engine = { ...common, actionInputs: { leavings: [] } };
+  const engine = { ...common, ordinalsAddress, actionInputs: { leavings: [] } };
   const sign = (u: { base64: string }) => {
     const tx = btc.Transaction.fromPSBT(base64.decode(u.base64), { allowUnknownInputs: true });
     tx.signIdx(PAYMENT_KEY, 0, [btc.SigHash.DEFAULT, btc.SigHash.ALL]);
@@ -212,7 +215,7 @@ describe('the page', () => {
     const id = open.add({
       action: 'inscribe', state: 'unclear', sentence: 'May be out.', failureCode: 'reveal-pending', network: Network.Mainnet, sendingAddress: paymentAddress,
       coins: [outpoint], txid: built.commitTxid, isTxidFixed: true, second: { txid: built.revealTxid, hex: built.revealHex }, isStored: true, contentId: 'content',
-      remaker: made.remaker, wayBack: setAside && new WayBack(setAside, made.history.storage, { payer: paymentAddress, network: Network.Mainnet }, reader), ...over, ...also(made),
+      remaker: made.remaker, wayBack: setAside && new WayBack(setAside, made.history.storage, { paymentAddress, ordinalsAddress, network: Network.Mainnet }, reader), ...over, ...also(made),
     }, how);
     /** The wallet replaces what is out now by this transaction. */
     const replace = (replacement: string, height: number | null = null) => {
@@ -240,7 +243,7 @@ describe('the page', () => {
     expect(p.storedWhenSent).toEqual([[reveal.txid]]);
     expect(p.history.entries.map((e) => e.kind === 'inscribe' && e.oneTimeKey)).toEqual([hex.encode(p.built.ephemeral.privKey)]);
     expect(p.history.entries).toEqual([expect.objectContaining({
-      kind: 'inscribe', status: 'pending', payer: paymentAddress, recipients: [recipientAddress], contentId: 'content', commitInputs: [outpoint],
+      kind: 'inscribe', status: 'pending', payer: paymentAddress, ordinalsAddress, recipients: [recipientAddress], contentId: 'content', commitInputs: [outpoint],
       commit: { txid: by, hex: p.hexes[by] }, reveal, inscriptionIds: [`${reveal.txid}i0`],
     })]);
   });
@@ -426,7 +429,7 @@ describe('the page', () => {
       expect(p.history.entries).toEqual([]);
       makeRoom();
       await wait(5 * 60_000);
-      expect(p.history.entries).toMatchObject([{ status: 'pending', commit: { txid: p.built.commitTxid }, reveal: { hex: p.built.revealHex }, oneTimeKey: keyOf(p), payer: paymentAddress, contentId: 'content' }]);
+      expect(p.history.entries).toMatchObject([{ status: 'pending', commit: { txid: p.built.commitTxid }, reveal: { hex: p.built.revealHex }, oneTimeKey: keyOf(p), payer: paymentAddress, ordinalsAddress, contentId: 'content' }]);
       expect(p.open.list).toMatchObject([{ second: { txid: p.built.revealTxid, onlyCopy: null } }]);
       expect(JSON.stringify(p.open.list)).not.toContain(keyOf(p));
     });
@@ -579,7 +582,7 @@ describe('the page', () => {
     const NOTHING: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false };
     /** A page whose replacement set 9,000 sats aside for an inscription of 10,000, and what the indexes say about that coin. */
     function tooLittle({ height = 9 }: { height?: number | null } = {}) {
-      const says: { scan: UtxoClassification | Error; at: number | 'unplaced' | null } = { scan: 'clean', at: null };
+      const says: { scan: UtxoClassification | Error; at: number | 'unplaced' | null; content: Partial<CatUtxoContent> } = { scan: 'clean', at: null, content: {} };
       const read: string[] = [];
       let coinThere = '';
       const inscriptionAt = (offset: number) => { says.scan = { verdict: 'has-assets', assets: { ...NOTHING, inscriptionIds: [ID] } }; says.at = offset; };
@@ -589,6 +592,7 @@ describe('the page', () => {
             inspectCatUtxo: async (o): Promise<CatUtxoContent> => ({
               indexed: true, spent: false, runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false,
               assets: says.at === null ? [] : [{ kind: 'inscription', inscriptionId: ID, number: null, sat: null, satpoint: says.at === 'unplaced' ? null : `${o}:${says.at}` }],
+              ...says.content,
             }),
           },
       });
@@ -665,11 +669,46 @@ describe('the page', () => {
       expect(p.sent).toEqual([]);
     });
 
-    it('an inscription in front of it arrives with the amount, so nothing is asked', async () => {
+    const CAT = parseCatId('b'.repeat(64));
+    const RARE: RareSatOnCoin = { sat: '1890000000000', block: 378, kind: 'uncommon', offset: 0 };
+    const carries = (assets: Partial<UtxoAssetDetail>, content: (o: string) => Partial<CatUtxoContent>) => (p: ReturnType<typeof tooLittle>) => {
+      p.says.scan = { verdict: 'has-assets', assets: { ...NOTHING, ...assets } };
+      p.says.content = content(p.coinThere());
+    };
+    it.each<[string, (p: ReturnType<typeof tooLittle>) => void]>([
+      ['an inscription', (p) => p.inscriptionAt(0)],
+      ['a cat', carries({ catIds: [CAT], cats: [{ catId: CAT, number: 7, sat: 1 }], catSat: 1 }, (o) => ({ assets: [{ kind: 'cat', catId: CAT, number: 7, sat: 1, satpoint: `${o}:0` }] }))],
+      ['a rare sat', carries({ rareSat: { sat: RARE.sat, block: RARE.block, rarity: 'uncommon' }, rareSats: [RARE] }, () => ({ rareSats: [RARE] }))],
+      ['a rune', carries({ runeNames: ['UNCOMMON•GOODS'] }, () => ({ runeNames: ['UNCOMMON•GOODS'] }))],
+    ])('%s in front of it: all of it goes to the ordinals address, and nothing is asked', async (_, put) => {
       const p = tooLittle();
-      p.inscriptionAt(0);
+      put(p);
       await wait(ASK_FIRST_MS);
-      expect(await p.open.previewAmountBack(p.id, 2)).toMatchObject({ assetConsentRequest: null, blocked: null });
+      const preview = await p.open.previewAmountBack(p.id, 2);
+      expect(preview).toMatchObject({ address: ordinalsAddress, assetConsentRequest: null, blocked: null });
+      await p.open.getAmountBack(p.id, 2);
+      expect(outputsOf(p.sent[0])).toEqual([{ script: ordinals.script, amount: BigInt(preview?.amountSats ?? 0) }]);
+    });
+
+    it('an inscription that came in front of it after the preview: the click sends it to the ordinals address', async () => {
+      const p = tooLittle();
+      await wait(ASK_FIRST_MS);
+      expect(await p.open.previewAmountBack(p.id, 2)).toMatchObject({ address: paymentAddress });
+      p.inscriptionAt(0);
+      await p.open.getAmountBack(p.id, 2);
+      expect(outputsOf(p.sent[0])).toMatchObject([{ script: ordinals.script }]);
+    });
+
+    it('300 sats left are enough for the paying address and too little for the ordinals address', async () => {
+      const p = tooLittle();
+      await wait(ASK_FIRST_MS);
+      const leaves300 = async () => { const at100 = await p.open.previewAmountBack(p.id, 10); return 8_700 / ((at100?.feeSats ?? 0) / 10); };
+      expect(await p.open.previewAmountBack(p.id, await leaves300())).toMatchObject({ address: paymentAddress, amountSats: 300 });
+      p.inscriptionAt(0);
+      const rate = await leaves300();
+      expect(await p.open.previewAmountBack(p.id, rate)).toBeNull();
+      await expect(p.open.getAmountBack(p.id, rate)).rejects.toBeInstanceOf(AmountBackError);
+      expect(p.sent).toEqual([]);
     });
 
     it.each<[string, (p: ReturnType<typeof tooLittle>) => void]>([
@@ -681,7 +720,7 @@ describe('the page', () => {
       const p = tooLittle();
       unread(p);
       await wait(ASK_FIRST_MS);
-      expect(await p.open.previewAmountBack(p.id, 2)).toMatchObject({ blocked: AMOUNT_BACK_UNREAD, assetConsentRequest: null });
+      expect(await p.open.previewAmountBack(p.id, 2)).toMatchObject({ blocked: AMOUNT_BACK_UNREAD, address: null, amountSats: null, feeSats: null, assetConsentRequest: null });
       await expect(p.open.getAmountBack(p.id, 2)).rejects.toMatchObject({ userMessage: AMOUNT_BACK_UNREAD });
       expect(p.sent).toEqual([]);
       p.says.scan = 'clean';

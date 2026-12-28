@@ -141,6 +141,7 @@ const FLOWS: Flow[] = [
       const transport = recordingInscribeTransport();
       return executeInscribe(
         {
+          ordinalsAddress: ORDINALS_ADDR,
           walletType: KnownOrdinalWalletType.cat21wallet,
           network: Network.Mainnet,
           paymentPublicKey: hex.decode(PAYMENT_PUB),

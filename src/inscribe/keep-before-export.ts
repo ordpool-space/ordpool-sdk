@@ -32,13 +32,13 @@ export function keptBeforeExport(
   { promptForSignedPsbt: prompt, onCommitHandedOut }: ExportArgs,
   storage: WalletHistoryStorage,
   built: Pick<CreateInscribeTransactionsResult, 'commitPsbt' | 'commitTxid' | 'revealHex' | 'revealTxid'>,
-  whose: Pick<SignedCommitAndReveal, 'inscriptionCount' | 'recipients' | 'payer' | 'contentId' | 'oneTimeKey'>,
+  whose: Pick<SignedCommitAndReveal, 'inscriptionCount' | 'recipients' | 'payer' | 'ordinalsAddress' | 'contentId' | 'oneTimeKey'>,
 ): ExportArgs['promptForSignedPsbt'] {
   if (!prompt) return undefined;
   const ids = Array.from({ length: whose.inscriptionCount }, (_, i) => `${built.revealTxid}i${i}`);
   return (unsigned) => defer(() => {
     const entry: InscribeHistoryEntry = {
-      v: 2, kind: 'inscribe', createdAt: Date.now(), recipients: [...new Set(whose.recipients)], payer: whose.payer,
+      v: 2, kind: 'inscribe', createdAt: Date.now(), recipients: [...new Set(whose.recipients)], payer: whose.payer, ordinalsAddress: whose.ordinalsAddress,
       commit: { txid: built.commitTxid, hex: null }, reveal: { txid: built.revealTxid, hex: built.revealHex },
       inscriptionIds: ids, commitInputs: coinsOfPsbt(built.commitPsbt), status: 'exported', oneTimeKey: whose.oneTimeKey,
       ...(whose.contentId === undefined ? {} : { contentId: whose.contentId }),

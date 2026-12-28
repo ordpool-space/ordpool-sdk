@@ -73,6 +73,15 @@ export interface InscribeAndBroadcastArgs {
   paymentOutput: TxnOutput;
   paymentPublicKey: Uint8Array;
   paymentAddress: string;
+  /**
+   * The ordinals address of the connected wallet. It is stored with the signed
+   * pair: if the inscription becomes impossible, the amount set aside for it
+   * goes there when a cat, an inscription or anything else sits on it.
+   *
+   * SECURITY: only from the wallet connection, never from a request, an intent
+   * or user input. The operation gate refuses an intent that carries it.
+   */
+  ordinalsAddress: string;
   recipientAddress: string;
   /** Body bytes. Omit for a delegate-only inscription (needs `delegate`). */
   body?: Uint8Array;
@@ -254,7 +263,7 @@ export interface InscribeAndBroadcastResult {
 }
 
 /** The single inscribe's commit and reveal, built from the engine's args: what it signs, and what a preview checks. */
-export function createInscribeTransactionsOf(args: Omit<InscribeAndBroadcastArgs, 'transport' | 'actionInputs'>): CreateInscribeTransactionsResult {
+export function createInscribeTransactionsOf(args: Omit<InscribeAndBroadcastArgs, 'transport' | 'actionInputs' | 'ordinalsAddress'>): CreateInscribeTransactionsResult {
   return createInscribeTransactions({
     paymentOutput: args.paymentOutput,
     paymentPublicKey: args.paymentPublicKey,
@@ -356,7 +365,7 @@ function signMultiInputCommitAndBroadcast(
 /** What signing a commit needs beside the wallet when the reveal is signed already: where the signature goes, the export prompt, and sending both. */
 function signedCommitOf(built: CreateInscribeTransactionsResult, args: SignAndBroadcastArgs, recipients: readonly string[]) {
   const commit = holdSigned(args.onCommitSigned);
-  const whose = { inscriptionCount: recipients.length, recipients, payer: args.paymentAddress, walletType: args.walletType, contentId: args.contentId, oneTimeKey: hex.encode(built.ephemeral.privKey) };
+  const whose = { inscriptionCount: recipients.length, recipients, payer: args.paymentAddress, ordinalsAddress: args.ordinalsAddress, walletType: args.walletType, contentId: args.contentId, oneTimeKey: hex.encode(built.ephemeral.privKey) };
   return {
     commit,
     whose,
@@ -367,7 +376,7 @@ function signedCommitOf(built: CreateInscribeTransactionsResult, args: SignAndBr
 
 /** The funding, signing and broadcast inputs every inscribe orchestrator shares. */
 type SignAndBroadcastArgs = Pick<InscribeAndBroadcastArgs,
-  'walletType' | 'paymentPublicKey' | 'paymentAddress' | 'network' | 'transport'
+  'walletType' | 'paymentPublicKey' | 'paymentAddress' | 'ordinalsAddress' | 'network' | 'transport'
   | 'beforeSending' | 'onAllSigned' | 'onWalletAsked' | 'beforeNextRequest' | 'onCommitSigned' | 'onCommitHandedOut' | 'onRemaker' | 'onSetAside' | 'onKeeper' | 'contentId' | 'promptForSignedPsbt'>;
 
 /**

@@ -979,7 +979,7 @@ describe('what a sent transaction leaves in the list', () => {
 
   const pair = {
     commitHex: commit.hex, revealHex: reveal.hex, commitTxId: commit.txid, revealTxId: reveal.txid, commitAddress: 'bc1pcommit',
-    inscriptionCount: 1, recipients: ['bc1pto'], payer: 'bc1qpayer', walletType: KnownOrdinalWalletType.xverse, oneTimeKey: '1f'.repeat(32),
+    inscriptionCount: 1, recipients: ['bc1pto'], payer: 'bc1qpayer', ordinalsAddress: 'bc1pown', walletType: KnownOrdinalWalletType.xverse, oneTimeKey: '1f'.repeat(32),
   };
   const answer = (commitError: string | null, revealError: string | null): PackageSubmitOutcome[] => [{ endpoint: 'x', kind: 'result', result: {
     package_msg: commitError || revealError ? 'transaction failed' : 'success',

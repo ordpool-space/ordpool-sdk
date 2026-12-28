@@ -98,8 +98,10 @@ A success stands with its flow for as long as the flow shows it, and moves to th
 
 A wallet can replace the first transaction of an inscribe by one that sets aside too little for the second. It can also pay with other sats than the ones the person saw, or a coin the second transaction needs beside the first, like a parent, can be spent elsewhere. Once a block makes the inscription impossible and the amount is still there, `amountBack` on the entry is `offered`, on the page that began the inscribe and on every later one in the same browser. While the second transaction can still go through nothing is offered.
 
+The amount goes to the payment address of the wallet that began the inscribe. When a cat, an inscription, a rare sat or a rune is on it, all of it goes to the ordinals address of that wallet. Both addresses come from the stored entry, so the connected wallet does not matter. An entry without one of them offers nothing.
+
 1. Ask for `previewAmountBack(id, feeRate)` and show `amountSats`, `feeSats` and `address`. Ask again when the fee rate changes. It is null when the fee would leave less than an output may hold.
-2. While `blocked` is not null, show it and keep the button off. The coin could not be read; ask for the preview again.
+2. While `blocked` is not null, show it and keep the button off. The coin could not be read, so its address is not decided and `amountSats`, `feeSats` and `address` are null; ask for the preview again.
 3. While `assetConsentRequest` is not null, show it like every other one, with its checkbox. It names what would go to the miner.
 4. The button is `GET_AMOUNT_BACK`. It calls `getAmountBack(id, feeRate, consents)`, which reads the coin once more and rejects with an `AmountBackError`; show its `userMessage`.
 

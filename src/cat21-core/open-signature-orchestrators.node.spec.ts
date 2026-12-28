@@ -27,6 +27,7 @@ import { Cat21CreateBidOrchestrator } from '../cat21-bid/cat21-create-bid-orches
 import { Cat21MintOrchestrator } from '../cat21-mint/cat21-mint-orchestrator.js';
 import { TxnOutput } from '../cat21-mint/cat21.service.types.js';
 import { Cat21TransferOrchestrator } from '../cat21-transfer/cat21-transfer-orchestrator.js';
+import type { CoinReader } from '../inscribe/amount-back.js';
 import { InscribeMintOrchestrator } from '../inscribe/inscribe-mint-orchestrator.js';
 import { txidOf } from '../inscribe/wire-txid.js';
 import { Network } from '../network.js';
@@ -36,6 +37,7 @@ import { WalletRequestError } from '../wallet/wallet-error.js';
 import { signRefusal, WalletNotConnectedError } from '../wallet/wallet-not-connected.js';
 import { WalletService } from '../wallet/wallet.service.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
+import { normalizeInscriptionId } from './inscription-id.js';
 import { ONE_CAT_ID, oneCatUtxoPort, unreadCatUtxoPort } from './cat-utxo-content.fixtures.js';
 import { OpenSignature, REQUEST_LEFT_OPEN, WalletLeftError } from './open-signature.js';
 import { failureOutlivesWallet } from '../cat21-broadcast/tx-failure-message.js';
@@ -849,10 +851,10 @@ describe('inscribe: the same content again while the last one may have been sent
   const SECOND_COIN: TxnOutput = { ...coin, txid: 'e'.repeat(64) };
 
   /** A form on a page: `open` is the page's list, `transport` holds the stored history. */
-  function form(open: OpenSends, transport: ReturnType<typeof recordingInscribeTransport>, how: { down?: boolean } = {}) {
+  function form(open: OpenSends, transport: ReturnType<typeof recordingInscribeTransport>, how: { down?: boolean; reader?: () => Partial<CoinReader> } = {}) {
     const asked: string[] = [];
     const o = new InscribeMintOrchestrator({
-      openSends: open, ...common, getUtxos: async () => [coin, SECOND_COIN], catUtxoContent: unreadCatUtxoPort,
+      openSends: open, ...common, getUtxos: async () => [coin, SECOND_COIN], catUtxoContent: unreadCatUtxoPort, ...how.reader?.(),
       transport: how.down ? { ...transport, submitPackage: async () => { throw new Error('Failed to fetch'); }, sendTransaction: async () => { throw new Error('Failed to fetch'); } } : transport,
     });
     const ready = async (text: string, files = 1, payer = wallet) => {
@@ -1014,6 +1016,52 @@ describe('inscribe: the same content again while the last one may have been sent
       isFull = false;
       await jest.advanceTimersByTimeAsync(20_000);
       expect(history.entries).toEqual([expect.objectContaining({ kind: 'inscribe', status: 'pending', oneTimeKey: expect.stringMatching(/^[0-9a-f]{64}$/), payer: wallet.paymentAddress })]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it.each([['one file', 1], ['a batch', 2]])('%s, and the inscription became impossible: the page and the stored entry know both addresses of the wallet that paid', async (_, files) => {
+    jest.useFakeTimers({ advanceTimers: true });
+    try {
+      const transport = recordingInscribeTransport();
+      const says = { hasInscription: false };
+      const inscriptionId = normalizeInscriptionId(`${'a'.repeat(64)}i0`);
+      const reader = (): CoinReader => ({
+        scan: { classify: async () => (says.hasInscription ? { verdict: 'has-assets', assets: { inscriptionIds: [inscriptionId], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false } } : 'clean') },
+        catUtxoContent: { inspectCatUtxo: async (o) => ({ indexed: true, spent: false, runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, assets: says.hasInscription ? [{ kind: 'inscription', inscriptionId, number: null, sat: null, satpoint: `${o}:0` }] : [] }) },
+      });
+      let replacement: { txid: string; hex: string; coin: string } | null = null;
+      const open = new OpenSends(() => ({
+        txStatus: async (txid) => (replacement === null ? 'mempool' : txid === replacement.txid ? 'confirmed' : 'missing'),
+        spenderOf: async (c) => (replacement?.coin === c ? { by: replacement.txid, height: 9 } : { by: null }),
+        txHex: async () => { if (replacement === null) throw new Error('not reached'); return replacement.hex; },
+        sendTransaction: async () => { throw new Error('not reached'); }, blockHeightOf: async () => 9, tipHeight: async () => 9,
+      }));
+      const f = form(open, transport, { reader });
+      await f.ready('hello', files);
+      expect(await f.mint()).toBe('done');
+      const [entry] = transport.history.entries;
+      if (entry.kind !== 'inscribe' || entry.commit.hex === null) throw new Error('an inscribe with its first transaction');
+      expect([entry.payer, entry.ordinalsAddress]).toEqual([wallet.paymentAddress, wallet.ordinalsAddress]);
+      await f.o.setWallet(null);
+
+      // The wallet puts one in its place that sets less aside, and a block takes it.
+      const first = btc.Transaction.fromRaw(hex.decode(entry.commit.hex), { allowUnknownOutputs: true });
+      const { txid, index } = first.getInput(0);
+      const { script, amount } = first.getOutput(0);
+      if (!txid || index === undefined || !script || amount === undefined) throw new Error('a first transaction with a coin and an amount');
+      const other = new btc.Transaction({ allowUnknownInputs: true, allowUnknownOutputs: true });
+      other.addInput({ txid, index });
+      other.addOutput({ script, amount: amount - 1n });
+      other.updateInput(0, { finalScriptSig: new Uint8Array([0x51]) }, true);
+      replacement = { txid: other.id, hex: other.hex, coin: `${hex.encode(txid)}:${index}` };
+      await jest.advanceTimersByTimeAsync(10 * 60_000);
+      expect(open.list).toMatchObject([{ amountBack: 'offered' }]);
+      const goesTo = async () => (await open.previewAmountBack(open.list[0].id, 0.1))?.address;
+      expect(await goesTo()).toBe(wallet.paymentAddress);
+      says.hasInscription = true;
+      expect(await goesTo()).toBe(wallet.ordinalsAddress);
     } finally {
       jest.useRealTimers();
     }

@@ -58,6 +58,8 @@ export interface InscribeHistoryEntry extends HistoryEntryBase {
    * holds it; the lists a page gets do not (`withoutOneTimeKey`).
    */
   oneTimeKey?: string;
+  /** The ordinals address of the wallet that paid. The amount goes there when an asset is on it, otherwise to `payer`. */
+  ordinalsAddress?: string;
   /** The inscription is impossible and its amount waits for the key (`amountLeftBy`), as the last check saw it. */
   amountWaits?: true;
   /** The signed transaction that brings the amount back, from the click on. The entry goes once that one is deep enough. */
@@ -131,7 +133,7 @@ export function readWalletHistoryEntry(value: unknown): WalletHistoryEntry | nul
   const exported = status === 'exported';
   const commit = readTx(value['commit'], confirmed || exported);
   const reveal = readTx(value['reveal'], confirmed);
-  const { inscriptionIds, commitInputs, contentId, oneTimeKey } = value;
+  const { inscriptionIds, commitInputs, contentId, oneTimeKey, ordinalsAddress } = value;
   const amountBack = readTx(value['amountBack'], false);
   if (!commit || !reveal || !isListOf(inscriptionIds, INSCRIPTION_ID)) return null;
   if (commitInputs === null ? exported : !isListOf(commitInputs, OUTPOINT) || commitInputs.length === 0) return null;
@@ -142,6 +144,7 @@ export function readWalletHistoryEntry(value: unknown): WalletHistoryEntry | nul
     ...(typeof contentId === 'string' ? { contentId } : {}),
     // The signed reveal is worth keeping without it.
     ...(typeof oneTimeKey === 'string' && ONE_TIME_KEY.test(oneTimeKey) ? { oneTimeKey } : {}),
+    ...(typeof ordinalsAddress === 'string' && ordinalsAddress !== '' ? { ordinalsAddress } : {}),
     ...(value['amountWaits'] === true ? { amountWaits: true as const } : {}),
     ...(amountBack !== null && amountBack.hex !== null ? { amountBack: { txid: amountBack.txid, hex: amountBack.hex } } : {}),
   };

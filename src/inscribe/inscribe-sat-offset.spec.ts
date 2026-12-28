@@ -146,6 +146,7 @@ describe('satSource', () => {
     const transport = recordingInscribeTransport();
     const broadcasts = transport.submitted;
     const result = await firstValueFrom(inscribeAndBroadcast({
+      ordinalsAddress: 'bc1pown',
       walletType: KnownOrdinalWalletType.xpub,
       paymentOutput: { txid: 'd'.repeat(64), vout: 0, value: 100_000, status: { confirmed: true } },
       paymentPublicKey: secp256k1.getPublicKey(PAYMENT_PRIV, true),
@@ -217,6 +218,7 @@ describe('paddingUtxo', () => {
     const transport = recordingInscribeTransport();
     const broadcasts = transport.submitted;
     const result = await firstValueFrom(inscribeAndBroadcast({
+      ordinalsAddress: 'bc1pown',
       walletType: KnownOrdinalWalletType.xpub,
       paymentOutput: { txid: 'd'.repeat(64), vout: 0, value: 100_000, status: { confirmed: true } },
       paymentPublicKey: secp256k1.getPublicKey(PAYMENT_PRIV, true),

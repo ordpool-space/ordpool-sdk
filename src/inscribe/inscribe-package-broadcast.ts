@@ -105,6 +105,8 @@ export interface SignedCommitAndReveal {
   recipients: readonly string[];
   /** The payment address of the wallet that signed the commit. */
   payer: string;
+  /** The ordinals address of that wallet. */
+  ordinalsAddress: string;
   /** The wallet that signed. One outside the browser may have sent the commit by itself, whatever the node answers this page. */
   walletType: KnownOrdinalWalletType;
   /** What is inscribed (`inscribeContentId`), kept with the pair so that a later page can warn before it is inscribed again. */
@@ -114,7 +116,7 @@ export interface SignedCommitAndReveal {
 }
 
 /** What a signed pair is for, known before it is signed. */
-export type SignedFor = Pick<SignedCommitAndReveal, 'inscriptionCount' | 'recipients' | 'payer' | 'walletType' | 'contentId' | 'oneTimeKey'>;
+export type SignedFor = Pick<SignedCommitAndReveal, 'inscriptionCount' | 'recipients' | 'payer' | 'ordinalsAddress' | 'walletType' | 'contentId' | 'oneTimeKey'>;
 
 /** Said when the commit may have gone out by the wallet's own hand and the reveal is kept. */
 const IF_SENT_YOURSELF = 'If you sent the first transaction from your wallet, keep this page open or come back in this browser, so the second one can follow.';
@@ -187,7 +189,7 @@ export async function broadcastCommitAndReveal(
   const signedPair = signedPairOf(pair);
   const ids = Array.from({ length: pair.inscriptionCount }, (_, i) => `${pair.revealTxId}i${i}`);
   const entry: InscribeHistoryEntry = {
-    v: 2, kind: 'inscribe', createdAt: Date.now(), recipients: [...new Set(pair.recipients)], payer: pair.payer, ...signedPair,
+    v: 2, kind: 'inscribe', createdAt: Date.now(), recipients: [...new Set(pair.recipients)], payer: pair.payer, ordinalsAddress: pair.ordinalsAddress, ...signedPair,
     inscriptionIds: ids, commitInputs: coinsOf(signedPair.commit), status: 'pending', oneTimeKey: pair.oneTimeKey,
     ...(pair.contentId === undefined ? {} : { contentId: pair.contentId }),
   };

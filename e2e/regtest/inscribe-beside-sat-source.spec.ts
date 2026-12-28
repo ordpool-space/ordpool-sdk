@@ -80,7 +80,7 @@ async function walletWith(inscriptionAt: number | undefined, chosenSats: number)
     }
   };
   const inscribe = async (asked: ReadonlyArray<AssetConsentRequest>) => {
-    const result = await executeInscribe({ ...params, assetConsents: asked.map((r) => ({ token: r.token })) }, {
+    const result = await executeInscribe({ ...params, ordinalsAddress: params.recipientAddress, assetConsents: asked.map((r) => ({ token: r.token })) }, {
       ...ports,
       transport: esploraInscribeTransport([esploraUrl()], { history: memoryWalletHistory() }),
       promptForSignedPsbt: async (unsigned) => {

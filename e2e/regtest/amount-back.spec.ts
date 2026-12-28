@@ -37,7 +37,7 @@ async function replacedByLess() {
     walletType: KnownOrdinalWalletType.xpub, paymentOutput, paymentPublicKey, paymentAddress, recipientAddress: paymentAddress, network: Network.Regtest,
     body: new TextEncoder().encode(`comes back to ${paymentAddress}`), contentType: 'text/plain', feeRatePerVbyte: 2, postageSats: 10_000,
   });
-  const whose = { inscriptionCount: 1, recipients: [paymentAddress], payer: paymentAddress, walletType: KnownOrdinalWalletType.xpub, oneTimeKey: hex.encode(built.ephemeral.privKey) };
+  const whose = { inscriptionCount: 1, recipients: [paymentAddress], payer: paymentAddress, ordinalsAddress: paymentAddress, walletType: KnownOrdinalWalletType.xpub, oneTimeKey: hex.encode(built.ephemeral.privKey) };
   const remaker = new RevealRemaker(built, whose, memoryWalletHistory().storage);
   const setAside = SetAside.of(whose.oneTimeKey, built.revealHex);
   if (setAside === null) throw new Error('the key of the builder fits its own second transaction');

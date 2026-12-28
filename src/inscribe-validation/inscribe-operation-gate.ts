@@ -52,7 +52,8 @@ export function validateInscribeOperation(args: {
   // Which addresses are the wallet's own comes from the wallet connection,
   // never from an intent: an address named there would make a foreign
   // destination "home" and suppress its confirmation.
-  if ('ownAddresses' in operation.intent) {
+  // The one the amount of an impossible inscribe goes back to is one of them.
+  if ('ownAddresses' in operation.intent || 'ordinalsAddress' in operation.intent) {
     return reject('own-addresses-not-allowed', operation.kind);
   }
 

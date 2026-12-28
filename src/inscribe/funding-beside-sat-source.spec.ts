@@ -175,7 +175,7 @@ describe('nothing is asked of the wallet before the confirmation', () => {
     const setup: Setup = { on: inscription(0) };
     const asked: string[] = [];
     const execute = (assetConsents: Array<{ token: string }>) => executeInscribe(
-      params({ walletType: KnownOrdinalWalletType.xpub, assetConsents }),
+      { ...params({ walletType: KnownOrdinalWalletType.xpub, assetConsents }), ordinalsAddress: ORDINALS.address! },
       { ...corePorts(setup), transport: recordingInscribeTransport(), promptForSignedPsbt: async () => { asked.push('wallet'); throw new Error('declined'); } },
       { assetSpend: 'after-notice' },
     ).then(() => 'sent', (err: { code?: string }) => err.code ?? 'other');

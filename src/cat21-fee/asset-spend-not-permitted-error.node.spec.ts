@@ -122,6 +122,7 @@ const FLOWS: Flow[] = [
       const transport = recordingInscribeTransport();
       return executeInscribe(
         {
+          ordinalsAddress: ORDINALS_ADDR,
           ...base,
           // Watch-only, so signing goes through the prompt this spec records.
           walletType: KnownOrdinalWalletType.xpub,

@@ -39,6 +39,8 @@ export interface InscribeChildAndBroadcastArgs {
   paymentOutput: TxnOutput;
   paymentPublicKey: Uint8Array;
   paymentAddress: string;
+  /** See `InscribeAndBroadcastArgs.ordinalsAddress`. */
+  ordinalsAddress: string;
   /** Where the CHILD inscription lands. */
   recipientAddress: string;
   body: Uint8Array;

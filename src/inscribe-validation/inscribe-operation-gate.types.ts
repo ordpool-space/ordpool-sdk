@@ -199,7 +199,7 @@ export type InscribeGateRejectReason =
   | 'unsupported-operation-kind'
   /** The intent carries `assetConsents`: confirming what leaves a coin is for a person, never an agent. */
   | 'asset-consent-not-allowed'
-  /** The intent carries `ownAddresses`: the wallet's own addresses come from its connection, never from an agent. */
+  /** The intent carries `ownAddresses` or `ordinalsAddress`: the wallet's own addresses come from its connection, never from an agent. */
   | 'own-addresses-not-allowed'
 
   // Recipient address validation

@@ -63,7 +63,7 @@ const CORES: Array<[string, string, () => Promise<unknown>]> = [
     expectedCatIds: [ONE_CAT_ID], expectedInscriptionIds: [], priceSats: 21_000,
   }, ports, options)],
   ['inscribe', 'Insufficient funds for inscribe at the current fee rate', () => executeInscribe({
-    ...base, recipientAddress: ORDINALS.address!, body: new TextEncoder().encode('hello cat'), contentType: 'text/plain',
+    ...base, ordinalsAddress: ORDINALS.address!, recipientAddress: ORDINALS.address!, body: new TextEncoder().encode('hello cat'), contentType: 'text/plain',
   }, ports, options)],
 ];
 

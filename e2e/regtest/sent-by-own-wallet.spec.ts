@@ -670,7 +670,7 @@ describe('an exported inscription whose commit the wallet sent itself', () => {
     if (parent !== null) expect((await waitForOrdStockInscription(parent)).address).toBe(w.context.ordinalsAddress);
   });
 
-  it('with a parent that was moved elsewhere before: the page opened again brings the amount back, with the cat the first transaction minted', async () => {
+  it('with a parent that was moved elsewhere before: the page opened again brings the amount to the ordinals address, with the cat the first transaction minted', async () => {
     const w = newWallet();
     const store = browser();
     const [[, , seed]] = SPENDS_OWN_COIN;
@@ -692,11 +692,14 @@ describe('an exported inscription whose commit the wallet sent itself', () => {
     await open.adopt(store.open(), Network.Regtest, coinReader);
     expect(open.list).toMatchObject([{ state: 'replaced', sentence: OPEN_INSCRIBE_AMOUNT_LEFT, amountBack: 'offered', txid: commit }]);
     expect((await summary(store.open())).findings).toEqual({ [commit]: 'replaced-confirmed' });
+    const preview = await open.previewAmountBack(open.list[0].id, 2);
+    expect(preview).toMatchObject({ address: w.context.ordinalsAddress, assetConsentRequest: null, blocked: null });
     const back = await open.getAmountBack(open.list[0].id, 2);
     waitForRelay();
     await mineAndIndex();
     await waitForTxConfirmed(back);
     expect(await getCat21OrdOutputCats(`${back}:0`)).toEqual(cats);
+    expect(await waitForCatAtAddress(cat21OrdKeyOfMint(commit), w.context.ordinalsAddress)).toMatchObject({ satpoint: `${back}:0:0`, value: preview?.amountSats });
     expect(await getStockOrdOutputInscriptions(`${back}:0`)).toEqual([]);
     expect((await waitForOrdStockInscription(parent)).address).toBe(w.context.ordinalsAddress);
   }, 240_000);

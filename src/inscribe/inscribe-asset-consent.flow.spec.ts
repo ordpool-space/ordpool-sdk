@@ -159,7 +159,7 @@ describe('the engine signs nothing for an unread or unconfirmed action input', (
     const prompt = signingPrompt();
     let thrown: unknown;
     try {
-      await firstValueFrom(inscribeAndBroadcast({ ...engineArgs(), actionInputs: { leavings }, promptForSignedPsbt: prompt }));
+      await firstValueFrom(inscribeAndBroadcast({ ...engineArgs(), ordinalsAddress: 'bc1pown', actionInputs: { leavings }, promptForSignedPsbt: prompt }));
     } catch (err) {
       thrown = err;
     }
@@ -167,7 +167,7 @@ describe('the engine signs nothing for an unread or unconfirmed action input', (
     const [request] = consentRequestsOf(thrown as InscribeInputError);
     expect(request.statements).toEqual([nb(`I know that Inscription ${OTHER} goes to the recipient (${FOREIGN}).`)]);
 
-    await firstValueFrom(inscribeAndBroadcast({ ...engineArgs(), actionInputs: { leavings, assetConsents: [{ token: request.token }] }, promptForSignedPsbt: prompt }));
+    await firstValueFrom(inscribeAndBroadcast({ ...engineArgs(), ordinalsAddress: 'bc1pown', actionInputs: { leavings, assetConsents: [{ token: request.token }] }, promptForSignedPsbt: prompt }));
     expect(prompt).toHaveBeenCalledTimes(1);
   });
 });
@@ -225,10 +225,10 @@ describe('the core previews the request and executes only with its token', () =>
       psbt.finalize();
       return base64.encode(psbt.toPSBT(0));
     });
-    await expect(executeInscribe(params(), { ...ports, transport: recordingInscribeTransport(), promptForSignedPsbt: promptless }, { assetSpend: 'refuse' }))
+    await expect(executeInscribe({ ...params(), ordinalsAddress: 'bc1pown' }, { ...ports, transport: recordingInscribeTransport(), promptForSignedPsbt: promptless }, { assetSpend: 'refuse' }))
       .rejects.toMatchObject({ code: 'action-input-carries-assets' });
     expect(promptless).not.toHaveBeenCalled();
-    await executeInscribe(params({ assetConsents: [{ token: request.token }] }), { ...ports, transport: recordingInscribeTransport(), promptForSignedPsbt: promptless }, { assetSpend: 'refuse' });
+    await executeInscribe({ ...params({ assetConsents: [{ token: request.token }] }), ordinalsAddress: 'bc1pown' }, { ...ports, transport: recordingInscribeTransport(), promptForSignedPsbt: promptless }, { assetSpend: 'refuse' });
     expect(promptless).toHaveBeenCalledTimes(1);
   });
 

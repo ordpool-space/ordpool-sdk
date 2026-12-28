@@ -119,12 +119,12 @@ function signedOnce({ commit, reveal, oneTimeKey }: InscribeHistoryEntry): Signe
   return { first: btc.Transaction.fromRaw(hex.decode(commit.hex), LENIENT), revealHex: reveal.hex, key: hex.decode(oneTimeKey) };
 }
 
-/** The remaker of an inscribe an earlier page signed. Null when `signedOnce` is, and without the address that paid. */
+/** The remaker of an inscribe an earlier page signed. Null when `signedOnce` is, and without the addresses of the wallet that paid. */
 export function remakerOfEntry(entry: InscribeHistoryEntry, storage: WalletHistoryStorage): RevealRemaker | null {
-  const { inscriptionIds, recipients, payer, contentId, oneTimeKey } = entry;
+  const { inscriptionIds, recipients, payer, ordinalsAddress, contentId, oneTimeKey } = entry;
   const once = signedOnce(entry);
-  if (once === null || payer === null || oneTimeKey === undefined) return null;
-  return new RevealRemaker(once, { inscriptionCount: inscriptionIds.length, recipients, payer, contentId, oneTimeKey }, storage);
+  if (once === null || payer === null || ordinalsAddress === undefined || oneTimeKey === undefined) return null;
+  return new RevealRemaker(once, { inscriptionCount: inscriptionIds.length, recipients, payer, ordinalsAddress, contentId, oneTimeKey }, storage);
 }
 
 /** Whether the second transaction of a stored entry can be made again for this replacement, so its inscription still goes through. */

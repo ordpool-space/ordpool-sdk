@@ -37,7 +37,7 @@ export function signCommitAndRevealAndSend<F>(
     ephemeral: { privKey: Uint8Array };
   },
   args: {
-    walletType: KnownOrdinalWalletType; paymentPublicKey: Uint8Array; paymentAddress: string; network: Network; transport: InscribeBroadcastTransport;
+    walletType: KnownOrdinalWalletType; paymentPublicKey: Uint8Array; paymentAddress: string; ordinalsAddress: string; network: Network; transport: InscribeBroadcastTransport;
     beforeSending?(commitIsOut: boolean): void;
     onAllSigned?(): void;
     onWalletAsked?(): void;
@@ -57,7 +57,7 @@ export function signCommitAndRevealAndSend<F>(
   return defer(() => {
     const signer = findSignerOrThrow(args.walletType);
     const first = firstSignedBy(args.walletType);
-    const whose: SignedFor = { inscriptionCount: recipients.length, recipients, payer: args.paymentAddress, walletType: args.walletType, contentId: args.contentId, oneTimeKey: hex.encode(built.ephemeral.privKey) };
+    const whose: SignedFor = { inscriptionCount: recipients.length, recipients, payer: args.paymentAddress, ordinalsAddress: args.ordinalsAddress, walletType: args.walletType, contentId: args.contentId, oneTimeKey: hex.encode(built.ephemeral.privKey) };
     const commit = holdSigned(args.onCommitSigned, first === 'commit' ? args.beforeNextRequest : undefined);
     const reveal = holdSigned(undefined, first === 'reveal' ? args.beforeNextRequest : undefined);
 

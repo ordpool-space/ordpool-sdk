@@ -12,7 +12,8 @@ import { hex } from '@scure/base';
 
 import { forgetOwnSpendsForTests } from '../cat21-core/own-spends.js';
 import { WayBack, type CoinReader } from '../inscribe/amount-back.js';
-import { BEFORE_THE_SAT, COIN, OTHER, PARENT, PARSE, amount, at, built, change, commit, commitHex, oneTimeKey, outputsOf, pair, pay, payment, paymentAddress, recipientAddress, reveal, withChosenSat, withParent } from '../inscribe/set-aside.fixtures.js';
+import { BEFORE_THE_SAT, COIN, OTHER, PARENT, PARSE, amount, at, built, change, commit, commitHex, oneTimeKey, ordinals, ordinalsAddress, outputsOf, pair, pay, payment, paymentAddress, recipientAddress, reveal, withChosenSat, withParent } from '../inscribe/set-aside.fixtures.js';
+import { normalizeInscriptionId } from '../cat21-core/inscription-id.js';
 import { pairKeeper } from '../inscribe/keep-pair.js';
 import { txidOf } from '../inscribe/wire-txid.js';
 import { Network } from '../network.js';
@@ -25,7 +26,7 @@ import { loadWalletHistory, recordWalletHistory, refreshWalletHistory } from './
 
 const TIP = 100;
 const ENTRY: InscribeHistoryEntry = {
-  v: 2, kind: 'inscribe', createdAt: 5, recipients: [recipientAddress], payer: paymentAddress, ...pair, inscriptionIds: [`${reveal.txid}i0`], contentId: 'content', oneTimeKey, status: 'pending',
+  v: 2, kind: 'inscribe', createdAt: 5, recipients: [recipientAddress], payer: paymentAddress, ordinalsAddress, ...pair, inscriptionIds: [`${reveal.txid}i0`], contentId: 'content', oneTimeKey, status: 'pending',
 };
 const reader: CoinReader = {
   scan: { classify: async () => 'clean' },
@@ -65,10 +66,10 @@ async function browser(...entries: InscribeHistoryEntry[]) {
   const history = memoryWalletHistory();
   for (const e of entries) await recordWalletHistory(history.storage, e);
   const stores = { storage: history.storage, earlier: null };
-  const load = async () => {
+  const load = async (reads = reader) => {
     forgetOwnSpendsForTests();
     const open = new OpenSends(() => c.node);
-    await open.adopt(stores, Network.Mainnet, reader);
+    await open.adopt(stores, Network.Mainnet, reads);
     return open;
   };
   const stored = () => history.entries.flatMap((e) => (e.kind === 'inscribe' ? [e] : []));
@@ -109,6 +110,27 @@ it.each<[string, InscribeHistoryEntry, [string, number][], number]>([
   b.known.delete(txid);
   expect((await b.load()).list).toMatchObject([{ state: 'sent', amountBack: 'sent', txid }]);
   expect(b.sent).toEqual([b.sent[0], b.sent[0]]);
+});
+
+it('an inscription is on it: the stored entry alone names the ordinals address it goes to', async () => {
+  const b = await browser(ENTRY);
+  b.add(TOO_LITTLE, 90);
+  const inscriptionId = normalizeInscriptionId(`${'a'.repeat(64)}i0`);
+  const open = await b.load({
+    scan: { classify: async () => ({ verdict: 'has-assets', assets: { inscriptionIds: [inscriptionId], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false } }) },
+    catUtxoContent: { inspectCatUtxo: async (o) => ({ indexed: true, spent: false, runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, assets: [{ kind: 'inscription', inscriptionId, number: null, sat: null, satpoint: `${o}:0` }] }) },
+  });
+  expect(await open.previewAmountBack(open.list[0].id, 2)).toMatchObject({ address: ordinalsAddress, assetConsentRequest: null, blocked: null });
+  await open.getAmountBack(open.list[0].id, 2);
+  expect(outputsOf(btc.Transaction.fromRaw(hex.decode(b.sent[0]), PARSE))).toMatchObject([{ script: ordinals.script }]);
+});
+
+it('an entry that does not name both addresses of the wallet: nothing is offered', async () => {
+  for (const missing of [{ ordinalsAddress: undefined }, { payer: null }]) {
+    const b = await browser({ ...ENTRY, ...missing });
+    b.add(TOO_LITTLE, 90);
+    expect((await b.load()).list.filter((e) => e.amountBack !== null)).toEqual([]);
+  }
 });
 
 it('stored before it is sent', async () => {
@@ -173,7 +195,7 @@ it.each<[string, InscribeHistoryEntry, [string, number][]]>([
 });
 
 describe('the browser had no room for the pair, and the inscription is impossible', () => {
-  const whose = { inscriptionCount: 1, recipients: [recipientAddress], payer: paymentAddress, contentId: 'content', oneTimeKey };
+  const whose = { inscriptionCount: 1, recipients: [recipientAddress], payer: paymentAddress, ordinalsAddress, contentId: 'content', oneTimeKey };
   async function page() {
     const b = await browser();
     const { save } = b.history.storage;

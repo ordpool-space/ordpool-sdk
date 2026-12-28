@@ -1,6 +1,8 @@
 /**
  * What a person sees before the amount set aside for an inscribe goes back to
- * the address that paid for it, and what they have to confirm.
+ * their wallet, and what they have to confirm. An amount with nothing on it
+ * goes to the address that paid. With a cat, an inscription or any other asset
+ * on it, all of it goes to the ordinals address, where the wallet keeps those.
  *
  * The coin holds sats of the coin that paid, so an asset of that one can be on
  * it. The transaction has one input and one output: the first sats arrive, and
@@ -19,7 +21,7 @@ import { recordWalletHistory, type WalletHistoryStorage } from '../history/walle
 import { readWalletHistory, type InscribeHistoryEntry } from '../history/wallet-history.js';
 import type { Network } from '../network.js';
 import { errorMessage } from '../wallet/wallet-error.js';
-import { inscribeConsentRequest, readActionInputs, type InscribeFlow } from './inscribe-asset-consent.js';
+import { inscribeConsentRequest, readActionInputs, type InscribeFlow, type InscribeLeaving } from './inscribe-asset-consent.js';
 import { SetAside, amountLeftBy, type AmountReturn, type InscribedPair, type SetAsideCoin } from './set-aside.js';
 
 /** How the content of a coin is read: the two ports every inscribe has. */
@@ -50,17 +52,18 @@ export class WayBack {
   constructor(
     setAside: SetAside,
     storage: WalletHistoryStorage,
-    private readonly to: { readonly payer: string; readonly network: Network },
+    private readonly to: { readonly paymentAddress: string; readonly ordinalsAddress: string; readonly network: Network },
     private readonly reader: CoinReader | null,
   ) {
     this.#setAside = setAside;
     this.#storage = storage;
   }
 
-  /** Of a stored entry. Null without a key, and when the key does not fit its second transaction. */
-  static ofEntry({ oneTimeKey, reveal, payer }: InscribeHistoryEntry, storage: WalletHistoryStorage, network: Network, reader: CoinReader | null): WayBack | null {
+  /** Of a stored entry. Null without a key or one of the two addresses, and when the key does not fit its second transaction. */
+  static ofEntry({ oneTimeKey, reveal, payer: paymentAddress, ordinalsAddress }: InscribeHistoryEntry, storage: WalletHistoryStorage, network: Network, reader: CoinReader | null): WayBack | null {
     const setAside = oneTimeKey === undefined || reveal.hex === null ? null : SetAside.of(oneTimeKey, reveal.hex);
-    return setAside === null || payer === null ? null : new WayBack(setAside, storage, { payer, network }, reader);
+    if (setAside === null || paymentAddress === null || ordinalsAddress === undefined) return null;
+    return new WayBack(setAside, storage, { paymentAddress, ordinalsAddress, network }, reader);
   }
 
   /** See `amountLeftBy`. */
@@ -68,12 +71,20 @@ export class WayBack {
     return amountLeftBy(this.#setAside, pair, node);
   }
 
-  make(coin: SetAsideCoin, feeRatePerVbyte: number): AmountReturn | null {
-    return this.#setAside.returnTo(this.to.payer, coin, feeRatePerVbyte, this.to.network);
-  }
-
-  preview(back: AmountReturn): Promise<AmountBackPreview> {
-    return previewAmountBack(back, this.to.network, this.reader);
+  /**
+   * Reads the coin, chooses the address by what is on it, and signs for that
+   * one. Null when the fee would leave less than an output there may hold.
+   * What could not be read is not signed for. Never rejects.
+   */
+  async offer(coin: SetAsideCoin, feeRatePerVbyte: number): Promise<AmountBackOffer | null> {
+    const { paymentAddress, ordinalsAddress, network } = this.to;
+    try {
+      const leaving = await readAsset(coin, this.reader);
+      const back = this.#setAside.returnTo(leaving === null ? paymentAddress : ordinalsAddress, coin, feeRatePerVbyte, network);
+      return back && { back, preview: previewOf(back, leaving, network) };
+    } catch (err) {
+      return { back: null, preview: { amountSats: null, feeSats: null, address: null, assetConsentRequest: null, blocked: AMOUNT_BACK_UNREAD, lastError: errorMessage(err) } };
+    }
   }
 
   /** Adds it to the stored entry of the inscribe, so a later page follows it too; null takes it out. Rejects when there is no entry to add it to or it cannot be stored. */
@@ -90,36 +101,49 @@ export class WayBack {
 export const AMOUNT_BACK_UNREAD = 'This coin could not be read, so it cannot be moved safely. Try again.';
 
 /** The way back as a page shows it before the click. */
-export interface AmountBackPreview {
-  /** What arrives, and at which address. */
+export type AmountBackPreview = {
+  /** What arrives, and at which address of the wallet. */
   readonly amountSats: number;
   readonly feeSats: number;
   readonly address: string;
   /** What has to be confirmed because it would go to the miner. Null when nothing would. */
   readonly assetConsentRequest: AssetConsentRequest | null;
-  /** Why it cannot be sent now, in words for the person. Null when it can. */
-  readonly blocked: string | null;
+  readonly blocked: null;
+  readonly lastError: null;
+} | {
+  /** Not known: what is on the coin decides the address, and the address the fee. */
+  readonly amountSats: null;
+  readonly feeSats: null;
+  readonly address: null;
+  readonly assetConsentRequest: null;
+  /** Why it cannot be sent now, in words for the person. */
+  readonly blocked: string;
   /** Why the coin could not be read. For a log, not for the page. */
-  readonly lastError: string | null;
+  readonly lastError: string;
+};
+
+/** The signed way back and what a page shows of it. Nothing is signed while the coin cannot be read. */
+export type AmountBackOffer =
+  | { readonly back: AmountReturn; readonly preview: Extract<AmountBackPreview, { blocked: null }> }
+  | { readonly back: null; readonly preview: Extract<AmountBackPreview, { blocked: string }> };
+
+/** What is on the coin, null when nothing is. Rejects when that is not surely known. */
+async function readAsset({ txid, vout }: SetAsideCoin, reader: CoinReader | null): Promise<InscribeLeaving | null> {
+  if (reader === null) throw new Error('no reader for the content of coins');
+  // As for a padding coin: nothing new lands on it, so everything on it counts.
+  const { leavings: [leaving] } = await readActionInputs(reader.scan, reader.catUtxoContent, [{ role: 'padding', txid, vout, offset: -1 }]);
+  if (leaving?.unchecked) throw leaving.refusal;
+  return leaving ?? null;
 }
 
-/** Reads the coin and says what the way back would do with what is on it. Never rejects. */
-export async function previewAmountBack(back: AmountReturn, network: Network, reader: CoinReader | null): Promise<AmountBackPreview> {
-  const shown = { amountSats: back.amountSats, feeSats: back.feeSats, address: back.address };
-  const blocked = (why: string): AmountBackPreview => ({ ...shown, assetConsentRequest: null, blocked: AMOUNT_BACK_UNREAD, lastError: why });
-  if (reader === null) return blocked('no reader for the content of coins');
-  const { txid, vout } = back.coin;
-  try {
-    // As for a padding coin: nothing new lands on it, so everything on it counts.
-    const { leavings: [leaving] } = await readActionInputs(reader.scan, reader.catUtxoContent, [{ role: 'padding', txid, vout, offset: -1 }]);
-    if (leaving === undefined) return { ...shown, assetConsentRequest: null, blocked: null, lastError: null };
-    if (leaving.unchecked) return blocked(leaving.refusal.message);
-    const { flow, ownScripts } = flowOf(back);
-    const request = inscribeConsentRequest(leaving, flow, { network, action: 'inscribe', ownScripts, otherScripts: new Set() });
-    return request === 'underivable' ? blocked(leaving.refusal.message) : { ...shown, assetConsentRequest: request, blocked: null, lastError: null };
-  } catch (err) {
-    return blocked(errorMessage(err));
-  }
+function previewOf(back: AmountReturn, leaving: InscribeLeaving | null, network: Network): Extract<AmountBackPreview, { blocked: null }> {
+  const { amountSats, feeSats, address } = back;
+  const shown = { amountSats, feeSats, address, blocked: null, lastError: null };
+  if (leaving === null) return { ...shown, assetConsentRequest: null };
+  const { flow, ownScripts } = flowOf(back);
+  const request = inscribeConsentRequest(leaving, flow, { network, action: 'inscribe', ownScripts, otherScripts: new Set() });
+  if (request === 'underivable') throw leaving.refusal;
+  return { ...shown, assetConsentRequest: request };
 }
 
 /** The one input and the one output, which is the person's own. */

@@ -91,7 +91,7 @@ describe.each(REFUSED)('a coin with %s', (_what, code, bad) => {
   const never = async (): Promise<never> => { throw new Error('asked to sign'); };
   const EXECUTES = {
     mint: (pin: Pin) => executeMint({ ...base, ...pin, recipientAddress: ORDINALS.address! }, { ...ports([bad, GOOD]), ...out }, OPTIONS),
-    inscribe: (pin: Pin) => executeInscribe({ ...base, ...pin, recipientAddress: ORDINALS.address!, body: new Uint8Array([1]), contentType: 'text/plain' }, { ...ports([bad, GOOD]), ...out }, OPTIONS),
+    inscribe: (pin: Pin) => executeInscribe({ ...base, ...pin, ordinalsAddress: ORDINALS.address!, recipientAddress: ORDINALS.address!, body: new Uint8Array([1]), contentType: 'text/plain' }, { ...ports([bad, GOOD]), ...out }, OPTIONS),
     transfer: (pin: Pin) => executeTransfer({ ...base, ...pin, ordinalsPublicKey: XONLY, ordinalsAddress: ORDINALS.address!, catUtxo: cat, expectedCatId: 'a'.repeat(64), recipientAddress: ORDINALS.address! }, { ...ports([bad, GOOD]), ...out }, OPTIONS),
     bid: (pin: Pin) => createBid({
       ...base, ...pin, buyerReceiveAddress: ORDINALS.address!, sellerPaymentAddress: ORDINALS.address!, targetCat: { ...cat, scriptPubKey: ORDINALS.script },

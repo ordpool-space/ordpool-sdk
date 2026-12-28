@@ -192,6 +192,7 @@ describe('fractional fee rates on regtest (bitcoind v30.2)', () => {
         inscriptionCount: 1,
         recipients: [],
         payer: built.commitAddress,
+        ordinalsAddress: built.commitAddress,
         walletType: KnownOrdinalWalletType.xverse,
         oneTimeKey: hex.encode(built.ephemeral.privKey),
       });

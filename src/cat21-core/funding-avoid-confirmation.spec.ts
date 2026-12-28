@@ -127,7 +127,7 @@ describe('the automatic pick never takes a coin that would need a checkbox or be
       sign: { sign: async () => { calls.push('mint signed'); return { hex: '00', weight: 600 }; } },
       broadcast: { broadcast: async () => { calls.push('mint sent'); return { txid: 't', channel: 'mempool' as const }; } },
     }, { assetSpend: 'after-notice' }));
-    const inscribe = await codeOf(executeInscribe(inscribeParams({ selectedFundingUtxo: SHOWN_CLEAN_X }), {
+    const inscribe = await codeOf(executeInscribe({ ...inscribeParams({ selectedFundingUtxo: SHOWN_CLEAN_X }), ordinalsAddress: FOREIGN }, {
       utxos, scan, catUtxoContent: reading({ [`${X}:0`]: [{ ...inscription(X, INSC_X, 0), satpoint: null }], ...yElsewhere }),
       transport, promptForSignedPsbt: async () => { calls.push('inscribe signed'); return 'signed'; },
     }, { assetSpend: 'after-notice' }));

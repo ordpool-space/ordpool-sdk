@@ -136,7 +136,7 @@ describe('the funding coin\'s first sat already carries something', () => {
       ],
     });
 
-    const result = await executeInscribe(params({ assetConsents: [{ token: request.token }] }), {
+    const result = await executeInscribe({ ...params({ assetConsents: [{ token: request.token }] }), ordinalsAddress: p.recipient }, {
       ...ports,
       transport: esploraInscribeTransport([esploraUrl()], { history: memoryWalletHistory() }),
       promptForSignedPsbt: async (unsigned) => {
@@ -326,7 +326,7 @@ describe('the funding coin\'s first sat already carries something', () => {
         : `The new inscription is inscribed on the sat of Cat #${seeded.catNumber}. Cat #${seeded.catNumber} is not lost: it stays yours and now also carries the new inscription.`)],
     });
 
-    const result = await executeInscribe(params, {
+    const result = await executeInscribe({ ...params, ordinalsAddress: ordinals }, {
       ...ports,
       transport: esploraInscribeTransport([esploraUrl()], { history: memoryWalletHistory() }),
       promptForSignedPsbt: async (unsigned) => {

@@ -103,7 +103,7 @@ describe(`the core actions against ${esploraServer()}`, () => {
   it('inscribe: commit and reveal go out together and stock ord finds the inscription', async () => {
     const p = await person();
     const { revealTxId } = await executeInscribe(
-      { ...p.of, walletType: KnownOrdinalWalletType.xpub, body: new TextEncoder().encode('Hello from the core'), contentType: 'text/plain;charset=utf-8' },
+      { ...p.of, ordinalsAddress: p.of.recipientAddress, walletType: KnownOrdinalWalletType.xpub, body: new TextEncoder().encode('Hello from the core'), contentType: 'text/plain;charset=utf-8' },
       {
         ...p.reads,
         transport: esploraInscribeTransport([esploraUrl()], { history: memoryWalletHistory() }),

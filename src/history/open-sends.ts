@@ -90,7 +90,7 @@ export const FEE_RAISED_KEEP_PAGE =
 export const OPEN_INSCRIBE_AMOUNT_LEFT =
   'This inscription can no longer go through. You can get the amount back.';
 export const GET_AMOUNT_BACK = 'Get the amount back';
-export const AMOUNT_BACK_SENT = 'The amount is on its way back to your payment address.';
+export const AMOUNT_BACK_SENT = 'The amount is on its way back to your wallet.';
 /** Before the same content is inscribed again while `openInscribes` is not empty: the warning, and the label of its checkbox. */
 export const REPEAT_INSCRIBE = {
   file: { warning: 'Your last inscription of this file may have been sent. If you inscribe it again now, you could pay twice.', confirm: 'Inscribe it again anyway' },
@@ -258,20 +258,20 @@ export class OpenSends {
   }
 
   /**
-   * What the way back of an `offered` amount would bring at this fee rate, and
-   * what has to be confirmed first. It reads the coin, so a page asks again when
-   * the fee rate changes or after `blocked`. Null when there is nothing to get
+   * What the way back of an `offered` amount would bring at this fee rate, to
+   * which address, and what has to be confirmed first. It reads the coin, so a
+   * page asks again when the fee rate changes or after `blocked`. Null when there is nothing to get
    * back, also when the fee would leave less than an output may hold.
    */
   async previewAmountBack(id: string, feeRatePerVbyte: number): Promise<AmountBackPreview | null> {
-    const offered = this.offeredBack(id, feeRatePerVbyte);
-    return offered && offered.wayBack.preview(offered.back);
+    const offered = this.offeredBack(id);
+    return offered && ((await offered.wayBack.offer(offered.left, feeRatePerVbyte))?.preview ?? null);
   }
 
   /**
-   * The person clicked: sends the amount back to the address that paid. The coin
-   * is read once more, and `consents` has to cover what would go to the miner. A
-   * second click while the first one runs gets the same answer. Returns the id
+   * The person clicked: sends the amount back to the wallet that paid. The coin
+   * is read once more, which also decides the address again, and `consents`
+   * has to cover what would go to the miner. A second click while the first one runs gets the same answer. Returns the id
    * of the transaction, rejects with an `AmountBackError`.
    */
   getAmountBack(id: string, feeRatePerVbyte: number, consents: readonly AssetConsent[] = []): Promise<string> {
@@ -283,24 +283,27 @@ export class OpenSends {
   }
   private readonly goingBack = new Map<string, Promise<string>>();
 
-  private offeredBack(id: string, feeRatePerVbyte: number): { entry: Kept; wayBack: WayBack; back: AmountReturn } | null {
+  private offeredBack(id: string): { entry: Kept; wayBack: WayBack; left: SetAsideCoin } | null {
     const entry = this.entries.find((e) => e.id === id);
     if (!entry || amountBackOf(entry) !== 'offered' || entry.left === null || entry.wayBack === null) return null;
-    const back = entry.wayBack.make(entry.left, feeRatePerVbyte);
-    return back && { entry, wayBack: entry.wayBack, back };
+    return { entry, wayBack: entry.wayBack, left: entry.left };
   }
 
   private async sendBack(id: string, feeRatePerVbyte: number, consents: readonly AssetConsent[]): Promise<string> {
-    const offered = this.offeredBack(id, feeRatePerVbyte);
-    if (offered === null) {
+    const nothing = () => {
       const why = `no amount to get back for ${id} at ${feeRatePerVbyte} sat/vB`;
-      throw new AmountBackError(describeTxFailure(why).userMessage, why);
-    }
-    const { entry, wayBack, back } = offered;
+      return new AmountBackError(describeTxFailure(why).userMessage, why);
+    };
+    const offered = this.offeredBack(id);
+    if (offered === null) throw nothing();
+    const { entry, wayBack, left } = offered;
     await storeNow(entry);
-    const preview = await wayBack.preview(back);
+    const offer = await wayBack.offer(left, feeRatePerVbyte);
+    if (offer === null) throw nothing();
+    const { back, preview } = offer;
+    if (back === null) throw new AmountBackError(preview.blocked, preview.lastError);
     const refusal = amountBackRefusal(preview, consents);
-    if (refusal !== null) throw new AmountBackError(refusal, preview.lastError ?? 'what goes to the miner is not confirmed');
+    if (refusal !== null) throw new AmountBackError(refusal, 'what goes to the miner is not confirmed');
     const failed = (why: string, cause?: unknown) => new AmountBackError(describeTxFailure(why).userMessage, why, { cause });
     const { txid, isTxidFixed, coins, second, contentId, store } = entry;
     /** While the browser has no room the way back waits for it with the pair. */

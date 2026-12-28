@@ -39,6 +39,7 @@ const ownedCoin = (digit: string, value: number) =>
 const content = { body: new TextEncoder().encode('hello'), contentType: 'text/plain' };
 
 const common = {
+  ordinalsAddress: recipientAddress,
   actionInputs: { leavings: [] }, walletType: KnownOrdinalWalletType.xpub, paymentOutput: coin, paymentPublicKey, paymentAddress,
   recipientAddress, feeRatePerVbyte: 5, network: Network.Mainnet,
 };

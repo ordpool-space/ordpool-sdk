@@ -340,7 +340,7 @@ describe.each(SERVERS)('esplora answers of $name', ({ url, mempoolApiUrl, own, s
     };
     const pair: SignedCommitAndReveal = {
       commitHex: commit.hex, revealHex: reveal.hex, commitTxId: commit.txid, revealTxId: reveal.txid, commitAddress: holder,
-      inscriptionCount: 1, recipients: [holder], payer: holder, walletType: KnownOrdinalWalletType.xverse,
+      inscriptionCount: 1, recipients: [holder], payer: holder, ordinalsAddress: holder, walletType: KnownOrdinalWalletType.xverse,
       oneTimeKey: '1f'.repeat(32),
     };
     const inscribe = await broadcastCommitAndReveal(counting, pair).then(() => 'both out', (e: Error & { code?: string }) => e.code ?? e.message);

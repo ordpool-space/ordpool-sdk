@@ -539,6 +539,11 @@ describe('validateInscribeOperation — an agent never confirms what an inscribe
 });
 
 describe('validateInscribeOperation — an agent never names the wallet\'s own addresses', () => {
+  it('an ordinals address for the amount of an impossible inscribe is refused too', () => {
+    const operation = { kind: 'inscribe' as const, intent: { ...inscribeIntent(), ordinalsAddress: ANOTHER_MAINNET_TAPROOT } };
+    expect(validateInscribeOperation({ config: mainnetConfig, operation: operation as never })).toEqual({ ok: false, reason: 'own-addresses-not-allowed', detail: 'inscribe' });
+  });
+
   it.each([
     ['inscribe', () => ({ kind: 'inscribe' as const, intent: { ...inscribeIntent(), ownAddresses: [ANOTHER_MAINNET_TAPROOT] } })],
     ['inscribe_batch', () => ({ kind: 'inscribe_batch' as const, intent: { recipient: MAINNET_TAPROOT, feeRate: 2, inscriptions: [{ body: new TextEncoder().encode('x'), contentType: 'text/plain' }], ownAddresses: [] } })],

@@ -113,7 +113,7 @@ describe('inscribe.core — executeInscribe', () => {
   it('EXPERT-REQUIRED: refuses before touching the commit/reveal engine', async () => {
     const asset = coin('d', 200_000);
     await expect(
-      executeInscribe(params(), {
+      executeInscribe({ ...params(), ordinalsAddress: RECIPIENT_ADDR }, {
         catUtxoContent: unreadCatUtxoPort,
         utxos: utxosPort([asset]),
         scan: scanPort({ [op(asset)]: 'has-assets' }),
@@ -128,7 +128,7 @@ describe('inscribe.core — executeInscribe', () => {
     // That the prompt fires proves selection + delegation into inscribeAndBroadcast;
     // downstream finalize/broadcast may fail with the fake ports, which is fine.
     const prompt = jest.fn((u: { base64: string; hex: string }) => Promise.resolve(u.base64));
-    await executeInscribe(params({ walletType: KnownOrdinalWalletType.xpub, paymentPublicKey: ORDINALS_PUB, paymentAddress: RECIPIENT_ADDR }), {
+    await executeInscribe({ ...params({ walletType: KnownOrdinalWalletType.xpub, paymentPublicKey: ORDINALS_PUB, paymentAddress: RECIPIENT_ADDR }), ordinalsAddress: RECIPIENT_ADDR }, {
       catUtxoContent: unreadCatUtxoPort,
       utxos: utxosPort([coin('c', 200_000)]),
       scan: scanPort(),
@@ -274,7 +274,7 @@ describe('inscribe.core: the padding coin carries nothing, and execute refuses b
     };
     const prompt = jest.fn((u: { base64: string; hex: string }) => Promise.resolve(u.base64));
     await expect(executeInscribe(
-      params({ satSource, walletType: KnownOrdinalWalletType.xpub, paymentPublicKey: ORDINALS_PUB, paymentAddress: RECIPIENT_ADDR }),
+      { ...params({ satSource, walletType: KnownOrdinalWalletType.xpub, paymentPublicKey: ORDINALS_PUB, paymentAddress: RECIPIENT_ADDR }), ordinalsAddress: RECIPIENT_ADDR },
       { catUtxoContent: unreadCatUtxoPort, utxos: utxosPort([coin('c', 200_000)]), scan: inscribed([op(satCoin)]), transport: recordingInscribeTransport(), promptForSignedPsbt: prompt },
       { assetSpend: 'after-notice' },
     )).rejects.toMatchObject({ code: 'action-input-carries-assets' });

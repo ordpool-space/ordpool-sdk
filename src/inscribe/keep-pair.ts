@@ -10,14 +10,14 @@ export interface KeptPair {
 }
 
 /** What a stored pair says beside its transactions. */
-export type KeptFor = Pick<SignedFor, 'inscriptionCount' | 'recipients' | 'payer' | 'contentId' | 'oneTimeKey'>;
+export type KeptFor = Pick<SignedFor, 'inscriptionCount' | 'recipients' | 'payer' | 'ordinalsAddress' | 'contentId' | 'oneTimeKey'>;
 
 /** Adds a pair to the wallet history, with its one-time key. Rejects when the browser cannot keep it. */
 export function keepPair(storage: WalletHistoryStorage, whose: KeptFor, { commit, reveal }: KeptPair): Promise<void> {
-  const { inscriptionCount, recipients, payer, contentId, oneTimeKey } = whose;
+  const { inscriptionCount, recipients, payer, ordinalsAddress, contentId, oneTimeKey } = whose;
   const ids = Array.from({ length: inscriptionCount }, (_, i) => `${reveal.txid}i${i}`);
   const entry: InscribeHistoryEntry = {
-    v: 2, kind: 'inscribe', createdAt: Date.now(), recipients: [...new Set(recipients)], payer, commit, reveal,
+    v: 2, kind: 'inscribe', createdAt: Date.now(), recipients: [...new Set(recipients)], payer, ordinalsAddress, commit, reveal,
     inscriptionIds: ids, commitInputs: coinsOf(commit), status: 'pending', oneTimeKey,
     ...(contentId === undefined ? {} : { contentId }),
   };

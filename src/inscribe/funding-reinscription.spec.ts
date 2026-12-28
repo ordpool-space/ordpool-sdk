@@ -202,7 +202,7 @@ describe('inscribe without a sat source: the funding coin\'s sat', () => {
       psbt.finalize();
       return base64.encode(psbt.toPSBT(0));
     });
-    await executeInscribe(params({ recipientAddress: paymentAddress }), { ...ports([inscriptionAt(0)]), transport: recordingInscribeTransport(), promptForSignedPsbt: prompt }, { assetSpend: 'after-notice' });
+    await executeInscribe({ ...params({ recipientAddress: paymentAddress }), ordinalsAddress: 'bc1pown' }, { ...ports([inscriptionAt(0)]), transport: recordingInscribeTransport(), promptForSignedPsbt: prompt }, { assetSpend: 'after-notice' });
     expect(prompt).toHaveBeenCalledTimes(1);
   });
 
@@ -223,7 +223,7 @@ describe('inscribe without a sat source: the funding coin\'s sat', () => {
       return base64.encode(psbt.toPSBT(0));
     });
     const run = (over: Partial<InscribeCoreParams>) =>
-      executeInscribe(params(over), { ...ports([inscriptionAt(0)]), transport: recordingInscribeTransport(), promptForSignedPsbt: prompt }, { assetSpend: 'after-notice' });
+      executeInscribe({ ...params(over), ordinalsAddress: 'bc1pown' }, { ...ports([inscriptionAt(0)]), transport: recordingInscribeTransport(), promptForSignedPsbt: prompt }, { assetSpend: 'after-notice' });
 
     expect((await refusalOf(run({}))).code).toBe('funding-sat-unconfirmed');
     // The token was given for the request to FOREIGN: for FOREIGN_2 it matches no request, which is said as such.

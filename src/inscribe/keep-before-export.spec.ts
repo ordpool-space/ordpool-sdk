@@ -26,6 +26,7 @@ const KEY = new Uint8Array(32).fill(0xab);
 const paymentPublicKey = secp256k1.getPublicKey(KEY, true);
 const PAYMENT = btc.p2tr(schnorr.getPublicKey(KEY), undefined, btc.NETWORK, true).address!;
 const LEGACY = btc.p2pkh(paymentPublicKey, btc.NETWORK).address!;
+const ORDINALS = btc.p2tr(schnorr.getPublicKey(new Uint8Array(32).fill(0xce)), undefined, btc.NETWORK, true).address!;
 const RECIPIENT = btc.p2tr(schnorr.getPublicKey(new Uint8Array(32).fill(0xcd)), undefined, btc.NETWORK, true).address!;
 type Unsigned = { base64: string; hex: string };
 
@@ -44,6 +45,7 @@ const FLOWS = {
 };
 interface Options { transport: InscribeBroadcastTransport; prompt: (unsigned: Unsigned) => Observable<string>; paymentAddress?: string; txid?: string }
 const shared = ({ transport, prompt, paymentAddress = PAYMENT, txid = 'd'.repeat(64) }: Options) => ({
+  ordinalsAddress: ORDINALS,
   actionInputs: { leavings: [] }, walletType: KnownOrdinalWalletType.xpub, paymentPublicKey, paymentAddress, feeRatePerVbyte: 5, network: Network.Mainnet,
   paymentOutput: { txid, vout: 0, value: 100_000, status: { confirmed: true } }, transport, promptForSignedPsbt: prompt,
 });
@@ -73,7 +75,7 @@ describe.each(['single', 'batch'] as const)('%s inscribe with a wallet outside t
     });
     const ids = Array.from({ length: flow === 'batch' ? 2 : 1 }, (_, i) => `${result.revealTxId}i${i}`);
     expect(shown).toEqual([{
-      v: 2, kind: 'inscribe', createdAt: expect.any(Number), recipients: [RECIPIENT], payer: PAYMENT, status: 'exported', inscriptionIds: ids,
+      v: 2, kind: 'inscribe', createdAt: expect.any(Number), recipients: [RECIPIENT], payer: PAYMENT, ordinalsAddress: ORDINALS, status: 'exported', inscriptionIds: ids,
       commit: { txid: result.commitTxId, hex: null }, reveal: { txid: result.revealTxId, hex: transport.submitted[1] }, commitInputs: spends,
       oneTimeKey: expect.stringMatching(/^[0-9a-f]{64}$/),
     }]);

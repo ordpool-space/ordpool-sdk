@@ -407,6 +407,7 @@ describe('inscribeBatchAndBroadcast checks the funding coin\'s first sat before 
   const run = async (consents: { token: string }[]) => {
     const fundingLeaving = await readFundingLanding({ txid: funding.txid, vout: 0, bucket: 'assets' }, 0, 'inscribe', reading([inscriptionAt(0)]));
     return firstValueFrom(inscribeBatchAndBroadcast({
+      ordinalsAddress: ordTr.address!,
       actionInputs: { leavings: fundingLeaving ? [fundingLeaving] : [], assetConsents: consents },
       mode: 'separate-outputs',
       inscriptions: [

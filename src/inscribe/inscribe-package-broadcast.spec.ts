@@ -44,6 +44,7 @@ const PAIR: SignedCommitAndReveal = {
   inscriptionCount: 2,
   recipients: ['bcrt1pto', 'bcrt1pto'],
   payer: 'bcrt1qpayer',
+  ordinalsAddress: 'bcrt1pown',
   walletType: KnownOrdinalWalletType.xverse,
   oneTimeKey: '1f'.repeat(32),
 };
@@ -607,7 +608,7 @@ describe('the signed pair is kept before it is sent', () => {
     expect(t.steps).toEqual(['test c0,e7', 'keep pending', 'submit c0,e7']);
     expect(kept).toEqual([{
       v: 2, kind: 'inscribe', status: 'pending', createdAt: expect.any(Number),
-      recipients: ['bcrt1pto'], payer: 'bcrt1qpayer', commitInputs: [`${HISTORY_PARENT_TXID}:1`],
+      recipients: ['bcrt1pto'], payer: 'bcrt1qpayer', ordinalsAddress: 'bcrt1pown', commitInputs: [`${HISTORY_PARENT_TXID}:1`],
       commit: { txid: COMMIT_TXID, hex: COMMIT.hex }, reveal: { txid: REVEAL_TXID, hex: REVEAL.hex },
       inscriptionIds: [`${REVEAL_TXID}i0`, `${REVEAL_TXID}i1`], oneTimeKey: '1f'.repeat(32),
     }]);

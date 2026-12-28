@@ -27,6 +27,7 @@ describe('reading an entry', () => {
     ['an inscribe whose coins are not known', { ...inscribe, commitInputs: null }],
     ['an exported commit', exported],
     ['an inscribe with its one-time key', keyed],
+    ['an inscribe with the ordinals address of the wallet that paid', { ...keyed, ordinalsAddress: 'bc1pown' }],
     ['a confirmed inscribe', settledHistoryEntry(inscribe)],
     ['a cat mint', mint],
     ['a cat mint the node lost', { ...mint, status: 'missing' }],
@@ -54,6 +55,10 @@ describe('reading an entry', () => {
     ['text', 'broken'],
   ])('%s is no entry, and is handed on as it is', (_, stored) => {
     expect([readWalletHistory([mint, stored]), unreadableWalletHistoryEntries([mint, stored])]).toEqual([[mint], [stored]]);
+  });
+
+  it.each([['empty', ''], ['a number', 7]])('an ordinals address that is none (%s) is left out', (_, ordinalsAddress) => {
+    expect(readWalletHistory([{ ...keyed, ordinalsAddress }])).toEqual([keyed]);
   });
 
   it.each([['too short', '1f'], ['no hex', 'zz'.repeat(32)], ['a number', 7]])('a one-time key that is none (%s) is left out, and the signed transactions stay', (_, oneTimeKey) => {

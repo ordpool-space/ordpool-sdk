@@ -123,6 +123,7 @@ describe('a fee bump of an inscribe commit built for cat21wallet (regtest)', () 
       inscriptionCount: 1,
       recipients: [],
       payer: built.commitAddress,
+      ordinalsAddress: built.commitAddress,
       walletType: KnownOrdinalWalletType.xverse,
       oneTimeKey: hex.encode(built.ephemeral.privKey),
     });

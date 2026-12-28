@@ -1121,7 +1121,7 @@ export class InscribeMintOrchestrator {
             contentId: about.contentId,
             onWalletAsked: () => { about.isWalletAsked = true; },
             onRemaker: (remaker) => { about.remaker = remaker; },
-            onSetAside: (setAside) => { about.wayBack = this.wayBackOf(setAside, about.payer); },
+            onSetAside: (setAside) => { about.wayBack = this.wayBackOf(setAside, wallet); },
             onKeeper: (keep) => { about.keep = keep; },
             onCommitSigned: (signedHex) => { about.commitHex = signedHex; },
             onCommitHandedOut: (kept) => {
@@ -1170,6 +1170,7 @@ export class InscribeMintOrchestrator {
       paymentOutput: selected,
       paymentPublicKey: hex.decode(wallet.paymentPublicKey),
       paymentAddress: wallet.paymentAddress,
+      ordinalsAddress: wallet.ordinalsAddress,
       recipientAddress: ready.recipient ?? wallet.ordinalsAddress,
       ...contentInputs(ready),
       envelopeFields: ready.envelopeFields,
@@ -1350,6 +1351,7 @@ export class InscribeMintOrchestrator {
         return firstValueFrom(
           inscribeBatchAndBroadcast({
             ...args,
+            ordinalsAddress: wallet.ordinalsAddress,
             actionInputs: { leavings: all, assetConsents: this.consents.given, ownAddresses: [wallet.ordinalsAddress] },
             walletType: wallet.type,
             parents: args.parents.length > 0 ? args.parents : undefined,
@@ -1366,7 +1368,7 @@ export class InscribeMintOrchestrator {
             contentId: about.contentId,
             onWalletAsked: () => { about.isWalletAsked = true; },
             onRemaker: (remaker) => { about.remaker = remaker; },
-            onSetAside: (setAside) => { about.wayBack = this.wayBackOf(setAside, about.payer); },
+            onSetAside: (setAside) => { about.wayBack = this.wayBackOf(setAside, wallet); },
             onKeeper: (keep) => { about.keep = keep; },
             onCommitSigned: (signedHex) => { about.commitHex = signedHex; },
             onCommitHandedOut: (kept) => {
@@ -1498,8 +1500,8 @@ export class InscribeMintOrchestrator {
     failInscribe('repeat-not-confirmed', `an inscribe of the same content may have been sent and is not in \`repeats\`: ${open.join(', ')}`, warning, { openInscribes: open });
   }
 
-  private wayBackOf(setAside: SetAside, payer: string): WayBack {
-    return new WayBack(setAside, this.deps.transport.history.storage, { payer, network: this.deps.network }, coinReaderOf(this.deps));
+  private wayBackOf(setAside: SetAside, { paymentAddress, ordinalsAddress }: InscribeWalletContext): WayBack {
+    return new WayBack(setAside, this.deps.transport.history.storage, { paymentAddress, ordinalsAddress, network: this.deps.network }, coinReaderOf(this.deps));
   }
 
   /** The entry of a success the wallet history does not have: the list shows it when this flow forgets it. */
