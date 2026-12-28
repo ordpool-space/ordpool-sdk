@@ -7,7 +7,7 @@
  */
 import type { Network } from '../network.js';
 import {
-  assetConsentRequest, consentGiven, consentItem, consentStaleOf, destinationOf, leavingDestinationsOfInput, needsConsent, runeDestinationVout, satDestinationVout,
+  assetConsentRequest, consentGiven, consentItem, consentStaleOf, destinationOf, leavingDestinationsOfInput, needsConsent, runeDestinationVout, satDestinationVout, satRangesOfInput,
   type AssetConsent, type AssetConsentAction, type AssetConsentItem, type AssetConsentRequest, type AssetConsentRole, type FlowTx,
 } from './asset-consent.js';
 import {
@@ -41,6 +41,12 @@ export interface CatUtxoConsentContext {
  * covers that.
  */
 export function catUtxoConsentRequest(leaving: CatUtxoLeaving, content: CatUtxoContent, ctx: CatUtxoConsentContext): AssetConsentRequest | null | 'underivable' {
+  const unchecked = leaving.unchecked ? uncheckedOf(leaving, content, ctx) : null;
+  if (unchecked === 'underivable') return 'underivable';
+  if (unchecked) {
+    const input = { network: ctx.network, action: ctx.action, role: ctx.role, outpoint: ctx.outpoint, reason: leaving.refusal.reason, items: [], unchecked, moreRareSats: null, reinscription: null };
+    return needsConsent(input) ? assetConsentRequest(input) : null;
+  }
   const items: AssetConsentItem[] = [];
   for (const asset of leaving.assets) {
     const vout = satDestinationVout(ctx.tx, ctx.inputIndex, BigInt(satpointOffset(asset.satpoint)));
@@ -64,12 +70,32 @@ export function catUtxoConsentRequest(leaving: CatUtxoLeaving, content: CatUtxoC
       if (destination !== 'home') items.push(consentItem(namedRareSatOf(sat), destination));
     }
   }
-  const unchecked = leaving.unchecked
-    ? { destinations: leavingDestinationsOfInput(ctx.tx, ctx.inputIndex, ctx.counterparty, ctx.ownScripts), known: [], ...(isUnanswered(leaving.refusal) ? { unanswered: true as const } : {}) }
-    : null;
-  const input = { network: ctx.network, action: ctx.action, role: ctx.role, outpoint: ctx.outpoint, reason: leaving.refusal.reason, items, unchecked,
+  const input = { network: ctx.network, action: ctx.action, role: ctx.role, outpoint: ctx.outpoint, reason: leaving.refusal.reason, items, unchecked: null,
     moreRareSats: moreRareSatsTo.length > 0 ? { items: rareSats.map(namedRareSatOf), destinations: moreRareSatsTo } : null, reinscription: null };
   return needsConsent(input) ? assetConsentRequest(input) : null;
+}
+
+/**
+ * A coin that could not be checked to the end: everything read on it, so the
+ * sentence names it and the token binds it, and every destination its sats go
+ * to. 'underivable' when a rune was read and the transaction gives it no
+ * derived destination.
+ */
+function uncheckedOf(leaving: CatUtxoLeaving, content: CatUtxoContent, ctx: CatUtxoConsentContext): NonNullable<AssetConsentRequest['unchecked']> | 'underivable' {
+  if (leaving.runes && runeDestinationVout(ctx.tx) === null) return 'underivable';
+  const partStays = satRangesOfInput(ctx.tx, ctx.inputIndex).some((r) => destinationOf(ctx.tx, r.vout, ctx.counterparty, ctx.ownScripts) === 'home');
+  return {
+    destinations: leavingDestinationsOfInput(ctx.tx, ctx.inputIndex, ctx.counterparty, ctx.ownScripts),
+    known: [
+      ...(leaving.runes ? content.runeNames.map((name) => namedRuneOf(name, content.runeBalances)) : []),
+      ...leaving.assets.map(namedAssetOf),
+      ...(leaving.rareSats ? rareSatGroups(content.rareSats).map(namedRareSatOf) : []),
+    ],
+    moved: leaving.moved.map(namedAssetOf),
+    ...(leaving.rareSats && content.moreRareSats ? { moreRareSats: true as const } : {}),
+    ...(partStays ? { partStays: true as const } : {}),
+    ...(isUnanswered(leaving.refusal) ? { unanswered: true as const } : {}),
+  };
 }
 
 /**

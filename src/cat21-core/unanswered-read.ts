@@ -6,7 +6,8 @@ export const isWithoutAnswer = (cause: CatUtxoUnknownCause | null): boolean =>
   cause?.kind === 'read-failed' || cause?.kind === 'http-status' || cause?.kind === 'not-indexed';
 
 /** Whether a read says nothing about the coin: it is not indexed, and neither index lists anything on it. */
-export const saysNothing = (content: CatUtxoContent): boolean => !content.indexed && content.assets.length === 0 && content.runeNames.length === 0;
+export const saysNothing = (content: CatUtxoContent): boolean => 
+  !content.indexed && content.assets.length === 0 && content.runeNames.length === 0 && content.rareSats.length === 0 && !content.moreRareSats;
 
 /** The errors of reads that broke off after an index had already listed something on the coin. */
 const brokeOffLater = new WeakSet<object>();

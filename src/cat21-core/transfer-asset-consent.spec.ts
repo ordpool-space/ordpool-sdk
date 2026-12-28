@@ -142,7 +142,7 @@ describe('transfer: what leaves beyond the cat\'s sat needs a confirmation of ex
     expect({ reason: r.reason, items: r.items, statements: r.statements }).toEqual({
       reason: 'content-unknown',
       items: [],
-      statements: [nb(`I know that the contents of this coin could not be checked, so the cat may not be on it, and whatever is on it goes to the recipient (${FOREIGN.address!}).`)],
+      statements: [nb(`I know that the contents of this coin could not be checked, and whatever is on it goes to the recipient (${FOREIGN.address!}).`)],
     });
     await expect(sim(content({ indexed: false }), { assetConsents: [{ token: r.token }] })).resolves.toMatchObject({ status: 'ready' });
   });

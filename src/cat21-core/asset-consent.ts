@@ -31,7 +31,7 @@
 import { sha256 } from '@noble/hashes/sha2';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 
-import { countAssets, formatTold, joinAssetNames, mentionsOf, NAMED_ONE_BY_ONE_MAX, tell, type AssetKind, type AssetLink, type NamedAsset, type ToldSentence } from './asset-names.js';
+import { countAssets, formatTold, joinAssetNames, joinTold, mentionsOf, NAMED_ONE_BY_ONE_MAX, tell, type AssetKind, type AssetLink, type NamedAsset, type ToldSentence } from './asset-names.js';
 import { keepNumbersOnOneLine } from '../format/mempool-format.js';
 import type { Network } from '../network.js';
 
@@ -103,8 +103,18 @@ export interface AssetConsentRequest {
    * there when all that is known is that the read had no usable answer: none
    * at all, a status other than 2xx, or an index that is behind. The same read
    * may answer later. The token does not bind it.
+   *
+   * On the coin of a transfer or an accepted bid, `known` is everything read
+   * beside what the action moves on purpose, and `moved` is what was read of
+   * that: empty when the cat itself was not. `moreRareSats`: the coin carries
+   * more rare sats than `known` lists (`AssetConsentRequest.moreRareSats` is
+   * then null). `partStays`: some of the coin's sats return to the wallet.
+   * The token binds all four.
    */
-  unchecked: { destinations: AssetDestination[]; known: NamedAsset[]; nothingLandsHere?: true; unanswered?: true } | null;
+  unchecked: {
+    destinations: AssetDestination[]; known: NamedAsset[]; nothingLandsHere?: true; unanswered?: true;
+    moved?: NamedAsset[]; moreRareSats?: true; partStays?: true;
+  } | null;
   /**
    * Set when the coin carries more rare sats than the scan lists and some of
    * its sats leave: the listed ones (`items`), and every destination the
@@ -381,6 +391,17 @@ function reinscriptionStatement(r: NonNullable<AssetConsentRequestInput['reinscr
   return tell`I know that this is a reinscription: the new inscription goes onto a sat that already carries ${joinAssetNames(mentionsOf(r.items))}, and ${r.items.length > 1 ? 'all' : 'both'} go to ${destinationPhrase(r.destination)}.`;
 }
 
+/** A coin of a transfer or an accepted bid of which only a part could be read: that part by name, and that there may be more. */
+function partReadStatement(unchecked: NonNullable<AssetConsentRequestInput['unchecked']>, moved: ReadonlyArray<NamedAsset>, action: AssetConsentAction, list: string): ToldSentence {
+  const rareSats = unchecked.known.filter((a) => a.kind === 'rare-sat');
+  const others = joinAssetNames(mentionsOf(unchecked.moreRareSats ? unchecked.known.filter((a) => a.kind !== 'rare-sat') : unchecked.known), ', ', unchecked.moreRareSats ? ', ' : ' and ');
+  const read = unchecked.moreRareSats
+    ? joinTold([...(others.text ? [others] : []), countAssets('rare-sat', rareSats, false)], ' and ')
+    : others;
+  const catUnread = action === 'transfer' && moved.length === 0 ? ', so the cat may not be on it,' : ',';
+  return tell`I know that this coin carries ${read}, that the rest of its contents could not be checked${catUnread} and that ${unchecked.partStays ? 'whatever of it leaves' : 'all of it'} goes to ${list}.`;
+}
+
 function uncheckedStatement(unchecked: NonNullable<AssetConsentRequestInput['unchecked']>, action: AssetConsentAction): ToldSentence {
   const list = destinationList(unchecked.destinations);
   // Some sats of the coin may stay with the person, so this names what can happen, not what will.
@@ -388,7 +409,8 @@ function uncheckedStatement(unchecked: NonNullable<AssetConsentRequestInput['unc
   if (unchecked.known.length === 0 && unchecked.nothingLandsHere) {
     return tell`I know that the contents of this coin could not be checked, and that whatever is on it can go to ${possible('it')}.`;
   }
-  if (unchecked.known.length === 0 && action === 'transfer') {
+  if (unchecked.moved && (unchecked.known.length > 0 || unchecked.moreRareSats)) return partReadStatement(unchecked, unchecked.moved, action, list);
+  if (unchecked.known.length === 0 && action === 'transfer' && !unchecked.moved?.length) {
     return tell`I know that the contents of this coin could not be checked, so the cat may not be on it, and whatever is on it goes to ${list}.`;
   }
   if (unchecked.known.length === 0) return tell`I know that the contents of this coin could not be checked, and whatever is on it goes to ${list}.`;
@@ -436,14 +458,17 @@ function destinationKey(d: AssetDestination): [string, number | null, string | n
 export function assetConsentToken(input: AssetConsentRequestInput): string {
   const bound = (assets: ReadonlyArray<NamedAsset>) => assets.map((a) => [a.kind, a.id, a.name]);
   const canonical = JSON.stringify([
-    'ordpool-sdk/asset-consent/2',
+    'ordpool-sdk/asset-consent/3',
     input.network,
     input.action,
     input.role,
     input.outpoint,
     input.reason,
     input.items.map((i) => [i.kind, i.id, i.text, destinationKey(i.destination), i.carrying ?? null]),
-    input.unchecked ? [input.unchecked.destinations.map(destinationKey), bound(input.unchecked.known)] : null,
+    input.unchecked ? [
+      input.unchecked.destinations.map(destinationKey), bound(input.unchecked.known), bound(input.unchecked.moved ?? []),
+      input.unchecked.moreRareSats ?? false, input.unchecked.partStays ?? false,
+    ] : null,
     input.reinscription ? [bound(input.reinscription.items), destinationKey(input.reinscription.destination)] : null,
     input.moreRareSats ? [bound(input.moreRareSats.items), input.moreRareSats.destinations.map(destinationKey)] : null,
   ]);

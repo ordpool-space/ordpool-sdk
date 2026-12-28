@@ -477,7 +477,7 @@ export class CatUtxoRefusedError extends Error implements LandingInfoFields {
     this.inscriptionIds = refusal.inscriptionIds;
     this.code = stale?.code ?? null;
     ({ landingInfo: this.landingInfo, landingInfoDetails: this.landingInfoDetails } = landingInfoFields(stays));
-    const sentence = formatTold(toldOf(stale?.userMessage ?? (consentRequest && confirmableUnknownSentence(refusal)) ?? catUtxoRefusalSentence(refusal) ?? message), keepNumbersOnOneLine);
+    const sentence = formatTold(toldOf(stale?.userMessage ?? (consentRequest && confirmableUnknownSentence(refusal, consentRequest)) ?? catUtxoRefusalSentence(refusal) ?? message), keepNumbersOnOneLine);
     this.userMessage = sentence.text;
     this.userMessageCounts = sentence.counts;
     this.agentMessage = agentMessageOf({ userMessage: this.userMessage, stale: this.code === 'asset-consent-stale', requests: consentRequest ? [consentRequest] : [] });
@@ -485,7 +485,10 @@ export class CatUtxoRefusedError extends Error implements LandingInfoFields {
 }
 
 /** What a person reads above the checkbox for a coin whose content is unknown; null on every other reason. */
-function confirmableUnknownSentence({ unknownCause }: CatUtxoRefusal): string | null {
+function confirmableUnknownSentence({ unknownCause }: CatUtxoRefusal, { unchecked }: AssetConsentRequest): string | null {
+  if (unchecked && (unchecked.known.length > 0 || unchecked.moreRareSats)) {
+    return 'Not everything on this coin could be read, so there may be more on it than is named below. Try again in a moment, or confirm below.';
+  }
   switch (unknownCause?.kind) {
     case 'read-failed':
     case 'http-status':
@@ -696,8 +699,10 @@ export function preSignFailure(err: unknown, otherwise: (raw: string) => TxFailu
 export interface CatUtxoLeaving {
   /** The refusal a matching confirmation lifts. */
   refusal: CatUtxoRefusal;
-  /** The named, placed cats and inscriptions that leave. */
+  /** The named, placed cats and inscriptions that leave. On an unchecked coin every one read beside `moved`, placed or not. */
   assets: CatUtxoAsset[];
+  /** On an unchecked coin: what was read of what the action moves on purpose (the cat, what the seller named). Empty otherwise. */
+  moved: CatUtxoAsset[];
   /** True when the coin carries runes, which leave too. */
   runes: boolean;
   /** True when the coin carries rare sats (`CatUtxoContent.rareSats`); the built transaction says which of them leave. */
@@ -745,14 +750,27 @@ function withRareSats(content: CatUtxoContent): CatUtxoRead {
   return {
     content,
     leaving: carriesRareSats(content)
-      ? { refusal: refusal('rare-sats', content), assets: [], runes: false, rareSats: true, unchecked: false }
+      ? { refusal: refusal('rare-sats', content), assets: [], moved: [], runes: false, rareSats: true, unchecked: false }
       : null,
   };
 }
 
-/** Unknown content that a confirmation may lift: anything but an asset the index cannot place. */
-function uncheckedLeaving(r: CatUtxoRefusal): CatUtxoLeaving | null {
-  return r.reason !== 'content-unknown' || r.unknownCause?.kind === 'unplaced' ? null : { refusal: r, assets: [], runes: false, rareSats: false, unchecked: true };
+/**
+ * Unknown content that a confirmation may lift: anything but an asset the
+ * index cannot place. What was read all the same is part of it, set apart by
+ * `isMoved`: what the action moves on purpose.
+ */
+function uncheckedLeaving(r: CatUtxoRefusal, isMoved: (asset: CatUtxoAsset) => boolean): CatUtxoLeaving | null {
+  if (r.reason !== 'content-unknown' || r.unknownCause?.kind === 'unplaced') return null;
+  const read = r.content ?? UNREAD;
+  return {
+    refusal: r,
+    assets: read.assets.filter((a) => !isMoved(a)),
+    moved: read.assets.filter(isMoved),
+    runes: read.runeNames.length > 0,
+    rareSats: carriesRareSats(read),
+    unchecked: true,
+  };
 }
 
 /** `catUtxoRefusal`, and the cat to move has to be on the coin: that is said before what else is on it. */
@@ -778,9 +796,9 @@ export async function readCatUtxoForTransfer(port: CatUtxoContentPort, outpoint:
   const refused = isRefusal(read) ? read : transferRefusal(read, catId);
   if (!refused) return content ? withRareSats(content) : { content: UNREAD, leaving: null };
   if (refused.reason === 'content-unknown') {
-    const leaving = uncheckedLeaving(refused);
+    const leaving = uncheckedLeaving(refused, (a) => a.kind === 'cat' && a.catId === catId);
     if (!leaving) throw new CatUtxoRefusedError(outpoint, refused);
-    return { content: content ?? UNREAD, leaving };
+    return { content: refused.content ?? UNREAD, leaving };
   }
   if (refused.reason === 'no-cat' || refused.reason === 'not-on-input' || !content) throw new CatUtxoRefusedError(outpoint, refused);
   const satpoint = satpointOfCat(content, catId);
@@ -789,6 +807,7 @@ export async function readCatUtxoForTransfer(port: CatUtxoContentPort, outpoint:
     leaving: {
       refusal: refused,
       assets: content.assets.filter((a) => a.satpoint !== satpoint),
+      moved: [],
       runes: content.runeNames.length > 0,
       rareSats: carriesRareSats(content),
       unchecked: false,
@@ -809,13 +828,13 @@ export async function readCatUtxoForAccept(port: CatUtxoContentPort, outpoint: s
   if (duplicate) throw new CatUtxoRefusedError(outpoint, duplicate);
   const read = await readOrUnknown(port, outpoint);
   if (isRefusal(read) && read.reason === 'spent') throw spentError(outpoint, read, 'accept');
-  const checked = isRefusal(read) ? uncheckedRead(read) : acceptCheck(read, expected);
+  const checked = isRefusal(read) ? uncheckedRead(read, namedIds(expected)) : acceptCheck(read, expected);
   if (isCatUtxoRefusal(checked)) throw new CatUtxoRefusedError(outpoint, checked);
   return checked;
 }
 
-function uncheckedRead(r: CatUtxoRefusal): CatUtxoRead | CatUtxoRefusal {
-  const leaving = uncheckedLeaving(r);
+function uncheckedRead(r: CatUtxoRefusal, named: { catIds: CatId[]; inscriptionIds: InscriptionId[] }): CatUtxoRead | CatUtxoRefusal {
+  const leaving = uncheckedLeaving(r, (a) => (a.kind === 'cat' ? named.catIds.includes(a.catId) : named.inscriptionIds.includes(a.inscriptionId)));
   return leaving ? { content: r.content ?? UNREAD, leaving } : r;
 }
 
@@ -832,9 +851,9 @@ export function acceptCheck(content: CatUtxoContent, expected: NamedCoinContent)
   const duplicate = duplicateNameRefusal(expected, content);
   if (duplicate) return duplicate;
   const unknown = contentUnknownRefusal(content);
-  if (unknown) return uncheckedRead(unknown);
-  if (content.assets.length === 0) return refusal('nothing-on-input', content);
   const named = namedIds(expected);
+  if (unknown) return uncheckedRead(unknown, named);
+  if (content.assets.length === 0) return refusal('nothing-on-input', content);
   const hard = notOnInputRefusal(content, named) ?? offsetRefusal(content);
   if (hard) return hard;
   const first = bidAcceptRefusal(content, expected);
@@ -843,7 +862,7 @@ export function acceptCheck(content: CatUtxoContent, expected: NamedCoinContent)
   const unnamed = notNamed
     ? content.assets.filter((a) => (a.kind === 'cat' ? notNamed.catIds.includes(a.catId) : notNamed.inscriptionIds.includes(a.inscriptionId)))
     : [];
-  return { content, leaving: { refusal: first, assets: unnamed, runes: content.runeNames.length > 0, rareSats: carriesRareSats(content), unchecked: false } };
+  return { content, leaving: { refusal: first, assets: unnamed, moved: [], runes: content.runeNames.length > 0, rareSats: carriesRareSats(content), unchecked: false } };
 }
 
 /** True for a `CatUtxoRefusal`, false for a `CatUtxoRead`. */
