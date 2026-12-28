@@ -320,7 +320,7 @@ describe('the page', () => {
       expect(warning(p)).toBe(KEEP_FIRST_FEE);
       p.replace(p.raised(2_000n));
       await wait(ASK_FIRST_MS);
-      expect([p.sent.length, warning(p)]).toEqual([1, 'If you raise the fee again, keep this page open until your inscription is in a block. If you close it earlier, the inscription may not go through any more, and then the sats set aside for it are lost.']);
+      expect([p.sent.length, warning(p)]).toEqual([1, 'If you raise the fee again, keep this page open until your inscription is in a block, or open it again in this browser. Otherwise the inscription may not go through.']);
       return p;
     }
 

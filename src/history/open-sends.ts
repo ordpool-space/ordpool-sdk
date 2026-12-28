@@ -82,10 +82,10 @@ export const OPEN_INSCRIBE_REPLACED =
 export const OPEN_INSCRIBE_REMADE =
   'The first transaction was replaced by one with a higher fee, so the second one was made again and sent. Your inscription is on its way.';
 export const KEEP_FIRST_FEE =
-  'Don’t raise the fee of the first transaction in your wallet: the inscription could not go through any more, and the sats set aside for it would be lost.';
-/** In place of `KEEP_FIRST_FEE` once the second transaction was made again and sent: the page does that another time as long as it is open. */
+  'Don’t raise the fee of the first transaction in your wallet: the inscription may not go through any more. You could then get back the sats set aside for it, minus a fee, but only in this browser.';
+/** In place of `KEEP_FIRST_FEE` once the second transaction was made again and sent: the page does that another time while it is open, and when it is opened again with its history. */
 export const FEE_RAISED_KEEP_PAGE =
-  'If you raise the fee again, keep this page open until your inscription is in a block. If you close it earlier, the inscription may not go through any more, and then the sats set aside for it are lost.';
+  'If you raise the fee again, keep this page open until your inscription is in a block, or open it again in this browser. Otherwise the inscription may not go through.';
 /** With the button `GET_AMOUNT_BACK`. */
 export const OPEN_INSCRIBE_AMOUNT_LEFT =
   'This inscription can no longer go through. You can get the amount back.';
