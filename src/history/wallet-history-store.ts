@@ -28,8 +28,11 @@ export interface WalletHistoryRefresh {
   entries: WalletHistoryEntry[];
   /** What the node said, by `historyEntryTxid`. A settled entry is not asked for and has none. */
   checked: Record<string, Pick<CheckedHistoryEntry, 'finding' | 'reason'>>;
-  /** Stored values that are no entries; they stay stored. */
-  unreadable: unknown[];
+  /**
+   * How many stored values are no entries; they stay stored. Only the number,
+   * because such a value may hold a one-time key anywhere in it.
+   */
+  unreadable: number;
   /** Why the result could not be saved, null when it was. What was found out and sent holds either way. */
   saveError: string | null;
 }
@@ -40,7 +43,7 @@ export function entryOfRecord(record: InscribeHistoryRecord): InscribeHistoryEnt
   return { v: 2, kind: 'inscribe', createdAt, recipients: [], payer: null, commit, reveal, inscriptionIds, commitInputs: null, status };
 }
 
-/** Both stored lists as one, newest first, without asking the node. No entry carries its one-time key. */
+/** Both stored lists as one, newest first, without asking the node. No one-time key is in what it returns. */
 export async function loadWalletHistory(stores: WalletHistoryStores): Promise<Pick<WalletHistoryRefresh, 'entries' | 'unreadable'>> {
   const { entries, unreadable } = await loadStored(stores);
   return { entries: entries.map((e) => withoutOneTimeKey(e)), unreadable };
@@ -50,7 +53,7 @@ async function loadStored(stores: WalletHistoryStores): Promise<Pick<WalletHisto
   const [own, earlier] = [await stores.storage.load(), await stores.earlier?.load()];
   return {
     entries: joined(readWalletHistory(own), readInscribeHistory(earlier)),
-    unreadable: [...unreadableWalletHistoryEntries(own), ...unreadableInscribeEntries(earlier)],
+    unreadable: unreadableWalletHistoryEntries(own).length + unreadableInscribeEntries(earlier).length,
   };
 }
 
@@ -134,7 +137,7 @@ export async function refreshWalletHistory(stores: WalletHistoryStores, ports: H
     } catch (err) {
       saveError = errorMessage(err);
     }
-    return { entries: joined(entries, staying).map((e) => withoutOneTimeKey(e)), checked, unreadable: [...unreadable.own, ...unreadable.old], saveError };
+    return { entries: joined(entries, staying).map((e) => withoutOneTimeKey(e)), checked, unreadable: unreadable.own.length + unreadable.old.length, saveError };
   });
 }
 

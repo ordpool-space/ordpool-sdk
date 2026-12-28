@@ -46,7 +46,7 @@ Give your own `broadcast` a time limit, as above: without one a server that neve
    - `remove`: `removeFromWalletHistory(history, txid)`.
    - `discard`: the same, after the person confirmed `DISCARD_EXPORT_CONFIRMATION`. Offered only while the node does not know the commit, which is why there is no button before the first refresh.
 4. A finding `exported-obsolete` belongs to an entry that is already gone: keep its row until the next load and show the sentence there.
-5. Entries in `unreadable` stay stored. Say that they are there, never delete them.
+5. `unreadable` is how many stored values are no entries. They stay stored. Say that they are there, never delete them. The SDK returns only their number, because such a value may hold a one-time key.
 6. An entry with `amountWaits` or `amountBack` is an inscription that is impossible and whose amount can be fetched back or is on its way. Its sentence says so and it has no button: the row of `OpenSends` has the one that fetches it, and removing the entry would remove the key.
 
 ### The one-time key

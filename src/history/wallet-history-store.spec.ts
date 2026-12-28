@@ -106,7 +106,7 @@ describe('refreshWalletHistory', () => {
     expect(r).toEqual({
       entries: [mint, { ...entryOfRecord(record), status: 'commit-missing' }],
       checked: { [MINT.txid]: { finding: 'waiting' }, [COMMIT.txid]: { finding: 'missing' } },
-      unreadable: [FOREIGN],
+      unreadable: 1,
       saveError: null,
     });
   });
@@ -171,6 +171,19 @@ describe('refreshWalletHistory', () => {
     expect(stores.storage.list).toEqual([keyed]);
   });
 
+  it.each<[string, unknown[]]>([
+    ['another field is damaged', [{ ...keyed, createdAt: 'yesterday' }]],
+    ['a later version wrote it', [{ ...keyed, v: 9 }]],
+    ['the key is deeper in it', [{ v: 9, pair: { signed: [{ oneTimeKey: keyed.oneTimeKey }] } }]],
+    ['it was cut off', [JSON.stringify([keyed]).slice(0, -3)]],
+  ])('a stored value that is no entry stays as it is, and its key is in no answer: %s', async (_, damaged) => {
+    const stores = { storage: store([mint, ...damaged]), earlier: store([record, ...damaged]) };
+    const answers = [await loadWalletHistory(stores), await refreshWalletHistory(stores, node({ [MINT.txid]: 'mempool', [REVEAL.txid]: 'mempool' }))];
+    expect(answers.map((a) => a.unreadable)).toEqual([2, 2]);
+    expect(JSON.stringify(answers)).not.toContain(keyed.oneTimeKey);
+    expect([stores.storage.list, stores.earlier.list]).toEqual([[mint, ...damaged], [expect.objectContaining({ commit: record.commit }), ...damaged]]);
+  });
+
   it('an obsolete export is dropped; one whose coin is unspent stays', async () => {
     const buried = store([exported]);
     await refreshWalletHistory({ storage: buried, earlier: null }, node({}, { spenderOf: async () => ({ by: MINT.txid, height: 1 }) }));
@@ -200,5 +213,5 @@ it('removeFromWalletHistory takes the entry off whichever list holds it, and not
   expect([storage.list, earlier.list]).toEqual([[mint2, FOREIGN], [record, FOREIGN]]);
   await removeFromWalletHistory({ storage, earlier }, COMMIT.txid);
   expect([storage.list, earlier.list]).toEqual([[mint2, FOREIGN], [FOREIGN]]);
-  expect(await loadWalletHistory({ storage, earlier })).toEqual({ entries: [mint2], unreadable: [FOREIGN, FOREIGN] });
+  expect(await loadWalletHistory({ storage, earlier })).toEqual({ entries: [mint2], unreadable: 2 });
 });
