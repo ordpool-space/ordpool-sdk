@@ -23,9 +23,8 @@ import { coinTooSmall, failInscribe } from './inscribe-errors.js';
  *      commit output has two equivalent spend paths:
  *        a. Script-path via the envelope leaf (used by the standard
  *           reveal — emits the inscription).
- *        b. Key-path via the ephemeral key (used by any redirect /
- *           RBF / recover / bundle reveal the consumer constructs
- *           after `createInscribeTransactions` returns).
+ *        b. Key-path via the ephemeral key (used to fetch the amount
+ *           back without the inscription, see `SetAside`).
  *      Same shape as Casey Rodarmor's `ord` reference client
  *      (`src/wallet/batch/plan.rs` lines 367-382). The ephemeral key
  *      doubles as a bearer instrument: whoever holds it can build

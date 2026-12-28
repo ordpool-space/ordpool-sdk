@@ -8,6 +8,7 @@ import { signsOutsideTheBrowser, type KnownOrdinalWalletType } from '../wallet/w
 import type { InscribeBroadcastTransport, SignedFor } from './inscribe-package-broadcast.js';
 import { type SentInscribePair, holdSigned, sendPair } from './inscribe-signed-pair.js';
 import { keptBeforeExport } from './keep-before-export.js';
+import { tellSetAside, type SetAside } from './set-aside.js';
 
 /** What the wallet is asked for first when a reveal needs its signature too. */
 export type FirstSigned = 'commit' | 'reveal';
@@ -42,6 +43,7 @@ export function signCommitAndRevealAndSend<F>(
     beforeNextRequest?(): void;
     onCommitSigned?(signedCommitHex: string): void;
     onCommitHandedOut?(kept: InscribeHistoryEntry): void;
+    onSetAside?(setAside: SetAside): void;
     contentId?: string;
     promptForSignedPsbt?(unsigned: { base64: string; hex: string }): Observable<string>;
   },
@@ -58,16 +60,19 @@ export function signCommitAndRevealAndSend<F>(
     const reveal = holdSigned(undefined, first === 'reveal' ? args.beforeNextRequest : undefined);
 
     args.onWalletAsked?.();
-    const askForCommit = () => signer.signSingleFundingInput({
-      psbtBytes: built.commitPsbt,
-      paymentAddress: args.paymentAddress,
-      paymentPublicKey: hex.encode(args.paymentPublicKey),
-      network: args.network,
-      broadcast: commit.broadcast,
-      promptForSignedPsbt: first === 'reveal'
-        ? keptBeforeExport(args, args.transport.history.storage, { ...built, revealHex: reveal.take() }, whose)
-        : args.promptForSignedPsbt,
-    });
+    const askForCommit = () => {
+      if (first === 'reveal') tellSetAside(args, whose, reveal.take());
+      return signer.signSingleFundingInput({
+        psbtBytes: built.commitPsbt,
+        paymentAddress: args.paymentAddress,
+        paymentPublicKey: hex.encode(args.paymentPublicKey),
+        network: args.network,
+        broadcast: commit.broadcast,
+        promptForSignedPsbt: first === 'reveal'
+          ? keptBeforeExport(args, args.transport.history.storage, { ...built, revealHex: reveal.take() }, whose)
+          : args.promptForSignedPsbt,
+      });
+    };
     const askForReveal = () => signer.signChildRevealParentInputs({
       psbtBytes: built.revealPsbtForWallet,
       finalizePsbtBytes: built.revealPsbt,
@@ -82,7 +87,10 @@ export function signCommitAndRevealAndSend<F>(
     const [ask, askNext] = first === 'commit' ? [askForCommit, askForReveal] : [askForReveal, askForCommit];
     return ask().pipe(
       switchMap(askNext),
-      switchMap(() => sendPair(args.transport, built, commit.take(), reveal.take(), whose, args)),
+      switchMap(() => {
+        if (first === 'commit') tellSetAside(args, whose, reveal.take());
+        return sendPair(args.transport, built, commit.take(), reveal.take(), whose, args);
+      }),
     );
   });
 }

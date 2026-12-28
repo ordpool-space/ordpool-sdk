@@ -28,11 +28,10 @@ import { getMinimumUtxoSize } from '../cat21-script/address-format.js';
  *     helper's module doc for the cat-mint semantic.
  *
  * The reveal hex is self-contained: signed under the ephemeral
- * key, replayable, idempotent, broadcast-from-anywhere. The
- * orchestrator passes the ephemeral key here AND returns it on
- * `CreateInscribeTransactionsResult.ephemeral.privKey` so the
- * consumer can rebuild a different reveal later (redirect, RBF,
- * recover-to-self, bundle) without losing access.
+ * key, replayable, idempotent, broadcast-from-anywhere. The pure
+ * builders return the key as `ephemeral.privKey`; the orchestrators
+ * store it with the signed pair in the wallet history, so another
+ * transaction can spend the commit output when this one cannot.
  */
 
 /** Result of `buildInscribeRevealTx`. */

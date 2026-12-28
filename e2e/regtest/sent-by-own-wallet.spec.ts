@@ -9,7 +9,8 @@
  *         whose answer got lost stays on the page's list after a disconnect until the node says what became of it, and
  *         the second one of an inscribe follows by itself; when the wallet replaced the first one with a higher fee,
  *         the second one is made again and the inscription arrives, and nothing is sent when other sats would carry it;
- *         an amount too small for it comes back on a click, once the replacement is in a block, as an ordinary coin
+ *         the amount of an inscription that became impossible comes back on a click, also from a page loaded later with
+ *         the stored key, for a batch and for one with a parent; the key is stored until that is six blocks deep
  */
 import { beforeAll, describe, expect, it } from '@jest/globals';
 import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
@@ -29,7 +30,7 @@ import { esploraInscribeTransport } from '../../src/inscribe/inscribe-package-br
 import { InscribeMintOrchestrator } from '../../src/inscribe/inscribe-mint-orchestrator';
 import { esploraHistoryNode } from '../../src/history/esplora-history-node';
 import { refreshWalletHistory, type WalletHistoryStores } from '../../src/history/wallet-history-store';
-import { AMOUNT_BACK_SENT, FEE_RAISED_KEEP_PAGE, KEEP_FIRST_FEE, OPEN_INSCRIBE_REMADE, OPEN_INSCRIBE_REPLACED, OPEN_INSCRIBE_TOO_LITTLE, OPEN_SEND_REPLACED, OPEN_SEND_SENT, OpenSends, REPEAT_INSCRIBE, SENT_GONE_MS, type OpenSend } from '../../src/history/open-sends';
+import { AMOUNT_BACK_SENT, FEE_RAISED_KEEP_PAGE, KEEP_FIRST_FEE, OPEN_INSCRIBE_REMADE, OPEN_INSCRIBE_AMOUNT_LEFT, OPEN_SEND_REPLACED, OPEN_SEND_SENT, OpenSends, REPEAT_INSCRIBE, SENT_GONE_MS, type OpenSend } from '../../src/history/open-sends';
 import { historyEntryTxid } from '../../src/history/wallet-history';
 import { Network, toScureNetwork } from '../../src/network';
 import { SCAN_WITHOUT_PALINDROMES } from '../../src/testing/content-scan';
@@ -114,6 +115,8 @@ const SELF_SENT: Array<[string, (signedHex: string) => Promise<void>]> = [
 const scanner = new UtxoContentScanner({
   mempoolApiUrl: mempoolApiUrl(), cat21ApiUrl: '', ordApiUrl: ordStockUrl(), cat21OrdApiUrl: ordUrl(), contentScan: SCAN_WITHOUT_PALINDROMES,
 });
+/** What `OpenSends` reads the content of a coin with. */
+const coinReader = { scan: scanner, catUtxoContent: scanner };
 const send = broadcastVia((body) => fetch(`${esploraUrl()}/tx`, { method: 'POST', body }));
 const deps = () => ({
   openSends: openSendsWithoutNode(),
@@ -502,13 +505,13 @@ describe('the wallet replaced the first transaction of an inscribe', () => {
   it.each<[string, number, (coin: Coin, further: Coin, amount: Out, change: Out) => [Coin[], Out[]]]>([
     ['a further coin in front', 0, (coin, further, amount, change) => [[further, coin], [amount, change]]],
     ['its outputs swapped', 1, (coin, _further, amount, change) => [[coin], [change, amount]]],
-  ])('by one with %s, so that other sats would carry the inscription: nothing is sent by itself', async (_, vout, how) => {
+  ])('by one with %s, so that other sats would carry the inscription: nothing is sent by itself, and the amount is offered', async (_, vout, how) => {
     const { coin, further, open, amount, less, replaceBy } = await sentInscribe((o, t) => o.setContent({ source: file(t) }));
     const txid = replaceBy(...how(coin, further, amount, less(5_000n)));
     await mineAndIndex();
     // The page showed a success: it takes that back only after two answers SENT_GONE_MS apart, and asks at growing distances.
     await until(open, 'an entry that is replaced', (list: readonly OpenSend[]) => list.length === 1 && list[0].state === 'replaced', 3 * SENT_GONE_MS);
-    expect(open.list[0].sentence).toBe(OPEN_INSCRIBE_REPLACED);
+    expect(open.list[0]).toMatchObject({ sentence: OPEN_INSCRIBE_AMOUNT_LEFT, amountBack: 'offered' });
     expect(await node.spenderOf(`${txid}:${vout}`)).toEqual({ by: null });
   }, 240_000);
 
@@ -518,7 +521,7 @@ describe('the wallet replaced the first transaction of an inscribe', () => {
     await mineAndIndex();
     await until(open, 'an amount to get back', (list: readonly OpenSend[]) => list.length === 1 && list[0].amountBack === 'offered', 3 * SENT_GONE_MS);
     const { id, sentence } = open.list[0];
-    expect(sentence).toBe(OPEN_INSCRIBE_TOO_LITTLE);
+    expect(sentence).toBe(OPEN_INSCRIBE_AMOUNT_LEFT);
     const preview = await open.previewAmountBack(id, 2);
     expect(preview).toMatchObject({ address: w.context.paymentAddress, assetConsentRequest: null, blocked: null });
     expect(await node.spenderOf(`${txid}:0`)).toEqual({ by: null });
@@ -531,6 +534,34 @@ describe('the wallet replaced the first transaction of an inscribe', () => {
     expect(await waitForUtxoAt(w.context.paymentAddress, preview?.amountSats ?? 0)).toMatchObject({ txid: back, vout: 0 });
     expect(await getStockOrdOutputInscriptions(`${back}:0`)).toEqual([]);
     expect(await getCat21OrdOutputCats(`${back}:0`)).toEqual([]);
+  }, 240_000);
+
+  it('a batch, by one that pays too little, and the page is loaded again: the stored key brings the amount back, and goes once that is six blocks deep', async () => {
+    const { w, coin, history, amount, less, replaceBy } = await sentInscribe((o, t) => o.setBatch({
+      mode: 'separate-outputs', postageSats: 10_000, inscriptions: [{ source: file(`${t} 0`) }, { source: file(`${t} 1`) }],
+    }));
+    const txid = replaceBy([coin], [{ ...amount, amount: 9_000n }, less(5_000n)]);
+    await mineAndIndex();
+    const keys = () => history.entries.map((e) => (e.kind === 'inscribe' ? e.oneTimeKey : undefined));
+    expect(keys()).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/)]);
+
+    const open = new OpenSends(() => node);
+    await open.adopt(history, Network.Regtest, coinReader);
+    expect(open.list).toMatchObject([{ state: 'replaced', sentence: OPEN_INSCRIBE_AMOUNT_LEFT, amountBack: 'offered' }]);
+    const preview = await open.previewAmountBack(open.list[0].id, 2);
+    expect(preview).toMatchObject({ address: w.context.paymentAddress, assetConsentRequest: null, blocked: null });
+    const back = await open.getAmountBack(open.list[0].id, 2);
+    expect(await node.spenderOf(`${txid}:0`)).toEqual({ by: back, height: null });
+    waitForRelay();
+    await mineIndexed(5);
+    await waitForTxConfirmed(back);
+    expect(await waitForUtxoAt(w.context.paymentAddress, preview?.amountSats ?? 0)).toMatchObject({ txid: back, vout: 0 });
+
+    await refreshWalletHistory(history, node);
+    expect(keys()).toHaveLength(1);
+    await mineIndexed();
+    await refreshWalletHistory(history, node);
+    expect(keys()).toEqual([]);
   }, 240_000);
 });
 
@@ -638,6 +669,37 @@ describe('an exported inscription whose commit the wallet sent itself', () => {
     expect([made.address, made.parents ?? []]).toEqual([w.context.ordinalsAddress, parent === null ? [] : [parent]]);
     if (parent !== null) expect((await waitForOrdStockInscription(parent)).address).toBe(w.context.ordinalsAddress);
   });
+
+  it('with a parent that was moved elsewhere before: the page opened again brings the amount back, with the cat the first transaction minted', async () => {
+    const w = newWallet();
+    const store = browser();
+    const [[, , seed]] = SPENDS_OWN_COIN;
+    const { fill, parent } = await seed(w);
+    if (parent === null) throw new Error('this batch has a parent');
+    await fundCommonSats(w.context.paymentAddress, 0.001);
+    const { signed } = await exportAndClose(w, store.open(), fill(`the parent is gone, ${w.context.paymentAddress}`));
+    const [coin] = (await getUtxos(w.context.ordinalsAddress)).filter((u) => u.value === 10_000);
+    await postTx(spendAll(w, [{ ...coin, script: w.ordinalsScript }], w.context.ordinalsAddress));
+    await postTx(signed);
+    waitForRelay();
+    await mineAndIndex();
+    const commit = txidOf(signed);
+    expect(btc.Transaction.fromRaw(hex.decode(signed), { allowUnknownOutputs: true }).lockTime).toBe(21);
+    const cats = await getCat21OrdOutputCats(`${commit}:0`);
+    expect(cats).toHaveLength(1);
+
+    const open = new OpenSends(() => node);
+    await open.adopt(store.open(), Network.Regtest, coinReader);
+    expect(open.list).toMatchObject([{ state: 'replaced', sentence: OPEN_INSCRIBE_AMOUNT_LEFT, amountBack: 'offered', txid: commit }]);
+    expect((await summary(store.open())).findings).toEqual({ [commit]: 'replaced-confirmed' });
+    const back = await open.getAmountBack(open.list[0].id, 2);
+    waitForRelay();
+    await mineAndIndex();
+    await waitForTxConfirmed(back);
+    expect(await getCat21OrdOutputCats(`${back}:0`)).toEqual(cats);
+    expect(await getStockOrdOutputInscriptions(`${back}:0`)).toEqual([]);
+    expect((await waitForOrdStockInscription(parent)).address).toBe(w.context.ordinalsAddress);
+  }, 240_000);
 
   it('two exports of the same coin, the older one sent: it is finished, and the newer one leaves the list once that is buried', async () => {
     const w = newWallet();

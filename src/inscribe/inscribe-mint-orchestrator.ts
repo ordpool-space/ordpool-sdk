@@ -73,6 +73,8 @@ import {
   inscribeBatchAndBroadcast,
 } from './inscribe-orchestrator.js';
 import type { RevealRemaker } from './reveal-remaker.js';
+import { WayBack, coinReaderOf } from './amount-back.js';
+import type { SetAside } from './set-aside.js';
 
 /**
  * High-level inscribe API. Plain class, no signals. Sibling of
@@ -378,6 +380,7 @@ interface InscribeAttempt {
   /** The entry kept when the commit was given to a wallet outside the browser. */
   exported: InscribeHistoryEntry | null;
   remaker: RevealRemaker | null;
+  wayBack: WayBack | null;
   /** Until the wallet was asked, a refused coin leaves the form ready (`reportMintRefusal`). */
   isWalletAsked: boolean;
 }
@@ -824,7 +827,7 @@ export class InscribeMintOrchestrator {
     this.coins = new PaymentCoins({
       getUtxos: (address) => deps.getUtxos(address),
       txStatus: (txid) => deps.transport.txStatus(txid),
-      adoptKept: async () => { await Promise.all([adoptKeptSpends(deps.transport.history, deps.network), deps.openSends.adopt(deps.transport.history, deps.network)]); },
+      adoptKept: async () => { await Promise.all([adoptKeptSpends(deps.transport.history, deps.network), deps.openSends.adopt(deps.transport.history, deps.network, coinReaderOf(deps))]); },
     });
     this.watch = new OwnSpendWatch({ network: deps.network, txStatus: (txid) => deps.transport.txStatus(txid), doubted: () => this.coins.doubted, reload: () => this.reloadCoins() });
   }
@@ -1075,7 +1078,7 @@ export class InscribeMintOrchestrator {
     if (!content && !batch) throw new Error('No inscription content set');
     if (batch) return this.mintBatch(seq, wallet, feeRate, batch, selected, repeats, promptForSignedPsbt);
     if (!content) throw new Error('No inscription content set');
-    const about: InscribeAttempt = { contentId: inscribeContentId(content), payer: wallet.paymentAddress, commitHex: null, exported: null, remaker: null, isWalletAsked: false };
+    const about: InscribeAttempt = { contentId: inscribeContentId(content), payer: wallet.paymentAddress, commitHex: null, exported: null, remaker: null, wayBack: null, isWalletAsked: false };
     await this.ensureBrotli(content);
     // Compressing is cached per body, so this is the same bytes the preview
     // priced rather than a second run of the encoder.
@@ -1115,6 +1118,7 @@ export class InscribeMintOrchestrator {
             contentId: about.contentId,
             onWalletAsked: () => { about.isWalletAsked = true; },
             onRemaker: (remaker) => { about.remaker = remaker; },
+            onSetAside: (setAside) => { about.wayBack = this.wayBackOf(setAside, about.payer); },
             onCommitSigned: (signedHex) => { about.commitHex = signedHex; },
             onCommitHandedOut: (kept) => {
               about.exported = kept;
@@ -1312,7 +1316,7 @@ export class InscribeMintOrchestrator {
     repeats: readonly string[],
     promptForSignedPsbt?: (unsigned: { base64: string; hex: string }) => Promise<string>,
   ): Promise<InscribeAndBroadcastResult> {
-    const about: InscribeAttempt = { contentId: inscribeBatchContentId(batch), payer: wallet.paymentAddress, commitHex: null, exported: null, remaker: null, isWalletAsked: false };
+    const about: InscribeAttempt = { contentId: inscribeBatchContentId(batch), payer: wallet.paymentAddress, commitHex: null, exported: null, remaker: null, wayBack: null, isWalletAsked: false };
     const prompts = (batch.parents?.length ?? batch.parentIds?.length ?? 0) > 0 || batch.mode === 'satpoints' ? 2 : 1;
     const revealFirst = prompts === 2 && firstSignedBy(wallet.type) === 'reveal';
     const asked: ReadonlyArray<InscribeSigningStep['what']> = revealFirst ? [revealSignatureKind(batch), 'commit'] : ['commit', revealSignatureKind(batch)];
@@ -1358,6 +1362,7 @@ export class InscribeMintOrchestrator {
             contentId: about.contentId,
             onWalletAsked: () => { about.isWalletAsked = true; },
             onRemaker: (remaker) => { about.remaker = remaker; },
+            onSetAside: (setAside) => { about.wayBack = this.wayBackOf(setAside, about.payer); },
             onCommitSigned: (signedHex) => { about.commitHex = signedHex; },
             onCommitHandedOut: (kept) => {
               about.exported = kept;
@@ -1488,6 +1493,10 @@ export class InscribeMintOrchestrator {
     failInscribe('repeat-not-confirmed', `an inscribe of the same content may have been sent and is not in \`repeats\`: ${open.join(', ')}`, warning, { openInscribes: open });
   }
 
+  private wayBackOf(setAside: SetAside, payer: string): WayBack {
+    return new WayBack(setAside, this.deps.transport.history.storage, { payer, network: this.deps.network }, coinReaderOf(this.deps));
+  }
+
   /** The entry of a success the wallet history does not have: the list shows it when this flow forgets it. */
   private unsavedSuccess: string | null = null;
 
@@ -1495,7 +1504,7 @@ export class InscribeMintOrchestrator {
   private reportSent(about: InscribeAttempt, { commitTxId, revealTxId, unsavedRevealHex }: InscribeAndBroadcastResult): void {
     const id = this.deps.openSends.add({
       action: 'inscribe', state: 'sent', network: this.deps.network, sendingAddress: about.payer, contentId: about.contentId,
-      ...sentTx(about.commitHex), txid: commitTxId, second: { txid: revealTxId, hex: unsavedRevealHex }, isStored: unsavedRevealHex === null, remaker: about.remaker, coinReader: { scan: this.deps.scan, catUtxoContent: this.deps.catUtxoContent },
+      ...sentTx(about.commitHex), txid: commitTxId, second: { txid: revealTxId, hex: unsavedRevealHex }, isStored: unsavedRevealHex === null, remaker: about.remaker, wayBack: about.wayBack,
     }, { isShown: false });
     this.unsavedSuccess = unsavedRevealHex === null ? null : id;
   }
@@ -1513,7 +1522,7 @@ export class InscribeMintOrchestrator {
     const kept = err instanceof InscribeInputError ? err.details['kept'] : undefined;
     const isStored = typeof kept === 'boolean' ? kept : exported !== null;
     this.deps.openSends.add({
-      action: 'inscribe', state: 'unclear', sentence, failureCode, network: this.deps.network, sendingAddress: about.payer, contentId: about.contentId, isStored, remaker: about.remaker, coinReader: { scan: this.deps.scan, catUtxoContent: this.deps.catUtxoContent },
+      action: 'inscribe', state: 'unclear', sentence, failureCode, network: this.deps.network, sendingAddress: about.payer, contentId: about.contentId, isStored, remaker: about.remaker, wayBack: about.wayBack,
       ...(pair !== null
         ? { ...sentTx(pair.commit.hex), txid: pair.commit.txid, second: pair.reveal }
         // The reveal names the commit's id, so only an id that a signature cannot change is ever handed out.

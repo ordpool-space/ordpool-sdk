@@ -27,6 +27,7 @@ import type { InscribeBroadcastTransport } from './inscribe-package-broadcast.js
 import { keptBeforeExport } from './keep-before-export.js';
 import { holdSigned, sendPair } from './inscribe-signed-pair.js';
 import { RevealRemaker } from './reveal-remaker.js';
+import { tellSetAside, type SetAside } from './set-aside.js';
 import { signCommitAndRevealAndSend } from './sign-commit-and-reveal.js';
 import { assertInscribeConsented, inscribeConsentContext, inscribeFlowOf, type InscribeLeaving } from './inscribe-asset-consent.js';
 import type { AssetConsent } from '../cat21-core/asset-consent.js';
@@ -50,7 +51,8 @@ import { InscribeInputError } from './inscribe-errors.js';
  * Anyone holding the ephemeral private key controls the commit output,
  * and with it the inscribed sat, until that output is spent. So neither
  * the result nor an error carries it: both end up in page state, logs
- * and the answer to an agent. The signed reveal needs no key to be sent
+ * and the answer to an agent. It is stored with the signed pair in the
+ * wallet history, for as long as the amount could still need it. The signed reveal needs no key to be sent
  * again. Only the pure builders (`createInscribeTransactions` and its
  * siblings) return the key; see the module doc of
  * `inscription.service.helper.ts`.
@@ -224,6 +226,11 @@ export interface InscribeAndBroadcastArgs {
    * too, or when a sat was chosen: then the person has to look at it again.
    */
   onRemaker?(remaker: RevealRemaker): void;
+  /**
+   * Called before anything can leave, with what signs for the amount set aside
+   * for the second transaction; for the page's list (`NewOpenSend.wayBack`).
+   */
+  onSetAside?(setAside: SetAside): void;
   /** What is inscribed (`inscribeContentId`), kept with the pair. */
   contentId?: string;
   /**
@@ -358,7 +365,7 @@ function signedCommitOf(built: CreateInscribeTransactionsResult, args: SignAndBr
 /** The funding, signing and broadcast inputs every inscribe orchestrator shares. */
 type SignAndBroadcastArgs = Pick<InscribeAndBroadcastArgs,
   'walletType' | 'paymentPublicKey' | 'paymentAddress' | 'network' | 'transport'
-  | 'beforeSending' | 'onAllSigned' | 'onWalletAsked' | 'beforeNextRequest' | 'onCommitSigned' | 'onCommitHandedOut' | 'onRemaker' | 'contentId' | 'promptForSignedPsbt'>;
+  | 'beforeSending' | 'onAllSigned' | 'onWalletAsked' | 'beforeNextRequest' | 'onCommitSigned' | 'onCommitHandedOut' | 'onRemaker' | 'onSetAside' | 'contentId' | 'promptForSignedPsbt'>;
 
 /**
  * Sign the commit's single funding input, then send it together with the
@@ -373,7 +380,8 @@ function signAndBroadcast(
 ): Observable<InscribeAndBroadcastResult> {
   const signer = findSignerOrThrow(args.walletType);
   const { commit, promptForSignedPsbt, send, whose } = signedCommitOf(built, args, recipients);
-  if (args.satOffset === undefined) args.onRemaker?.(new RevealRemaker(built, whose, args.transport.history.storage, args.network));
+  if (args.satOffset === undefined) args.onRemaker?.(new RevealRemaker(built, whose, args.transport.history.storage));
+  tellSetAside(args, whose, built.revealHex);
 
   args.onWalletAsked?.();
   return signer.signSingleFundingInput({

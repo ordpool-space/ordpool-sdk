@@ -19,9 +19,10 @@ import { keepNumbersOnOneLine } from '../format/mempool-format.js';
 import { normalizeInscriptionId } from '../cat21-core/inscription-id.js';
 import type { UtxoAssetDetail, UtxoClassification } from '../cat21-core/ports.js';
 import { CONSENT_STALE } from '../cat21-core/asset-consent.js';
-import { AMOUNT_BACK_UNREAD } from './amount-back.js';
+import { AMOUNT_BACK_UNREAD, WayBack, type CoinReader } from './amount-back.js';
+import { SetAside } from './set-aside.js';
 import type { CoinSpender } from '../history/check-history-entry.js';
-import { AMOUNT_BACK_SENT, AmountBackError, ASK_FIRST_MS, FEE_RAISED_KEEP_PAGE, KEEP_FIRST_FEE, OPEN_INSCRIBE_REMADE, OPEN_INSCRIBE_REPLACED, OPEN_INSCRIBE_TOO_LITTLE, OpenSends, SENT_GONE_MS, type NewOpenSend } from '../history/open-sends.js';
+import { AMOUNT_BACK_SENT, AmountBackError, ASK_FIRST_MS, FEE_RAISED_KEEP_PAGE, KEEP_FIRST_FEE, OPEN_INSCRIBE_REMADE, OPEN_INSCRIBE_REPLACED, OPEN_INSCRIBE_AMOUNT_LEFT, OpenSends, SENT_GONE_MS, type NewOpenSend } from '../history/open-sends.js';
 import { Network } from '../network.js';
 import { memoryWalletHistory, recordingInscribeTransport } from '../testing/inscribe-transport.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
@@ -71,7 +72,7 @@ function inscribe(more: { postageSats?: number } = {}) {
   return {
     built, history, amount, change, lower,
     raised: (sats = 2_000n) => pay([coin], [amount, lower(sats)]),
-    remaker: new RevealRemaker(built, whose, history.storage, Network.Mainnet),
+    remaker: new RevealRemaker(built, whose, history.storage),
   };
 }
 
@@ -138,72 +139,6 @@ describe('which replacement gets a second transaction', () => {
   });
 });
 
-describe('the way back of an amount that is too small for the second transaction', () => {
-  /** What the second transaction needs at least: its outputs, and 0.1 sat for each of its vbytes. */
-  const neededBy = (revealHex: string): bigint => {
-    const outputs = outputsOf(revealHex).reduce((sum, o) => sum + (o.amount ?? 0n), 0n);
-    return outputs + BigInt(Math.ceil(btc.Transaction.fromRaw(hex.decode(revealHex), PARSE).vsize / 10));
-  };
-  const paying = ({ amount, change }: ReturnType<typeof inscribe>, sats: bigint) => pay([coin], [{ ...amount, amount: sats }, change]);
-
-  it('goes to the address that paid, less the fee, signed by the key alone and without the content', () => {
-    const made = inscribe();
-    const replacement = paying(made, 550n);
-    const back = made.remaker.returnFor(replacement, 1);
-    if (back === null) throw new Error('nothing was made');
-    const tx = btc.Transaction.fromRaw(hex.decode(back.hex), PARSE);
-    const { txid, index, finalScriptWitness } = tx.getInput(0);
-    expect([tx.inputsLength, hex.encode(txid ?? new Uint8Array()), index]).toEqual([1, txidOf(replacement), 0]);
-    expect(outputsOf(back.hex)).toEqual([{ script: payment.script, amount: BigInt(back.amountSats) }]);
-    expect([back.txid, back.feeSats, back.amountSats]).toEqual([txidOf(back.hex), tx.vsize, 550 - tx.vsize]);
-    // Lock time 21 would mint a cat onto the coin that comes back.
-    expect(tx.lockTime).toBe(0);
-    // One signature and no script: with the script, the inscription would be made on the paying address.
-    expect(finalScriptWitness?.length).toBe(1);
-    const message = tx.preimageWitnessV1(0, [made.amount.script], btc.SigHash.DEFAULT, [550n]);
-    expect(schnorr.verify(finalScriptWitness?.[0] ?? '', message, made.amount.script.subarray(2))).toBe(true);
-  });
-
-  it('of a larger inscription, which 9,000 sats do not pay for', () => {
-    const made = inscribe({ postageSats: 10_000 });
-    const back = made.remaker.returnFor(paying(made, 9_000n), 3);
-    expect(back && back.amountSats + back.feeSats).toBe(9_000);
-    expect(outputsOf(back?.hex ?? '')).toEqual([{ script: payment.script, amount: BigInt(back?.amountSats ?? 0) }]);
-  });
-
-  it('at a fractional fee rate, rounded up', () => {
-    const made = inscribe();
-    const back = made.remaker.returnFor(paying(made, 550n), 0.15);
-    expect(back?.feeSats).toBe(Math.ceil(btc.Transaction.fromRaw(hex.decode(back?.hex ?? ''), PARSE).vsize * 0.15));
-  });
-
-  it('only below what the second transaction needs at the lowest fee', () => {
-    const made = inscribe();
-    const needed = neededBy(made.built.revealHex);
-    expect(made.remaker.returnFor(paying(made, needed - 1n), 0.1)?.amountSats).toBeGreaterThan(546);
-    expect(made.remaker.returnFor(paying(made, needed), 0.1)).toBeNull();
-    expect(made.remaker.returnFor(made.raised(), 0.1)).toBeNull();
-  });
-
-  it('only while what arrives is not dust at the paying address', () => {
-    const made = inscribe();
-    const fee = made.remaker.returnFor(paying(made, 550n), 1)?.feeSats ?? 0;
-    expect(made.remaker.returnFor(paying(made, BigInt(294 + fee)), 1)?.amountSats).toBe(294);
-    expect(made.remaker.returnFor(paying(made, BigInt(293 + fee)), 1)).toBeNull();
-  });
-
-  it.each<[string, (i: ReturnType<typeof inscribe>, small: Out) => string]>([
-    ['a further coin in front, which puts other sats into the output', ({ change }, small) => pay([other, coin], [small, change])],
-    ['the outputs swapped, which puts other sats into the output', ({ lower }, small) => pay([coin], [lower(2_000n), small])],
-    ['no output to the address of the inscribe', ({ lower }) => pay([coin], [lower(2_000n)])],
-    ['two outputs to it', ({ change }, small) => pay([coin], [small, small, change])],
-    ['another coin', (_, small) => pay([other], [small])],
-  ])('none for a replacement with %s', (_, replacementOf) => {
-    const made = inscribe();
-    expect(made.remaker.returnFor(replacementOf(made, { ...made.amount, amount: 550n }), 1)).toBeNull();
-  });
-});
-
 describe('who may have it made without asking', () => {
   const engine = { ...common, actionInputs: { leavings: [] } };
   const sign = (u: { base64: string }) => {
@@ -239,11 +174,13 @@ describe('the page', () => {
   const wait = (ms: number) => jest.advanceTimersByTimeAsync(ms);
   const outpoint = `${coin.txid}:${coin.vout}`;
 
-  function page(over: Partial<NewOpenSend> = {}, how?: { isShown: boolean }, more?: Parameters<typeof inscribe>[0]) {
+  function page(over: Partial<NewOpenSend> = {}, how?: { isShown: boolean }, more?: Parameters<typeof inscribe>[0], reader: CoinReader | null = null) {
     const made = inscribe(more);
     const txs: Record<string, 'mempool' | 'confirmed'> = {};
     const hexes: Record<string, string> = {};
     const spent: { by: CoinSpender } = { by: { by: null } };
+    /** Who spends any other coin. */
+    const others: Record<string, CoinSpender> = {};
     const sent: string[] = [];
     const storedWhenSent: string[][] = [];
     const refuse: { reason: string | null } = { reason: null };
@@ -254,7 +191,7 @@ describe('the page', () => {
     const stored = () => made.history.entries.map((e) => (e.kind === 'inscribe' ? e.reveal.txid : ''));
     const open = new OpenSends(() => ({
       txStatus: async (txid) => { if (lost.answer !== null) throw new Error('Failed to fetch'); return txs[txid] ?? 'missing'; },
-      spenderOf: async () => { during.spenderOf?.(); return spent.by; },
+      spenderOf: async (c) => { during.spenderOf?.(); return c === outpoint ? spent.by : others[c] ?? { by: null }; },
       txHex: async (txid) => { during.txHex?.(); return hexes[txid]; },
       sendTransaction: async (h) => {
         if (refuse.reason) throw new Error(refuse.reason);
@@ -269,10 +206,11 @@ describe('the page', () => {
       tipHeight: async () => 0,
     }));
     const { built } = made;
+    const setAside = SetAside.of(hex.encode(built.ephemeral.privKey), built.revealHex);
     const id = open.add({
       action: 'inscribe', state: 'unclear', sentence: 'May be out.', failureCode: 'reveal-pending', network: Network.Mainnet, sendingAddress: paymentAddress,
       coins: [outpoint], txid: built.commitTxid, isTxidFixed: true, second: { txid: built.revealTxid, hex: built.revealHex }, isStored: true, contentId: 'content',
-      remaker: made.remaker, ...over,
+      remaker: made.remaker, wayBack: setAside && new WayBack(setAside, made.history.storage, { payer: paymentAddress, network: Network.Mainnet }, reader), ...over,
     }, how);
     /** The wallet replaces what is out now by this transaction. */
     const replace = (replacement: string, height: number | null = null) => {
@@ -283,7 +221,7 @@ describe('the page', () => {
       spent.by = { by, height };
       return by;
     };
-    return { ...made, open, id, txs, hexes, spent, sent, storedWhenSent, refuse, lost, during, stored, replace };
+    return { ...made, open, id, txs, hexes, spent, others, sent, storedWhenSent, refuse, lost, during, stored, replace };
   }
 
   it('the replaced first one: the second is made again, kept before it is sent, and the page says so', async () => {
@@ -424,14 +362,14 @@ describe('the page', () => {
       expect(p.open.feeWarningOf(txid)).toBe(KEEP_FIRST_FEE);
     });
 
-    it('after the page was loaded again: the key is gone, so the fee stays as it is', async () => {
+    it('after the page was loaded again: the fee stays as it is', async () => {
       const p = await raisedOnce();
       const { txid } = p.open.list[0];
       const later = new OpenSends(() => ({
         txStatus: async () => 'mempool', spenderOf: async () => ({ by: null }), txHex: async () => { throw new Error('not reached'); },
         sendTransaction: async () => { throw new Error('not reached'); }, blockHeightOf: async () => null, tipHeight: async () => 0,
       }));
-      await later.adopt({ earlier: null, storage: p.history.storage }, Network.Mainnet);
+      await later.adopt({ earlier: null, storage: p.history.storage }, Network.Mainnet, null);
       expect(later.feeWarningOf(txid ?? '')).toBe(KEEP_FIRST_FEE);
     });
 
@@ -464,7 +402,7 @@ describe('the page', () => {
     ['in a block', 9, 'replaced'],
     ['not in a block yet', null, 'unclear'],
   ])('a replacement that puts other sats into the output, %s: nothing is made, kept or sent', async (_, height, state) => {
-    const p = page();
+    const p = page({ wayBack: null });
     p.replace(pay([other, coin], [p.amount, p.change]), height);
     await wait(10 * 60_000);
     expect(p.open.list).toMatchObject([{ state, sentence: state === 'replaced' ? OPEN_INSCRIBE_REPLACED : 'May be out.', txid: p.built.commitTxid }]);
@@ -582,8 +520,7 @@ describe('the page', () => {
       const read: string[] = [];
       let coinThere = '';
       const inscriptionAt = (offset: number) => { says.scan = { verdict: 'has-assets', assets: { ...NOTHING, inscriptionIds: [ID] } }; says.at = offset; };
-      const p = page({
-        coinReader: {
+      const p = page({}, undefined, { postageSats: 10_000 }, {
           scan: { classify: async (o) => { read.push(o); if (says.scan instanceof Error) throw says.scan; return says.scan; } },
           catUtxoContent: {
             inspectCatUtxo: async (o): Promise<CatUtxoContent> => ({
@@ -591,8 +528,7 @@ describe('the page', () => {
               assets: says.at === null ? [] : [{ kind: 'inscription', inscriptionId: ID, number: null, sat: null, satpoint: says.at === 'unplaced' ? null : `${o}:${says.at}` }],
             }),
           },
-        },
-      }, undefined, { postageSats: 10_000 });
+      });
       const replaceNow = (at: number | null) => { const by = p.replace(pay([coin], [{ ...p.amount, amount: 9_000n }, p.lower(2_000n)]), at); coinThere = `${by}:0`; return by; };
       const by = replaceNow(height);
       return { ...p, says, read, by, coinThere: () => coinThere, inscriptionAt, replaceNow };
@@ -601,7 +537,7 @@ describe('the page', () => {
     it('in a block: the page offers the amount, with what arrives and the fee, and a click sends it', async () => {
       const p = tooLittle();
       await wait(ASK_FIRST_MS);
-      expect(p.open.list).toMatchObject([{ state: 'replaced', sentence: OPEN_INSCRIBE_TOO_LITTLE, amountBack: 'offered' }]);
+      expect(p.open.list).toMatchObject([{ state: 'replaced', sentence: OPEN_INSCRIBE_AMOUNT_LEFT, amountBack: 'offered' }]);
       const preview = await p.open.previewAmountBack(p.id, 2);
       expect(preview).toMatchObject({ address: paymentAddress, assetConsentRequest: null, blocked: null });
       expect((preview?.amountSats ?? 0) + (preview?.feeSats ?? 0)).toBe(9_000);
@@ -710,7 +646,6 @@ describe('the page', () => {
         expect(p.open.list).toMatchObject([{ state: 'unclear', sentence: BROADCAST_OUTCOME_UNKNOWN_LEAD, amountBack: 'sent' }]);
         // A second one with another fee would push the first one out.
         await expect(p.open.getAmountBack(p.id, 5)).rejects.toBeInstanceOf(AmountBackError);
-        expect(p.open.close(p.id)).toBe(false);
         p.lost.answer = null;
         return p;
       }
@@ -743,7 +678,7 @@ describe('the page', () => {
         const p = await clicked('not taken');
         p.refuse.reason = 'mempool min fee not met';
         await wait(5 * 60_000);
-        expect(p.open.list).toMatchObject([{ state: 'replaced', sentence: OPEN_INSCRIBE_TOO_LITTLE, amountBack: 'offered', txid: p.built.commitTxid, coins: [outpoint], lastError: 'mempool min fee not met' }]);
+        expect(p.open.list).toMatchObject([{ state: 'replaced', sentence: OPEN_INSCRIBE_AMOUNT_LEFT, amountBack: 'offered', txid: p.built.commitTxid, coins: [outpoint], lastError: 'mempool min fee not met' }]);
         p.refuse.reason = null;
         const txid = await p.open.getAmountBack(p.id, 5);
         expect(p.sent.map(txidOf)).toEqual([txid]);
@@ -765,11 +700,10 @@ describe('the page', () => {
       expect(p.sent).toEqual([p.sent[0], p.sent[0]]);
     });
 
-    it('closed only after the question, because only this page has the key', async () => {
+    it('closed: no question, because the next page offers it again', async () => {
       const p = tooLittle();
       await wait(ASK_FIRST_MS);
-      expect([p.open.close(p.id), p.open.list.length]).toEqual([false, 1]);
-      expect([p.open.close(p.id, { losesOnlyCopy: true }), p.open.list.length]).toEqual([true, 0]);
+      expect([p.open.close(p.id), p.open.list.length]).toEqual([true, 0]);
     });
 
     it('without a way to read coins it is offered and never sent', async () => {

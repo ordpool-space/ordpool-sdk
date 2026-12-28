@@ -20,6 +20,8 @@ import * as btc from '@scure/btc-signer';
 import { hex } from '@scure/base';
 
 import { errorMessage } from '../wallet/wallet-error.js';
+import { canBeRemade } from '../inscribe/reveal-remaker.js';
+import { SetAside, amountLeftBy, type SetAsideCoin } from '../inscribe/set-aside.js';
 import { txidOf } from '../inscribe/wire-txid.js';
 import { COIN_GONE_REASONS, describeTxFailure } from '../cat21-broadcast/tx-failure-message.js';
 import type { TxChainStatus } from '../inscribe/inscribe-history.js';
@@ -67,7 +69,7 @@ export type HistoryFinding =
   | 'unavailable';
 
 export interface CheckedHistoryEntry {
-  /** As it is stored from now on; null when it is dropped (`exported-obsolete`). */
+  /** As it is stored from now on; null when it is dropped: `exported-obsolete`, or its amount is back for good. */
   entry: WalletHistoryEntry | null;
   finding: HistoryFinding;
   /** What the node or the connection said, on `unavailable`, `commit-only` and a `confirmed` whose depth could not be read. For a log, not for the page. */
@@ -119,16 +121,30 @@ export async function isDeep(height: number, ports: Pick<HistoryNodePorts, 'tipH
 async function checkInscribe(entry: InscribeHistoryEntry, ports: HistoryNodePorts): Promise<CheckedHistoryEntry> {
   const reveal = await ports.txStatus(entry.reveal.txid);
   if (reveal === 'confirmed') return confirmedEntry(entry.status === 'exported' ? await seenCommit(entry, ports) : entry, entry.reveal.txid, ports);
+  if (reveal === 'missing' && entry.amountBack) return checkAmountBack(entry, entry.amountBack, ports);
   const commit = reveal === 'mempool' ? 'mempool' : await ports.txStatus(entry.commit.txid);
   if (commit === 'missing') {
     if (entry.status === 'exported') return checkExported(entry, ports);
     if (entry.status === 'not-sent') return { entry, finding: 'not-sent' };
-    return { entry: { ...entry, status: 'commit-missing' }, finding: await whyMissing(entry.commit, ports) };
+    const finding = await whyMissing(entry.commit, ports);
+    const missing = { ...entry, status: 'commit-missing' as const };
+    const left = finding === 'replaced-confirmed' ? await amountLeft(entry, ports) : null;
+    if (left === null) return { entry: withAmount(missing, false), finding };
+    // Only the fee was raised, and the page sends the second one again (`OpenSends`): still open, and nothing to remove.
+    const isGoingOn = canBeRemade(entry, await ports.txHex(left.txid));
+    return { entry: withAmount(missing, !isGoingOn), finding: isGoingOn ? 'replaced-unconfirmed' : finding };
   }
   // The commit is out: the reveal goes first, everything else can wait.
-  const refused = reveal === 'mempool' ? null : await sendReveal(entry.reveal, ports);
+  let refused: string | null = null;
+  try {
+    if (reveal !== 'mempool') refused = await sendReveal(entry.reveal, ports);
+  } catch (err) {
+    if (await amountLeft(entry, ports) === null) throw err;
+    refused = errorMessage(err);
+  }
+  if (refused !== null && await amountLeft(entry, ports) !== null) return { entry: withAmount({ ...entry, status: 'commit-only' }, true), finding: 'replaced-confirmed', reason: refused };
   if (reveal === 'mempool' && entry.reveal.hex !== null) rememberOwnSpend(entry.reveal.hex);
-  const signed = entry.status === 'exported' ? await seenCommit(entry, ports) : entry;
+  const signed = withAmount(entry.status === 'exported' ? await seenCommit(entry, ports) : entry, false);
   return {
     entry: signed.status === 'exported' ? signed : { ...signed, status: refused === null ? 'pending' : 'commit-only' },
     ...(refused === null ? { finding: 'waiting' as const } : { finding: 'commit-only' as const, reason: refused }),
@@ -195,7 +211,36 @@ async function checkExported(entry: InscribeHistoryEntry, ports: HistoryNodePort
     return spender.by !== null && spender.by !== entry.commit.txid && spender.height !== null
       && await isDeep(spender.height, ports);
   });
-  return buried.includes(true) ? { entry: null, finding: 'exported-obsolete' } : { entry, finding: 'exported' };
+  if (!buried.includes(true)) return { entry, finding: 'exported' };
+  // The wallet that signed it can have raised its fee, and then the key is still needed.
+  return await amountLeft(entry, ports) !== null ? { entry: withAmount(entry, true), finding: 'replaced-confirmed' } : { entry: null, finding: 'exported-obsolete' };
+}
+
+function withAmount({ amountWaits: _, ...entry }: InscribeHistoryEntry, isLeft: boolean): InscribeHistoryEntry {
+  return isLeft ? { ...entry, amountWaits: true } : entry;
+}
+
+/** The amount that waits for the key of this entry, see `amountLeftBy`. */
+async function amountLeft({ oneTimeKey, commit, reveal, commitInputs }: InscribeHistoryEntry, ports: HistoryNodePorts): Promise<SetAsideCoin | null> {
+  const setAside = oneTimeKey === undefined || reveal.hex === null ? null : SetAside.of(oneTimeKey, reveal.hex);
+  return setAside && amountLeftBy(setAside, { commit, reveal, commitInputs: commitInputs ?? coinsOf(commit) }, ports);
+}
+
+/**
+ * An inscribe whose amount the person took back. Only the key can spend that
+ * coin, so whatever spends it brought the amount back, also an earlier try with
+ * another fee. The entry and its key go once that is deep enough; until then the
+ * signed transaction is sent again when the node does not know it.
+ */
+async function checkAmountBack(entry: InscribeHistoryEntry, back: HistoryTx, ports: HistoryNodePorts): Promise<CheckedHistoryEntry> {
+  const [coin] = coinsOf(back);
+  const spender = await ports.spenderOf(coin);
+  const finding = 'replaced-confirmed';
+  if (spender.by === null) {
+    const refused = await sendReveal(back, ports);
+    return { entry, finding, ...(refused === null ? {} : { reason: refused }) };
+  }
+  return { entry: spender.height !== null && await isDeep(spender.height, ports) ? null : entry, finding };
 }
 
 /** Why the node does not know a transaction, from who spends its coins. Rejects when that cannot be told. */

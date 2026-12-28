@@ -160,10 +160,8 @@ export function isSegWit(address: string): boolean {
  * real-signed commit has a DIFFERENT txid than the simulation and
  * the pre-built reveal points at a txid that never existed on chain.
  * The commit broadcasts fine, the reveal broadcast fails with
- * `bad-txns-inputs-missingorspent`, and the postage sits locked in
- * the commit output with no key to spend it (the ephemeral key that
- * would sign a fresh reveal against the real commit txid is gone
- * once the flow ends).
+ * `bad-txns-inputs-missingorspent`, and the postage sits in a commit
+ * output that no signed transaction spends.
  *
  * Consumers use this to gate the inscribe UI: disable the button,
  * show a "switch to Native SegWit or Taproot" banner, refuse before

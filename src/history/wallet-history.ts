@@ -4,8 +4,9 @@
  *
  * Until a transaction has six confirmations its entry holds the signed hex, so
  * it can be sent again without the wallet, and for an inscribe the one-time key
- * of the commit output. After that the entry keeps only the ids. Reading is strict: a stored value that is not an entry is kept as it
- * is (`unreadableWalletHistoryEntries`), because it may hold the only copy of a
+ * of the commit output. After that the entry keeps only the ids. Reading is
+ * strict: a stored value that is not an entry is kept as it is
+ * (`unreadableWalletHistoryEntries`), because it may hold the only copy of a
  * signed transaction.
  *
  * The payer's address stays in the browser: it is only compared with the
@@ -57,6 +58,10 @@ export interface InscribeHistoryEntry extends HistoryEntryBase {
    * holds it; the lists a page gets do not (`withoutOneTimeKey`).
    */
   oneTimeKey?: string;
+  /** The inscription is impossible and its amount waits for the key (`amountLeftBy`), as the last check saw it. */
+  amountWaits?: true;
+  /** The signed transaction that brings the amount back, from the click on. The entry goes once that one is deep enough. */
+  amountBack?: { txid: string; hex: string };
   status: InscribeEntryStatus;
 }
 
@@ -127,6 +132,7 @@ export function readWalletHistoryEntry(value: unknown): WalletHistoryEntry | nul
   const commit = readTx(value['commit'], confirmed || exported);
   const reveal = readTx(value['reveal'], confirmed);
   const { inscriptionIds, commitInputs, contentId, oneTimeKey } = value;
+  const amountBack = readTx(value['amountBack'], false);
   if (!commit || !reveal || !isListOf(inscriptionIds, INSCRIPTION_ID)) return null;
   if (commitInputs === null ? exported : !isListOf(commitInputs, OUTPOINT) || commitInputs.length === 0) return null;
   return {
@@ -136,6 +142,8 @@ export function readWalletHistoryEntry(value: unknown): WalletHistoryEntry | nul
     ...(typeof contentId === 'string' ? { contentId } : {}),
     // The signed reveal is worth keeping without it.
     ...(typeof oneTimeKey === 'string' && ONE_TIME_KEY.test(oneTimeKey) ? { oneTimeKey } : {}),
+    ...(value['amountWaits'] === true ? { amountWaits: true as const } : {}),
+    ...(amountBack !== null && amountBack.hex !== null ? { amountBack: { txid: amountBack.txid, hex: amountBack.hex } } : {}),
   };
 }
 
@@ -194,7 +202,8 @@ export function settledHistoryEntry(entry: WalletHistoryEntry): WalletHistoryEnt
  * only copy of a transaction that is still needed.
  *
  * A page has its entries without the key, so one it gives back keeps the key
- * that is stored. An entry that was never sent needs none.
+ * that is stored, and so does the way back of its amount. An entry that was
+ * never sent needs neither.
  */
 export function addToWalletHistory(history: readonly WalletHistoryEntry[], entry: WalletHistoryEntry): WalletHistoryEntry[] {
   const room = { settled: MAX_CONFIRMED_ENTRIES, 'not-sent': MAX_NOT_SENT_ENTRIES };
@@ -210,8 +219,10 @@ export function addToWalletHistory(history: readonly WalletHistoryEntry[], entry
 function keyed(entry: WalletHistoryEntry, stored: WalletHistoryEntry | undefined): WalletHistoryEntry {
   if (entry.kind !== 'inscribe') return entry;
   if (entry.status === 'not-sent' || isSettledEntry(entry)) return withoutOneTimeKey(entry);
-  const oneTimeKey = entry.oneTimeKey ?? (stored?.kind === 'inscribe' ? stored.oneTimeKey : undefined);
-  return oneTimeKey === undefined ? entry : { ...entry, oneTimeKey };
+  const { oneTimeKey, amountBack } = { ...(stored?.kind === 'inscribe' ? stored : {}), ...entry };
+  // An own `amountBack: undefined` takes the stored one out.
+  const { amountBack: _, ...rest } = entry;
+  return { ...rest, ...(oneTimeKey === undefined ? {} : { oneTimeKey }), ...(amountBack === undefined ? {} : { amountBack }) };
 }
 
 /**
