@@ -34,15 +34,16 @@ import { flowTxOfPsbt, scriptHexOf } from '../cat21-core/asset-consent-psbt.js';
 import { OUTPOINT_SPENT_SENTENCES, satpointOffset, type CatUtxoAsset, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import { catUtxoAssetLabel, mentionOf, namedAssetOf, runeLine, type UnplacedAsset } from '../cat21-core/named-asset.js';
 import {
-  countAssets, formatTold, joinAssetNames, joinTold, landingInfoFields, tell, type AssetLink, type AssetMention, type LandingInfoFields, type NamedAsset, type ToldSentence,
+  formatTold, joinAssetNames, landingInfoFields, tell, type AssetLink, type AssetMention, type LandingInfoFields, type NamedAsset, type ToldSentence,
 } from '../cat21-core/asset-names.js';
 import { watchingForSilence } from '../cat21-core/silent-index.js';
 import { hadFoundSomething, saysNothing } from '../cat21-core/unanswered-read.js';
 import { classificationAssets, type ContentScanPort, type RareSatOnCoin, type UtxoAssetDetail } from '../cat21-core/ports.js';
-import { rareSatGroupInSentence, shortenIdentifier } from '../cat21-fee/coin-card.js';
+import { rareSatGroupInSentence } from '../cat21-fee/coin-card.js';
 import { toScureNetwork, type Network } from '../network.js';
 import { assertNotOwnSpend, assertActionInput, judgeActionInput, parentUncheckedError, scanActionInputs, type ActionInputExpectation, type ActionInputVerdict } from './action-input-check.js';
 import { keepNumbersOnOneLine } from '../format/mempool-format.js';
+import { fundingCarries, shortName } from './funding-carries.js';
 import { InscribeInputError } from './inscribe-errors.js';
 import { LANDING_CHECK_FAILED, type LandingCovered, type LandingFates, type LandingRefusal } from '../cat21-fee/funding-safety.js';
 
@@ -371,17 +372,6 @@ function rareSatsBySat(
   }));
 }
 
-/**
- * How a sentence without a checkbox names an asset: an inscription by the
- * short form of its id, as the funding notice shows it; a cat by its number.
- * A statement with a checkbox names the full id instead (`placed.text`).
- */
-function shortName(a: { kind: 'inscription' | 'cat'; id: string; text: string }): string {
-  if (a.kind === 'inscription') return `Inscription ${shortenIdentifier(a.id)}`;
-  // `text` starts a statement, so "a cat whose number is not known" is capitalised there.
-  return a.text.startsWith('A ') ? a.text.charAt(0).toLowerCase() + a.text.slice(1) : a.text;
-}
-
 type PlacedAsset = InscribeLeaving['placed'][number];
 
 /** `namedAssetOf` in the field names of `InscribeLeaving.placed`. */
@@ -618,20 +608,8 @@ function landingAsked(request: AssetConsentRequest): boolean {
  * and without the way to confirm, for a log and for an agent.
  */
 function fundingRefusalTexts(leaving: InscribeLeaving, request: AssetConsentRequest, ctx: InscribeConsentContext): { message: string; sentence: ToldSentence } {
-  const paying = ctx.action === 'mint' ? 'this mint' : 'this inscription';
   const subject = ctx.action === 'mint' ? 'cat' : 'inscription';
-  const byId = new Map(leaving.placed.map((p) => [p.id, p]));
-  const shortOf = ({ kind, id, text, link }: AssetConsentItem): AssetMention => {
-    const p = byId.get(id);
-    return { name: p ? shortName(p) : text, asset: { kind, id, name: text, link } };
-  };
-  const landingLeaves = landingAsked(request);
-  const landing = landingLeaves
-    ? [...leaving.placed.filter((p) => p.onChosenSat).map(shortNamed), ...leaving.rareSats.filter((r) => r.onChosenSat).map(rareSatMention)]
-    : [];
-  const away = request.items.filter((i) => i.carrying === undefined).map(shortOf);
-  const moreRare = request.moreRareSats ? countAssets('rare-sat', request.moreRareSats.items, false) : null;
-  const awayNames = joinAssetNames(away);
+  const { landing, away, moreRare, lead } = fundingCarries(request);
   const fullNames = (mentions: AssetMention[]) => joinAssetNames(mentions.map((m) => ({ ...m, name: m.asset.name }))).text;
   const facts = [
     ...(landing.length > 0 ? [`${fullNames(landing)} on the sat the new ${subject} goes onto`] : []),
@@ -639,18 +617,8 @@ function fundingRefusalTexts(leaving: InscribeLeaving, request: AssetConsentRequ
     ...(moreRare ? [`${moreRare.text}, some of which can leave the wallet with this transaction`] : []),
   ];
   const message = facts.length > 0 ? `funding ${leaving.outpoint}: carries ${facts.join(', and ')}, unconfirmed` : leaving.refusal.message;
-  // Of rare sats beyond the list only some may leave, which is said as such.
-  const awayClause = joinTold([
-    ...(away.length > 0 ? [tell`${awayNames}, which ${away.length > 1 ? 'leave' : 'leaves'} your wallet with this transaction`] : []),
-    ...(moreRare ? [tell`${moreRare}, some of which can leave your wallet with this transaction`] : []),
-  ], ', and ');
-  const several = away.length > 1 || moreRare !== null;
-  if (landing.length > 0 && awayClause.text) {
-    return { message, sentence: tell`The coin paying for ${paying} carries ${joinAssetNames(landing)} on the sat the new ${subject} goes onto, and ${awayClause}. Confirm them below to use this coin.` };
-  }
-  if (awayClause.text) {
-    return { message, sentence: tell`The coin paying for ${paying} carries ${awayClause}. Confirm ${several ? 'them' : 'it'} below to use this coin.` };
-  }
+  const several = landing.length + away.length > 1 || moreRare !== null;
+  if (lead) return { message, sentence: tell`${lead}. Confirm ${several ? 'them' : 'it'} below to use this coin.` };
   return { message, sentence: sentenceOf(leaving.refusal) };
 }
 

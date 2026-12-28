@@ -14,6 +14,8 @@ import { secp256k1, schnorr } from '@noble/curves/secp256k1';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
+import * as core from '../core.js';
+import * as main from '../index.js';
 import { Network, toScureNetwork } from '../network.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { normalizeInscriptionId, parseCatId, type CatUtxoAsset, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
@@ -21,6 +23,7 @@ import type { ContentScanPort, RareSatOnCoin, UtxoAssetDetail } from '../cat21-c
 import { previewMint, type MintCoreParams } from '../cat21-core/mint.core.js';
 import { previewInscribe, type InscribeCoreParams } from '../cat21-core/inscribe.core.js';
 import { shortenIdentifier } from '../cat21-fee/coin-card.js';
+import { pickAnotherCoinSentence } from './pick-another-coin.js';
 import { fundingNoticeView } from '../cat21-fee/funding-notice-view.js';
 import { keepNumbersOnOneLine as nb } from '../format/mempool-format.js';
 
@@ -109,6 +112,50 @@ describe('every asset on a funding coin goes where the build takes it', () => {
       message: `funding ${X}:0: carries ${what}, some of which can leave the wallet with this transaction, unconfirmed`,
       userMessage: `The coin paying for this mint carries ${what}, some of which can leave your wallet with this transaction. Confirm them below to use this coin.`,
       statements: [nb(`I know that this coin carries ${what}, and whatever of them leaves goes to the miner as fee, where it is lost.`)],
+    });
+  });
+
+  describe('a page without a box for more rare sats than the list holds', () => {
+    const LISTED: RareSatOnCoin = { sat: '5000000000', offset: 5_000, block: 1, kind: 'uncommon' };
+    const toFee = { selected: 15_000, over: {} };
+    const toSomeoneElse = { selected: 15_000, over: { recipientAddress: FOREIGN, ownAddresses: [] } };
+    /** The first request of a mint paid by a coin with these assets, and the sentence above its box. */
+    const asked = async (detail: Partial<UtxoAssetDetail>, placed: CatUtxoAsset[], { selected, over }: { selected: number; over: Partial<MintCoreParams> } = toFee) => {
+      const assets = { ...NOTHING, ...detail };
+      const ports = { utxos: coinsOf([X, selected]), scan: scanOf({ [`${X}:0`]: detail }), catUtxoContent: reading({ [`${X}:0`]: placed }, { [`${X}:0`]: assets.runeNames }) };
+      const pin = { selectedFundingUtxo: { txid: X, vout: 0, value: selected, bucket: 'assets' as const, assets } };
+      const { simulation, refusal } = await previewMint(mintParams({ ...pin, ...over }), ports);
+      return { request: simulation.assetConsentRequests[0], above: refusal?.userMessage };
+    };
+    const more = { moreRareSats: true, rareSats: [LISTED] };
+    const MORE = 'more than 1 rare sat, some of which can leave your wallet with this transaction. Pick another coin.';
+
+    it.each<[string, Partial<UtxoAssetDetail>, CatUtxoAsset[], string, typeof toFee | typeof toSomeoneElse]>([
+      ['nothing else', more, [], MORE, toFee],
+      ['none of them listed', { moreRareSats: true }, [], 'rare sats, some of which can leave your wallet with this transaction. Pick another coin.', toFee],
+      ['a cat in the fee', { ...more, ...CAT_DETAIL }, [catAt(X, 14_454)], `Cat #7, which leaves your wallet with this transaction, and ${MORE}`, toFee],
+      ['an inscription on the landing sat, to someone else', { ...more, inscriptionIds: [INSC] }, [inscriptionAt(X, 0)], `Inscription ${shortenIdentifier(INSC)} on the sat the new cat goes onto, and ${MORE}`, toSomeoneElse],
+      ['a rune, to someone else', { ...more, runeNames: ['UNCOMMON•GOODS'] }, [], `Rune UNCOMMON•GOODS (amount unknown), which leaves your wallet with this transaction, and ${MORE}`, toSomeoneElse],
+    ])('%s: the sentence says to pick another coin, and names the same as the one above the box', async (_name, detail, placed, said, how) => {
+      const { request, above } = await asked(detail, placed, how);
+      const told = pickAnotherCoinSentence(request);
+      expect(told?.text.replace(/\u00a0/g, ' ')).toBe(`The coin paying for this mint carries ${said}`);
+      expect(told?.text.replace(' Pick another coin.', ' Confirm them below to use this coin.')).toBe(above);
+      expect(told?.counts.filter((c) => c.kind === 'rare-sat')).toEqual([expect.objectContaining({ items: request.moreRareSats?.items, complete: false })]);
+    });
+
+    it('is offered to the wallet only: the entry of the websites has the sentence above the box and not this one', () => {
+      expect([Object.keys(core), Object.keys(main)].map((names) => names.includes('pickAnotherCoinSentence'))).toEqual([true, false]);
+    });
+
+    it('a whole list, a coin that could not be read, another coin of the action, and another action: null', async () => {
+      const whole = await asked(CAT_DETAIL, [catAt(X, 14_454)]);
+      expect(whole.request.items).toHaveLength(1);
+      expect(pickAnotherCoinSentence(whole.request)).toBeNull();
+      const { request } = await asked(more, []);
+      expect(pickAnotherCoinSentence({ ...request, unchecked: { destinations: [], known: [] } })).toBeNull();
+      expect(pickAnotherCoinSentence({ ...request, role: 'sat-source' })).toBeNull();
+      for (const action of ['inscribe', 'transfer'] as const) expect(pickAnotherCoinSentence({ ...request, action })).toBeNull();
     });
   });
 

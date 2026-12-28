@@ -154,6 +154,7 @@ export * from './cat21-core/cat-utxo-content.js';
 export { NoAnswerError, READ_TIMEOUT_MS } from './cat21-core/request-limit.js';
 export * from './cat21-core/asset-consent.js';
 export * from './cat21-core/asset-consent-facts.js';
+export { pickAnotherCoinSentence } from './inscribe/pick-another-coin.js';
 export { rarePalindromesOn, type ContentScanSetting } from './cat21-mint/content-scan-setting.js';
 export * from './cat21-core/cat-utxo-consent.js';
 export * from './cat21-core/bid-cat-bundle.js';
