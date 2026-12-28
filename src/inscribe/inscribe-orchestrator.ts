@@ -373,7 +373,7 @@ function signAndBroadcast(
 ): Observable<InscribeAndBroadcastResult> {
   const signer = findSignerOrThrow(args.walletType);
   const { commit, promptForSignedPsbt, send, whose } = signedCommitOf(built, args, recipients);
-  if (args.satOffset === undefined) args.onRemaker?.(new RevealRemaker(built, whose, args.transport.history.storage));
+  if (args.satOffset === undefined) args.onRemaker?.(new RevealRemaker(built, whose, args.transport.history.storage, args.network));
 
   args.onWalletAsked?.();
   return signer.signSingleFundingInput({
