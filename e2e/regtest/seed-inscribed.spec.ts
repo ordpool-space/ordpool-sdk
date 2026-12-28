@@ -11,6 +11,7 @@ import { describe, expect, it, beforeAll } from '@jest/globals';
 
 import {
   getStockOrdOutput,
+  getStockOrdSatPlace,
   rpc,
   seedInscribedCoin,
   waitForOrdStockReady,
@@ -41,6 +42,13 @@ describe('seedInscribedCoin', () => {
     // guard spec built on it would pass without the guard ever being asked.
     expect(coin.value).toBeGreaterThanOrEqual(2_000_000);
     expect((await getStockOrdOutput(`${coin.txid}:${coin.vout}`)).value).toBe(coin.value);
+  });
+
+  it('carries no rare sat beside the inscription, whichever coin of the shared wallet pays', async () => {
+    const address = rpc('-rpcwallet=ordpool-e2e', 'getnewaddress', '', 'bech32').trim();
+    const coin = await seedInscribedCoin({ address, valueSats: 546 });
+    // A coinbase's block-first sat, the only rare one of an ordinary coin, sits on the coin's first sat.
+    expect((await getStockOrdSatPlace(coin.sat)).rarity).toBe('common');
   });
 
   it('honours a smaller postage when a caller wants one', async () => {
