@@ -19,6 +19,8 @@ const mint: CatMintHistoryEntry = { v: 2, kind: 'cat-mint', createdAt: 5, recipi
 const mint2: CatMintHistoryEntry = { ...mint, createdAt: 6, tx: MINT_2 };
 const record: InscribeHistoryRecord = { v: 1, commit: COMMIT, reveal: REVEAL, inscriptionIds: [`${REVEAL.txid}i0`], createdAt: 4, status: 'pending' };
 const exported: InscribeHistoryEntry = { ...entryOfRecord(record), commit: { txid: COMMIT.txid, hex: null }, commitInputs: [`${HISTORY_PARENT_TXID}:1`], status: 'exported' };
+const unkeyed: InscribeHistoryEntry = { ...entryOfRecord(record), payer: 'bc1qpayer', status: 'pending' };
+const keyed: InscribeHistoryEntry = { ...unkeyed, oneTimeKey: '1f'.repeat(32) };
 const FOREIGN = { v: 9, something: 'else' };
 
 /** A storage that holds text, as a browser does, and refuses more than `limit` characters. */
@@ -72,6 +74,25 @@ describe('recordWalletHistory', () => {
     expect(full.list).toEqual([mint, exported]);
   });
 
+  it('an entry a page gives back without the one-time key keeps the stored one', async () => {
+    const s = store([keyed]);
+    const [shown] = (await loadWalletHistory({ storage: s, earlier: null })).entries;
+    await recordWalletHistory(s, { ...shown, createdAt: 7 });
+    expect(s.list).toEqual([{ ...keyed, createdAt: 7 }]);
+  });
+
+  it('an entry that was never sent keeps no one-time key', async () => {
+    const s = store([keyed]);
+    await recordWalletHistory(s, { ...keyed, status: 'not-sent' });
+    expect(s.list).toEqual([{ ...unkeyed, status: 'not-sent' }]);
+  });
+
+  it('a storage that loses the one-time key does not keep the entry', async () => {
+    let list: unknown[] = [];
+    const forgetful = { load: () => list, save: (l: readonly unknown[]) => { list = l.map((e) => ({ ...(e as object), oneTimeKey: undefined })); }, exclusive: pageQueue() };
+    await expect(recordWalletHistory(forgetful, keyed)).rejects.toThrow('does not return the entry');
+  });
+
   it('rejects when the storage does not give the entry back', async () => {
     await expect(recordWalletHistory({ load: () => null, save: () => undefined, exclusive: pageQueue() }, mint)).rejects.toThrow('does not return the entry');
   });
@@ -116,6 +137,38 @@ describe('refreshWalletHistory', () => {
     storage.save = () => { throw new Error('quota'); };
     const r = await refreshWalletHistory({ storage, earlier }, node({ [REVEAL.txid]: 'confirmed', [MINT.txid]: 'mempool' }));
     expect([storage.list, earlier.list, r.saveError]).toEqual([[mint], [record], 'quota']);
+  });
+
+  it.each<[string, number, boolean]>([['five', 96, true], ['six', 95, false]])('the inscription has %s confirmations: whether the one-time key is still stored', async (_, height, isKept) => {
+    const storage = store([keyed]);
+    const { entries } = await refreshWalletHistory({ storage, earlier: null }, node({ [REVEAL.txid]: 'confirmed' }, { blockHeightOf: async () => height }));
+    expect(storage.list).toEqual([isKept ? { ...keyed, status: 'confirmed' } : settledHistoryEntry(unkeyed)]);
+    expect(entries).toEqual([isKept ? { ...unkeyed, status: 'confirmed' } : settledHistoryEntry(unkeyed)]);
+  });
+
+  it('only the first transaction is deep in the chain: the one-time key stays, since it is needed now', async () => {
+    const storage = store([keyed]);
+    await refreshWalletHistory({ storage, earlier: null }, node({ [COMMIT.txid]: 'confirmed' }, {
+      blockHeightOf: async () => 1, sendTransaction: async () => { throw new Error('min relay fee not met, 0 < 12'); },
+    }));
+    expect(storage.list).toEqual([{ ...keyed, status: 'commit-only' }]);
+  });
+
+  it('the first transaction was replaced: once the pair made for the new one is settled, the key goes from both entries and from no other', async () => {
+    const [commit, reveal, otherCommit, otherReveal] = [historyTx(5), historyTx(6), historyTx(7), historyTx(8)];
+    const remade: InscribeHistoryEntry = { ...keyed, createdAt: 8, commit, reveal, inscriptionIds: [`${reveal.txid}i0`] };
+    const other: InscribeHistoryEntry = { ...remade, createdAt: 9, commit: otherCommit, reveal: otherReveal, inscriptionIds: [`${otherReveal.txid}i0`], oneTimeKey: '2e'.repeat(32) };
+    const storage = store([other, remade, keyed]);
+    await refreshWalletHistory({ storage, earlier: null }, node({ [reveal.txid]: 'confirmed', [otherReveal.txid]: 'mempool' }, { spenderOf: async () => ({ by: commit.txid, height: 95 }) }));
+    const { oneTimeKey: _, ...remadeUnkeyed } = remade;
+    expect(storage.list).toEqual([other, settledHistoryEntry(remadeUnkeyed), { ...unkeyed, status: 'commit-missing' }]);
+  });
+
+  it('no list a page gets carries the one-time key', async () => {
+    const stores = { storage: store([keyed]), earlier: null };
+    const lists = [(await loadWalletHistory(stores)).entries, (await refreshWalletHistory(stores, node({ [REVEAL.txid]: 'mempool' }))).entries];
+    expect(lists).toEqual([[unkeyed], [unkeyed]]);
+    expect(stores.storage.list).toEqual([keyed]);
   });
 
   it('an obsolete export is dropped; one whose coin is unspent stays', async () => {

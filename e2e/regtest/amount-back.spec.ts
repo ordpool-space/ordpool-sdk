@@ -36,7 +36,7 @@ async function replacedByLess() {
     walletType: KnownOrdinalWalletType.xpub, paymentOutput, paymentPublicKey, paymentAddress, recipientAddress: paymentAddress, network: Network.Regtest,
     body: new TextEncoder().encode(`comes back to ${paymentAddress}`), contentType: 'text/plain', feeRatePerVbyte: 2, postageSats: 10_000,
   });
-  const whose = { inscriptionCount: 1, recipients: [paymentAddress], payer: paymentAddress, walletType: KnownOrdinalWalletType.xpub };
+  const whose = { inscriptionCount: 1, recipients: [paymentAddress], payer: paymentAddress, walletType: KnownOrdinalWalletType.xpub, oneTimeKey: hex.encode(built.ephemeral.privKey) };
   const remaker = new RevealRemaker(built, whose, memoryWalletHistory().storage, Network.Regtest);
 
   const there = btc.Transaction.fromPSBT(built.commitPsbt, PARSE).getOutput(0).script;

@@ -16,7 +16,7 @@
 import { memoryWalletHistory } from '../../src/testing/inscribe-transport';
 import { describe, expect, it, beforeAll } from '@jest/globals';
 import { secp256k1, schnorr } from '@noble/curves/secp256k1';
-import { base58, base64 } from '@scure/base';
+import { base58, base64, hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
 import { executeMint } from '../../src/cat21-core/mint.core';
@@ -193,6 +193,7 @@ describe('fractional fee rates on regtest (bitcoind v30.2)', () => {
         recipients: [],
         payer: built.commitAddress,
         walletType: KnownOrdinalWalletType.xverse,
+        oneTimeKey: hex.encode(built.ephemeral.privKey),
       });
 
       const commit = mempoolEntry(built.commitTxid);

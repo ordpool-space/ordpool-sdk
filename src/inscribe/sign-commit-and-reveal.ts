@@ -32,6 +32,7 @@ export function signCommitAndRevealAndSend<F>(
     /** The reveal without the envelope leaf, which some wallets refuse; their signatures are merged into `revealPsbt`. */
     revealPsbtForWallet: Uint8Array;
     revealTxid: string;
+    ephemeral: { privKey: Uint8Array };
   },
   args: {
     walletType: KnownOrdinalWalletType; paymentPublicKey: Uint8Array; paymentAddress: string; network: Network; transport: InscribeBroadcastTransport;
@@ -52,7 +53,7 @@ export function signCommitAndRevealAndSend<F>(
   return defer(() => {
     const signer = findSignerOrThrow(args.walletType);
     const first = firstSignedBy(args.walletType);
-    const whose: SignedFor = { inscriptionCount: recipients.length, recipients, payer: args.paymentAddress, walletType: args.walletType, contentId: args.contentId };
+    const whose: SignedFor = { inscriptionCount: recipients.length, recipients, payer: args.paymentAddress, walletType: args.walletType, contentId: args.contentId, oneTimeKey: hex.encode(built.ephemeral.privKey) };
     const commit = holdSigned(args.onCommitSigned, first === 'commit' ? args.beforeNextRequest : undefined);
     const reveal = holdSigned(undefined, first === 'reveal' ? args.beforeNextRequest : undefined);
 

@@ -75,6 +75,7 @@ describe.each(['single', 'batch'] as const)('%s inscribe with a wallet outside t
     expect(shown).toEqual([{
       v: 2, kind: 'inscribe', createdAt: expect.any(Number), recipients: [RECIPIENT], payer: PAYMENT, status: 'exported', inscriptionIds: ids,
       commit: { txid: result.commitTxId, hex: null }, reveal: { txid: result.revealTxId, hex: transport.submitted[1] }, commitInputs: spends,
+      oneTimeKey: expect.stringMatching(/^[0-9a-f]{64}$/),
     }]);
     expect(transport.history.entries).toMatchObject([{ status: 'pending', commit: { txid: result.commitTxId, hex: transport.submitted[0] } }]);
   });

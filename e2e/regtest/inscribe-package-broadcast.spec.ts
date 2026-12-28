@@ -76,6 +76,7 @@ async function signedInscribe(label: string, coin?: Awaited<ReturnType<typeof fu
     recipients: [],
     payer: built.commitAddress,
     walletType: KnownOrdinalWalletType.xverse,
+    oneTimeKey: hex.encode(built.ephemeral.privKey),
   };
   return { f, built, pair, signCommit };
 }

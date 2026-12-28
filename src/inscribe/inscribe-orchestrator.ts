@@ -346,7 +346,7 @@ function signMultiInputCommitAndBroadcast(
 /** What signing a commit needs beside the wallet when the reveal is signed already: where the signature goes, the export prompt, and sending both. */
 function signedCommitOf(built: CreateInscribeTransactionsResult, args: SignAndBroadcastArgs, recipients: readonly string[]) {
   const commit = holdSigned(args.onCommitSigned);
-  const whose = { inscriptionCount: recipients.length, recipients, payer: args.paymentAddress, walletType: args.walletType, contentId: args.contentId };
+  const whose = { inscriptionCount: recipients.length, recipients, payer: args.paymentAddress, walletType: args.walletType, contentId: args.contentId, oneTimeKey: hex.encode(built.ephemeral.privKey) };
   return {
     commit,
     whose,
