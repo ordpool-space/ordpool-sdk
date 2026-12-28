@@ -12,7 +12,7 @@
 
 import { catReads, coinChecks } from '../../cat21-core/slots.js';
 import { OrdHttpStatusError } from '../../cat21-ord/ord-http-status-error.js';
-import { afterSomethingFound } from '../../cat21-core/unanswered-read.js';
+import { afterSomethingFound, PartReads } from '../../cat21-core/unanswered-read.js';
 import { withinReadLimit } from '../../cat21-core/request-limit.js';
 import { CatOnOutpoint, UtxoAssetDetail, UtxoClassification } from '../../cat21-core/ports.js';
 import { esploraHistoryNode } from '../../history/esplora-history-node.js';
@@ -70,6 +70,9 @@ export function classifyOutpoint(
   }, options.signal);
 }
 
+/** What one index lists on a coin while the other gave no usable answer. `indexed` is false: the missing answer is never "nothing there". */
+export const partClassifications = new PartReads<UtxoContentClassification>();
+
 async function readOutpoint(outpoint: string, options: ClassifyOutpointOptions): Promise<OutpointClassification> {
   const reads = [
     fetchOutput<OrdOutputResponse>(options.ordApiUrl, outpoint, options),
@@ -78,9 +81,16 @@ async function readOutpoint(outpoint: string, options: ClassifyOutpointOptions):
   const [ord, cat21Ord] = await Promise.all(reads).catch(async (err: unknown) => {
     // One failed: what the other lists is known all the same.
     const [fromOrd, fromCat21Ord] = await Promise.allSettled(reads);
-    const lists = (fromOrd.status === 'fulfilled' && ((fromOrd.value?.inscriptions ?? []).length > 0 || Object.keys(fromOrd.value?.runes ?? {}).length > 0))
-      || (fromCat21Ord.status === 'fulfilled' && (fromCat21Ord.value?.cats ?? []).length > 0);
-    throw lists ? afterSomethingFound(err) : err;
+    if (options.signal?.aborted || (fromOrd.status === 'rejected' && fromCat21Ord.status === 'rejected')) throw err;
+    const part = await classifyUtxoContent(
+      fromOrd.status === 'fulfilled' ? fromOrd.value ?? {} : { indexed: false },
+      fromCat21Ord.status === 'fulfilled' ? fromCat21Ord.value ?? {} : { indexed: false },
+      options.contentScan, options.signal,
+    ).catch(() => null);
+    // An answer the SDK does not accept is no empty one: it counts as something found, and names nothing.
+    if (part === null) throw afterSomethingFound(err);
+    if (part.spent || foundOnCoin(part)) partClassifications.keep(err, outpoint, part);
+    throw foundOnCoin(part) ? afterSomethingFound(err) : err;
   });
   const classification = await classifyUtxoContent(ord, cat21Ord, options.contentScan, options.signal);
   const lookUp = options.catNumbers ?? true;

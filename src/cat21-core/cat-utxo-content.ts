@@ -59,7 +59,7 @@ import { catUtxoRefusedFailure, outpointSpentFailure, previewFailure, type TxFai
 import { InscribeInputError } from '../inscribe/inscribe-errors.js';
 import type { RuneBalance } from '../cat21-mint/rune-amount.js';
 import { OrdHttpStatusError } from '../cat21-ord/ord-http-status-error.js';
-import { hadFoundSomething, isWithoutAnswer } from './unanswered-read.js';
+import { hadFoundSomething, isWithoutAnswer, partContents } from './unanswered-read.js';
 import { agentMessageOf, countAssets, formatTold, joinAssetNames, landingInfoFields, mentionsOf, tell, toldOf, type AssetMention, type LandingInfoFields, type SentenceCount, type ToldSentence } from './asset-names.js';
 import { mentionOf, namedRareSatOf, namedRuneOf, rareSatGroups } from './named-asset.js';
 import type { RareSatOnCoin } from './ports.js';
@@ -714,8 +714,8 @@ export interface CatUtxoLeaving {
 /** A cat coin read for an action: its content and what leaves with it. */
 export interface CatUtxoRead {
   /**
-   * The content read. `indexed: false` with nothing listed when the read
-   * failed (`leaving.unchecked`).
+   * The content read. When the read failed (`leaving.unchecked`), what was
+   * read before that, with `indexed: false`.
    */
   content: CatUtxoContent;
   /** Null when nothing beyond the action's own asset is on the coin. */
@@ -724,7 +724,7 @@ export interface CatUtxoRead {
 
 const UNREAD: CatUtxoContent = { indexed: false, assets: [], runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: false };
 
-/** Reads the coin; a rejected read is unknown content with its cause. */
+/** Reads the coin; a rejected read is unknown content with its cause, and with what was read before it failed (`partContents`). */
 async function readOrUnknown(port: CatUtxoContentPort, outpoint: string): Promise<CatUtxoContent | CatUtxoRefusal> {
   try {
     const content = await port.inspectCatUtxo(outpoint);
@@ -735,7 +735,7 @@ async function readOrUnknown(port: CatUtxoContentPort, outpoint: string): Promis
     const unknownCause: CatUtxoUnknownCause = err instanceof OrdHttpStatusError
       ? { kind: 'http-status', status: err.status, detail: err.message, ...found }
       : { kind: 'read-failed', detail: errorMessage(err), ...found };
-    return { ...refusal('content-unknown', null), unknownCause };
+    return { ...refusal('content-unknown', partContents.of(err, outpoint)), unknownCause };
   }
 }
 

@@ -1,11 +1,11 @@
 import type { CatUtxoAsset, CatUtxoAssetPlacement, CatUtxoContent } from '../cat21-core/cat-utxo-content.js';
 import type { ContentScanSetting } from '../cat21-mint/content-scan-setting.js';
-import { afterSomethingFound } from '../cat21-core/unanswered-read.js';
+import { afterSomethingFound, partContents } from '../cat21-core/unanswered-read.js';
 import { withinReadLimit } from '../cat21-core/request-limit.js';
 import { normalizeInscriptionId } from '../cat21-core/inscription-id.js';
 import { foundOnCoin } from '../cat21-mint/utxo-content.classify.js';
 import { readRuneBalances } from '../cat21-mint/rune-amount.js';
-import { classifyOutpoint } from '../wallet/xpub/classify-outpoint.js';
+import { classifyOutpoint, partClassifications } from '../wallet/xpub/classify-outpoint.js';
 import { cat21OrdKeyOfCat } from './cat21-ord-cat-key.js';
 import { cat21OrdFetchReader, type ReadOptions } from './cats-at-output.js';
 
@@ -22,7 +22,8 @@ export const INSCRIPTION_READS_AT_ONCE = 8;
  * number is optional (null without `--index-sats`). An asset whose satpoint
  * is missing or names another output comes back with `satpoint: null`, so the
  * refusal can still name it. Throws when a read fails, unless another answer
- * already says the coin is spent. The time limit is one per request, so a coin
+ * already says the coin is spent; what was found on the coin all the same is
+ * kept beside the error (`partContents`). The time limit is one per request, so a coin
  * with many assets is read to the end however long that takes.
  */
 export async function inspectCatUtxoViaOrd(
@@ -33,7 +34,8 @@ export async function inspectCatUtxoViaOrd(
     classifyOutpoint(outpoint, { ...options, catNumbers: false }),
     readOutspendStatus(options.esploraApiUrl, outpoint, options.signal, options.timeoutMs, options.fetch),
   ]);
-  const found = output.status === 'fulfilled' ? output.value : null;
+  // With one index silent, what the other lists.
+  const found = output.status === 'fulfilled' ? output.value : partClassifications.of(output.reason, outpoint);
   const outspend = spending.status === 'fulfilled' ? spending.value : null;
   // One answer that says spent is enough, also when the other read failed:
   // nothing on the coin is read, and no confirmation lifts it. Whether the
@@ -42,9 +44,9 @@ export async function inspectCatUtxoViaOrd(
   if (found?.spent || (outspend !== null && outspend !== 'unspent')) {
     return { indexed: found?.indexed ?? false, assets: [], runeNames: [], runeBalances: null, rareSats: [], moreRareSats: false, spent: true, ...(outspend === 'mempool' ? { spentInMempool: true as const } : {}) };
   }
-  if (output.status === 'rejected') throw output.reason;
-  const c = output.value;
-  if (spending.status === 'rejected') throw foundOnCoin(c) ? afterSomethingFound(spending.reason) : spending.reason;
+  const failed = output.status === 'rejected' ? output : spending.status === 'rejected' ? spending : null;
+  if (found === null || (failed && !foundOnCoin(found))) throw failed?.reason;
+  const c = found;
   const cat21Ord = cat21OrdFetchReader(options.cat21OrdApiUrl, { signal: options.signal, timeoutMs: options.timeoutMs, fetch: options.fetch });
   const ord = cat21OrdFetchReader(options.ordApiUrl, { signal: options.signal, timeoutMs: options.timeoutMs, fetch: options.fetch });
   const read = async (reader: typeof ord, path: string): Promise<CatUtxoAssetPlacement & { number: number | null }> => {
@@ -61,18 +63,33 @@ export async function inspectCatUtxoViaOrd(
     // No record at all (404) is told apart from a record without a satpoint here.
     return body === null ? { number, satpoint, sat, notFound: true } : { number, satpoint, sat };
   };
-  const reads: Array<() => Promise<CatUtxoAsset>> = [
-    ...c.catIds.map((catId) => async () => ({ kind: 'cat' as const, catId, ...await read(cat21Ord, `/inscription/${cat21OrdKeyOfCat(catId)}`) })),
-    ...c.inscriptionIds.map(normalizeInscriptionId).map((inscriptionId) => async () => (
-      { kind: 'inscription' as const, inscriptionId, ...await read(ord, `/inscription/${inscriptionId}`) }
-    )),
+  const reads = [
+    ...c.catIds.map((catId) => {
+      const asset = { kind: 'cat' as const, catId };
+      return { asset, start: async (): Promise<CatUtxoAsset> => ({ ...asset, ...await read(cat21Ord, `/inscription/${cat21OrdKeyOfCat(catId)}`) }) };
+    }),
+    ...c.inscriptionIds.map(normalizeInscriptionId).map((inscriptionId) => {
+      const asset = { kind: 'inscription' as const, inscriptionId };
+      return { asset, start: async (): Promise<CatUtxoAsset> => ({ ...asset, ...await read(ord, `/inscription/${inscriptionId}`) }) };
+    }),
   ];
   // Every asset is read, in order, a few at a time: a coin can carry hundreds.
+  // After a read that fails, the ones still to come are not asked for: they are named without number and place.
   const assets: CatUtxoAsset[] = [];
+  let unread: { reason: unknown } | null = failed;
+  let isAsking = true;
   for (let i = 0; i < reads.length; i += INSCRIPTION_READS_AT_ONCE) {
-    assets.push(...await Promise.all(reads.slice(i, i + INSCRIPTION_READS_AT_ONCE).map((start) => start())).catch((err: unknown) => { throw afterSomethingFound(err); }));
+    const some = reads.slice(i, i + INSCRIPTION_READS_AT_ONCE);
+    const answers = isAsking ? await Promise.allSettled(some.map((r) => r.start())) : [];
+    const failure = answers.find((a) => a.status === 'rejected');
+    if (failure) isAsking = false;
+    unread ??= failure ?? null;
+    assets.push(...some.map((r, at) => {
+      const answer = answers[at];
+      return answer?.status === 'fulfilled' ? answer.value : { ...r.asset, number: null, satpoint: null, sat: null };
+    }));
   }
-  return {
+  const content: CatUtxoContent = {
     indexed: c.indexed,
     assets,
     runeNames: c.runes ? Object.keys(c.runes) : [],
@@ -82,6 +99,8 @@ export async function inspectCatUtxoViaOrd(
     spent: false,
     valueSats: c.valueSats,
   };
+  if (unread) throw partContents.keep(afterSomethingFound(unread.reason), outpoint, { ...content, indexed: false });
+  return content;
 }
 
 /** `readOutspendStatus` as a yes or no. */

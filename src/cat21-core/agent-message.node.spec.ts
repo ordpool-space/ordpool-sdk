@@ -13,6 +13,7 @@ import * as btc from '@scure/btc-signer';
 
 import { inspectCatUtxoViaOrd } from '../cat21-ord/inspect-cat-utxo.js';
 import { BUILT_COIN_FIRST_SAT, catWithInscriptionAt1000CoinAnswers, routesForCoinAnswers, type CapturedCoinAnswers } from '../cat21-mint/coin-answers.fixtures.js';
+import { assetConsentToken } from './asset-consent.js';
 import { keepNumbersOnOneLine as nb } from '../format/mempool-format.js';
 import { InscribeInputError } from '../inscribe/inscribe-errors.js';
 import { Network, toScureNetwork } from '../network.js';
@@ -143,10 +144,15 @@ describe('a coin nobody could read just now', () => {
     expect([err.code, err.agentMessage]).toEqual(['asset-consent-stale', `${CHANGED}${err.consentRequest?.statements[0]}`]);
   });
 
-  it('the confirmation of the person is the same whether something was found or not', async () => {
-    const [nothing, something] = [await refusedTransfer(undefined, undefined, { url: 'https://' }), await refusedTransfer(undefined, undefined, { url: urls.ordApiUrl })];
-    expect([nothing.consentRequest?.unchecked?.unanswered, something.consentRequest?.unchecked?.unanswered]).toEqual([true, undefined]);
-    expect(nothing.consentRequest?.token).toBe(something.consentRequest?.token);
+  it('the confirmation of the person is another one once something was found, and the same whatever kept the coin from being read', async () => {
+    const [nothing, behindToo, something] = [await refusedTransfer(undefined, undefined, { url: 'https://' }), await refusedTransfer(behind), await refusedTransfer(undefined, undefined, { url: urls.ordApiUrl })]
+      .map((err) => err.consentRequest);
+    if (!nothing?.unchecked || !behindToo || !something) throw new Error('expected three requests');
+    expect([nothing.unchecked.unanswered, something.unchecked?.unanswered]).toEqual([true, undefined]);
+    expect(something.token).not.toBe(nothing.token);
+    expect(behindToo.token).toBe(nothing.token);
+    const { unanswered: _isNotBound, ...unchecked } = nothing.unchecked;
+    expect(assetConsentToken({ ...nothing, unchecked })).toBe(nothing.token);
   });
 
   const down = async (): Promise<never> => { throw new Error('ord down'); };
