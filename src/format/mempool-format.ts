@@ -72,9 +72,9 @@ function assertWholeSats(by: string, sats: number | bigint): void {
  * twenty-one: a spending prompt wrong by three orders of magnitude. A space
  * cannot be read as a decimal point in any locale.
  *
- * Every family surface, ordpool.space included, writes sat amounts with this
- * formatter (through {@link formatSatAmount}), so the same amount reads the
- * same on every site.
+ * An amount of money for a person is written with {@link formatSatAmount},
+ * which adds the unit and takes bitcoin for a larger one, so the same amount
+ * reads the same on every site.
  *
  * @throws When `sats` is not a whole number (`NaN`, a fraction, a text), rather
  *         than showing it as an amount. `isSatAmount` tells before.
@@ -94,15 +94,50 @@ export function formatCount(count: number | bigint): string {
   return formatSats(count);
 }
 
+/** From this many sats on (0.01 BTC) a person reads an amount in bitcoin, below it in sats: neither 468 402 609 sats nor 0.00000990 BTC is easy to picture. */
+export const SHOWN_IN_BITCOIN_FROM_SATS = 1_000_000;
+
+const SATS_PER_BITCOIN = 100_000_000n;
+
 /**
- * A sat amount as every family surface writes it: groups of three, then the
- * unit, all joined by no-break spaces so it never wraps. The unit is "sats"
- * for every amount, 1 included, as mempool writes it. One formatter for
- * the coin cards, the cost line and the button.
+ * An amount given in sats, as every family surface writes it for a person.
+ * Its size alone decides the unit, never its kind or the page:
  *
- *   formatSatAmount(21000)  ->  "21 000 sats" (both spaces U+00A0)
+ *   formatSatAmount(21000)       ->  "21 000 sats"
+ *   formatSatAmount(999999)      ->  "999 999 sats"
+ *   formatSatAmount(1000000)     ->  "0.01000000 BTC"
+ *   formatSatAmount(468402609)   ->  "4.68402609 BTC"
+ *
+ * Every space is U+00A0, so an amount never wraps. In bitcoin it has eight
+ * decimals and is written digit by digit from the whole number of sats, so it
+ * is never rounded, also past 2^53. A difference is shown with its sign and
+ * takes the unit of its size without it. The unit "sats" stands behind 1 as
+ * well, as mempool writes it. What has to stay in sats is written with
+ * {@link formatInSats}.
+ *
+ * @throws When `sats` is not a whole number.
  */
 export function formatSatAmount(sats: number | bigint): string {
+  assertWholeSats('formatSatAmount', sats);
+  const amount = BigInt(sats);
+  const size = amount < 0n ? -amount : amount;
+  if (size < SHOWN_IN_BITCOIN_FROM_SATS) return formatInSats(sats);
+  const whole = grouped((size / SATS_PER_BITCOIN).toString());
+  const fraction = (size % SATS_PER_BITCOIN).toString().padStart(8, '0');
+  return `${amount < 0n ? '-' : ''}${whole}.${fraction}${NBSP}BTC`;
+}
+
+/**
+ * An amount in sats whatever its size, for the places where the unit is fixed:
+ * a limit beside a field in sats, a technical threshold, how many places a
+ * coin has for a sat, an answer to an agent.
+ *
+ *   formatInSats(1000000)  ->  "1 000 000 sats" (every space U+00A0)
+ *
+ * @throws When `sats` is not a whole number.
+ */
+export function formatInSats(sats: number | bigint): string {
+  assertWholeSats('formatInSats', sats);
   return `${formatSats(sats)}${NBSP}sats`;
 }
 
@@ -155,15 +190,15 @@ export function formatDateTime(date: Date, now: Date): ShownDateTime {
  *   formatSatsWithUsd(0, 65000)     ->  "0 sats ($0.00)"
  *   formatSatsWithUsd(10, 65000)    ->  "10 sats (<$0.01)"
  *   formatSatsWithUsd(3000, null)   ->  "3 000 sats"
+ *   formatSatsWithUsd(5000000, 65000)  ->  "0.05000000 BTC ($3,250.00)"
  *
  * `usdPerBtc == null` (no live price: regtest, a failed fetch, or the
  * backend's cold-start sentinel) drops the USD suffix entirely rather than
- * show a stale or zero dollar figure. The sat count alone is always honest,
+ * show a stale or zero dollar figure. The amount alone is always honest,
  * so the caller passes `null` and the number stands on its own.
  *
- * The sat count is grouped by {@link formatSats} so it matches every other
- * sat readout in the family; the ` sat` unit and the USD suffix are display
- * concerns and live here. Zero renders as a real `$0.00`; only `0 < value <
+ * The amount and its unit come from {@link formatSatAmount}, so it matches
+ * every other readout in the family. Zero renders as a real `$0.00`; only `0 < value <
  * 0.01` becomes `<$0.01`, the "less than a cent" bucket that would otherwise
  * round to `$0.00` and mislead.
  */
@@ -187,6 +222,7 @@ export interface FiatDisplayOptions {
  *   formatSatsWithFiat(3000, 60000, { currency: 'EUR' })  ->  "3 000 sats (€1.80)"
  *   formatSatsWithFiat(3000, 11962841, { currency: 'JPY' }) -> "3 000 sats (¥359)"
  *   formatSatsWithFiat(3000, null,  { currency: 'EUR' })  ->  "3 000 sats"
+ *   formatSatsWithFiat(1000000, 65000, { currency: 'USD' }) -> "0.01000000 BTC ($650.00)"
  *
  * The currency decides its own symbol, grouping and number of decimal places,
  * via `Intl.NumberFormat`, rather than any of those being assumed. That is not

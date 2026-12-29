@@ -1,16 +1,16 @@
 /**
  * @test-kind unit
- * Real:   amountSentence, partsOnOneLine, sentenceWithFiat, satsWithFiat, formatFiatAmount
+ * Real:   amountSentence, partsOnOneLine, sentenceWithFiat, sentenceInSats, satsWithFiat, formatFiatAmount
  * Faked:  nothing
  * Proves: an amount in a sentence shows its value in the visitor's currency on the same line, a rate that is no
  *         price counts as none, no sentence of the SDK has an amount in brackets, and only the listed SDK files write
- *         an amount into a sentence without it
+ *         an amount into a sentence without it; a large amount reads in bitcoin for a person and in sats for an agent
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from '@jest/globals';
 
-import { amountSentence, partsOnOneLine, satsWithFiat, sentenceWithFiat } from './amount-sentence.js';
+import { amountSentence, partsOnOneLine, satsWithFiat, sentenceInSats, sentenceWithFiat } from './amount-sentence.js';
 import { formatFiatAmount, keepNumbersOnOneLine } from './mempool-format.js';
 
 const usd = { rate: 65_000, currency: 'USD' };
@@ -31,6 +31,15 @@ describe('sentenceWithFiat', () => {
 
   it('an amount of 0 is worth a real zero', () => {
     expect(satsWithFiat(0, usd)).toBe('0\u00a0sats\u00a0($0.00)');
+  });
+
+  it('a large amount is told to a person in bitcoin and to an agent in sats', () => {
+    const large = amountSentence`Holds ${{ sats: 999_999 }}, needs ${{ sats: 1_000_000 }}.`;
+    expect([sentenceWithFiat(large, usd), sentenceWithFiat(large, null), sentenceInSats(large)]).toEqual([
+      'Holds 999\u00a0999\u00a0sats\u00a0($650.00), needs 0.01000000\u00a0BTC\u00a0($650.00).',
+      'Holds 999\u00a0999\u00a0sats, needs 0.01000000\u00a0BTC.',
+      'Holds 999\u00a0999\u00a0sats, needs 1\u00a0000\u00a0000\u00a0sats.',
+    ]);
   });
 
   it('partsOnOneLine keeps the numbers together exactly as keepNumbersOnOneLine does for the finished sentence', () => {
@@ -54,7 +63,7 @@ it('no sentence puts an amount in brackets, because its value comes in brackets'
 it('only amounts that are no money to picture are written without their value', () => {
   const written = files('src')
     .filter((f) => !f.startsWith(join('src', 'format')))
-    .flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/formatSat(?:Amount|s)\(([^()]*)\)/g)].map((m) => `${f}: ${m[1]}`));
+    .flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/format(?:SatAmount|Sats|InSats)\(([^()]*)\)/g)].map((m) => `${f}: ${m[1]}`));
   // The least an output needs, the postage below it, and how many places a coin has for a sat.
   expect(written.sort()).toEqual([
     'src/inscribe/inscription-commit.helper.ts: paddingDust',

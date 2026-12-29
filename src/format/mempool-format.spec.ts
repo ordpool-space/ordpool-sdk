@@ -3,6 +3,7 @@ import { describe, expect, it } from '@jest/globals';
 import {
   formatBitcoinAmount,
   formatCount,
+  formatInSats,
   formatSatAmount,
   formatSats,
   formatSatsWithUsd,
@@ -37,11 +38,37 @@ describe('formatSatAmount', () => {
     [1, '1\u00a0sats'],
     [999, '999\u00a0sats'],
     [1_000, '1\u00a0000\u00a0sats'],
+    [999_999, '999\u00a0999\u00a0sats'],
+    [999_999n, '999\u00a0999\u00a0sats'],
+    [-999_999, '-999\u00a0999\u00a0sats'],
+  ])('%s is below 0.01 BTC: grouped, and always "sats"', (sats, shown) => {
+    expect(formatSatAmount(sats)).toBe(shown);
+  });
+
+  it.each([
+    [1_000_000, '0.01000000\u00a0BTC'],
+    [1_000_000n, '0.01000000\u00a0BTC'],
+    [1_000_001, '0.01000001\u00a0BTC'],
+    [468_402_609, '4.68402609\u00a0BTC'],
+    [2_100_000_000, '21.00000000\u00a0BTC'],
+    [2_100_000_000_000_000n, '21\u00a0000\u00a0000.00000000\u00a0BTC'],
+    [-1_000_000, '-0.01000000\u00a0BTC'],
+    [-468_402_609n, '-4.68402609\u00a0BTC'],
+    [9_007_199_254_740_993n, '90\u00a0071\u00a0992.54740993\u00a0BTC'], // 2^53 + 1, which no number holds
+  ])('%s is 0.01 BTC or more: in bitcoin, eight decimals, every sat of it', (sats, shown) => {
+    expect(formatSatAmount(sats)).toBe(shown);
+  });
+});
+
+describe('formatInSats', () => {
+  it.each([
+    [0, '0\u00a0sats'],
+    [546, '546\u00a0sats'],
     [468_402_609, '468\u00a0402\u00a0609\u00a0sats'],
     [2_100_000_000, '2\u00a0100\u00a0000\u00a0000\u00a0sats'],
     [2_100_000_000_000_000n, '2\u00a0100\u00a0000\u00a0000\u00a0000\u00a0000\u00a0sats'],
-  ])('%s: grouped, and always "sats"', (sats, shown) => {
-    expect(formatSatAmount(sats)).toBe(shown);
+  ])('%s stays in sats, grouped', (sats, shown) => {
+    expect(formatInSats(sats)).toBe(shown);
   });
 });
 
@@ -102,8 +129,17 @@ describe('formatSatsWithUsd', () => {
   });
 
   it('groups the dollar figure in thousands', () => {
-    // 1 BTC at $100 000 -> $100,000.00, comma-grouped (en-US), sat still space-grouped.
-    expect(formatSatsWithUsd(100_000_000, 100_000)).toBe('100\u00a0000\u00a0000\u00a0sats ($100,000.00)');
+    // 1 BTC at $100 000 -> $100,000.00, comma-grouped (en-US).
+    expect(formatSatsWithUsd(100_000_000, 100_000)).toBe('1.00000000\u00a0BTC ($100,000.00)');
+  });
+
+  it.each([
+    [999_999, 65_000, '999\u00a0999\u00a0sats ($650.00)'],
+    [1_000_000, 65_000, '0.01000000\u00a0BTC ($650.00)'],
+    [999_999, null, '999\u00a0999\u00a0sats'],
+    [1_000_000, null, '0.01000000\u00a0BTC'],
+  ])('%s sats at %s: the unit switches at 0.01 BTC, with and without a rate', (sats, rate, shown) => {
+    expect(formatSatsWithUsd(sats, rate)).toBe(shown);
   });
 
   it('accepts bigint sats identically to number', () => {
@@ -206,9 +242,10 @@ describe('formatSatsWithFiat', () => {
     }
   });
 
-  it('takes a locale, and leaves the grouping of the sat count alone', () => {
+  it('takes a locale, and leaves the amount beside it alone', () => {
     const de = formatSatsWithFiat(100_000_000, LIVE.EUR, { currency: 'EUR', locale: 'de-DE' });
-    expect(de.startsWith('100\u00a0000\u00a0000\u00a0sats (')).toBe(true); // sats grouped the family way
+    expect(de.startsWith('1.00000000\u00a0BTC (')).toBe(true); // a point in every locale
+    expect(formatSatsWithFiat(100_000, LIVE.EUR, { currency: 'EUR', locale: 'de-DE' }).startsWith('100\u00a0000\u00a0sats (')).toBe(true); // sats grouped the family way
     expect(de).toContain('€');
   });
 

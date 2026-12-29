@@ -11,7 +11,7 @@ import * as btc from '@scure/btc-signer';
 import { Network, toScureNetwork } from '../network.js';
 
 import { sentenceWithFiat } from '../format/amount-sentence.js';
-import { InscribeInputError, inscribeUserMessage } from './inscribe-errors.js';
+import { coinTooSmall, InscribeInputError, inscribeUserMessage } from './inscribe-errors.js';
 import { createInscribeTransactions } from './inscription.service.helper.js';
 import type { CreateInscribeTransactionsArgs } from './inscription.service.helper.js';
 import { packInscriptionProperties } from './inscription-properties.js';
@@ -74,6 +74,20 @@ describe('InscribeInputError', () => {
     expect(e.userMessage).toBe('This coin holds\u00a0700\u00a0sats, which does not cover the inscription and its fees.');
     expect([sentenceWithFiat(e.userMessageParts, USD), sentenceWithFiat(e.userMessageParts, null)])
       .toEqual(['This coin holds\u00a0700\u00a0sats\u00a0($0.46), which does not cover the inscription and its fees.', e.userMessage]);
+  });
+
+  it('a sat behind the end of a large coin: size and offset stand in the same unit', () => {
+    const e = caught(() => build({ satOffset: 3_000_000, paymentOutput: { txid: 'd'.repeat(64), vout: 0, value: 2_000_000, status: { confirmed: true } } }));
+    expect(e.code).toBe('sat-offset-outside-utxo');
+    expect(e.userMessage).toBe('That sat is not in this coin: the coin holds\u00a02\u00a0000\u00a0000\u00a0sats, and the sat asked for would sit at offset\u00a03\u00a0000\u00a0000.');
+  });
+
+  it('a large amount reads in bitcoin for a person and in sats for an agent', () => {
+    const e = new InscribeInputError('insufficient-funds', 'dev', coinTooSmall(5_000_000));
+    expect([e.userMessage, e.agentMessage]).toEqual([
+      'This coin holds\u00a00.05000000\u00a0BTC, which does not cover the inscription and its fees.',
+      'This coin holds\u00a05\u00a0000\u00a0000\u00a0sats, which does not cover the inscription and its fees.',
+    ]);
   });
 
   it('neither a file nor a delegate', () => {

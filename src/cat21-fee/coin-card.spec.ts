@@ -65,7 +65,7 @@ describe('number and identifier formatting', () => {
     [21_000, '21\u00a0000\u00a0sats'],
     [1_583, '1\u00a0583\u00a0sats'],
     [546, '546\u00a0sats'],
-    [1_234_567n, '1\u00a0234\u00a0567\u00a0sats'],
+    [1_234_567n, '0.01234567\u00a0BTC'],
   ])('formatSatAmount(%p) = %p', (sats, expected) => {
     expect(formatSatAmount(sats)).toBe(expected);
   });

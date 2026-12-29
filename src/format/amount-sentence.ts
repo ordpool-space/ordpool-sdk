@@ -1,4 +1,4 @@
-import { formatFiatAmount, formatSatAmount, keepNumbersOnOneLine, NBSP, type FiatDisplayOptions } from './mempool-format.js';
+import { formatFiatAmount, formatInSats, formatSatAmount, keepNumbersOnOneLine, NBSP, type FiatDisplayOptions } from './mempool-format.js';
 
 /** A bitcoin price: `rate` is one BTC in `currency`. */
 export interface FiatRate extends FiatDisplayOptions {
@@ -32,7 +32,8 @@ export function partsOnOneLine(parts: ReadonlyArray<SentencePart>): SentencePart
 }
 
 /**
- * "21 000 sats ($13.65)", or "21 000 sats" without a rate. Joined by no-break
+ * "21 000 sats ($13.65)", or "21 000 sats" without a rate; in bitcoin from
+ * `SHOWN_IN_BITCOIN_FROM_SATS` on (`formatSatAmount`). Joined by no-break
  * spaces throughout, so a line never breaks inside an amount.
  */
 export function satsWithFiat(sats: number, fiat: FiatRate | null): string {
@@ -50,4 +51,12 @@ export function satsWithFiat(sats: number, fiat: FiatRate | null): string {
  */
 export function sentenceWithFiat(parts: ReadonlyArray<SentencePart>, fiat: FiatRate | null): string {
   return parts.map((part) => (typeof part === 'string' ? part : satsWithFiat(part.sats, fiat))).join('');
+}
+
+/**
+ * The same sentence with every amount in sats whatever its size, for an agent:
+ * it reckons in the unit the fields and the APIs use.
+ */
+export function sentenceInSats(parts: ReadonlyArray<SentencePart>): string {
+  return parts.map((part) => (typeof part === 'string' ? part : formatInSats(part.sats))).join('');
 }

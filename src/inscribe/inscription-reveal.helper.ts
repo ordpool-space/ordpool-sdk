@@ -6,7 +6,7 @@ import { CAT21_LOCK_TIME, assertCat21LockTime } from '../cat21-protocol/cat21-lo
 import { Network, toScureNetwork } from '../network.js';
 
 import { resolveInscribePostage } from './inscription-commit.helper.js';
-import { formatCount, formatSatAmount } from '../format/mempool-format.js';
+import { formatCount, formatInSats } from '../format/mempool-format.js';
 import { failInscribe } from './inscribe-errors.js';
 import { getMinimumUtxoSize } from '../cat21-script/address-format.js';
 
@@ -115,7 +115,7 @@ export function assertRevealOutputsClearDust(outputs: ReadonlyArray<{ address: s
     if (output.value < dust) {
       failInscribe('output-below-dust',
         `reveal output of ${output.value} sats to ${output.address} is below its ${dust}-sat dust limit`,
-        `A postage of ${formatSatAmount(output.value)} is below the minimum of ${formatSatAmount(dust)} an output needs at this address.`,
+        `A postage of ${formatInSats(output.value)} is below the minimum of ${formatInSats(dust)} an output needs at this address.`,
         { value: output.value, dustLimit: dust });
     }
   }

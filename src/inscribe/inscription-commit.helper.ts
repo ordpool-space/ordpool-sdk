@@ -3,7 +3,7 @@ import type { P2TROut, TaprootScriptList } from '@scure/btc-signer/payment';
 import type { TransactionInputUpdate } from '@scure/btc-signer/psbt';
 
 import { amountSentence } from '../format/amount-sentence.js';
-import { formatCount, formatSatAmount } from '../format/mempool-format.js';
+import { formatCount, formatInSats } from '../format/mempool-format.js';
 import { getMinimumUtxoSize } from '../cat21-script/address-format.js';
 
 import { isP2trScript } from '../cat21-script/p2tr-script.js';
@@ -381,7 +381,7 @@ export function buildInscribeCommitPsbt(args: InscribeCommitArgs): InscribeCommi
     failInscribe(
       'sat-offset-outside-utxo',
       `satOffset ${satOffset} is outside the ${satInputValue}-sat ${source ? 'sat source' : 'funding input'}`,
-      `That sat is not in this coin: the coin holds ${formatSatAmount(satInputValue)}, and the sat asked for would sit at offset ${formatCount(satOffset)}.`,
+      `That sat is not in this coin: the coin holds ${formatInSats(satInputValue)}, and the sat asked for would sit at offset ${formatCount(satOffset)}.`,
       { satOffset, utxoValue: satInputValue },
     );
   }
@@ -404,7 +404,7 @@ export function buildInscribeCommitPsbt(args: InscribeCommitArgs): InscribeCommi
         `satOffset ${satOffset} would make a padding output below the ${paddingDust}-sat dust limit ` +
         `of ${paddingAddress}; pass a paddingInput of at least ${paddingDust - satOffset} sats, ` +
         'as ord pads it with a further wallet input',
-        amountSentence`This sat sits at offset ${formatCount(satOffset)} in its coin, below the minimum of ${formatSatAmount(paddingDust)} for an output. Add a second coin of at least ${{ sats: paddingDust - satOffset }} to pad it.`,
+        amountSentence`This sat sits at offset ${formatCount(satOffset)} in its coin, below the minimum of ${formatInSats(paddingDust)} for an output. Add a second coin of at least ${{ sats: paddingDust - satOffset }} to pad it.`,
         { satOffset, dustLimit: paddingDust, neededPaddingSats: paddingDust - satOffset },
       );
     }
