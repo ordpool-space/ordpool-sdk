@@ -1,12 +1,15 @@
 /**
  * @test-kind unit
- * Real:   the main entry, `/core` and `/testing` as compiled from source, and every `*.fixtures.ts` under src
+ * Real:   the main entry, `/core` and `/testing` as compiled from source, every `*.fixtures.ts` under src, and the
+ *         file lists tsc makes from the two build configurations
  * Faked:  nothing
  * Proves: no test fixture is reachable from the main entry or `/core`, by name or as the same object; every
  *         fixture a consumer uses is exported by `ordpool-sdk/testing`, all of its exports; a fixture file that
- *         is in neither list fails here until it is placed.
+ *         is in neither list fails here until it is placed. The package is built with the test data `/testing`
+ *         exports and with no other.
  */
 import { describe, expect, it } from '@jest/globals';
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -42,6 +45,17 @@ const FIXTURES: Record<string, { where: 'testing' | 'internal'; module: Record<s
   'inscribe/set-aside.fixtures.ts': { where: 'internal', module: setAside },
 };
 
+/** The helpers beside the fixtures that `ordpool-sdk/testing` exports; every other file in `src/testing` is for the SDK's own specs. */
+const EXPORTED_HELPERS = ['testing/bid-psbt.ts', 'testing/bip322-signer.ts', 'testing/json-shape.ts'];
+
+/** The test data among the files a build configuration compiles. */
+function builtTestData(config: string): string[] {
+  const root = path.resolve(SRC, '..');
+  const files = execFileSync(process.execPath, [require.resolve('typescript/bin/tsc'), '-p', config, '--listFilesOnly'], { cwd: root, encoding: 'utf8' });
+  return files.split('\n').filter((file) => file !== '').map((file) => path.relative(SRC, path.resolve(root, file)))
+    .filter((file) => file.endsWith('.fixtures.ts') || file.startsWith(`testing${path.sep}`)).sort();
+}
+
 function fixtureFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const full = path.join(dir, e.name);
@@ -69,5 +83,10 @@ describe('test fixtures are exported only by ordpool-sdk/testing', () => {
   it.each(Object.entries(FIXTURES).filter(([, f]) => f.where === 'testing'))('%s: all of it from /testing', (_file, { module }) => {
     const missing = Object.keys(module).filter((name) => (testing as Record<string, unknown>)[name] !== module[name]);
     expect(missing).toEqual([]);
+  });
+
+  it.each(['tsconfig.lib.json', 'tsconfig.server-cjs.json'])('%s builds the test data /testing exports, and no other', (config) => {
+    const exported = Object.entries(FIXTURES).flatMap(([file, { where }]) => (where === 'testing' ? [file] : []));
+    expect(builtTestData(config)).toEqual([...exported, ...EXPORTED_HELPERS].sort());
   });
 });

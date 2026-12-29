@@ -37,6 +37,9 @@
     "node_modules",
     "**/*.spec.ts",
     "**/*.angular.spec.ts",
+    // Test data is built only where `src/testing.ts` reaches it: tsc follows its imports, and leaves out the rest.
+    "**/*.fixtures.ts",
+    "src/testing/**",
     "e2e"
   ]
 }
