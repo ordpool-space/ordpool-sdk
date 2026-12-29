@@ -210,7 +210,8 @@ describe('the browser had no room for the pair, and the inscription is impossibl
     await jest.advanceTimersByTimeAsync(ASK_FIRST_MS);
     expect(open.list).toMatchObject([{ amountBack: 'offered' }]);
     expect(b.stored()).toEqual([]);
-    return { ...b, open, id, makeRoom: async () => { b.history.storage.save = save; await jest.advanceTimersByTimeAsync(5 * 60_000); } };
+    const giveRoom = () => { b.history.storage.save = save; };
+    return { ...b, open, id, giveRoom, makeRoom: async () => { giveRoom(); await jest.advanceTimersByTimeAsync(5 * 60_000); } };
   }
 
   it.each([false, true])('once there is room the next page offers the amount too, with the entry closed: %s', async (isClosed) => {
@@ -236,6 +237,69 @@ describe('the browser had no room for the pair, and the inscription is impossibl
     const txid = await p.open.getAmountBack(p.id, 2);
     expect(p.stored()).toMatchObject([{ oneTimeKey, amountBack: { txid } }]);
   });
+
+  it.each([false, true])('the page is needed while the amount is offered, until it is stored, with the entry closed: %s', async (isClosed) => {
+    const p = await page();
+    if (isClosed) p.open.close(p.id);
+    expect(p.open.isPageNeeded).toBe(true);
+    await p.makeRoom();
+    expect(p.open.isPageNeeded).toBe(false);
+  });
+
+  it.each<['sent' | 'unclear', string]>([['sent', 'on its way'], ['unclear', 'and the answer got lost']])('%s, %s, and the entry is closed: the page is needed and stores it as soon as there is room', async (state) => {
+    const p = await page();
+    if (state === 'unclear') {
+      const noAnswer = async () => { throw new Error('Failed to fetch'); };
+      Object.assign(p.node, { txStatus: noAnswer, sendTransaction: noAnswer });
+      await expect(p.open.getAmountBack(p.id, 2)).rejects.toMatchObject({ message: 'Failed to fetch' });
+    } else {
+      await p.open.getAmountBack(p.id, 2);
+    }
+    const [{ txid }] = p.open.list;
+    expect(p.open.list).toMatchObject([{ state, amountBack: 'sent' }]);
+    expect([p.open.close(p.id), p.open.list, p.open.isPageNeeded]).toEqual([true, [], true]);
+    await p.makeRoom();
+    expect(p.stored()).toMatchObject([{ oneTimeKey, amountBack: { txid } }]);
+    expect(p.open.isPageNeeded).toBe(false);
+  });
+
+  it('on its way: the page is needed until a block has it', async () => {
+    const p = await page();
+    await p.open.getAmountBack(p.id, 2);
+    expect(p.open.isPageNeeded).toBe(true);
+    p.add(p.sent[0], TIP);
+    await jest.advanceTimersByTimeAsync(5 * 60_000);
+    expect([p.stored(), p.open.isPageNeeded]).toEqual([[], false]);
+    // The block falls out of the chain.
+    p.add(p.sent[0]);
+    await jest.advanceTimersByTimeAsync(5 * 60_000);
+    expect(p.open.isPageNeeded).toBe(true);
+  });
+
+  it('there is room again at a click the node refuses: a listener hears at once that the page is not needed', async () => {
+    const p = await page();
+    const heard: boolean[] = [];
+    p.open.subscribe(() => heard.push(p.open.isPageNeeded));
+    p.giveRoom();
+    p.refuse.reason = 'min relay fee not met';
+    await expect(p.open.getAmountBack(p.id, 0.1)).rejects.toMatchObject({ message: 'min relay fee not met' });
+    expect(heard).toEqual([true, false]);
+    expect(p.stored()).toMatchObject([{ oneTimeKey }]);
+  });
+});
+
+it('a stored pair: the page is never needed, whether the amount is offered, on its way or in a block', async () => {
+  const b = await browser(ENTRY);
+  b.add(TOO_LITTLE, 90);
+  const open = await b.load();
+  const heard: boolean[] = [];
+  open.subscribe(() => heard.push(open.isPageNeeded));
+  expect(open.list).toMatchObject([{ amountBack: 'offered' }]);
+  await open.getAmountBack(open.list[0].id, 2);
+  b.add(b.sent[0], TIP - 5);
+  await jest.advanceTimersByTimeAsync(5 * 60_000);
+  heard.push(open.isPageNeeded);
+  expect(new Set(heard)).toEqual(new Set([false]));
 });
 
 describe('nothing is offered', () => {

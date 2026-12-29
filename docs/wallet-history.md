@@ -89,6 +89,7 @@ openSends.subscribe((open) => render(open));
 - `replacedTxids` names the first transactions of an inscribe that the wallet replaced. A page that kept the id of its payment looks for it in `txid` and there. `successResult` on the snapshot follows by itself.
 - `state` is `unclear`, `sent` or `replaced`. `failureCode` and `lastError` are for logs.
 - `close(id)` answers `false` for an entry that holds the only copy of a second transaction (`second.onlyCopy`). Offer that text for copying, ask `ONLY_COPY_QUESTION`, and pass `{ losesOnlyCopy: true }` after "Close anyway".
+- `openSends.isPageNeeded` is true while only this page holds something that is still needed, because the browser had no room for it. Ask before the page is left (`beforeunload`) while it is true. It also counts entries the list does not show: a success its flow shows, and one the person closed. `subscribe` tells when it changes.
 - `feeWarning`, on an entry and on the snapshot of an inscribe, is a sentence to show while it is not null. It changes once the second transaction was made again, and it is null while another transaction spends the coin of the first one, so show the field and never a sentence of your own.
 - Before the same coin or cat is sent again, compare it with `coins`.
 
@@ -107,7 +108,7 @@ The amount goes to the payment address of the wallet that began the inscribe. Wh
 
 After that `amountBack` is `sent`, and `txid` is the transaction that brings the amount. The history keeps it, so it is sent again by itself while the node does not know it, also by a later page. When the browser could not store it, `lastError` says why, and only the present page sends it again. When nobody can say whether it went out, `state` is `unclear`; when the node refuses it then, the amount is `offered` again.
 
-Closing the entry needs no question: the next page offers the amount again.
+Closing the entry needs no question: the next page offers the amount again. While the browser had no room for it only this page can do that, so `isPageNeeded` stays true, and the list goes on storing it also once the entry is closed.
 
 ### The same content again
 
@@ -130,7 +131,7 @@ The content decides whether two inscribes are the same, not the fee, the coin, t
 
 ### What the node is asked
 
-One object asks for the whole page, and only while an entry is open and the page is visible: 15 seconds after an entry came up, then after twice the time each, up to every 4 minutes, and never two entries within 5 seconds. A state that changes starts again at 15 seconds. It ends once the transaction is in a block, was replaced, or the person closed the entry. A closed inscribe is still asked about, because it goes on warning before a repeat; nothing is sent for it.
+One object asks for the whole page, and only while an entry is open and the page is visible: 15 seconds after an entry came up, then after twice the time each, up to every 4 minutes, and never two entries within 5 seconds. A state that changes starts again at 15 seconds. It ends once the transaction is in a block, was replaced, or the person closed the entry. What the browser could not store is asked about until its block has six confirmations, because the page is needed again when that block falls out of the chain. A closed inscribe is still asked about, because it goes on warning before a repeat; nothing is sent for it.
 
 A pair the browser had no room for is stored by the list itself, with its one-time key, as soon as there is room. Until then `second.onlyCopy` holds the second transaction. A page that keeps such a pair on its own cannot store the key with it, so it leaves the storing to the list.
 

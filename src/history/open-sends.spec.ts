@@ -192,6 +192,112 @@ describe('an inscribe', () => {
     expect(p.open.close(id)).toBe(true);
   });
 
+  describe('the page is needed while only it holds the second transaction', () => {
+    const full = async () => { throw new Error('QuotaExceededError'); };
+
+    it('from the unclear outcome on, also once both are out, until a block has the inscription', async () => {
+      const p = page();
+      p.open.add({ ...inscribe, store: full });
+      expect(p.open.isPageNeeded).toBe(true);
+      p.txs[FIRST.txid] = 'mempool';
+      p.refuse.reason = 'min relay fee not met';
+      await wait(MINUTE);
+      expect([p.states(), p.sent, p.open.isPageNeeded]).toEqual([['unclear'], [], true]);
+      p.refuse.reason = null;
+      await wait(5 * MINUTE);
+      expect([p.states(), p.sent, p.open.list[0].second?.onlyCopy, p.open.isPageNeeded]).toEqual([['sent'], [SECOND.hex], null, true]);
+      p.txs[FIRST.txid] = p.txs[SECOND.txid] = 'confirmed';
+      await wait(5 * MINUTE);
+      expect([p.states(), p.open.isPageNeeded]).toEqual([['sent'], false]);
+    });
+
+    it.each<['mempool' | 'missing', boolean]>([['mempool', false], ['missing', false], ['mempool', true]])('again when the block falls out of the chain (then %s, closed: %s), and at six confirmations nothing is asked any more', async (after, isClosed) => {
+      const p = page();
+      const heard: boolean[] = [];
+      p.txs[FIRST.txid] = p.txs[SECOND.txid] = 'confirmed';
+      const id = p.open.add({ ...inscribe, state: 'sent', store: full });
+      if (isClosed) p.open.close(id);
+      p.open.subscribe(() => heard.push(p.open.isPageNeeded));
+      await wait(ASK_FIRST_MS);
+      expect(heard).toEqual([true, false]);
+      // The first one stays in the mempool: the node loses only the second.
+      p.txs[FIRST.txid] = 'mempool';
+      if (after === 'mempool') p.txs[SECOND.txid] = 'mempool'; else delete p.txs[SECOND.txid];
+      p.refuse.reason = 'min relay fee not met';
+      await wait(5 * MINUTE);
+      expect(heard.at(-1)).toBe(true);
+      p.txs[FIRST.txid] = p.txs[SECOND.txid] = 'confirmed';
+      await wait(5 * MINUTE);
+      expect(heard.at(-1)).toBe(false);
+      const before = p.asked.length;
+      await wait(5 * MINUTE);
+      expect(p.asked.length).toBeGreaterThan(before);
+      p.chain.tip = 105;
+      await wait(5 * MINUTE);
+      const settled = p.asked.length;
+      await wait(30 * MINUTE);
+      expect(p.asked.length).toBe(settled);
+    });
+
+    it('a success its flow shows, and one that was closed, count though the list does not show them', () => {
+      const p = page();
+      const id = p.open.add({ ...inscribe, state: 'sent', store: full }, { isShown: false });
+      expect([p.open.list, p.open.isPageNeeded]).toEqual([[], true]);
+      p.open.show(id);
+      expect([p.open.close(id), p.open.list, p.open.isPageNeeded]).toEqual([true, [], true]);
+    });
+
+    it('until the browser has stored it, and a listener hears that although nothing else changed', async () => {
+      const p = page();
+      const heard: boolean[] = [];
+      let room = false;
+      p.txs[FIRST.txid] = p.txs[SECOND.txid] = 'mempool';
+      p.open.add({ ...inscribe, state: 'sent', store: async () => { if (!room) await full(); } });
+      p.open.subscribe(() => heard.push(p.open.isPageNeeded));
+      await wait(MINUTE);
+      expect(heard).toEqual([true]);
+      room = true;
+      await wait(5 * MINUTE);
+      expect(heard).toEqual([true, false]);
+    });
+
+    it('not once the person gave it up, nor when another transaction ended it with nothing to get back', async () => {
+      const p = page();
+      const id = p.open.add({ ...inscribe, store: full });
+      p.open.close(id, { losesOnlyCopy: true });
+      expect(p.open.isPageNeeded).toBe(false);
+      const q = page();
+      q.open.add({ ...inscribe, store: full });
+      q.spent[inscribe.coins[0]] = { by: OTHER, height: 9 };
+      await wait(ASK_FIRST_MS);
+      expect([q.states(), q.open.isPageNeeded]).toEqual([['replaced'], false]);
+    });
+
+    it.each<[string, (p: ReturnType<typeof page>) => void]>([
+      ['a pair the history keeps', (p) => { p.open.add({ ...inscribe, isStored: true, store: full }); }],
+      ['a stored success its flow shows', (p) => { p.open.add({ ...inscribe, state: 'sent', isStored: true }, { isShown: false }); }],
+      ['a transfer', (p) => { p.open.add({ ...transfer, coins: inscribe.coins }); }],
+    ])('never for %s: unclear, sent, lost again, in a block or replaced', async (_, add) => {
+      const p = page();
+      const heard: boolean[] = [];
+      p.open.subscribe(() => heard.push(p.open.isPageNeeded));
+      const all = (state: 'mempool' | 'confirmed' | null) => { for (const { txid } of [FIRST, SECOND, PLAIN]) { if (state === null) delete p.txs[txid]; else p.txs[txid] = state; } };
+      add(p);
+      for (const state of ['mempool', null, 'mempool', 'confirmed'] as const) {
+        all(state);
+        await wait(10 * MINUTE);
+        heard.push(p.open.isPageNeeded);
+      }
+      const q = page();
+      q.open.subscribe(() => heard.push(q.open.isPageNeeded));
+      add(q);
+      q.spent[inscribe.coins[0]] = { by: OTHER, height: 9 };
+      await wait(10 * MINUTE);
+      expect(q.states()).toEqual(['replaced']);
+      expect(new Set(heard)).toEqual(new Set([false]));
+    });
+  });
+
   it('warns before the same content on the same network, and goes on once it is out, until the person closes it as sent', async () => {
     const p = page();
     const warned = () => p.open.openInscribes('content', Network.Mainnet);

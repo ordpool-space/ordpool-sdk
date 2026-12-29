@@ -171,6 +171,8 @@ interface Kept extends Required<Omit<NewOpenSend, 'failureCode'>> {
   /** Another transaction spends one of its coins, in the mempool or in a block, so there is no fee of the first one left to raise. */
   isCoinTaken: boolean;
   isDone: boolean;
+  /** Its block is so deep that it will not fall out of the chain. Only asked for what the browser could not store. */
+  isBuried: boolean;
   /** The first transactions that were replaced, and for which the second one was made again. */
   replacedTxids: readonly string[];
   /** The second one that was made again went out, and no replacement since was one it cannot be made for. */
@@ -207,7 +209,20 @@ export class OpenSends {
     return this.shown;
   }
 
-  /** Hears the list at once and after every change. Returns the function that ends it. */
+  /**
+   * Whether only this page holds something that is still needed: a signed
+   * second transaction or the key of its amount that the browser had no room
+   * for. True until the browser has stored it, a block has the inscription or
+   * the way back of its amount, or the person gave the pair up
+   * (`losesOnlyCopy`), and again when that block falls out of the chain. It counts every entry, also a success its flow shows and
+   * one that was closed, which `list` leaves out. A page asks before it is left
+   * while this is true (`beforeunload`).
+   */
+  get isPageNeeded(): boolean {
+    return this.entries.some(isOnlyHere);
+  }
+
+  /** Hears the list at once and after every change of it or of `isPageNeeded`. Returns the function that ends it. */
   subscribe(listener: (open: readonly OpenSend[]) => void): () => void {
     this.listeners.add(listener);
     listener(this.shown);
@@ -218,7 +233,9 @@ export class OpenSends {
    * The person closes an entry. The one that holds the only copy of a signed
    * transaction stays, and the answer is `false`, unless `losesOnlyCopy` says
    * that the person was asked (`ONLY_COPY_QUESTION`). An amount to get back is
-   * offered again by the next page: the wallet history holds its key.
+   * offered again by the next page: the wallet history holds its key. While
+   * the browser has no room for that key, closing only hides the entry, and
+   * `isPageNeeded` stays true.
    *
    * An inscribe that is still unclear goes on warning before the same content
    * is inscribed again (`openInscribes`).
@@ -277,7 +294,11 @@ export class OpenSends {
   getAmountBack(id: string, feeRatePerVbyte: number, consents: readonly AssetConsent[] = []): Promise<string> {
     const running = this.goingBack.get(id);
     if (running) return running;
-    const going = this.sendBack(id, feeRatePerVbyte, consents).finally(() => this.goingBack.delete(id));
+    const going = this.sendBack(id, feeRatePerVbyte, consents).finally(() => {
+      this.goingBack.delete(id);
+      // It can have been stored on the way to a failure.
+      this.changed();
+    });
     this.goingBack.set(id, going);
     return going;
   }
@@ -310,7 +331,7 @@ export class OpenSends {
     const storeBoth = store && txid !== null ? async () => { await store(); await wayBack.keep(txid, back); } : null;
     /** From here on the entry is about this transaction: the content was never inscribed. */
     const follow = (now: OpenSendState, offerBefore: Kept['offerBefore']) => {
-      Object.assign(entry, sentTx(back.hex), { second: null, contentId: null, store: storeBoth, now, backHex: back.hex, offerBefore, wasUnclear: false, isShown: true, isClosed: false, isDone: false, missingSince: null, asked: 0, nextAt: Date.now() + ASK_FIRST_MS });
+      Object.assign(entry, sentTx(back.hex), { second: null, contentId: null, store: storeBoth, now, backHex: back.hex, offerBefore, wasUnclear: false, isShown: true, isClosed: false, isDone: false, isBuried: false, missingSince: null, asked: 0, nextAt: Date.now() + ASK_FIRST_MS });
       this.changed();
     };
     // The person gets their money also when the browser has no room for it: the page follows it then.
@@ -423,7 +444,7 @@ export class OpenSends {
       sentence: send.sentence ?? BROADCAST_OUTCOME_UNKNOWN_LEAD, failureCode: send.failureCode ?? null,
       second: send.second ?? null, isStored: send.isStored ?? false, store: send.store ?? null, contentId: send.contentId ?? null, remaker: send.remaker ?? null, wayBack: send.wayBack ?? null,
       id: before?.id ?? `open-${++this.count}`, now: send.state, isClosed: false, wasUnclear: send.state === 'unclear',
-      isFirstConfirmed: false, isCoinTaken: false, isDone: false, replacedTxids: [], isRemadeSent: false, left: null, backHex: null, offerBefore: null, missingSince: null, asked: 0, nextAt: Date.now() + ASK_FIRST_MS, lastError: null,
+      isFirstConfirmed: false, isCoinTaken: false, isDone: false, isBuried: false, replacedTxids: [], isRemadeSent: false, left: null, backHex: null, offerBefore: null, missingSince: null, asked: 0, nextAt: Date.now() + ASK_FIRST_MS, lastError: null,
     };
     this.entries = [entry, ...this.entries.filter((e) => e !== before)];
     this.changed();
@@ -434,11 +455,11 @@ export class OpenSends {
   private changed(): void {
     this.entries = this.entries.filter((e) => {
       if (e.isFromHistory && amountBackOf(e) === null && (e.now === 'replaced' || (e.now === 'sent' && e.contentId === null))) return false;
-      return !e.isClosed || isUnsavedAmount(e) || (e.contentId !== null && e.now !== 'replaced' && (!e.isDone || e.wasUnclear));
+      return !e.isClosed || isUnsaved(e) || (e.contentId !== null && e.now !== 'replaced' && (!e.isDone || e.wasUnclear));
     });
     const shown = this.entries.filter((e) => e.isShown && !e.isClosed).map(asShown);
     // A flow also follows what is not shown: whether its content is open and whether to warn about the fee.
-    const all = JSON.stringify([shown, this.entries.map((e) => [e.id, mayPayTwice(e), feeWarningOf(e)])]);
+    const all = JSON.stringify([shown, this.entries.map((e) => [e.id, mayPayTwice(e), feeWarningOf(e)]), this.isPageNeeded]);
     this.shown = shown;
     if (all !== this.told) {
       this.told = all;
@@ -498,10 +519,15 @@ export class OpenSends {
     const last = await node.txStatus(second?.txid ?? txid);
     const first = second === null || last === 'confirmed' ? last : await node.txStatus(txid);
     entry.isFirstConfirmed = first === 'confirmed';
+    // A block can fall out of the chain, and then the transaction is needed again.
+    entry.isDone = last === 'confirmed';
     if (first !== 'missing') entry.isCoinTaken = false;
     if (last !== 'missing') {
       markSent(entry);
-      entry.isDone = last === 'confirmed';
+      if (entry.isDone && isUnsaved(entry)) {
+        const height = await node.blockHeightOf(second?.txid ?? txid);
+        entry.isBuried = height !== null && await isDeep(height, node);
+      }
       return;
     }
     if (entry.backHex !== null && first === 'missing') {
@@ -647,14 +673,22 @@ function countsAsSent(entry: Kept): boolean {
   return false;
 }
 
-/** Closed while nobody knew whether it went out. */
-const isGivenUp = (e: Kept): boolean => e.isClosed && e.now === 'unclear';
+/** Closed while nobody knew whether it went out. Not the way back of an amount: that is the person's money, whatever they close. */
+const isGivenUp = (e: Kept): boolean => e.isClosed && e.now === 'unclear' && e.backHex === null;
 
-/** Only this page can get the amount back until the browser has stored its key, so the list goes on trying also once it is closed. */
-const isUnsavedAmount = (e: Kept): boolean => e.store !== null && !e.isStored && amountBackOf(e) === 'offered';
+/**
+ * What the browser could not store and somebody can need until its block is
+ * deep. A replaced pair is needed only for its amount. The list goes on asking
+ * and storing also once the entry is closed.
+ */
+const isUnsaved = (e: Kept): boolean =>
+  !e.isStored && !e.isBuried && !isGivenUp(e) && (e.store !== null || (e.second !== null && e.second.hex !== null)) && (e.now !== 'replaced' || amountBackOf(e) !== null);
+
+/** The same without what a block has (`isPageNeeded`). */
+const isOnlyHere = (e: Kept): boolean => isUnsaved(e) && !e.isDone;
 
 /** An entry nobody sees is asked about only for an inscribe, whose second transaction and repeat depend on it. */
-const isAskedAbout = (e: Kept): boolean => isUnsavedAmount(e) || (e.txid !== null && !e.isDone && e.now !== 'replaced' && ((e.isShown && !e.isClosed) || e.second !== null));
+const isAskedAbout = (e: Kept): boolean => (isUnsaved(e) && (e.now !== 'replaced' || e.store !== null)) || (e.txid !== null && !e.isDone && e.now !== 'replaced' && ((e.isShown && !e.isClosed) || e.second !== null));
 
 const mayPayTwice = (e: Kept): boolean => e.now === 'unclear' || (e.now === 'sent' && e.wasUnclear);
 
