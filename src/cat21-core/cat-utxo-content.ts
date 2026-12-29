@@ -156,6 +156,12 @@ export interface CatUtxoContent {
    * runes map; a name without an entry has an unreadable amount.
    */
   runeBalances: Record<string, RuneBalance> | null;
+  /**
+   * On content that is not `indexed`: whether ord has said all the same which
+   * runes are on the output, so that no name in `runeNames` means there are
+   * none. Absent: not known, so there may be some.
+   */
+  runesChecked?: boolean;
   /** The rare sats on the output with their offset, as the funding scan finds them (`UtxoAssetDetail.rareSats`). */
   rareSats: RareSatOnCoin[];
   /** The output carries more rare sats than `rareSats` lists; where the others sit is not known. */

@@ -36,7 +36,7 @@ export interface CatUtxoConsentContext {
 /**
  * The request for what leaves with the coin in the built transaction, or
  * null when nothing leaves (all of it returns to the wallet's own scripts).
- * 'underivable' when runes leave and the transaction gives them no derived
+ * 'underivable' when runes leave, or may, and the transaction gives them no derived
  * destination (a runestone, or only OP_RETURN outputs): no confirmation
  * covers that.
  */
@@ -78,11 +78,11 @@ export function catUtxoConsentRequest(leaving: CatUtxoLeaving, content: CatUtxoC
 /**
  * A coin that could not be checked to the end: everything read on it, so the
  * sentence names it and the token binds it, and every destination its sats go
- * to. 'underivable' when a rune was read and the transaction gives it no
- * derived destination.
+ * to. 'underivable' when the coin carries runes, or may as far as ord has
+ * said, and the transaction gives them no derived destination.
  */
 function uncheckedOf(leaving: CatUtxoLeaving, content: CatUtxoContent, ctx: CatUtxoConsentContext): NonNullable<AssetConsentRequest['unchecked']> | 'underivable' {
-  if (leaving.runes && runeDestinationVout(ctx.tx) === null) return 'underivable';
+  if ((leaving.runes || !content.runesChecked) && runeDestinationVout(ctx.tx) === null) return 'underivable';
   const partStays = satRangesOfInput(ctx.tx, ctx.inputIndex).some((r) => destinationOf(ctx.tx, r.vout, ctx.counterparty, ctx.ownScripts) === 'home');
   return {
     destinations: leavingDestinationsOfInput(ctx.tx, ctx.inputIndex, ctx.counterparty, ctx.ownScripts),

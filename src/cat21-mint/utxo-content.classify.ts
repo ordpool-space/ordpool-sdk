@@ -72,6 +72,12 @@ export interface UtxoContentClassification {
   networkChecked: boolean;
   inscriptionIds: string[];
   runes: { [runeName: string]: unknown } | null;
+  /**
+   * Whether ord has read the output and keeps an index of runes, so that
+   * `runes: null` means there are none. An ord that is behind answers with an
+   * empty list too. Absent: not known.
+   */
+  runesChecked?: boolean;
   /** The cats on the output, by id (mint txid). */
   catIds: CatId[];
   /** The rarest sat in `rareSats`, the first of equals; null when it is empty. */
@@ -134,8 +140,8 @@ export async function classifyUtxoContent(
   // ord sends `inscriptions: null` without an inscription index and
   // `runes: null` without a rune index (`api::Output`, both `Option`), so a
   // missing list is "this ord cannot say", never "nothing here".
-  const ordIndexed = ord.indexed !== false && (ord.sat_ranges?.length ?? 0) > 0
-    && Array.isArray(ord.inscriptions) && ord.runes != null;
+  const runesChecked = ord.indexed !== false && (ord.sat_ranges?.length ?? 0) > 0 && ord.runes != null;
+  const ordIndexed = runesChecked && Array.isArray(ord.inscriptions);
   // A cat21-ord answer without a `cats` list says nothing about cats: cat21-ord
   // always sends the key when its inscription index is on (`cats` is the
   // serde-renamed `inscriptions`), so a missing list is not "no cats".
@@ -154,7 +160,7 @@ export async function classifyUtxoContent(
   // transaction that is being replaced has its own check (`classifyReplacedInput`).
   const spent = ord.spent === true || cat21Ord.spent === true;
 
-  return { clean: clean && !spent, indexed, rarityChecked, networkChecked, inscriptionIds, runes, catIds, rareSat, rareSats, moreRareSats, spent, valueSats: sameValue(ord.value, cat21Ord.value) };
+  return { clean: clean && !spent, indexed, rarityChecked, networkChecked, inscriptionIds, runes, runesChecked, catIds, rareSat, rareSats, moreRareSats, spent, valueSats: sameValue(ord.value, cat21Ord.value) };
 }
 
 /** A value both indexes name alike, or null. */

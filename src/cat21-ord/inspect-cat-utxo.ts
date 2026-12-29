@@ -99,8 +99,10 @@ export async function inspectCatUtxoViaOrd(
     spent: false,
     valueSats: c.valueSats,
   };
-  if (unread) throw partContents.keep(afterSomethingFound(unread.reason), outpoint, { ...content, indexed: false });
-  return content;
+  // Where something was not read, whether ord has spoken about runes all the same.
+  const runesChecked = c.runesChecked ? { runesChecked: true } : {};
+  if (unread) throw partContents.keep(afterSomethingFound(unread.reason), outpoint, { ...content, ...runesChecked, indexed: false });
+  return content.indexed ? content : { ...content, ...runesChecked };
 }
 
 /** `readOutspendStatus` as a yes or no. */
