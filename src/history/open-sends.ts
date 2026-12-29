@@ -7,11 +7,11 @@
  * and only while something is open and the page is visible.
  */
 import { BROADCAST_OUTCOME_UNKNOWN_LEAD } from '../cat21-broadcast/broadcast-leads.js';
-import { describeTxFailure } from '../cat21-broadcast/tx-failure-message.js';
+import { describeTxFailure, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { scriptOnNetwork } from '../cat21-core/own-spends.js';
 import { coinByCoin } from '../cat21-core/slots.js';
 import type { AssetConsent } from '../cat21-core/asset-consent.js';
-import { WayBack, amountBackRefusal, type AmountBackPreview, type CoinReader } from '../inscribe/amount-back.js';
+import { WayBack, amountBackRefusal, type AmountBackBlock, type AmountBackOffer, type AmountBackPreview, type CoinReader } from '../inscribe/amount-back.js';
 import type { Network } from '../network.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { remakerOfEntry, type RevealRemaker } from '../inscribe/reveal-remaker.js';
@@ -104,7 +104,7 @@ export const ONLY_COPY_QUESTION = {
   close: 'Close anyway',
 } as const;
 
-export type { AmountBackPreview };
+export type { AmountBackBlock, AmountBackPreview };
 
 /** What the object asks a node. `esploraHistoryNode` implements it. */
 export type OpenSendsNode = Pick<HistoryNodePorts, 'txStatus' | 'spenderOf' | 'txHex' | 'sendTransaction' | 'blockHeightOf' | 'tipHeight'>;
@@ -155,6 +155,12 @@ export class AmountBackError extends Error {
   }
 }
 
+interface OfferedAmount {
+  entry: Kept;
+  wayBack: WayBack;
+  left: SetAsideCoin;
+}
+
 interface Kept extends Required<Omit<NewOpenSend, 'failureCode'>> {
   failureCode: string | null;
   id: string;
@@ -179,6 +185,8 @@ interface Kept extends Required<Omit<NewOpenSend, 'failureCode'>> {
   isRemadeSent: boolean;
   /** The amount of an impossible inscription, as the node last saw it. */
   left: SetAsideCoin | null;
+  /** Even at the lowest fee rate too little of it would arrive, as the last reading of its coin says. */
+  isLeftTooSmall: boolean;
   /** The signed way back of the amount, once it was sent, also while nobody knows whether it went out. */
   backHex: string | null;
   /** What the entry said before the way back was sent, until the node had it once: a refusal offers the amount again. */
@@ -277,12 +285,23 @@ export class OpenSends {
   /**
    * What the way back of an `offered` amount would bring at this fee rate, to
    * which address, and what has to be confirmed first. It reads the coin, so a
-   * page asks again when the fee rate changes or after `blocked`. Null when there is nothing to get
-   * back, also when the fee would leave less than an output may hold.
+   * page asks again when the fee rate changes, and after a while when
+   * `blockedBy` is `unread`. Once it is `too-small`, `sentence` of the entry no
+   * longer says that the amount can be had. Null when the entry has no amount
+   * to get back.
    */
   async previewAmountBack(id: string, feeRatePerVbyte: number): Promise<AmountBackPreview | null> {
     const offered = this.offeredBack(id);
-    return offered && ((await offered.wayBack.offer(offered.left, feeRatePerVbyte))?.preview ?? null);
+    return offered && (await this.offerOf(offered, feeRatePerVbyte)).preview;
+  }
+
+  private async offerOf({ entry, wayBack, left }: OfferedAmount, feeRatePerVbyte: number): Promise<AmountBackOffer> {
+    const offer = await wayBack.offer(left, feeRatePerVbyte);
+    if (offer.preview.blockedBy !== 'unread') {
+      entry.isLeftTooSmall = offer.preview.blockedBy === 'too-small';
+      this.changed();
+    }
+    return offer;
   }
 
   /**
@@ -304,24 +323,23 @@ export class OpenSends {
   }
   private readonly goingBack = new Map<string, Promise<string>>();
 
-  private offeredBack(id: string): { entry: Kept; wayBack: WayBack; left: SetAsideCoin } | null {
+  private offeredBack(id: string): OfferedAmount | null {
     const entry = this.entries.find((e) => e.id === id);
     if (!entry || amountBackOf(entry) !== 'offered' || entry.left === null || entry.wayBack === null) return null;
     return { entry, wayBack: entry.wayBack, left: entry.left };
   }
 
   private async sendBack(id: string, feeRatePerVbyte: number, consents: readonly AssetConsent[]): Promise<string> {
-    const nothing = () => {
-      const why = `no amount to get back for ${id} at ${feeRatePerVbyte} sat/vB`;
-      return new AmountBackError(describeTxFailure(why).userMessage, why);
-    };
     const offered = this.offeredBack(id);
-    if (offered === null) throw nothing();
-    const { entry, wayBack, left } = offered;
+    if (offered === null) {
+      const why = `no amount to get back for ${id}`;
+      const sent = this.entries.find((e) => e.id === id && e.backHex !== null);
+      // An earlier click may have sent it. Otherwise nothing was.
+      throw new AmountBackError(sent ? sentenceOf(sent) : previewFailure(why).userMessage, why);
+    }
+    const { entry, wayBack } = offered;
     await storeNow(entry);
-    const offer = await wayBack.offer(left, feeRatePerVbyte);
-    if (offer === null) throw nothing();
-    const { back, preview } = offer;
+    const { back, preview } = await this.offerOf(offered, feeRatePerVbyte);
     if (back === null) throw new AmountBackError(preview.blocked, preview.lastError);
     const refusal = amountBackRefusal(preview, consents);
     if (refusal !== null) throw new AmountBackError(refusal, 'what goes to the miner is not confirmed');
@@ -444,7 +462,7 @@ export class OpenSends {
       sentence: send.sentence ?? BROADCAST_OUTCOME_UNKNOWN_LEAD, failureCode: send.failureCode ?? null,
       second: send.second ?? null, isStored: send.isStored ?? false, store: send.store ?? null, contentId: send.contentId ?? null, remaker: send.remaker ?? null, wayBack: send.wayBack ?? null,
       id: before?.id ?? `open-${++this.count}`, now: send.state, isClosed: false, wasUnclear: send.state === 'unclear',
-      isFirstConfirmed: false, isCoinTaken: false, isDone: false, isBuried: false, replacedTxids: [], isRemadeSent: false, left: null, backHex: null, offerBefore: null, missingSince: null, asked: 0, nextAt: Date.now() + ASK_FIRST_MS, lastError: null,
+      isFirstConfirmed: false, isCoinTaken: false, isDone: false, isBuried: false, replacedTxids: [], isRemadeSent: false, left: null, isLeftTooSmall: false, backHex: null, offerBefore: null, missingSince: null, asked: 0, nextAt: Date.now() + ASK_FIRST_MS, lastError: null,
     };
     this.entries = [entry, ...this.entries.filter((e) => e !== before)];
     this.changed();
@@ -703,7 +721,7 @@ const amountBackOf = (e: Kept): OpenSend['amountBack'] => (e.backHex !== null ? 
 
 function sentenceOf(e: Kept): string {
   if (e.backHex !== null) return e.now === 'unclear' ? BROADCAST_OUTCOME_UNKNOWN_LEAD : AMOUNT_BACK_SENT;
-  if (amountBackOf(e) === 'offered') return OPEN_INSCRIBE_AMOUNT_LEFT;
+  if (amountBackOf(e) === 'offered' && !e.isLeftTooSmall) return OPEN_INSCRIBE_AMOUNT_LEFT;
   if (e.now === 'sent') return e.replacedTxids.length > 0 ? OPEN_INSCRIBE_REMADE : OPEN_SEND_SENT;
   if (e.now === 'replaced') return e.action === 'inscribe' ? OPEN_INSCRIBE_REPLACED : OPEN_SEND_REPLACED;
   return e.sentence;

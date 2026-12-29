@@ -16,6 +16,7 @@ import * as btc from '@scure/btc-signer';
 import { consentGiven, consentStaleOf, type AssetConsent, type AssetConsentRequest } from '../cat21-core/asset-consent.js';
 import type { CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import type { ContentScanPort } from '../cat21-core/ports.js';
+import { BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE } from '../cat21-fee/min-relay-fee.js';
 import type { HistoryNodePorts } from '../history/check-history-entry.js';
 import { recordWalletHistory, type WalletHistoryStorage } from '../history/wallet-history-store.js';
 import { readWalletHistory, type InscribeHistoryEntry } from '../history/wallet-history.js';
@@ -73,17 +74,19 @@ export class WayBack {
 
   /**
    * Reads the coin, chooses the address by what is on it, and signs for that
-   * one. Null when the fee would leave less than an output there may hold.
+   * one. Blocked when the fee would leave less than an output there may hold.
    * What could not be read is not signed for. Never rejects.
    */
-  async offer(coin: SetAsideCoin, feeRatePerVbyte: number): Promise<AmountBackOffer | null> {
+  async offer(coin: SetAsideCoin, feeRatePerVbyte: number): Promise<AmountBackOffer> {
     const { paymentAddress, ordinalsAddress, network } = this.to;
     try {
       const leaving = await readAsset(coin, this.reader);
-      const back = this.#setAside.returnTo(leaving === null ? paymentAddress : ordinalsAddress, coin, feeRatePerVbyte, network);
-      return back && { back, preview: previewOf(back, leaving, network) };
+      const backAt = (rate: number) => this.#setAside.returnTo(leaving === null ? paymentAddress : ordinalsAddress, coin, rate, network);
+      const back = backAt(feeRatePerVbyte);
+      if (back !== null) return { back, preview: previewOf(back, leaving, network) };
+      return blockedOffer(backAt(BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE) === null ? 'too-small' : 'fee', `at ${feeRatePerVbyte} sat/vB less than the dust limit would arrive`);
     } catch (err) {
-      return { back: null, preview: { amountSats: null, feeSats: null, address: null, assetConsentRequest: null, blocked: AMOUNT_BACK_UNREAD, lastError: errorMessage(err) } };
+      return blockedOffer('unread', errorMessage(err));
     }
   }
 
@@ -99,6 +102,21 @@ export class WayBack {
 }
 
 export const AMOUNT_BACK_UNREAD = 'This coin could not be read, so it cannot be moved safely. Try again.';
+export const AMOUNT_BACK_FEE_TOO_HIGH = 'The fee is too high for this amount. Lower the fee rate and try again.';
+export const AMOUNT_BACK_TOO_SMALL = 'This amount is too small to send back, even at the lowest fee rate.';
+
+/**
+ * Why the amount cannot be sent now:
+ * - `unread`: what is on the coin could not be read, so ask again after a while;
+ * - `fee`: only a lower fee rate helps;
+ * - `too-small`: no fee rate the network takes helps.
+ */
+export type AmountBackBlock = 'unread' | 'fee' | 'too-small';
+
+const BLOCKED: Record<AmountBackBlock, string> = { unread: AMOUNT_BACK_UNREAD, fee: AMOUNT_BACK_FEE_TOO_HIGH, 'too-small': AMOUNT_BACK_TOO_SMALL };
+
+const blockedOffer = (blockedBy: AmountBackBlock, lastError: string): AmountBackOffer =>
+  ({ back: null, preview: { amountSats: null, feeSats: null, address: null, assetConsentRequest: null, blocked: BLOCKED[blockedBy], blockedBy, lastError } });
 
 /** The way back as a page shows it before the click. */
 export type AmountBackPreview = {
@@ -109,20 +127,22 @@ export type AmountBackPreview = {
   /** What has to be confirmed because it would go to the miner. Null when nothing would. */
   readonly assetConsentRequest: AssetConsentRequest | null;
   readonly blocked: null;
+  readonly blockedBy: null;
   readonly lastError: null;
 } | {
-  /** Not known: what is on the coin decides the address, and the address the fee. */
+  /** Nothing is signed while it is blocked, so there is nothing to show. */
   readonly amountSats: null;
   readonly feeSats: null;
   readonly address: null;
   readonly assetConsentRequest: null;
   /** Why it cannot be sent now, in words for the person. */
   readonly blocked: string;
-  /** Why the coin could not be read. For a log, not for the page. */
+  readonly blockedBy: AmountBackBlock;
+  /** The same in more detail. For a log, not for the page. */
   readonly lastError: string;
 };
 
-/** The signed way back and what a page shows of it. Nothing is signed while the coin cannot be read. */
+/** The signed way back and what a page shows of it. Nothing is signed while it is blocked. */
 export type AmountBackOffer =
   | { readonly back: AmountReturn; readonly preview: Extract<AmountBackPreview, { blocked: null }> }
   | { readonly back: null; readonly preview: Extract<AmountBackPreview, { blocked: string }> };
@@ -138,7 +158,7 @@ async function readAsset({ txid, vout }: SetAsideCoin, reader: CoinReader | null
 
 function previewOf(back: AmountReturn, leaving: InscribeLeaving | null, network: Network): Extract<AmountBackPreview, { blocked: null }> {
   const { amountSats, feeSats, address } = back;
-  const shown = { amountSats, feeSats, address, blocked: null, lastError: null };
+  const shown = { amountSats, feeSats, address, blocked: null, blockedBy: null, lastError: null };
   if (leaving === null) return { ...shown, assetConsentRequest: null };
   const { flow, ownScripts } = flowOf(back);
   const request = inscribeConsentRequest(leaving, flow, { network, action: 'inscribe', ownScripts, otherScripts: new Set() });

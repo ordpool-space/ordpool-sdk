@@ -15,12 +15,13 @@ import { firstValueFrom, of } from 'rxjs';
 import { forgetOwnSpendsForTests } from '../cat21-core/own-spends.js';
 import type { CatUtxoContent } from '../cat21-core/cat-utxo-content.js';
 import { BROADCAST_OUTCOME_UNKNOWN_LEAD } from '../cat21-broadcast/broadcast-leads.js';
+import { previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { keepNumbersOnOneLine } from '../format/mempool-format.js';
 import { parseCatId } from '../cat21-core/cat-id.js';
 import { normalizeInscriptionId } from '../cat21-core/inscription-id.js';
 import type { RareSatOnCoin, UtxoAssetDetail, UtxoClassification } from '../cat21-core/ports.js';
 import { CONSENT_STALE } from '../cat21-core/asset-consent.js';
-import { AMOUNT_BACK_UNREAD, WayBack, type CoinReader } from './amount-back.js';
+import { AMOUNT_BACK_FEE_TOO_HIGH, AMOUNT_BACK_TOO_SMALL, AMOUNT_BACK_UNREAD, WayBack, type CoinReader } from './amount-back.js';
 import { SetAside } from './set-aside.js';
 import type { CoinSpender } from '../history/check-history-entry.js';
 import { recordWalletHistory } from '../history/wallet-history-store.js';
@@ -579,9 +580,10 @@ describe('the page', () => {
 
   describe('the replacement pays too little for the second transaction', () => {
     const ID = normalizeInscriptionId(`${'a'.repeat(64)}i0`);
+    const NOTHING_SPENT = previewFailure('').userMessage;
     const NOTHING: UtxoAssetDetail = { inscriptionIds: [], runeNames: [], runeBalances: null, catIds: [], cats: [], catSat: null, rareSat: null, rareSats: [], moreRareSats: false, incomplete: false };
-    /** A page whose replacement set 9,000 sats aside for an inscription of 10,000, and what the indexes say about that coin. */
-    function tooLittle({ height = 9 }: { height?: number | null } = {}) {
+    /** A page whose replacement set `aside` sats aside for an inscription of 10,000, and what the indexes say about that coin. */
+    function tooLittle({ height = 9, aside = 9_000n }: { height?: number | null; aside?: bigint } = {}) {
       const says: { scan: UtxoClassification | Error; at: number | 'unplaced' | null; content: Partial<CatUtxoContent> } = { scan: 'clean', at: null, content: {} };
       const read: string[] = [];
       let coinThere = '';
@@ -596,7 +598,7 @@ describe('the page', () => {
             }),
           },
       });
-      const replaceNow = (at: number | null) => { const by = p.replace(pay([coin], [{ ...p.amount, amount: 9_000n }, p.lower(2_000n)]), at); coinThere = `${by}:0`; return by; };
+      const replaceNow = (at: number | null) => { const by = p.replace(pay([coin], [{ ...p.amount, amount: aside }, p.lower(2_000n)]), at); coinThere = `${by}:0`; return by; };
       const by = replaceNow(height);
       return { ...p, says, read, by, coinThere: () => coinThere, inscriptionAt, replaceNow };
     }
@@ -616,6 +618,7 @@ describe('the page', () => {
       expect(p.open.list).toMatchObject([{ state: 'sent', sentence: AMOUNT_BACK_SENT, amountBack: 'sent', txid, coins: [p.coinThere()], second: null, feeWarning: null }]);
       // Read for the preview and once more for the click.
       expect(p.read).toEqual([p.coinThere(), p.coinThere()]);
+      await expect(p.open.getAmountBack(p.id, 2)).rejects.toMatchObject({ userMessage: AMOUNT_BACK_SENT });
       expect(p.open.close(p.id)).toBe(true);
     });
 
@@ -624,7 +627,7 @@ describe('the page', () => {
       await wait(ASK_FIRST_MS);
       expect(p.open.list).toMatchObject([{ state: 'unclear', amountBack: null }]);
       expect(await p.open.previewAmountBack(p.id, 2)).toBeNull();
-      await expect(p.open.getAmountBack(p.id, 2)).rejects.toBeInstanceOf(AmountBackError);
+      await expect(p.open.getAmountBack(p.id, 2)).rejects.toMatchObject({ name: 'AmountBackError', userMessage: NOTHING_SPENT });
       p.replaceNow(9);
       await wait(5 * 60_000);
       expect(p.open.list).toMatchObject([{ state: 'replaced', amountBack: 'offered' }]);
@@ -706,10 +709,62 @@ describe('the page', () => {
       expect(await p.open.previewAmountBack(p.id, await leaves300())).toMatchObject({ address: paymentAddress, amountSats: 300 });
       p.inscriptionAt(0);
       const rate = await leaves300();
-      expect(await p.open.previewAmountBack(p.id, rate)).toBeNull();
-      await expect(p.open.getAmountBack(p.id, rate)).rejects.toBeInstanceOf(AmountBackError);
+      expect(await p.open.previewAmountBack(p.id, rate)).toMatchObject({ blocked: AMOUNT_BACK_FEE_TOO_HIGH, blockedBy: 'fee', address: null, amountSats: null, feeSats: null, assetConsentRequest: null });
+      await expect(p.open.getAmountBack(p.id, rate)).rejects.toMatchObject({ name: 'AmountBackError', userMessage: AMOUNT_BACK_FEE_TOO_HIGH });
+      expect(p.open.list).toMatchObject([{ sentence: OPEN_INSCRIBE_AMOUNT_LEFT, amountBack: 'offered' }]);
+      expect(p.sent).toEqual([]);
+      // A lower rate helps, as the sentence says.
+      await p.open.getAmountBack(p.id, 2);
+      expect(p.sent).toHaveLength(1);
+    });
+
+    it('300 sats aside are too little at every fee rate: the entry no longer says that they can be had, and a listener hears it', async () => {
+      const p = tooLittle({ aside: 300n });
+      await wait(ASK_FIRST_MS);
+      expect(p.open.list).toMatchObject([{ sentence: OPEN_INSCRIBE_AMOUNT_LEFT, amountBack: 'offered' }]);
+      const heard: string[] = [];
+      p.open.subscribe(([entry]) => heard.push(entry.sentence));
+      for (const rate of [2, 0.1]) {
+        expect(await p.open.previewAmountBack(p.id, rate)).toMatchObject({ blocked: AMOUNT_BACK_TOO_SMALL, blockedBy: 'too-small', address: null, amountSats: null });
+      }
+      expect(heard).toEqual([OPEN_INSCRIBE_AMOUNT_LEFT, OPEN_INSCRIBE_REPLACED]);
+      expect(p.open.list).toMatchObject([{ sentence: OPEN_INSCRIBE_REPLACED, amountBack: 'offered' }]);
+      await expect(p.open.getAmountBack(p.id, 0.1)).rejects.toMatchObject({ userMessage: AMOUNT_BACK_TOO_SMALL });
       expect(p.sent).toEqual([]);
     });
+
+    it('340 sats aside are too little for the ordinals address only: once the inscription is gone they can be had', async () => {
+      const p = tooLittle({ aside: 340n });
+      p.inscriptionAt(0);
+      await wait(ASK_FIRST_MS);
+      expect(await p.open.previewAmountBack(p.id, 0.1)).toMatchObject({ blockedBy: 'too-small' });
+      p.says.scan = new Error('no answer');
+      expect(await p.open.previewAmountBack(p.id, 0.1)).toMatchObject({ blockedBy: 'unread' });
+      expect(p.open.list).toMatchObject([{ sentence: OPEN_INSCRIBE_REPLACED }]);
+      p.says.scan = 'clean';
+      expect(await p.open.previewAmountBack(p.id, 0.1)).toMatchObject({ blocked: null, blockedBy: null, address: paymentAddress });
+      expect(p.open.list).toMatchObject([{ sentence: OPEN_INSCRIBE_AMOUNT_LEFT }]);
+    });
+
+    it('a click on an entry with nothing to get back, or on one that is gone, says that nothing is spent', async () => {
+      const p = tooLittle();
+      await expect(p.open.getAmountBack(p.id, 2)).rejects.toMatchObject({ userMessage: NOTHING_SPENT });
+      await wait(ASK_FIRST_MS);
+      p.open.close(p.id);
+      await expect(p.open.getAmountBack('open-99', 2)).rejects.toMatchObject({ userMessage: NOTHING_SPENT });
+      expect(p.sent).toEqual([]);
+    });
+
+    it.each(['min relay fee not met', 'non-final', 'dust', 'mempool-script-verify-flag-failed (Invalid Schnorr signature)', 'too-long-mempool-chain', 'max-fee-exceeded'])(
+      'surely refused by the node (%s): the message does not send the person to look for it in the wallet', async (reason) => {
+        const p = tooLittle();
+        await wait(ASK_FIRST_MS);
+        p.refuse.reason = reason;
+        const err = await p.open.getAmountBack(p.id, 2).then(() => null, (e: unknown) => e);
+        expect(err).toBeInstanceOf(AmountBackError);
+        expect((err as AmountBackError).userMessage).not.toMatch(/check your wallet/i);
+        expect((err as AmountBackError).userMessage).toMatch(/nothing was sent/i);
+      });
 
     it.each<[string, (p: ReturnType<typeof tooLittle>) => void]>([
       ['the scan has no answer', (p) => { p.says.scan = new Error('no answer'); }],
@@ -720,7 +775,7 @@ describe('the page', () => {
       const p = tooLittle();
       unread(p);
       await wait(ASK_FIRST_MS);
-      expect(await p.open.previewAmountBack(p.id, 2)).toMatchObject({ blocked: AMOUNT_BACK_UNREAD, address: null, amountSats: null, feeSats: null, assetConsentRequest: null });
+      expect(await p.open.previewAmountBack(p.id, 2)).toMatchObject({ blocked: AMOUNT_BACK_UNREAD, blockedBy: 'unread', address: null, amountSats: null, feeSats: null, assetConsentRequest: null });
       await expect(p.open.getAmountBack(p.id, 2)).rejects.toMatchObject({ userMessage: AMOUNT_BACK_UNREAD });
       expect(p.sent).toEqual([]);
       p.says.scan = 'clean';
@@ -747,7 +802,7 @@ describe('the page', () => {
         await expect(p.open.getAmountBack(p.id, 2)).rejects.toMatchObject({ message: 'Failed to fetch' });
         expect(p.open.list).toMatchObject([{ state: 'unclear', sentence: BROADCAST_OUTCOME_UNKNOWN_LEAD, amountBack: 'sent' }]);
         // A second one with another fee would push the first one out.
-        await expect(p.open.getAmountBack(p.id, 5)).rejects.toBeInstanceOf(AmountBackError);
+        await expect(p.open.getAmountBack(p.id, 5)).rejects.toMatchObject({ name: 'AmountBackError', userMessage: BROADCAST_OUTCOME_UNKNOWN_LEAD });
         p.lost.answer = null;
         return p;
       }

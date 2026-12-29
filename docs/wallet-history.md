@@ -101,8 +101,11 @@ A wallet can replace the first transaction of an inscribe by one that sets aside
 
 The amount goes to the payment address of the wallet that began the inscribe. When a cat, an inscription, a rare sat or a rune is on it, all of it goes to the ordinals address of that wallet. Both addresses come from the stored entry, so the connected wallet does not matter. An entry without one of them offers nothing.
 
-1. Ask for `previewAmountBack(id, feeRate)` and show `amountSats`, `feeSats` and `address`. Ask again when the fee rate changes. It is null when the fee would leave less than an output may hold.
-2. While `blocked` is not null, show it and keep the button off. The coin could not be read, so its address is not decided and `amountSats`, `feeSats` and `address` are null; ask for the preview again.
+1. Ask for `previewAmountBack(id, feeRate)` and show `amountSats`, `feeSats` and `address`. Ask again when the fee rate changes. It is null when the entry has no amount to get back.
+2. While `blocked` is not null, show it and keep the button off; `amountSats`, `feeSats` and `address` are null then. `blockedBy` says what helps:
+   - `unread`: the coin could not be read, so ask for the preview again after a while.
+   - `fee`: the fee would leave less than an output may hold. Ask again when the fee rate changes.
+   - `too-small`: that is so even at the lowest fee rate. Do not ask again. `sentence` of the entry changes with it, so show that field and never a sentence of your own.
 3. While `assetConsentRequest` is not null, show it like every other one, with its checkbox. It names what would go to the miner.
 4. The button is `GET_AMOUNT_BACK`. It calls `getAmountBack(id, feeRate, consents)`, which reads the coin once more and rejects with an `AmountBackError`; show its `userMessage`.
 
