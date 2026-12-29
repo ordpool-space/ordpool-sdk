@@ -118,6 +118,7 @@ export const ONLY_COPY_QUESTION = {
 } as const;
 
 export type { AmountBackBlock, AmountBackPreview };
+export { AMOUNT_BACK_FEE_TOO_HIGH, AMOUNT_BACK_TOO_SMALL, AMOUNT_BACK_UNREAD } from '../inscribe/amount-back.js';
 
 /** What the object asks a node. `esploraHistoryNode` implements it. */
 export type OpenSendsNode = Pick<HistoryNodePorts, 'txStatus' | 'spenderOf' | 'txHex' | 'sendTransaction' | 'blockHeightOf' | 'tipHeight'>;
