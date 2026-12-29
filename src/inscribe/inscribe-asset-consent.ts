@@ -91,6 +91,8 @@ export interface InscribeLeaving {
    * sat. Empty otherwise.
    */
   known: NamedAsset[];
+  /** On an unchecked coin: true when everything on it was read, so only the place of what is `known` is not (`AssetConsentRequest.unchecked.onlyPlaceUnknown`). */
+  onlyPlaceUnknown?: true;
   /** True when the new inscription or cat goes onto another coin: no sat of this one is the landing sat. */
   nothingLandsHere?: true;
   /** On an unchecked coin: true when no scan named anything on it and the read had no usable answer (`AssetConsentRequest.unchecked.unanswered`). */
@@ -150,10 +152,12 @@ export async function readInscribeLeaving(
  * What is known of a coin that could not be checked to the end: what the scan
  * and the unfinished read name, each once. A rare sat keeps its position, so
  * its own destination can be told; an inscription or cat is named without one.
+ * `onlyPlaceUnknown` when every index answered the scan and the read shows
+ * nothing the scan did not name.
  */
 function foundOn(
   scanned: UtxoAssetDetail | null, read: CatUtxoContent | null, landingSat: bigint | null, chosenRareSats: ReadonlyArray<RareSatOnCoin> = [],
-): Pick<InscribeLeaving, 'rareSats' | 'moreRareSats' | 'runes'> & { assets: UnplacedAsset[] } {
+): Pick<InscribeLeaving, 'rareSats' | 'moreRareSats' | 'runes' | 'onlyPlaceUnknown'> & { assets: UnplacedAsset[] } {
   const assets = new Map<string, UnplacedAsset>();
   for (const inscriptionId of scanned?.inscriptionIds ?? []) assets.set(inscriptionId, { kind: 'inscription', inscriptionId });
   for (const c of scanned?.cats ?? []) assets.set(c.catId, { kind: 'cat', ...c });
@@ -169,7 +173,20 @@ function foundOn(
     runes: [...runes.values()],
     rareSats: rareSatsBySat([...entries.values()], landingSat),
     moreRareSats: (scanned !== null && unlistedRareSats(scanned)) || (read?.moreRareSats ?? false),
+    ...(scanned && namesAllOf(scanned, read) ? { onlyPlaceUnknown: true as const } : {}),
   };
+}
+
+/** Whether every index answered the scan, and the read shows nothing beside what the scan named. */
+function namesAllOf(scanned: UtxoAssetDetail, read: CatUtxoContent | null): boolean {
+  if (scanned.incomplete) return false;
+  const assets = new Set<string>([...scanned.inscriptionIds, ...scanned.catIds]);
+  const sats = new Set(scanned.rareSats.map((r) => r.sat));
+  return read === null || (
+    read.assets.every((a) => assets.has(a.kind === 'cat' ? a.catId : a.inscriptionId))
+    && read.runeNames.every((name) => scanned.runeNames.includes(name))
+    && (unlistedRareSats(scanned) || (!read.moreRareSats && read.rareSats.every((r) => sats.has(r.sat))))
+  );
 }
 
 /** The runes a scan named, also on a coin whose positions cannot be read: runes have none. */
@@ -331,7 +348,7 @@ export function inscribeConsentRequest(leaving: InscribeLeaving, flow: InscribeF
     if (destination !== 'home') for (const rune of leaving.runes) items.push(consentItem(runeAsset(rune), destination));
   }
   const satsTo = () => satEndsOfInput(flow.chain, at.step, at.inputIndex).map((end) => destinationOfEnd(flow, end, ctx));
-  const unchecked = leaving.unchecked ? { destinations: distinctDestinations([...satsTo(), ...runesTo]), known: leaving.known, ...(leaving.nothingLandsHere ? { nothingLandsHere: true as const } : {}), ...(leaving.unanswered ? { unanswered: true as const } : {}) } : null;
+  const unchecked = leaving.unchecked ? { destinations: distinctDestinations([...satsTo(), ...runesTo]), known: leaving.known, ...(leaving.onlyPlaceUnknown && leaving.known.length > 0 ? { onlyPlaceUnknown: true as const } : {}), ...(leaving.nothingLandsHere ? { nothingLandsHere: true as const } : {}), ...(leaving.unanswered ? { unanswered: true as const } : {}) } : null;
   const rareSatsLeaveTo = leaving.moreRareSats ? distinctDestinations(satsTo()) : [];
   const input = {
     network: ctx.network,

@@ -109,11 +109,15 @@ export interface AssetConsentRequest {
    * that: empty when the cat itself was not. `moreRareSats`: the coin carries
    * more rare sats than `known` lists (`AssetConsentRequest.moreRareSats` is
    * then null). `partStays`: some of the coin's sats return to the wallet.
-   * The token binds all four.
+   *
+   * On any other coin, `onlyPlaceUnknown` says that everything on it was read
+   * and only the sat it sits on is not known. Without it the rest of the coin
+   * counts as unread, and a statement of its own says so.
+   * The token binds all five.
    */
   unchecked: {
     destinations: AssetDestination[]; known: NamedAsset[]; nothingLandsHere?: true; unanswered?: true;
-    moved?: NamedAsset[]; moreRareSats?: true; partStays?: true;
+    moved?: NamedAsset[]; moreRareSats?: true; partStays?: true; onlyPlaceUnknown?: true;
   } | null;
   /**
    * Set when the coin carries more rare sats than the scan lists and some of
@@ -421,6 +425,17 @@ function partReadStatement(unchecked: NonNullable<AssetConsentRequestInput['unch
   return tell`I know that this coin carries ${read}, that the rest of its contents could not be checked${catUnread} and that ${unchecked.partStays ? 'whatever of it leaves' : 'all of it'} goes to ${list}.`;
 }
 
+/**
+ * The statements about unread content: the one about what is known, and
+ * unless everything on the coin was read, one about the rest. A transfer or an
+ * accepted bid says both in one sentence (`partReadStatement`).
+ */
+function uncheckedStatements(unchecked: NonNullable<AssetConsentRequestInput['unchecked']>, action: AssetConsentAction, mentions: Mentions): ToldSentence[] {
+  const told = uncheckedStatement(unchecked, action, mentions);
+  if (unchecked.known.length === 0 || unchecked.moved || unchecked.onlyPlaceUnknown) return [told];
+  return [told, uncheckedStatement({ ...unchecked, known: [] }, action, mentions)];
+}
+
 function uncheckedStatement(unchecked: NonNullable<AssetConsentRequestInput['unchecked']>, action: AssetConsentAction, mentions: Mentions): ToldSentence {
   const list = destinationList(unchecked.destinations);
   // Some sats of the coin may stay with the person, so this names what can happen, not what will.
@@ -433,7 +448,7 @@ function uncheckedStatement(unchecked: NonNullable<AssetConsentRequestInput['unc
     return tell`I know that the contents of this coin could not be checked, so the cat may not be on it, and whatever is on it goes to ${list}.`;
   }
   if (unchecked.known.length === 0) return tell`I know that the contents of this coin could not be checked, and whatever is on it goes to ${list}.`;
-  // The scan named what is on the coin; only the sat it sits on is unknown.
+  // What was read on the coin, by name; the sat each sits on is unknown.
   const many = unchecked.known.length > 1;
   const made = action === 'mint' ? 'cat' : 'inscription';
   if (unchecked.nothingLandsHere) {
@@ -454,7 +469,7 @@ export function assetConsentRequest(input: AssetConsentRequestInput): AssetConse
     ...(input.reinscription ? [reinscriptionStatement(input.reinscription, mentions)] : []),
     ...itemStatements(input.items, mentions),
     ...(input.moreRareSats ? [moreRareSatsStatement(input.moreRareSats)] : []),
-    ...(input.unchecked ? [uncheckedStatement(input.unchecked, input.action, mentions)] : []),
+    ...(input.unchecked ? uncheckedStatements(input.unchecked, input.action, mentions) : []),
   ].map((told) => formatTold(told, keepNumbersOnOneLine));
   return { ...input, statements: statementDetails.map((s) => s.text), statementDetails, token: assetConsentToken(input) };
 }
@@ -478,7 +493,7 @@ function destinationKey(d: AssetDestination): [string, number | null, string | n
 export function assetConsentToken(input: AssetConsentRequestInput): string {
   const bound = (assets: ReadonlyArray<NamedAsset>) => assets.map((a) => [a.kind, a.id, a.name]);
   const canonical = JSON.stringify([
-    'ordpool-sdk/asset-consent/3',
+    'ordpool-sdk/asset-consent/4',
     input.network,
     input.action,
     input.role,
@@ -487,7 +502,7 @@ export function assetConsentToken(input: AssetConsentRequestInput): string {
     input.items.map((i) => [i.kind, i.id, i.text, destinationKey(i.destination), i.carrying ?? null]),
     input.unchecked ? [
       input.unchecked.destinations.map(destinationKey), bound(input.unchecked.known), bound(input.unchecked.moved ?? []),
-      input.unchecked.moreRareSats ?? false, input.unchecked.partStays ?? false,
+      input.unchecked.moreRareSats ?? false, input.unchecked.partStays ?? false, input.unchecked.onlyPlaceUnknown ?? false,
     ] : null,
     input.reinscription ? [bound(input.reinscription.items), destinationKey(input.reinscription.destination)] : null,
     input.moreRareSats ? [bound(input.moreRareSats.items), input.moreRareSats.destinations.map(destinationKey)] : null,

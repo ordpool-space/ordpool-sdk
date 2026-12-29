@@ -90,7 +90,32 @@ describe.each(UNFINISHED)('the coin paying for a mint, %s', (_, port) => {
       DOG,
       nb(`I know that Rune UNCOMMON•GOODS 2500 ¤ goes to the recipient (${FOREIGN}).`),
       nb(`I know that this coin carries Inscription ${shortenIdentifier(INSC)}, but not on which of its sats, so the new cat may go onto it, and it goes to the recipient (${FOREIGN}) and the miner as fee, where it is lost.`),
+      UNCHECKED,
     ]);
+  });
+
+  const place = (names: string, onto: string, go: string) => nb(`I know that this coin carries ${names}, but not on which of its sats, so the new cat may go onto ${onto}, and ${go} to the recipient (${FOREIGN}) and the miner as fee, where it is lost.`);
+  const NAME = `Inscription ${shortenIdentifier(INSC)}`;
+  const PLACE = place(NAME, 'it', 'it goes');
+  const readInscription: Partial<CatUtxoContent> = { assets: [{ kind: 'inscription', inscriptionId: INSC, number: null, satpoint: null, sat: null }] };
+  const readCat: Partial<CatUtxoContent> = { assets: [{ kind: 'cat', ...CAT, satpoint: null }] };
+  it.each<[string, Partial<UtxoAssetDetail>, Partial<CatUtxoContent>, string[]]>([
+    ['the scan read an inscription, the cat index is silent', { inscriptionIds: [INSC], incomplete: true }, {}, [PLACE, UNCHECKED]],
+    ['only the later read named the inscription, the cat index is silent', { incomplete: true }, readInscription, [PLACE, UNCHECKED]],
+    ['a cat was read, ord is silent', { catIds: [CAT.catId], cats: [CAT], incomplete: true }, readCat, [place('Cat #2', 'it', 'it goes'), UNCHECKED]],
+    ['the scan read the whole coin, the later read finds a cat it did not name', { inscriptionIds: [INSC] }, readCat, [place(`${NAME} and Cat #2`, 'one of them', 'they go'), UNCHECKED]],
+    ['the scan read the whole coin, the later read finds a rune it did not name', { inscriptionIds: [INSC], ...runesOnly }, { ...GOODS }, [DOG, nb(`I know that Rune UNCOMMON•GOODS 2500 ¤ goes to the recipient (${FOREIGN}).`), PLACE, UNCHECKED]],
+    ['the scan read the whole coin, the later read finds a rare sat it did not name', { inscriptionIds: [INSC] }, { rareSats: [rare(20_000, 51)] }, [PLACE, UNCHECKED]],
+    ['the scan and the later read name the same rune and rare sat', { inscriptionIds: [INSC], ...runesOnly, rareSats: [rare(20_000, 51)] }, { ...runesOnly, rareSats: [rare(20_000, 51)] }, [DOG, PLACE]],
+    ['the scan read the whole coin, only the places are unknown', { inscriptionIds: [INSC], catIds: [CAT.catId], cats: [CAT] }, readCat, [place(`${NAME} and Cat #2`, 'one of them', 'they go')]],
+  ])('%s', async (_name, scanned, found, statements) => {
+    expect((await mint(scanned, found)).statements).toEqual(statements);
+  });
+
+  it('the scan read the whole coin, only the place is unknown: one sentence, and another confirmation than with the rest unread', async () => {
+    const [whole, part] = [await mint({ inscriptionIds: [INSC] }), await mint({ inscriptionIds: [INSC], incomplete: true })];
+    expect(whole.statements).toEqual([PLACE]);
+    expect(whole.token).not.toBe(part.token);
   });
 });
 
@@ -125,6 +150,39 @@ describe.each(UNFINISHED)('a coin an inscribe spends for its own sake, %s', (_, 
   it('a padding coin: the cat the scan named, without the new inscription going onto it', async () => {
     const asked = await request('padding', { catIds: [CAT.catId], cats: [CAT] });
     expect(asked.statements).toEqual([nb(`I know that this coin carries Cat #2, but not on which of its sats, and that it can go to the recipient (${FOREIGN}) and the miner as fee, where it would be lost.`)]);
+  });
+
+  const sentences = {
+    'sat-source': (names: string, many: boolean) => [
+      nb(`I know that this coin carries ${names}, but not on which of its sats, so the new inscription may go onto ${many ? 'one of them, and they go' : 'it, and it goes'} to ${WHERE}.`),
+      nb(`I know that the contents of this coin could not be checked, and whatever is on it goes to ${WHERE}.`),
+    ],
+    padding: (names: string, many: boolean) => {
+      const to = (it: string) => `the recipient (${FOREIGN}) and the miner as fee, where ${it} would be lost`;
+      return [
+        nb(`I know that this coin carries ${names}, but not on which of its sats, and that ${many ? 'they' : 'it'} can go to ${to(many ? 'they' : 'it')}.`),
+        nb(`I know that the contents of this coin could not be checked, and that whatever is on it can go to ${to('it')}.`),
+      ];
+    },
+  };
+  const NAME = `Inscription ${shortenIdentifier(INSC)}`;
+  const inscription: Partial<UtxoAssetDetail> = { inscriptionIds: [INSC] };
+  const cat: Partial<UtxoAssetDetail> = { catIds: [CAT.catId], cats: [CAT] };
+  const readCat: Partial<CatUtxoContent> = { assets: [{ kind: 'cat', ...CAT, satpoint: null }] };
+  describe.each(['sat-source', 'padding'] as const)('%s', (role) => {
+    it.each<[string, Partial<UtxoAssetDetail>, Partial<CatUtxoContent>, string, boolean]>([
+      ['an inscription was read, the cat index is silent', { ...inscription, incomplete: true }, {}, NAME, false],
+      ['a cat was read, ord is silent', { ...cat, incomplete: true }, readCat, 'Cat #2', false],
+      ['the scan read the whole coin, the later read finds a cat it did not name', inscription, readCat, `${NAME} and Cat #2`, true],
+    ])('%s: a second sentence says that the rest is unread', async (_name, scanned, found, names, many) => {
+      expect((await request(role, scanned, found)).statements).toEqual(sentences[role](names, many));
+    });
+
+    it('both were read, only the places are unknown: one sentence, and another confirmation than with the rest unread', async () => {
+      const [whole, part] = [await request(role, { ...inscription, ...cat }, readCat), await request(role, { ...inscription, ...cat, incomplete: true }, readCat)];
+      expect(whole.statements).toEqual(sentences[role](`${NAME} and Cat #2`, true).slice(0, 1));
+      expect(whole.token).not.toBe(part.token);
+    });
   });
 
   it.each(['sat-source', 'padding'] as const)('%s: another inscription, or one only the read found, is another confirmation', async (role) => {
