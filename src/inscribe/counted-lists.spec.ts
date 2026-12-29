@@ -139,8 +139,8 @@ describe('an inscription inside a sentence to confirm', () => {
     ['to someone else', { items: [leaving(ID, RECIPIENT)] }, `I know that Inscription 6fb976ab…442799i0 goes to the recipient (${FOREIGN}).`],
     ['under a new cat', { items: [leaving(ID, RECIPIENT, 'cat')] }, `I know that Inscription 6fb976ab…442799i0 goes to the recipient (${FOREIGN}), together with the new cat on its sat.`],
     ['under a new inscription', { reinscription: { items: [inscription(ID)], destination: RECIPIENT } }, `I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription 6fb976ab…442799i0, and both go to the recipient (${FOREIGN}).`],
-    ['on an unknown sat', unchecked([inscription(ID)]), `I know that this coin carries Inscription 6fb976ab…442799i0, but not on which of its sats, so the new cat may go onto it, and it goes to the recipient (${FOREIGN}).`],
-    ['on a coin where nothing lands', unchecked([inscription(ID)], { nothingLandsHere: true }), `I know that this coin carries Inscription 6fb976ab…442799i0, but not on which of its sats, and that it can go to the recipient (${FOREIGN}).`],
+    ['on an unknown sat', unchecked([inscription(ID)], { onlyPlaceUnknown: true }), `I know that this coin carries Inscription 6fb976ab…442799i0, but not on which of its sats, so the new cat may go onto it, and it goes to the recipient (${FOREIGN}).`],
+    ['on a coin where nothing lands', unchecked([inscription(ID)], { nothingLandsHere: true, onlyPlaceUnknown: true }), `I know that this coin carries Inscription 6fb976ab…442799i0, but not on which of its sats, and that it can go to the recipient (${FOREIGN}).`],
     ['on a cat coin read in part', { action: 'transfer', ...unchecked([inscription(ID)], { moved: [asset('cat', 1)] }) }, `I know that this coin carries Inscription 6fb976ab…442799i0, that the rest of its contents could not be checked, and that all of it goes to the recipient (${FOREIGN}).`],
   ])('%s: the short id in the sentence, the full one with its link beside it, an agent reads the full one', (_, over, sentence) => {
     const request = assetConsentRequest(input(over));
