@@ -5,6 +5,7 @@ import {
   formatCount,
   formatInSats,
   formatSatAmount,
+  satAmountParts,
   formatSats,
   formatSatsWithUsd,
   formatSatsWithFiat,
@@ -57,6 +58,18 @@ describe('formatSatAmount', () => {
     [9_007_199_254_740_993n, '90\u00a0071\u00a0992.54740993\u00a0BTC'], // 2^53 + 1, which no number holds
   ])('%s is 0.01 BTC or more: in bitcoin, eight decimals, every sat of it', (sats, shown) => {
     expect(formatSatAmount(sats)).toBe(shown);
+  });
+});
+
+describe('satAmountParts', () => {
+  it.each([
+    [0, { amount: '0', unit: 'sats' }],
+    [999_999, { amount: '999\u00a0999', unit: 'sats' }],
+    [1_000_000, { amount: '0.01000000', unit: 'BTC' }],
+    [-468_402_609n, { amount: '-4.68402609', unit: 'BTC' }],
+    [2_100_000_000_000_000n, { amount: '21\u00a0000\u00a0000.00000000', unit: 'BTC' }],
+  ])('%s: the number and its unit', (sats, parts) => {
+    expect(satAmountParts(sats)).toEqual(parts);
   });
 });
 

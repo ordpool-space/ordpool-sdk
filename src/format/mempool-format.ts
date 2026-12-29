@@ -99,6 +99,13 @@ export const SHOWN_IN_BITCOIN_FROM_SATS = 1_000_000;
 
 const SATS_PER_BITCOIN = 100_000_000n;
 
+/** An amount as a person reads it, for a page that sets the unit apart from a large number. */
+export interface SatAmountParts {
+  /** "21 000" or "4.68402609", every space U+00A0. */
+  amount: string;
+  unit: 'sats' | 'BTC';
+}
+
 /**
  * An amount given in sats, as every family surface writes it for a person.
  * Its size alone decides the unit, never its kind or the page:
@@ -118,13 +125,27 @@ const SATS_PER_BITCOIN = 100_000_000n;
  * @throws When `sats` is not a whole number.
  */
 export function formatSatAmount(sats: number | bigint): string {
-  assertWholeSats('formatSatAmount', sats);
-  const amount = BigInt(sats);
-  const size = amount < 0n ? -amount : amount;
-  if (size < SHOWN_IN_BITCOIN_FROM_SATS) return formatInSats(sats);
+  const { amount, unit } = satAmountParts(sats);
+  return `${amount}${NBSP}${unit}`;
+}
+
+/**
+ * The number and the unit of {@link formatSatAmount}, for a page that shows
+ * them in different sizes. Put {@link NBSP} between them.
+ *
+ *   satAmountParts(21000)      ->  { amount: "21 000", unit: "sats" }
+ *   satAmountParts(468402609)  ->  { amount: "4.68402609", unit: "BTC" }
+ *
+ * @throws When `sats` is not a whole number.
+ */
+export function satAmountParts(sats: number | bigint): SatAmountParts {
+  assertWholeSats('satAmountParts', sats);
+  const value = BigInt(sats);
+  const size = value < 0n ? -value : value;
+  if (size < SHOWN_IN_BITCOIN_FROM_SATS) return { amount: formatSats(sats), unit: 'sats' };
   const whole = grouped((size / SATS_PER_BITCOIN).toString());
   const fraction = (size % SATS_PER_BITCOIN).toString().padStart(8, '0');
-  return `${amount < 0n ? '-' : ''}${whole}.${fraction}${NBSP}BTC`;
+  return { amount: `${value < 0n ? '-' : ''}${whole}.${fraction}`, unit: 'BTC' };
 }
 
 /**

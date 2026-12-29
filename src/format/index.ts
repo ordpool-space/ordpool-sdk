@@ -6,4 +6,5 @@
  */
 export * from './mempool-format.js';
 export * from './amount-sentence.js';
+export * from './bitcoin-rate.js';
 export * from './short-id.js';
