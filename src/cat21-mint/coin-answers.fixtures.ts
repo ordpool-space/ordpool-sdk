@@ -612,7 +612,8 @@ export function cat21OrdCatAnswerFixture(catKey: string, catNumber: number, satp
  * Whole-coin answers for a coin the caller describes: its outpoint and
  * value, the ord inscriptions and the cats on it with their offsets. Both
  * `/output` answers are the captured ones with the outpoint, value, sat
- * range and listed assets set; each asset gets its `/inscription` answer.
+ * range and listed assets set; each asset gets its `/inscription` answer. All
+ * of them name the same value and address.
  * Refuses an offset outside the coin, so a satpoint never names another
  * output than the one `/output` describes. Serve it with `routesForCoinAnswers`.
  */
@@ -632,12 +633,15 @@ export function builtCoinAnswers(coin: {
   };
   const inscriptions = coin.inscriptions ?? [];
   const cats = coin.cats ?? [];
-  const common = { outpoint: coin.outpoint, transaction: txid, value: coin.value, sat_ranges: [[firstSat, firstSat + coin.value]] };
+  // The two captures are of different coins, so what both servers say about this one comes from one of them.
+  const { address, script_pubkey } = STOCK_OUTPUT as { address: string; script_pubkey: string };
+  const common = { outpoint: coin.outpoint, transaction: txid, value: coin.value, address, script_pubkey, sat_ranges: [[firstSat, firstSat + coin.value]] };
+  const onCoin = { value: coin.value, address };
   return {
     outpoint: coin.outpoint,
     ord: { ...JSON.parse(JSON.stringify(STOCK_OUTPUT)), ...common, inscriptions: inscriptions.map((i) => i.id) },
     cat21Ord: { ...JSON.parse(JSON.stringify(CAT21_OUTPUT)), ...common, cats: cats.map((c) => c.key) },
-    ordInscriptions: Object.fromEntries(inscriptions.map((i) => { const p = place(i.offset); return [i.id, inscriptionAnswerFixture(i.id, p.satpoint, p.sat)]; })),
-    cat21OrdInscriptions: Object.fromEntries(cats.map((c) => { const p = place(c.offset); return [c.key, cat21OrdCatAnswerFixture(c.key, c.number, p.satpoint, p.sat)]; })),
+    ordInscriptions: Object.fromEntries(inscriptions.map((i) => { const p = place(i.offset); return [i.id, { ...inscriptionAnswerFixture(i.id, p.satpoint, p.sat), ...onCoin }]; })),
+    cat21OrdInscriptions: Object.fromEntries(cats.map((c) => { const p = place(c.offset); return [c.key, { ...cat21OrdCatAnswerFixture(c.key, c.number, p.satpoint, p.sat), ...onCoin }]; })),
   };
 }

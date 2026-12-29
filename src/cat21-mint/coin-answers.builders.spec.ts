@@ -5,7 +5,8 @@
  * Faked:  fetch, answering only from routesForCoinAnswers
  * Proves: a built answer has exactly the keys and JSON types of its captured answer (stock ord against
  *         stock ord, cat21-ord against cat21-ord, never mixed), only values set; a built coin reads back
- *         through the SDK's coin read with every asset at the offset asked for; an offset outside the
+ *         through the SDK's coin read with every asset at the offset asked for, and all its answers name
+ *         one value, address and script; an offset outside the
  *         coin and a malformed satpoint are refused.
  */
 import { afterEach, describe, expect, it } from '@jest/globals';
@@ -66,6 +67,16 @@ describe('a built coin reads back through the SDK\'s coin read', () => {
       indexed: true,
       places: [`cat@1000:${BUILT_COIN_FIRST_SAT + 1_000}`, `inscription@0:${BUILT_COIN_FIRST_SAT}`, `inscription@299999:${BUILT_COIN_FIRST_SAT + 299_999}`, `inscription@40000:${BUILT_COIN_FIRST_SAT + 40_000}`],
     });
+  });
+
+  it('every answer about a built coin names the same value, address and script', () => {
+    const coin = builtCoinAnswers({ outpoint: OUTPOINT, value: 10_000, inscriptions: [{ id: INSC, offset: 0 }], cats: [{ key: cat21OrdKeyOfCat(CAT), number: 7, offset: 1_000 }] });
+    const outputs = [coin.ord, coin.cat21Ord] as Array<Record<string, unknown>>;
+    const assets = [...Object.values(coin.ordInscriptions), ...Object.values(coin.cat21OrdInscriptions)] as Array<Record<string, unknown>>;
+    expect(assets).toHaveLength(2);
+    const { address, script_pubkey } = inscribedAt0CoinAnswers().ord as Record<string, unknown>;
+    expect(outputs.map((o) => [o.value, o.address, o.script_pubkey])).toEqual(outputs.map(() => [10_000, address, script_pubkey]));
+    expect(assets.map((a) => [a.value, a.address])).toEqual(assets.map(() => [10_000, address]));
   });
 
   it('refuses an offset outside the coin and a malformed satpoint', () => {
