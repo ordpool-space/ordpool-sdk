@@ -6,7 +6,8 @@
  * Proves: wherever a sentence counts assets instead of naming them, the counted assets stand beside it, one list per
  *         count: as long as the number says, split by where they go, none missing and none twice; only a coin with more
  *         rare sats than the scan lists says "more than"; and a confirmation covers exactly the listed assets, also
- *         where the sentence reads the same for others. What stays the wallet's own is told before the confirmation of
+ *         where the sentence reads the same for others. An inscription is named by its short id with the full one and its
+ *         link beside the sentence, two that read the same are written in full, and an agent reads every id in full. What stays the wallet's own is told before the confirmation of
  *         what leaves, the same as after it
  */
 import { describe, expect, it } from '@jest/globals';
@@ -14,9 +15,9 @@ import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
-import { assetConsentRequest, type AssetConsent, type AssetConsentItem, type AssetConsentRequestInput, type AssetDestination } from '../cat21-core/asset-consent.js';
+import { assetConsentRequest, consentItem, type AssetConsent, type AssetConsentItem, type AssetConsentRequestInput, type AssetDestination } from '../cat21-core/asset-consent.js';
 import { assetConsentFactsOf } from '../cat21-core/asset-consent-facts.js';
-import type { AssetKind, NamedAsset, ToldSentence } from '../cat21-core/asset-names.js';
+import { agentMessageOf, type AssetKind, type NamedAsset, type ToldSentence } from '../cat21-core/asset-names.js';
 import { catUtxoRefusal, CatUtxoRefusedError, normalizeInscriptionId, parseCatId, type CatUtxoAsset, type CatUtxoContent } from '../cat21-core/cat-utxo-content.js';
 import { previewInscribe } from '../cat21-core/inscribe.core.js';
 import { previewMint } from '../cat21-core/mint.core.js';
@@ -120,6 +121,60 @@ describe('a cat without a number inside a sentence to confirm', () => {
     expect(sentence).toMatch(/ (that|carries) Cat #7\b/);
     expect(said('A cat whose number is not known')).toBe(sentence.replace('Cat #7', 'a cat whose number is not known'));
     expect(said('A cat on sat 42')).toBe(sentence.replace('Cat #7', 'a cat on sat 42'));
+  });
+});
+
+describe('an inscription inside a sentence to confirm', () => {
+  const ID = normalizeInscriptionId('6fb976ab49dcec017f1e201e84395983204ae1a7c2abf7ced0a85d692e442799i0');
+  /** The same first and last eight characters as `ID`. */
+  const TWIN = normalizeInscriptionId('6fb976ab00000000000000000000000000000000000000000000000000442799i0');
+  const OTHER = normalizeInscriptionId('521f8eccffa4c41a3a7728dd012ea5a4a02feed81f41159231251ecf1e5c79dai0');
+  const inscription = (id: string): NamedAsset => ({ kind: 'inscription', id, name: `Inscription ${id}`, link: { kind: 'inscription', ref: id } });
+  const leaving = (id: string, destination: AssetDestination, carrying?: 'cat'): AssetConsentItem => consentItem(inscription(id), destination, carrying);
+  const unchecked = (known: NamedAsset[], over: Partial<NonNullable<AssetConsentRequestInput['unchecked']>> = {}) => ({ unchecked: { destinations: [RECIPIENT], known, ...over } });
+  const spaced = (text: string) => text.replace(/\u00a0/g, ' ');
+
+  it.each<[string, Partial<AssetConsentRequestInput>, string]>([
+    ['as fee', { items: [leaving(ID, FEE)] }, 'I know that Inscription 6fb976ab…442799i0 goes to the miner as fee and is lost.'],
+    ['to someone else', { items: [leaving(ID, RECIPIENT)] }, `I know that Inscription 6fb976ab…442799i0 goes to the recipient (${FOREIGN}).`],
+    ['under a new cat', { items: [leaving(ID, RECIPIENT, 'cat')] }, `I know that Inscription 6fb976ab…442799i0 goes to the recipient (${FOREIGN}), together with the new cat on its sat.`],
+    ['under a new inscription', { reinscription: { items: [inscription(ID)], destination: RECIPIENT } }, `I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription 6fb976ab…442799i0, and both go to the recipient (${FOREIGN}).`],
+    ['on an unknown sat', unchecked([inscription(ID)]), `I know that this coin carries Inscription 6fb976ab…442799i0, but not on which of its sats, so the new cat may go onto it, and it goes to the recipient (${FOREIGN}).`],
+    ['on a coin where nothing lands', unchecked([inscription(ID)], { nothingLandsHere: true }), `I know that this coin carries Inscription 6fb976ab…442799i0, but not on which of its sats, and that it can go to the recipient (${FOREIGN}).`],
+    ['on a cat coin read in part', { action: 'transfer', ...unchecked([inscription(ID)], { moved: [asset('cat', 1)] }) }, `I know that this coin carries Inscription 6fb976ab…442799i0, that the rest of its contents could not be checked, and that all of it goes to the recipient (${FOREIGN}).`],
+  ])('%s: the short id in the sentence, the full one with its link beside it, an agent reads the full one', (_, over, sentence) => {
+    const request = assetConsentRequest(input(over));
+    expect(request.statements.map(spaced)).toEqual([sentence]);
+    expect(request.statementDetails.map((s) => s.counts.map((c) => ({ ...c, label: spaced(c.label) }))))
+      .toEqual([[{ label: 'Inscription 6fb976ab…442799i0', kind: 'inscription', items: [inscription(ID)], complete: true }]]);
+    expect(request.statementDetails.every((s) => s.counts.every((c) => s.text.includes(c.label)))).toBe(true);
+    expect(spaced(agentMessageOf({ userMessage: '', stale: false, requests: [request] })).split('What has to be confirmed: ')[1])
+      .toBe(sentence.replace('6fb976ab…442799i0', ID));
+  });
+
+  it.each<[string, Partial<AssetConsentRequestInput>]>([
+    ['in one sentence', { reinscription: { items: [ID, TWIN, OTHER].map(inscription), destination: RECIPIENT } }],
+    ['one sentence each, to one place', { items: [ID, TWIN, OTHER].map((id) => leaving(id, RECIPIENT)) }],
+    ['one sentence each, to different places', { items: [leaving(ID, RECIPIENT), leaving(TWIN, FEE), leaving(OTHER, FEE)] }],
+  ])('two that read the same when shortened, %s: both in full, a third one short', (_, over) => {
+    const { statements, statementDetails } = assetConsentRequest(input(over));
+    const text = statements.join(' ');
+    expect([ID, TWIN, OTHER].map((id) => text.includes(id))).toEqual([true, true, false]);
+    expect(text).toContain('521f8ecc…5c79dai0');
+    expect(statementDetails.flatMap((s) => s.counts.flatMap((c) => c.items.map((i) => i.id)))).toEqual([OTHER]);
+  });
+
+  it('two that read the same when shortened have different tokens', () => {
+    const [one, two] = [ID, TWIN].map((id) => assetConsentRequest(input({ items: [leaving(id, FEE)] })));
+    expect([one.statements[0] === two.statements[0], one.token === two.token]).toEqual([true, false]);
+  });
+
+  it('an agent reads every full id where a sentence names several, and a count stays a count', () => {
+    const several = assetConsentRequest(input({ reinscription: { items: [inscription(OTHER), inscription(ID)], destination: RECIPIENT } }));
+    const many = assetConsentRequest(input({ items: range(1, 11).map((n) => leaving(inscriptionId(n), FEE)) }));
+    const told = spaced(agentMessageOf({ userMessage: '', stale: false, requests: [several, many] }));
+    expect(told).toContain(`already carries Inscription ${OTHER} and Inscription ${ID}, and all go`);
+    expect(told).toContain('I know that 11 inscriptions on this coin go to the miner as fee and are lost.');
   });
 });
 

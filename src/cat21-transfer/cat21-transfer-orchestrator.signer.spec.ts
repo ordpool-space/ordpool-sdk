@@ -10,6 +10,7 @@ jest.mock('../wallet/signers', () => ({
   findSignerOrThrow: () => ({ signTransfer: mockSignTransfer }),
 }));
 
+import { shortenIdentifier } from '../format/short-id.js';
 import { txidOf } from '../inscribe/wire-txid.js';
 import { historyTx } from '../history/history-tx.fixtures.js';
 import { Network } from '../network.js';
@@ -175,7 +176,7 @@ describe('Cat21TransferOrchestrator — what leaves beyond the cat\'s sat is con
     await start(o);
     const s = await waitFor(o, (x) => x.assetConsentRequest !== null);
     expect({ state: s.state, given: s.assetConsentGiven, statements: s.assetConsentRequest?.statements, simulation: s.simulation }).toEqual({
-      state: 'error', given: false, statements: [nb(`I know that Inscription ${INSC} goes to the recipient (${FOREIGN_ADDR}).`)], simulation: null,
+      state: 'error', given: false, statements: [nb(`I know that Inscription ${shortenIdentifier(INSC)} goes to the recipient (${FOREIGN_ADDR}).`)], simulation: null,
     });
     await expect(o.transfer()).rejects.toThrow();
     expect(mockSignTransfer).not.toHaveBeenCalled();

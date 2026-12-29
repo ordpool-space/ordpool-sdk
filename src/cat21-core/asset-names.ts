@@ -1,11 +1,12 @@
 /**
  * How a sentence lists assets: by name while a person can read them, as a
  * count with its list once there are too many. The count and the list come
- * from the same entries. Imports only the formatter, which imports nothing, so
+ * from the same entries. Imports only the formatters, which import nothing, so
  * every subpath can load it.
  */
 
-import { formatCount } from '../format/mempool-format.js';
+import { formatCount, keepNumbersOnOneLine } from '../format/mempool-format.js';
+import { shortenIdentifier } from '../format/short-id.js';
 
 /** Up to this many assets of one kind are named one by one; more are told as a count. */
 export const NAMED_ONE_BY_ONE_MAX = 10;
@@ -125,16 +126,32 @@ export function formatTold(told: ToldSentence, format: (text: string) => string)
   return { text: format(told.text), counts: told.counts.map((c) => ({ ...c, label: format(c.label) })) };
 }
 
+/**
+ * The sentence with every shortened name written in full, for a reader that
+ * gets the text alone, without the lists beside it. Counts stay counts.
+ */
+export function inFull({ text, counts }: ToldSentence): string {
+  let done = '';
+  let rest = text;
+  for (const { label, items, complete } of counts) {
+    const at = rest.indexOf(label);
+    const isName = complete && items.length === 1;
+    done += rest.slice(0, at) + (isName ? keepNumbersOnOneLine(items[0].name) : label);
+    rest = rest.slice(at + label.length);
+  }
+  return done + rest;
+}
+
 /** What `agentMessageOf` reads of an `AssetConsentRequest`. */
 interface AgentRequest {
-  statements: ReadonlyArray<string>;
+  statementDetails: ReadonlyArray<ToldSentence>;
   unchecked: { unanswered?: true } | null;
 }
 
 /**
  * What an agent is told for a refusal. An agent confirms nothing and sees no
  * checkbox, so a refusal that a confirmation lifts says who has to confirm,
- * with the statements word for word; every other one reads as `userMessage`.
+ * with the statements, every id in full; every other one reads as `userMessage`.
  * Where every request is only about a coin nobody could read just now, the
  * same request can go through later, so the agent may try again before it
  * asks the person.
@@ -147,7 +164,7 @@ export function agentMessageOf(refusal: {
   requests: ReadonlyArray<AgentRequest>;
 }): string {
   if (refusal.requests.length === 0) return refusal.userMessage;
-  const statements = refusal.requests.flatMap((r) => r.statements).join(' ');
+  const statements = refusal.requests.flatMap((r) => r.statementDetails.map(inFull)).join(' ');
   return refusal.stale
     ? `What was confirmed has changed since, so nothing was signed. The person who owns the wallet has to confirm again: ${statements}`
     : refusal.requests.every((r) => r.unchecked?.unanswered)
@@ -161,12 +178,20 @@ export function countAssets(kind: AssetKind, items: NamedAsset[], complete = tru
   return { text: label, counts: [{ label, kind, items, complete }] };
 }
 
+/** The mentions, with the full name where the short names of two different assets read the same. */
+export function distinctMentions(mentions: ReadonlyArray<AssetMention>): AssetMention[] {
+  const idsOf = new Map<string, Set<string>>();
+  for (const { name, asset } of mentions) idsOf.set(name, (idsOf.get(name) ?? new Set()).add(asset.id));
+  return mentions.map((m) => (m.asset.kind === 'inscription' && (idsOf.get(m.name)?.size ?? 0) > 1 ? { ...m, name: m.asset.name } : m));
+}
+
 /**
  * The names joined for a sentence, in the order given. A kind with more than
  * `NAMED_ONE_BY_ONE_MAX` entries is one count, where its first name would be;
  * an inscription named by a shortened id brings the full one along.
  */
-export function joinAssetNames(entries: ReadonlyArray<AssetMention>, separator = ' and ', last = separator): ToldSentence {
+export function joinAssetNames(mentions: ReadonlyArray<AssetMention>, separator = ' and ', last = separator): ToldSentence {
+  const entries = distinctMentions(mentions);
   const byKind = new Map<AssetKind, NamedAsset[]>();
   for (const { asset } of entries) byKind.set(asset.kind, [...(byKind.get(asset.kind) ?? []), asset]);
   const told = new Set<AssetKind>();
@@ -183,15 +208,18 @@ export function joinAssetNames(entries: ReadonlyArray<AssetMention>, separator =
 }
 
 /**
- * A full name (`NamedAsset.name`) inside a sentence. The name also opens a
- * line, so a cat without a number is written "A cat whose number is not known"
- * there; every other name is a proper one and keeps its capital.
+ * How a sentence names an asset: an inscription by the short form of its id
+ * (`joinAssetNames` brings the full one along), everything else by its full
+ * name. That name also opens a line, so a cat without a number is written
+ * "A cat whose number is not known" there; every other name is a proper one
+ * and keeps its capital.
  */
-export function nameInSentence({ kind, name }: Pick<NamedAsset, 'kind' | 'name'>): string {
+export function nameInSentence({ kind, id, name }: Pick<NamedAsset, 'kind' | 'id' | 'name'>): string {
+  if (kind === 'inscription') return `Inscription ${shortenIdentifier(id)}`;
   return kind === 'cat' && name.startsWith('A ') ? `a${name.slice(1)}` : name;
 }
 
-/** Every asset by its full name. */
+/** Every asset as a sentence names it. */
 export function mentionsOf(assets: ReadonlyArray<NamedAsset>): AssetMention[] {
   return assets.map((asset) => ({ name: nameInSentence(asset), asset }));
 }

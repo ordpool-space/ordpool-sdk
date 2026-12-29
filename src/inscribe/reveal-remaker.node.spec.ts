@@ -12,6 +12,7 @@ import { base64, hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import { firstValueFrom, of } from 'rxjs';
 
+import { shortenIdentifier } from '../format/short-id.js';
 import { forgetOwnSpendsForTests } from '../cat21-core/own-spends.js';
 import type { CatUtxoContent } from '../cat21-core/cat-utxo-content.js';
 import { BROADCAST_OUTCOME_UNKNOWN_LEAD } from '../cat21-broadcast/broadcast-leads.js';
@@ -664,8 +665,8 @@ describe('the page', () => {
       p.inscriptionAt(8_999);
       await wait(ASK_FIRST_MS);
       const request = (await p.open.previewAmountBack(p.id, 2))?.assetConsentRequest;
-      expect(request?.statements).toEqual([keepNumbersOnOneLine(`I know that Inscription ${ID} goes to the miner as fee and is lost.`)]);
-      await expect(p.open.getAmountBack(p.id, 2)).rejects.toMatchObject({ userMessage: request?.statements[0] });
+      expect(request?.statements).toEqual([keepNumbersOnOneLine(`I know that Inscription ${shortenIdentifier(ID)} goes to the miner as fee and is lost.`)]);
+      await expect(p.open.getAmountBack(p.id, 2)).rejects.toMatchObject({ userMessage: keepNumbersOnOneLine(`I know that Inscription ${ID} goes to the miner as fee and is lost.`) });
       await expect(p.open.getAmountBack(p.id, 2, [{ token: 'of something else' }])).rejects.toMatchObject({ userMessage: CONSENT_STALE.userMessage });
       expect(p.sent).toEqual([]);
       await p.open.getAmountBack(p.id, 2, [{ token: request?.token ?? '' }]);

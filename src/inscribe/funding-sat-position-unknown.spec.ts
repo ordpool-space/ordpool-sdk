@@ -46,7 +46,7 @@ describe('the scan names what the funding coin carries, the read cannot say on w
     expect({ code: refusal?.code, userMessage: refusal?.userMessage, statements: simulation.assetConsentRequests.map((r) => r.statements) }).toEqual({
       code: 'funding-sat-position-unknown',
       userMessage: `The coin paying for this mint carries Inscription ${shortenIdentifier(INSC)}, but on which of its sats could not be checked. Confirm it below to use this coin.`,
-      statements: [[`I know that this coin carries Inscription ${INSC}, but not on which of its sats, so the new cat may go onto it, and it goes to the recipient (${FOREIGN}) and the miner as fee, where it is lost.`]],
+      statements: [[`I know that this coin carries Inscription ${shortenIdentifier(INSC)}, but not on which of its sats, so the new cat may go onto it, and it goes to the recipient (${FOREIGN}) and the miner as fee, where it is lost.`]],
     });
   });
 
@@ -57,7 +57,7 @@ describe('the scan names what the funding coin carries, the read cannot say on w
     }, { utxos: lone, scan: scanNaming({ inscriptionIds: [INSC] }), catUtxoContent: unreadable });
     expect({ code: refusal?.code, statement: simulation.assetConsentRequests[0]?.statements[0] }).toEqual({
       code: 'funding-sat-position-unknown',
-      statement: `I know that this coin carries Inscription ${INSC}, but not on which of its sats, so the new inscription may go onto it, and it goes to the recipient (${FOREIGN}) and the miner as fee, where it is lost.`,
+      statement: `I know that this coin carries Inscription ${shortenIdentifier(INSC)}, but not on which of its sats, so the new inscription may go onto it, and it goes to the recipient (${FOREIGN}) and the miner as fee, where it is lost.`,
     });
   });
 

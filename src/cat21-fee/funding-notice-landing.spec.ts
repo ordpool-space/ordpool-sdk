@@ -109,7 +109,7 @@ describe('the funding notice leaves out what the landing information covers', ()
     const token = refused.simulation.assetConsentRequests[0].token;
     const away = await previewMint({ ...foreign, assetConsents: [{ token }] }, { utxos: lone, scan, catUtxoContent: port });
     const awayNotice = fundingNoticeView(away.simulation.fundingUtxo, { status: 'asset-notice' });
-    expect({ info: away.simulation.landingInfo, inNotice: noticeTextOf(awayNotice).includes(INSC), inStatement: away.simulation.assetConsentRequests.some((r) => r.statements.some((st) => st.includes(INSC))) })
+    expect({ info: away.simulation.landingInfo, inNotice: noticeTextOf(awayNotice).includes(shortenIdentifier(INSC)), inStatement: away.simulation.assetConsentRequests.some((r) => r.statements.some((st) => st.includes(shortenIdentifier(INSC)))) })
       .toEqual({ info: [], inNotice: false, inStatement: true });
   });
 

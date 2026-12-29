@@ -4,15 +4,10 @@
  */
 import type { AssetConsentItem, AssetConsentRequest } from '../cat21-core/asset-consent.js';
 import { countAssets, joinAssetNames, joinTold, nameInSentence, tell, type AssetKind, type AssetMention, type NamedAsset, type ToldSentence } from '../cat21-core/asset-names.js';
-import { shortenIdentifier } from '../cat21-fee/coin-card.js';
 
-/**
- * How a sentence without a checkbox names an asset: an inscription by the
- * short form of its id, as the funding notice shows it; a cat by its number.
- * A statement with a checkbox names the full id instead.
- */
-export function shortName(a: { kind: AssetKind; id: string; text: string }): string {
-  return a.kind === 'inscription' ? `Inscription ${shortenIdentifier(a.id)}` : nameInSentence({ kind: a.kind, name: a.text });
+/** `nameInSentence` for an asset that carries its full name as `text`. */
+export function shortName({ kind, id, text }: { kind: AssetKind; id: string; text: string }): string {
+  return nameInSentence({ kind, id, name: text });
 }
 
 const mentionOfItem = ({ kind, id, text, link }: AssetConsentItem): AssetMention => ({ name: shortName({ kind, id, text }), asset: { kind, id, name: text, link } });

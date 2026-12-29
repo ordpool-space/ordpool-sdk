@@ -2,7 +2,7 @@
  * @test-kind unit
  * Real:   simulateTransfer, previewMint, inspectCatUtxoViaOrd, the requests, CatUtxoRefusedError, InscribeInputError
  * Faked:  fetch, answering from a captured cat coin with single fields exchanged; the funding coins and their scan
- * Proves: an agent is told who has to confirm and the statements word for word, on the transfer's error class and on the
+ * Proves: an agent is told who has to confirm and the statements with every id in full, on the transfer's error class and on the
  *         mint's, also when a confirmation is stale, and `userMessage` where nothing can be confirmed; whatever text an
  *         index puts into an id, a rune name, a symbol, a number or a field nobody reads never reaches the agent; a coin
  *         nobody could read just now is tried again before the person is asked, unless something is known to be on it
@@ -15,6 +15,7 @@ import { inspectCatUtxoViaOrd } from '../cat21-ord/inspect-cat-utxo.js';
 import { BUILT_COIN_FIRST_SAT, catWithInscriptionAt1000CoinAnswers, routesForCoinAnswers, type CapturedCoinAnswers } from '../cat21-mint/coin-answers.fixtures.js';
 import { assetConsentToken } from './asset-consent.js';
 import { keepNumbersOnOneLine as nb } from '../format/mempool-format.js';
+import { shortenIdentifier } from '../format/short-id.js';
 import { InscribeInputError } from '../inscribe/inscribe-errors.js';
 import { Network, toScureNetwork } from '../network.js';
 import { SCAN_WITHOUT_PALINDROMES } from '../testing/content-scan.js';
@@ -70,19 +71,23 @@ async function refusedTransfer(
   return err;
 }
 
+/** The statements as an agent reads them: the ids these coins carry in full, where a page shows the short form. */
+const withFullId = (statements: string[] = []) => [Object.keys(catWithInscriptionAt1000CoinAnswers().ordInscriptions)[0], `${'d'.repeat(64)}i0`]
+  .reduce((text, id) => text.replaceAll(shortenIdentifier(id), id), statements.join(' '));
+
 describe('what an agent is told', () => {
   it('a transfer that takes an inscription and a rare sat along: who has to confirm, and both statements', async () => {
     const [inscriptionId] = Object.keys(catWithInscriptionAt1000CoinAnswers().ordInscriptions);
     const err = await refusedTransfer();
     expect(err.consentRequest?.statements).toHaveLength(2);
-    expect(err.agentMessage).toBe(`${NEEDED}${err.consentRequest?.statements.join(' ')}`);
+    expect(err.agentMessage).toBe(`${NEEDED}${withFullId(err.consentRequest?.statements)}`);
     expect(err.agentMessage).toContain(nb(`I know that the uncommon sat from block 4 goes to the recipient (${recipientAddress}).`));
     expect(err.agentMessage).toContain(nb(`Inscription ${inscriptionId} goes to the recipient (${recipientAddress}).`));
   });
 
   it('a confirmation of something that has changed since: said as such, with the current statement', async () => {
     const err = await refusedTransfer(undefined, [{ token: 'of an earlier request' }]);
-    expect([err.code, err.agentMessage]).toEqual(['asset-consent-stale', `${CHANGED}${err.consentRequest?.statements.join(' ')}`]);
+    expect([err.code, err.agentMessage]).toEqual(['asset-consent-stale', `${CHANGED}${withFullId(err.consentRequest?.statements)}`]);
   });
 
   it('a refusal no confirmation lifts reads as userMessage', async () => {
@@ -104,7 +109,7 @@ describe('what an agent is told', () => {
     const [fresh, stale] = [await refusal(), await refusal([{ token: 'of an earlier request' }])];
     const [{ statements }] = fresh.simulation.assetConsentRequests;
     expect([fresh.refusal instanceof InscribeInputError, fresh.refusal?.agentMessage, stale.refusal?.agentMessage])
-      .toEqual([true, `${NEEDED}${statements.join(' ')}`, `${CHANGED}${statements.join(' ')}`]);
+      .toEqual([true, `${NEEDED}${withFullId(statements)}`, `${CHANGED}${withFullId(statements)}`]);
   });
 });
 
@@ -136,7 +141,7 @@ describe('a coin nobody could read just now', () => {
     ['only ord is behind, the cat is listed', 'not-indexed', [(a) => { Object.assign(a.ord, { indexed: false, inscriptions: [], runes: {}, sat_ranges: null }); }]],
   ])('%s: something is known to be on it, so the person is asked at once', async (_name, kind, args) => {
     const err = await refusedTransfer(...args);
-    expect(told(err)).toEqual([kind, 1, `${NEEDED}${err.consentRequest?.statements[0]}`]);
+    expect(told(err)).toEqual([kind, 1, `${NEEDED}${withFullId(err.consentRequest?.statements)}`]);
   });
 
   it('a confirmation that has changed since is said before that', async () => {

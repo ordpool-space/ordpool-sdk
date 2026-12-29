@@ -14,6 +14,7 @@ import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
 import { consentGiven, consentStaleOf, type AssetConsent, type AssetConsentRequest } from '../cat21-core/asset-consent.js';
+import { inFull } from '../cat21-core/asset-names.js';
 import type { CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import type { ContentScanPort } from '../cat21-core/ports.js';
 import { BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE } from '../cat21-fee/min-relay-fee.js';
@@ -184,5 +185,5 @@ function flowOf({ hex: signedHex, coin, address }: AmountReturn): { flow: Inscri
 export function amountBackRefusal({ blocked, assetConsentRequest: request }: AmountBackPreview, consents: readonly AssetConsent[]): string | null {
   if (blocked !== null) return blocked;
   if (request === null || consentGiven(request, consents)) return null;
-  return consentStaleOf([request], consents)?.userMessage ?? request.statements.join(' ');
+  return consentStaleOf([request], consents)?.userMessage ?? request.statementDetails.map(inFull).join(' ');
 }

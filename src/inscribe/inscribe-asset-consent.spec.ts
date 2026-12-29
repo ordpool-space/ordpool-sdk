@@ -142,7 +142,7 @@ describe('what the new inscription lands on: information when it stays yours, a 
 
   it('a reinscription to someone else: confirmed, both go to the recipient', () => {
     expect(outcome([inscription], toForeign)).toEqual({
-      request: { reason: 'reinscription', statements: [nb(`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${INSC}, and both go to the recipient (${FOREIGN}).`)] },
+      request: { reason: 'reinscription', statements: [nb(`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${shortenIdentifier(INSC)}, and both go to the recipient (${FOREIGN}).`)] },
       info: [],
     });
   });
@@ -183,7 +183,7 @@ describe('what the new inscription lands on: information when it stays yours, a 
 
   it('an inscription and a cat on that sat: a reinscription, all named', () => {
     expect(outcome([inscription, cat0], toForeign).request?.statements).toEqual([
-      nb(`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${INSC} and Cat #0, and all go to the recipient (${FOREIGN}).`),
+      nb(`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${shortenIdentifier(INSC)} and Cat #0, and all go to the recipient (${FOREIGN}).`),
     ]);
     expect(outcome([inscription, cat0], toOwner).info).toEqual([
       nb(`The new inscription is inscribed on a sat that already carries Inscription ${shortenIdentifier(INSC)} and Cat #0. All stay yours.`),

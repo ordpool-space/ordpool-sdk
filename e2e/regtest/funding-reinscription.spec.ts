@@ -7,6 +7,7 @@
  * transaction lands and the output holds both, the old one and the new one.
  */
 
+import { shortenIdentifier } from '../../src/format/short-id';
 import { memoryWalletHistory } from '../../src/testing/inscribe-transport';
 import { beforeAll, describe, expect, it } from '@jest/globals';
 import { secp256k1 } from '@noble/curves/secp256k1';
@@ -131,7 +132,7 @@ describe('the funding coin\'s first sat already carries something', () => {
     expect({ code: err.code, statements: request.statements }).toEqual({
       code: 'funding-sat-unconfirmed',
       statements: [
-        nb(`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${seeded.inscriptionId}, and both go to the recipient (${p.recipient}).`),
+        nb(`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${shortenIdentifier(seeded.inscriptionId)}, and both go to the recipient (${p.recipient}).`),
         ...(rare ? [nb(`I know that ${rare} goes to the recipient (${p.recipient}), together with the new inscription on its sat.`)] : []),
       ],
     });
@@ -187,7 +188,7 @@ describe('the funding coin\'s first sat already carries something', () => {
     expect({ code: err.code, statements: request.statements }).toEqual({
       code: 'funding-sat-unconfirmed',
       statements: [
-        nb(`I know that Inscription ${seeded.inscriptionId} goes to the recipient (${p.recipient}), together with the new cat on its sat.`),
+        nb(`I know that Inscription ${shortenIdentifier(seeded.inscriptionId)} goes to the recipient (${p.recipient}), together with the new cat on its sat.`),
         ...(rare ? [nb(`I know that ${rare} goes to the recipient (${p.recipient}), together with the new cat on its sat.`)] : []),
       ],
     });

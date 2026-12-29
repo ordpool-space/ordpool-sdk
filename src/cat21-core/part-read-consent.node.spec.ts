@@ -20,6 +20,7 @@ import { secp256k1 } from '@noble/curves/secp256k1';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
+import { shortenIdentifier } from '../format/short-id.js';
 import { buildCat21BidPsbt } from '../cat21-bid/cat21-bid.helper.js';
 import { prepareBidBuyerInput } from '../cat21-bid/cat21-bid-input-adapter.js';
 import { keepNumbersOnOneLine as nb } from '../format/mempool-format.js';
@@ -151,7 +152,7 @@ describe.each(ACTIONS)('%s: a coin read only in part', (action, ask) => {
   it.each<[string, Partial<CatUtxoContent>, string]>([
     ['a rune', runes(GOODS), 'Rune UNCOMMON•GOODS 2500 ¤'],
     ['a rune and another cat', { ...runes(GOODS), assets: [CAT_2] }, 'Rune UNCOMMON•GOODS 2500 ¤ and Cat #2'],
-    ['an inscription', { assets: [AN_INSCRIPTION] }, `Inscription ${INSCRIPTION}`],
+    ['an inscription', { assets: [AN_INSCRIPTION] }, `Inscription ${shortenIdentifier(INSCRIPTION)}`],
     ['a rare sat', { rareSats: [rare(5, 51)] }, 'the uncommon sat from block 51'],
     ['more rare sats than are listed', { rareSats: [rare(5, 51), rare(6, 52)], moreRareSats: true }, 'more than 2 rare sats'],
     ['a rune, another cat and more rare sats than are listed', { ...runes(GOODS), assets: [CAT_2], rareSats: [rare(5, 51), rare(6, 52)], moreRareSats: true },

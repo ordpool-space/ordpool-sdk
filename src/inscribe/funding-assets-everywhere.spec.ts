@@ -170,7 +170,7 @@ describe('every asset on a funding coin goes where the build takes it', () => {
   it('an inscription inside the new cat\'s output, to someone else: a box with the full address', async () => {
     const ports = { utxos: coinsOf([X, 60_000]), scan: scanOf({ [`${X}:0`]: { inscriptionIds: [INSC] } }), catUtxoContent: reading({ [`${X}:0`]: [inscriptionAt(X, 330)] }) };
     const { simulation } = await previewMint(mintParams({ recipientAddress: FOREIGN, ownAddresses: [] }), ports);
-    expect(simulation.assetConsentRequests[0]?.statements).toEqual([nb(`I know that Inscription ${INSC} goes to the recipient (${FOREIGN}).`)]);
+    expect(simulation.assetConsentRequests[0]?.statements).toEqual([nb(`I know that Inscription ${shortenIdentifier(INSC)} goes to the recipient (${FOREIGN}).`)]);
   });
 
   it('on the landing sat and in the fee at once: one sentence above the boxes for both, under the landing code', async () => {
@@ -185,7 +185,7 @@ describe('every asset on a funding coin goes where the build takes it', () => {
       message: `funding ${X}:0: carries Inscription ${INSC} on the sat the new cat goes onto, and Cat #7, leaving the wallet with this transaction, unconfirmed`,
       userMessage: `The coin paying for this mint carries Inscription ${shortenIdentifier(INSC)} on the sat the new cat goes onto, and Cat #7, which leaves your wallet with this transaction. Confirm them below to use this coin.`,
       statements: [
-        nb(`I know that Inscription ${INSC} goes to the recipient (${FOREIGN}), together with the new cat on its sat.`),
+        nb(`I know that Inscription ${shortenIdentifier(INSC)} goes to the recipient (${FOREIGN}), together with the new cat on its sat.`),
         nb('I know that Cat #7 goes to the miner as fee and is lost.'),
       ],
     });
@@ -223,7 +223,7 @@ describe('every asset on a funding coin goes where the build takes it', () => {
   it('inscribe: an inscription past the commit output lands in the reveal fee, a box', async () => {
     const ports = { utxos: coinsOf([X, 60_000]), scan: scanOf({ [`${X}:0`]: { inscriptionIds: [INSC] } }), catUtxoContent: reading({ [`${X}:0`]: [inscriptionAt(X, 1_000)] }) };
     const { simulation } = await previewInscribe(inscribeParams(), ports);
-    expect(simulation.assetConsentRequests[0]?.statements).toEqual([nb(`I know that Inscription ${INSC} goes to the miner as fee and is lost.`)]);
+    expect(simulation.assetConsentRequests[0]?.statements).toEqual([nb(`I know that Inscription ${shortenIdentifier(INSC)} goes to the miner as fee and is lost.`)]);
   });
 
   it('the automatic pick passes over a coin with a cat in the fee while another covers', async () => {

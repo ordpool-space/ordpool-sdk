@@ -16,6 +16,7 @@ import { describe, expect, it } from '@jest/globals';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
+import { shortenIdentifier } from '../format/short-id.js';
 import { Network } from '../network.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import type { BroadcastPort, CoreFundingUtxo, RareSatOnCoin, SignPort } from './ports.js';
@@ -94,7 +95,7 @@ describe('transfer: what leaves beyond the cat\'s sat needs a confirmation of ex
         role: 'cat-utxo',
         outpoint: `${CAT_UTXO.txid}:${CAT_UTXO.vout}`,
         items: [{ kind: 'inscription', text: `Inscription ${INSC}`, id: INSC, link: { kind: 'inscription', ref: INSC }, destination: { kind: 'recipient', vout: 0, script: hex.encode(FOREIGN.script), address: FOREIGN.address } }],
-        statements: [nb(`I know that Inscription ${INSC} goes to the recipient (${FOREIGN.address!}).`)],
+        statements: [nb(`I know that Inscription ${shortenIdentifier(INSC)} goes to the recipient (${FOREIGN.address!}).`)],
       },
     });
   });

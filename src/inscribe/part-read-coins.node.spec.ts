@@ -15,6 +15,7 @@ import { describe, expect, it } from '@jest/globals';
 import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
 import * as btc from '@scure/btc-signer';
 
+import { shortenIdentifier } from '../format/short-id.js';
 import { parseCatId, normalizeInscriptionId, type CatUtxoContent, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import { previewMint } from '../cat21-core/mint.core.js';
 import type { UtxoAssetDetail } from '../cat21-core/ports.js';
@@ -88,7 +89,7 @@ describe.each(UNFINISHED)('the coin paying for a mint, %s', (_, port) => {
     expect(found.statements).toEqual([
       DOG,
       nb(`I know that Rune UNCOMMON•GOODS 2500 ¤ goes to the recipient (${FOREIGN}).`),
-      nb(`I know that this coin carries Inscription ${INSC}, but not on which of its sats, so the new cat may go onto it, and it goes to the recipient (${FOREIGN}) and the miner as fee, where it is lost.`),
+      nb(`I know that this coin carries Inscription ${shortenIdentifier(INSC)}, but not on which of its sats, so the new cat may go onto it, and it goes to the recipient (${FOREIGN}) and the miner as fee, where it is lost.`),
     ]);
   });
 });
@@ -117,7 +118,7 @@ describe.each(UNFINISHED)('a coin an inscribe spends for its own sake, %s', (_, 
     const asked = await request('sat-source', { inscriptionIds: [INSC], rareSats: [rare(CHOSEN + 10, 51)] });
     expect(asked.statements).toEqual([
       nb(`I know that the uncommon sat from block 51 goes to the recipient (${FOREIGN}).`),
-      nb(`I know that this coin carries Inscription ${INSC}, but not on which of its sats, so the new inscription may go onto it, and it goes to ${WHERE}.`),
+      nb(`I know that this coin carries Inscription ${shortenIdentifier(INSC)}, but not on which of its sats, so the new inscription may go onto it, and it goes to ${WHERE}.`),
     ]);
   });
 

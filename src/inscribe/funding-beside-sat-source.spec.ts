@@ -13,6 +13,7 @@ import { secp256k1, schnorr } from '@noble/curves/secp256k1';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
+import { shortenIdentifier } from '../format/short-id.js';
 import { executeInscribe, previewInscribe, type InscribeCoreParams } from '../cat21-core/inscribe.core.js';
 import { previewMint } from '../cat21-core/mint.core.js';
 import { normalizeInscriptionId, parseCatId, type CatUtxoAsset, type CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
@@ -105,7 +106,7 @@ async function answerOf(surface: Mode | 'core', setup: Setup) {
 
 const SURFACES: Array<Mode | 'core'> = ['core', 'single', 'satpoints'];
 const AT_ONCE = [inscription, cat, rareSat] as const;
-const NAMES = [`Inscription ${INSC}`, 'Cat #7', 'the uncommon sat from block 1'];
+const NAMES = [`Inscription ${shortenIdentifier(INSC)}`, 'Cat #7', 'the uncommon sat from block 1'];
 
 describe.each(SURFACES)('the coin that pays while the inscription goes onto another coin: %s', (surface) => {
   it.each([0, VALUE - 1])('offset %i ends in the fee: each kind is asked about', async (offset) => {
@@ -137,7 +138,7 @@ describe.each(SURFACES)('the coin that pays while the inscription goes onto anot
       {
         code: 'funding-sat-position-unknown',
         sentence: `The coin paying for this inscription carries Inscription dddddddd…ddddddi0, but on which of its sats could not be checked. Confirm it below to use this coin.`,
-        statements: [`I know that this coin carries Inscription ${INSC}, but not on which of its sats, and that it can go to the miner as fee, where it would be lost.`],
+        statements: [`I know that this coin carries Inscription ${shortenIdentifier(INSC)}, but not on which of its sats, and that it can go to the miner as fee, where it would be lost.`],
       },
       {
         code: 'funding-sat-unconfirmed',

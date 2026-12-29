@@ -27,6 +27,7 @@ import { secp256k1 } from '@noble/curves/secp256k1';
 import { base64, hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
+import { shortenIdentifier } from '../../src/format/short-id';
 import { createInscribeTransactions } from '../../src/inscribe/inscription.service.helper';
 import { executeMint } from '../../src/cat21-core/mint.core';
 import { executeTransfer, simulateTransfer } from '../../src/cat21-core/transfer.core';
@@ -367,7 +368,7 @@ describe('sat unit on regtest: an inscription and its cats move together through
     const request = (err as CatUtxoRefusedError).consentRequest;
     expect(request && { reason: request.reason, statements: request.statements, vout: request.items.map((i) => i.destination.vout) }).toEqual({
       reason: 'additional-inscriptions',
-      statements: [nb(`I know that Inscription ${otherInscription} goes to the recipient (${buyer.ordinals}).`)],
+      statements: [nb(`I know that Inscription ${shortenIdentifier(otherInscription)} goes to the recipient (${buyer.ordinals}).`)],
       vout: [0],
     });
     const moved = await executeTransfer(

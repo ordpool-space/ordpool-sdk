@@ -31,7 +31,7 @@
 import { sha256 } from '@noble/hashes/sha2';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 
-import { countAssets, formatTold, joinAssetNames, joinTold, mentionsOf, nameInSentence, NAMED_ONE_BY_ONE_MAX, tell, type AssetKind, type AssetLink, type NamedAsset, type ToldSentence } from './asset-names.js';
+import { countAssets, distinctMentions, formatTold, joinAssetNames, joinTold, mentionsOf, NAMED_ONE_BY_ONE_MAX, tell, type AssetKind, type AssetLink, type AssetMention, type NamedAsset, type ToldSentence } from './asset-names.js';
 import { keepNumbersOnOneLine } from '../format/mempool-format.js';
 import type { Network } from '../network.js';
 
@@ -139,8 +139,9 @@ export interface AssetConsentRequest {
   statements: string[];
   /**
    * The same sentences in the same order, each with the assets behind every
-   * count in it. Where `counts` is not empty, a page shows each list before
-   * the checkbox: `statements` alone does not say which assets are counted.
+   * count and every shortened inscription id in it. Where `counts` is not
+   * empty, a page shows each list before the checkbox: `statements` alone does
+   * not say which assets are meant.
    */
   statementDetails: ToldSentence[];
   /** Binds a confirmation to this request; see the module doc. */
@@ -352,24 +353,29 @@ export function destinationPhrase(d: AssetDestination): string {
   }
 }
 
-function itemStatement(item: AssetConsentItem): string {
-  const name = nameInSentence({ kind: item.kind, name: item.text });
-  if (item.destination.kind === 'fee') return `I know that ${name} goes to the miner as fee and is lost.`;
+function itemStatement(item: AssetConsentItem, mention: AssetMention): ToldSentence {
+  const name = joinAssetNames([mention]);
+  if (item.destination.kind === 'fee') return tell`I know that ${name} goes to the miner as fee and is lost.`;
   const along = item.carrying ? `, together with the new ${item.carrying} on its sat` : '';
-  return `I know that ${name} goes to ${destinationPhrase(item.destination)}${along}.`;
+  return tell`I know that ${name} goes to ${destinationPhrase(item.destination)}${along}.`;
 }
+
+const assetOfItem = ({ kind, id, text, link }: AssetConsentItem): NamedAsset => ({ kind, id, name: text, link });
 
 /** One statement per item; items of one kind with one destination are counted in one once they are too many to read. */
 function itemStatements(items: ReadonlyArray<AssetConsentItem>): ToldSentence[] {
-  const groups = new Map<string, AssetConsentItem[]>();
-  for (const item of items) {
+  // Compared across all of them: the statements stand under one checkbox.
+  const mentions = distinctMentions(mentionsOf(items.map(assetOfItem)));
+  const groups = new Map<string, Array<{ item: AssetConsentItem; mention: AssetMention }>>();
+  for (const [i, mention] of mentions.entries()) {
+    const item = items[i];
     const key = JSON.stringify([item.kind, destinationKey(item.destination), item.carrying ?? null]);
-    groups.set(key, [...(groups.get(key) ?? []), item]);
+    groups.set(key, [...(groups.get(key) ?? []), { item, mention }]);
   }
   return [...groups.values()].flatMap((group) => {
-    if (group.length <= NAMED_ONE_BY_ONE_MAX) return group.map((item) => ({ text: itemStatement(item), counts: [] }));
-    const [{ kind, destination, carrying }] = group;
-    const what = countAssets(kind, group.map((i) => ({ kind: i.kind, id: i.id, name: i.text, link: i.link })));
+    if (group.length <= NAMED_ONE_BY_ONE_MAX) return group.map(({ item, mention }) => itemStatement(item, mention));
+    const [{ item: { kind, destination, carrying } }] = group;
+    const what = countAssets(kind, group.map(({ mention }) => mention.asset));
     if (destination.kind === 'fee') return [tell`I know that ${what} on this coin go to the miner as fee and are lost.`];
     return [tell`I know that ${what} on this coin go to ${destinationPhrase(destination)}${carrying ? `, together with the new ${carrying} on their sat` : ''}.`];
   });

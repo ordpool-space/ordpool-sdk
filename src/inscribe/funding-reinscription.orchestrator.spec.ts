@@ -118,7 +118,7 @@ const file = (text: string) => ({ kind: 'file' as const, body: new TextEncoder()
 afterEach(() => { (findSignerOrThrow as unknown as jest.Mock).mockReset(); });
 
 describe('InscribeMintOrchestrator: a funding coin whose sat already carries an inscription', () => {
-  const SENTENCE = nb(`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${OTHER}, and both go to the recipient (${FOREIGN}).`);
+  const SENTENCE = nb(`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${shortenIdentifier(OTHER)}, and both go to the recipient (${FOREIGN}).`);
 
   it('single: the snapshot carries the request, mint asks no wallet without it, and the confirmation clears the refusal', async () => {
     const o = new InscribeMintOrchestrator(deps([inscriptionAt(0)]));
@@ -236,7 +236,7 @@ describe('InscribeMintOrchestrator: a funding coin whose sat already carries an 
     o.setBatch({ mode: 'satpoints', inscriptions: [{ source: file('on its own sat'), satpoint: satpointCoin, destination: ordTr.address! }] });
     const s = await settled(o);
     expect({ code: s.actionInputRefusal?.code, statements: s.assetConsentRequests.map((r) => r.statements) }).toEqual({
-      code: 'funding-assets-leave', statements: [[nb(`I know that Inscription ${OTHER} goes to the miner as fee and is lost.`)]],
+      code: 'funding-assets-leave', statements: [[nb(`I know that Inscription ${shortenIdentifier(OTHER)} goes to the miner as fee and is lost.`)]],
     });
   });
 });
@@ -374,7 +374,7 @@ describe('Cat21Service: the mint reads the funding coin\'s first sat before the 
     const [request] = consentRequestsOf(err);
     expect({ code: err.code, statements: request.statements }).toEqual({
       code: 'funding-sat-unconfirmed',
-      statements: [nb(`I know that Inscription ${OTHER} goes to the recipient (${ordTr.address!}), together with the new cat on its sat.`)],
+      statements: [nb(`I know that Inscription ${shortenIdentifier(OTHER)} goes to the recipient (${ordTr.address!}), together with the new cat on its sat.`)],
     });
     expect(sign).not.toHaveBeenCalled();
     await expect(mint(service, [{ token: request.token }])).rejects.toThrow('signed');

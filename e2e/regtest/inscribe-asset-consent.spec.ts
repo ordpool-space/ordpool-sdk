@@ -11,6 +11,7 @@ import { schnorr } from '@noble/curves/secp256k1';
 import { base64 } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
+import { shortenIdentifier } from '../../src/format/short-id';
 import { UtxoContentScanner } from '../../src/cat21-mint/utxo-content-scanner.service';
 import { createInscribeTransactions } from '../../src/inscribe/inscription.service.helper';
 import {
@@ -88,7 +89,7 @@ describe('a reinscription on regtest is refused until confirmed, and confirmed i
     const [request] = consentRequestsOf(refused as InscribeInputError);
     expect({ reason: request.reason, statements: request.statements }).toEqual({
       reason: 'reinscription',
-      statements: [nb(`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${seeded.inscriptionId}, and both go to the recipient (${recipient}).`)],
+      statements: [nb(`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${shortenIdentifier(seeded.inscriptionId)}, and both go to the recipient (${recipient}).`)],
     });
 
     expect(assertInscribeConsented(leavings, flow, ctx, null, [{ token: request.token }])).toEqual([request]);

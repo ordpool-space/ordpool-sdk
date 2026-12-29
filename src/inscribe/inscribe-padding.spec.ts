@@ -5,6 +5,7 @@
  * e2e/regtest/inscribe-padding-source.spec.ts.
  */
 
+import { shortenIdentifier } from '../format/short-id.js';
 import { sentenceWithFiat } from '../format/amount-sentence.js';
 import { describe, expect, it } from '@jest/globals';
 import { hex } from '@scure/base';
@@ -899,7 +900,7 @@ describe('InscribeMintOrchestrator: a coin the inscription spends for its own sa
       statements: refused.assetConsentRequests.flatMap((r) => r.statements),
     }).toEqual({
       role: 'sat-source', status: null, given: false,
-      statements: [nb(`I know that Inscription ${other} goes to the recipient (${FOREIGN}).`)],
+      statements: [nb(`I know that Inscription ${shortenIdentifier(other)} goes to the recipient (${FOREIGN}).`)],
     });
     const [request] = refused.assetConsentRequests;
     o.setAssetConsents([{ token: request.token }]);

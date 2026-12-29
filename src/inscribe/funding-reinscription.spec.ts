@@ -156,7 +156,7 @@ describe('inscribe without a sat source: the funding coin\'s sat', () => {
     scan: scanNaming(detailOf(assets)),
     catUtxoContent: readSaying({ assets }),
   });
-  const SENTENCE = nb(`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${OTHER}, and both go to the recipient (${FOREIGN}).`);
+  const SENTENCE = nb(`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${shortenIdentifier(OTHER)}, and both go to the recipient (${FOREIGN}).`);
 
   it('simulate refuses with the reinscription stated; with its token it is ready and carries the request', async () => {
     const err = await refusalOf(simulateInscribe(params(), ports([inscriptionAt(0)])));
@@ -211,7 +211,7 @@ describe('inscribe without a sat source: the funding coin\'s sat', () => {
     expect(consentRequestsOf(err)[0].statements).toEqual([SENTENCE]);
     // The commit output carries sat 1000 into the reveal, whose sats past the postage are its fee.
     const atFirst = await refusalOf(simulateInscribe(params(), ports([inscriptionAt(1_000)])));
-    expect(consentRequestsOf(atFirst)[0].statements).toEqual([nb(`I know that Inscription ${OTHER} goes to the miner as fee and is lost.`)]);
+    expect(consentRequestsOf(atFirst)[0].statements).toEqual([nb(`I know that Inscription ${shortenIdentifier(OTHER)} goes to the miner as fee and is lost.`)]);
   });
 
   it('execute reaches the wallet only with the token of this request; a token for another recipient does not fit', async () => {
@@ -288,7 +288,7 @@ describe('mint: the new cat goes onto the funding coin\'s first sat', () => {
     const [request] = consentRequestsOf(err);
     expect({ code: err.code, role: request.role, action: request.action, reason: request.reason, statements: request.statements, userMessage: err.userMessage }).toEqual({
       code: 'funding-sat-unconfirmed', role: 'funding', action: 'mint', reason: 'funding-sat-unconfirmed',
-      statements: [nb(`I know that Inscription ${OTHER} goes to the recipient (${FOREIGN}), together with the new cat on its sat.`)],
+      statements: [nb(`I know that Inscription ${shortenIdentifier(OTHER)} goes to the recipient (${FOREIGN}), together with the new cat on its sat.`)],
       userMessage: `The coin paying for this mint carries Inscription ${shortenIdentifier(OTHER)}\u00a0on the sat the new cat goes onto. Confirm it below to use this coin.`,
     });
     const sim = await simulateMint(params({ assetConsents: [{ token: request.token }] }), ports([inscriptionAt(0)]));

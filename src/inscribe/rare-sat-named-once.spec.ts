@@ -148,7 +148,7 @@ describe('a sat with several kinds is one sat in every sentence', () => {
       expect({ asked: { info: asked.info, statements: asked.statements }, given: given.info }).toEqual({
         asked: {
           info,
-          statements: [`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${INSC}, and both go to the recipient (${FOREIGN}).`],
+          statements: [`I know that this is a reinscription: the new inscription goes onto a sat that already carries Inscription ${shortenIdentifier(INSC)}, and both go to the recipient (${FOREIGN}).`],
         },
         given: info,
       });
