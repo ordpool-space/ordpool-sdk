@@ -18,6 +18,7 @@ import { remakerOfEntry, type RevealRemaker } from '../inscribe/reveal-remaker.j
 import type { AmountReturn, SetAsideCoin } from '../inscribe/set-aside.js';
 import { txidOf } from '../inscribe/wire-txid.js';
 import { coinsOf, isDeep, sendReveal, type HistoryNodePorts } from './check-history-entry.js';
+import { shortenIdentifier } from '../format/short-id.js';
 import { sentTx } from './one-send.js';
 import { isSettledEntry, readWalletHistory, type HistoryTx, type WalletHistoryEntry } from './wallet-history.js';
 import { loadWalletHistory, type WalletHistoryStores } from './wallet-history-store.js';
@@ -91,6 +92,18 @@ export const OPEN_INSCRIBE_AMOUNT_LEFT =
   'This inscription can no longer go through. You can get the amount back.';
 export const GET_AMOUNT_BACK = 'Get the amount back';
 export const AMOUNT_BACK_SENT = 'The amount is on its way back to your wallet.';
+
+/** A label with an identifier: a page shows `label` and `short`, has `full` in the tooltip, and may link `short`. */
+export interface IdentifierLine {
+  readonly label: string;
+  readonly short: string;
+  readonly full: string;
+}
+/** Where the amount goes, beside `GET_AMOUNT_BACK`. The address is the wallet's own and nobody types it, so the short form is enough. */
+export const amountBackToLine = (address: string): IdentifierLine => ({ label: 'To', short: shortenIdentifier(address), full: address });
+/** The transaction that brings it, beside `AMOUNT_BACK_SENT`. */
+export const amountBackTransactionLine = (txid: string): IdentifierLine => ({ label: 'Transaction', short: shortenIdentifier(txid), full: txid });
+
 /** Before the same content is inscribed again while `openInscribes` is not empty: the warning, and the label of its checkbox. */
 export const REPEAT_INSCRIBE = {
   file: { warning: 'Your last inscription of this file may have been sent. If you inscribe it again now, you could pay twice.', confirm: 'Inscribe it again anyway' },

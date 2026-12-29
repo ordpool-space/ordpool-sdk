@@ -101,7 +101,7 @@ A wallet can replace the first transaction of an inscribe by one that sets aside
 
 The amount goes to the payment address of the wallet that began the inscribe. When a cat, an inscription, a rare sat or a rune is on it, all of it goes to the ordinals address of that wallet. Both addresses come from the stored entry, so the connected wallet does not matter. An entry without one of them offers nothing.
 
-1. Ask for `previewAmountBack(id, feeRate)` and show `amountSats`, `feeSats` and `address`. Ask again when the fee rate changes. It is null when the entry has no amount to get back.
+1. Ask for `previewAmountBack(id, feeRate)` and show `amountSats`, `feeSats` and the line of `amountBackToLine(address)`: `label` and `short`, with `full` in the tooltip. Ask again when the fee rate changes. It is null when the entry has no amount to get back.
 2. While `blocked` is not null, show it and keep the button off; `amountSats`, `feeSats` and `address` are null then. `blockedBy` says what helps:
    - `unread`: the coin could not be read, so ask for the preview again after a while.
    - `fee`: the fee would leave less than an output may hold. Ask again when the fee rate changes.
@@ -109,7 +109,7 @@ The amount goes to the payment address of the wallet that began the inscribe. Wh
 3. While `assetConsentRequest` is not null, show it like every other one, with its checkbox. It names what would go to the miner.
 4. The button is `GET_AMOUNT_BACK`. It calls `getAmountBack(id, feeRate, consents)`, which reads the coin once more and rejects with an `AmountBackError`; show its `userMessage`.
 
-After that `amountBack` is `sent`, and `txid` is the transaction that brings the amount. The history keeps it, so it is sent again by itself while the node does not know it, also by a later page. When the browser could not store it, `lastError` says why, and only the present page sends it again. When nobody can say whether it went out, `state` is `unclear`; when the node refuses it then, the amount is `offered` again.
+After that `amountBack` is `sent`, and `txid` is the transaction that brings the amount. Show it with `amountBackTransactionLine(txid)`; whether `short` is a link is up to the page. The history keeps it, so it is sent again by itself while the node does not know it, also by a later page. When the browser could not store it, `lastError` says why, and only the present page sends it again. When nobody can say whether it went out, `state` is `unclear`; when the node refuses it then, the amount is `offered` again.
 
 Closing the entry needs no question: the next page offers the amount again. While the browser had no room for it only this page can do that, so `isPageNeeded` stays true, and the list goes on storing it also once the entry is closed.
 

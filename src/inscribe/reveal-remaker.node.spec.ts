@@ -25,7 +25,7 @@ import { AMOUNT_BACK_FEE_TOO_HIGH, AMOUNT_BACK_TOO_SMALL, AMOUNT_BACK_UNREAD, Wa
 import { SetAside } from './set-aside.js';
 import type { CoinSpender } from '../history/check-history-entry.js';
 import { recordWalletHistory } from '../history/wallet-history-store.js';
-import { AMOUNT_BACK_SENT, AmountBackError, ASK_FIRST_MS, FEE_RAISED_KEEP_PAGE, KEEP_FIRST_FEE, OPEN_INSCRIBE_REMADE, OPEN_INSCRIBE_REPLACED, OPEN_INSCRIBE_AMOUNT_LEFT, OpenSends, SENT_GONE_MS, type NewOpenSend } from '../history/open-sends.js';
+import { AMOUNT_BACK_SENT, amountBackToLine, amountBackTransactionLine, AmountBackError, ASK_FIRST_MS, FEE_RAISED_KEEP_PAGE, KEEP_FIRST_FEE, OPEN_INSCRIBE_REMADE, OPEN_INSCRIBE_REPLACED, OPEN_INSCRIBE_AMOUNT_LEFT, OpenSends, SENT_GONE_MS, type NewOpenSend } from '../history/open-sends.js';
 import { Network } from '../network.js';
 import { memoryWalletHistory, recordingInscribeTransport } from '../testing/inscribe-transport.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
@@ -620,6 +620,15 @@ describe('the page', () => {
       expect(p.read).toEqual([p.coinThere(), p.coinThere()]);
       await expect(p.open.getAmountBack(p.id, 2)).rejects.toMatchObject({ userMessage: AMOUNT_BACK_SENT });
       expect(p.open.close(p.id)).toBe(true);
+    });
+
+    it('the address and the transaction as a page shows them: the short form with its label, and the full value for the tooltip', async () => {
+      const p = tooLittle();
+      await wait(ASK_FIRST_MS);
+      const { address } = await p.open.previewAmountBack(p.id, 2) ?? {};
+      expect(amountBackToLine(address ?? '')).toEqual({ label: 'To', short: `${paymentAddress.slice(0, 8)}…${paymentAddress.slice(-8)}`, full: paymentAddress });
+      const txid = await p.open.getAmountBack(p.id, 2);
+      expect(amountBackTransactionLine(p.open.list[0].txid ?? '')).toEqual({ label: 'Transaction', short: `${txid.slice(0, 8)}…${txid.slice(-8)}`, full: txid });
     });
 
     it('not in a block yet: nothing is offered, because it can be replaced once more', async () => {
