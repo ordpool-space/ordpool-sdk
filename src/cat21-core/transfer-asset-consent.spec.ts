@@ -156,7 +156,8 @@ describe('transfer: what leaves beyond the cat\'s sat needs a confirmation of ex
   it.each<[string, CatUtxoContent | Error, string]>([
     ['no answer', new Error('network down'), 'This coin could not be read, so we cannot say what is on it. Try again, or confirm below.'],
     ['an index answered 503', new OrdHttpStatusError('ord x answered 503', 503, 'x'), 'This coin could not be read, so we cannot say what is on it. Try again, or confirm below.'],
-    ['an index behind', content({ indexed: false }), 'The content of this coin is not known yet, so we cannot say what is on it. Try again once the indexes have caught up, or confirm below.'],
+    ['an index behind, only the cat was read', content({ indexed: false }), 'Not everything on this coin could be read, so there may be more on it than is named below. Try again in a moment, or confirm below.'],
+    ['an index behind, nothing was read', content({ indexed: false, assets: [] }), 'The content of this coin is not known yet, so we cannot say what is on it. Try again once the indexes have caught up, or confirm below.'],
   ])('unknown content (%s): the sentence above the checkbox points to it', async (_, read, userMessage) => {
     const err = await sim(read).catch((e: unknown) => e) as CatUtxoRefusedError;
     expect({ userMessage: err.userMessage, offered: err.consentRequest !== null }).toEqual({ userMessage: nb(userMessage), offered: true });

@@ -484,9 +484,9 @@ export class CatUtxoRefusedError extends Error implements LandingInfoFields {
   }
 }
 
-/** What a person reads above the checkbox for a coin whose content is unknown; null on every other reason. */
+/** What a person reads above the checkbox for a coin whose content is unknown; null on every other reason. Whatever was read is named below it, the moved cat too. */
 function confirmableUnknownSentence({ unknownCause }: CatUtxoRefusal, { unchecked }: AssetConsentRequest): string | null {
-  if (unchecked && (unchecked.known.length > 0 || unchecked.moreRareSats)) {
+  if (unchecked && (unchecked.known.length > 0 || unchecked.moved?.length || unchecked.moreRareSats)) {
     return 'Not everything on this coin could be read, so there may be more on it than is named below. Try again in a moment, or confirm below.';
   }
   switch (unknownCause?.kind) {

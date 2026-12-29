@@ -11,7 +11,9 @@
  *         itself was read each ask again. "The cat may not be on it" is said
  *         only while the cat was not read, "all of it goes" only when nothing
  *         of the coin comes back. With nothing read, the sentence stays the one
- *         for contents that could not be checked.
+ *         for contents that could not be checked. The line above the checkbox
+ *         speaks of what is named below as soon as anything was read, also
+ *         when that is only the cat.
  */
 import { describe, expect, it } from '@jest/globals';
 import { secp256k1 } from '@noble/curves/secp256k1';
@@ -28,6 +30,7 @@ import { acceptBid } from './accept-bid.core.js';
 import type { AssetConsent } from './asset-consent.js';
 import { CatUtxoRefusedError, normalizeInscriptionId, parseCatId, type CatUtxoAsset, type CatUtxoContent } from './cat-utxo-content.js';
 import { simulateTransfer } from './transfer.core.js';
+import { partContents } from './unanswered-read.js';
 
 const KEY = (byte: number) => secp256k1.getPublicKey(new Uint8Array(32).fill(byte), true);
 const TAPROOT = (byte: number) => btc.p2tr(KEY(byte).slice(1), undefined, btc.NETWORK).address!;
@@ -55,7 +58,13 @@ const partly = (over: Partial<CatUtxoContent> = {}): CatUtxoContent => ({
 });
 
 /** The refusal of the action on a coin with this content, or 'done' when it goes through. */
-type Ask = (content: CatUtxoContent, given?: AssetConsent[]) => Promise<CatUtxoRefusedError | 'done'>;
+type Ask = (content: CatUtxoContent | Error, given?: AssetConsent[]) => Promise<CatUtxoRefusedError | 'done'>;
+const portOf = (read: CatUtxoContent | Error) => ({
+  inspectCatUtxo: async () => {
+    if (read instanceof Error) throw read;
+    return read;
+  },
+});
 const outcomeOf = (action: Promise<unknown>) => action.then(() => 'done' as const, (e: unknown) => {
   if (e instanceof CatUtxoRefusedError) return e;
   throw e;
@@ -77,7 +86,7 @@ const transferTo = (targetPostageSats?: number): Ask => (content, assetConsents)
 }, {
   utxos: { spendableUtxos: async () => [{ txid: 'f'.repeat(64), vout: 0, value: 100_000 }] },
   scan: { classify: async () => 'clean' as const },
-  catUtxoContent: { inspectCatUtxo: async () => content },
+  catUtxoContent: portOf(content),
 }));
 
 function bid(): Uint8Array {
@@ -114,7 +123,7 @@ const accept: Ask = async (content, assetConsents) => {
     expectedSellerPaymentAddress: toPaymentAddress(SEGWIT(OWNER)),
     assetConsents,
   }, {
-    catUtxoContent: { inspectCatUtxo: async () => content },
+    catUtxoContent: portOf(content),
     broadcast: { broadcast: async () => { throw new Error('nothing is sent here'); } },
     onWalletAsked: () => { isAsked = true; },
     promptForSignedPsbt: async () => { throw new Error('the seller closed the wallet'); },
@@ -125,7 +134,7 @@ const accept: Ask = async (content, assetConsents) => {
 };
 
 /** The one sentence to confirm, and its token. */
-async function asked(ask: Ask, content: CatUtxoContent, given?: AssetConsent[]) {
+async function asked(ask: Ask, content: CatUtxoContent | Error, given?: AssetConsent[]) {
   const refused = await ask(content, given);
   if (refused === 'done' || !refused.consentRequest) throw new Error('nothing was asked');
   const { statements, token, statementDetails, moreRareSats, items } = refused.consentRequest;
@@ -172,6 +181,18 @@ describe.each(ACTIONS)('%s: a coin read only in part', (action, ask) => {
   it('only the cat was read: nothing says that it may not be on the coin', async () => {
     expect((await asked(ask, partly({ assets: [THE_CAT] }))).statements)
       .toEqual([nb(`I know that the contents of this coin could not be checked, and whatever is on it goes to ${TO[action]}.`)]);
+  });
+
+  it.each<[string, (read: CatUtxoContent) => CatUtxoContent | Error]>([
+    ['an index is behind', (read) => read],
+    ['an index did not answer', (read) => {
+      const err = new Error('no answer');
+      partContents.keep(err, `${COIN.txid}:${COIN.vout}`, read);
+      return err;
+    }],
+  ])('%s and only the cat was read: the line above the checkbox does not say that nothing is known', async (_, answered) => {
+    const { refused } = await asked(ask, answered(partly({ assets: [THE_CAT] })));
+    expect({ line: refused.userMessage, moved: refused.consentRequest?.unchecked?.moved?.map((a) => a.name) }).toEqual({ line: MORE_TO_READ, moved: ['Cat #1'] });
   });
 
   const GOODS_READ = partly(runes(GOODS));
