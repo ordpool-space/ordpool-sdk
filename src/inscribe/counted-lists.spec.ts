@@ -105,6 +105,24 @@ describe('a confirmation sentence carries the list of what it counts', () => {
   });
 });
 
+describe('a cat without a number inside a sentence to confirm', () => {
+  const named = (name: string): NamedAsset => ({ kind: 'cat', id: 'd'.repeat(64), name, link: null });
+  const toConfirm: [string, (cat: NamedAsset) => Partial<AssetConsentRequestInput>][] = [
+    ['it goes to the miner', (cat) => ({ items: [{ ...item('cat', 0, FEE), id: cat.id, text: cat.name }] })],
+    ['it goes to the recipient', (cat) => ({ items: [{ ...item('cat', 0, RECIPIENT), id: cat.id, text: cat.name }] })],
+    ['it was read on a coin of a transfer, the rest was not', (cat) => ({ action: 'transfer', unchecked: { destinations: [RECIPIENT], known: [cat], moved: [] } })],
+    ['the index does not say where on the coin it sits', (cat) => ({ unchecked: { destinations: [FEE], known: [cat] } })],
+    ['the same on a coin nothing new goes onto', (cat) => ({ unchecked: { destinations: [FEE], known: [cat], nothingLandsHere: true } })],
+  ];
+  it.each(toConfirm)('%s: written small, while a numbered cat keeps its capital', (_, of) => {
+    const said = (name: string) => assetConsentRequest(input(of(named(name)))).statements.map((s) => s.replace(/\u00a0/g, ' ')).join(' ');
+    const sentence = said('Cat #7');
+    expect(sentence).toMatch(/ (that|carries) Cat #7\b/);
+    expect(said('A cat whose number is not known')).toBe(sentence.replace('Cat #7', 'a cat whose number is not known'));
+    expect(said('A cat on sat 42')).toBe(sentence.replace('Cat #7', 'a cat on sat 42'));
+  });
+});
+
 describe('the token covers every asset, also where the sentences read the same', () => {
   const assets = range(1, 12).map((n) => asset('inscription', n));
   const swapped = [...assets.slice(0, 11), asset('inscription', 99)];

@@ -182,7 +182,16 @@ export function joinAssetNames(entries: ReadonlyArray<AssetMention>, separator =
   }), separator, last);
 }
 
+/**
+ * A full name (`NamedAsset.name`) inside a sentence. The name also opens a
+ * line, so a cat without a number is written "A cat whose number is not known"
+ * there; every other name is a proper one and keeps its capital.
+ */
+export function nameInSentence({ kind, name }: Pick<NamedAsset, 'kind' | 'name'>): string {
+  return kind === 'cat' && name.startsWith('A ') ? `a${name.slice(1)}` : name;
+}
+
 /** Every asset by its full name. */
 export function mentionsOf(assets: ReadonlyArray<NamedAsset>): AssetMention[] {
-  return assets.map((asset) => ({ name: asset.name, asset }));
+  return assets.map((asset) => ({ name: nameInSentence(asset), asset }));
 }

@@ -31,7 +31,7 @@
 import { sha256 } from '@noble/hashes/sha2';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils';
 
-import { countAssets, formatTold, joinAssetNames, joinTold, mentionsOf, NAMED_ONE_BY_ONE_MAX, tell, type AssetKind, type AssetLink, type NamedAsset, type ToldSentence } from './asset-names.js';
+import { countAssets, formatTold, joinAssetNames, joinTold, mentionsOf, nameInSentence, NAMED_ONE_BY_ONE_MAX, tell, type AssetKind, type AssetLink, type NamedAsset, type ToldSentence } from './asset-names.js';
 import { keepNumbersOnOneLine } from '../format/mempool-format.js';
 import type { Network } from '../network.js';
 
@@ -353,9 +353,10 @@ export function destinationPhrase(d: AssetDestination): string {
 }
 
 function itemStatement(item: AssetConsentItem): string {
-  if (item.destination.kind === 'fee') return `I know that ${item.text} goes to the miner as fee and is lost.`;
+  const name = nameInSentence({ kind: item.kind, name: item.text });
+  if (item.destination.kind === 'fee') return `I know that ${name} goes to the miner as fee and is lost.`;
   const along = item.carrying ? `, together with the new ${item.carrying} on its sat` : '';
-  return `I know that ${item.text} goes to ${destinationPhrase(item.destination)}${along}.`;
+  return `I know that ${name} goes to ${destinationPhrase(item.destination)}${along}.`;
 }
 
 /** One statement per item; items of one kind with one destination are counted in one once they are too many to read. */

@@ -3,7 +3,7 @@
  * sentence, read from the request for that coin alone.
  */
 import type { AssetConsentItem, AssetConsentRequest } from '../cat21-core/asset-consent.js';
-import { countAssets, joinAssetNames, joinTold, tell, type AssetMention, type NamedAsset, type ToldSentence } from '../cat21-core/asset-names.js';
+import { countAssets, joinAssetNames, joinTold, nameInSentence, tell, type AssetKind, type AssetMention, type NamedAsset, type ToldSentence } from '../cat21-core/asset-names.js';
 import { shortenIdentifier } from '../cat21-fee/coin-card.js';
 
 /**
@@ -11,10 +11,8 @@ import { shortenIdentifier } from '../cat21-fee/coin-card.js';
  * short form of its id, as the funding notice shows it; a cat by its number.
  * A statement with a checkbox names the full id instead.
  */
-export function shortName(a: { kind: string; id: string; text: string }): string {
-  if (a.kind === 'inscription') return `Inscription ${shortenIdentifier(a.id)}`;
-  // `text` starts a statement, so "a cat whose number is not known" is capitalised there.
-  return a.kind === 'cat' && a.text.startsWith('A ') ? a.text.charAt(0).toLowerCase() + a.text.slice(1) : a.text;
+export function shortName(a: { kind: AssetKind; id: string; text: string }): string {
+  return a.kind === 'inscription' ? `Inscription ${shortenIdentifier(a.id)}` : nameInSentence({ kind: a.kind, name: a.text });
 }
 
 const mentionOfItem = ({ kind, id, text, link }: AssetConsentItem): AssetMention => ({ name: shortName({ kind, id, text }), asset: { kind, id, name: text, link } });
