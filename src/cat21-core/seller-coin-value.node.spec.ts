@@ -2,11 +2,12 @@
  * @test-kind unit
  * Real:   Cat21AcceptBidOrchestrator, acceptBid, the watch-only signer that hands a PSBT out, the bid builder and
  *         validator, a buyer's signature, previous transactions built here
- * Faked:  the read of the seller's coin, the person at the wallet, the sending
+ * Faked:  the read of the seller's coin, the person at the wallet, the sending; for the repeated read the clock and `document`
  * Proves: a bid is accepted at the value the ords name for the seller's coin and at no other: one that states another
- *         value, or a coin whose value is not known, is refused before a wallet is asked
+ *         value, or a coin whose value is not known, is refused before a wallet is asked. A coin that could not be
+ *         read is read again on its own while somebody looks, and the button stays off until it is read
  */
-import { describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
 import { base64, hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
@@ -17,13 +18,16 @@ import { buildCat21BidPsbt } from '../cat21-bid/cat21-bid.helper.js';
 import { Cat21AcceptBidOrchestrator } from '../cat21-bid/cat21-accept-bid-orchestrator.js';
 import { describeTxFailure, isSurelyUnsent } from '../cat21-broadcast/tx-failure-message.js';
 import { transactionPaying } from '../cat21-script/previous-transaction.fixtures.js';
+import { keepNumbersOnOneLine } from '../format/mempool-format.js';
 import { Network } from '../network.js';
 import { toPaymentAddress } from '../wallet/address-types.js';
 import { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 import { acceptBid } from './accept-bid.core.js';
 import { ONE_CAT_ID, oneCatUtxoPort } from './cat-utxo-content.fixtures.js';
 import type { CatUtxoContent, CatUtxoContentPort } from './cat-utxo-content.js';
+import { OrdHttpStatusError } from '../cat21-ord/ord-http-status-error.js';
 import { openSendsWithoutNode } from '../testing/open-sends.js';
+import { READ_AGAIN_FIRST_MS, READ_AGAIN_MAX_MS } from './read-again.js';
 
 const SELLER = new Uint8Array(32).fill(2);
 const BUYER = new Uint8Array(32).fill(1);
@@ -177,4 +181,176 @@ it('the refusal says for sure that nothing was sent, unless this transaction wen
   const { code } = describeTxFailure(SENTENCE);
   expect({ code, first: isSurelyUnsent(code, { sentBefore: false }), again: isSurelyUnsent(code, { sentBefore: true }) })
     .toEqual({ code: 'bid-value-differs', first: true, again: false });
+});
+
+describe('the first read of the coin fails', () => {
+  const UNREAD = { state: 'error', failureCode: 'cat-utxo-refused', userMessage: 'This coin could not be read, so it cannot be moved safely. Try again.', catUtxoContent: null, assetConsentRequest: null };
+  const READ = { state: 'parsed', failureCode: null, userMessage: null, errorMessage: null, catUtxoContent: { valueSats: VALUE }, preview: { pricePaidSats: PRICE } };
+  const bid = bidStating('P2WPKH', VALUE, false);
+  let screen: EventTarget & { visibilityState: string };
+  const show = (state: 'visible' | 'hidden') => { screen.visibilityState = state; screen.dispatchEvent(new Event('visibilitychange')); };
+  const pass = (ms: number) => jest.advanceTimersByTimeAsync(ms);
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    screen = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: screen });
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    Reflect.deleteProperty(globalThis, 'document');
+  });
+
+  /** The page with a pasted bid; without `answer` its coin cannot be read. `index.reads` counts from then on. */
+  async function unread(answer: CatUtxoContentPort | null = null) {
+    const index = { reads: 0, answer };
+    const port: CatUtxoContentPort = {
+      inspectCatUtxo: async (o) => {
+        index.reads++;
+        if (index.answer === null) throw new Error('socket hang up');
+        return index.answer.inspectCatUtxo(o);
+      },
+    };
+    const opening = page('P2WPKH', bid, port);
+    await pass(0);
+    const { o, calls, prompt } = await opening;
+    index.reads = 0;
+    return { o, calls, prompt, index, leave: o.subscribe(() => undefined) };
+  }
+
+  it('it is read again after a while; the sentence and the closed button stay until it is read, then the bid can be accepted', async () => {
+    const { o, calls, prompt, index } = await unread();
+    const states: string[] = [];
+    o.subscribe((s) => states.push(s.state));
+    expect(o.getSnapshot()).toMatchObject(UNREAD);
+    await expect(o.acceptBid(prompt)).rejects.toThrow('No validated bid to accept');
+
+    await pass(READ_AGAIN_FIRST_MS - 1);
+    expect(index.reads).toBe(0);
+    await pass(1);
+    expect(index.reads).toBe(1);
+    expect(o.getSnapshot()).toMatchObject(UNREAD);
+    await expect(o.acceptBid(prompt)).rejects.toThrow('No validated bid to accept');
+    expect([...new Set(states)]).toEqual(['error']);
+    expect(calls).toEqual(NOTHING);
+
+    index.answer = reads(VALUE);
+    await pass(2 * READ_AGAIN_FIRST_MS);
+    expect(index.reads).toBe(2);
+    expect(o.getSnapshot()).toMatchObject(READ);
+    await expect(o.acceptBid(prompt)).rejects.toThrow('handed out');
+    expect(calls).toEqual({ asked: 1, sent: [] });
+  });
+
+  const AGAIN: Array<[string, () => Promise<CatUtxoContent>, string]> = [
+    ['the index answers 503', async () => { throw new OrdHttpStatusError('ord answered 503', 503, 'http://ord/output'); }, 'This coin could not be read (the index answered 503), so it cannot be moved safely. Try again.'],
+    ['the index is behind', async () => ({ ...await reads(VALUE).inspectCatUtxo(''), indexed: false }), 'The content of this coin is not known yet, so it cannot be moved safely. Try again once the indexes have caught up.'],
+    ['the ords name no value', () => reads(null).inspectCatUtxo(''), UNREAD.userMessage],
+  ];
+  it.each(AGAIN)('%s: the sentence says to try again, and it is read again', async (_what, inspectCatUtxo, userMessage) => {
+    const { o, index } = await unread({ inspectCatUtxo });
+    expect(o.getSnapshot()).toMatchObject({ ...UNREAD, userMessage: keepNumbersOnOneLine(userMessage) });
+    await pass(READ_AGAIN_FIRST_MS);
+    expect(index.reads).toBe(1);
+  });
+
+  const FINAL: Array<[string, (c: CatUtxoContent) => CatUtxoContent, string]> = [
+    ['the coin is already spent', (c) => ({ ...c, spent: true }), 'The coin this bid asks for has already been spent, so the bid cannot be accepted.'],
+    ['nothing is on the coin', (c) => ({ ...c, assets: [] }), 'This coin carries no cat and no inscription.'],
+  ];
+  it.each(FINAL)('%s: that is an answer, so nothing is asked again', async (_what, change, userMessage) => {
+    const { o, index } = await unread({ inspectCatUtxo: async (at) => change(await reads(VALUE).inspectCatUtxo(at)) });
+    expect(o.getSnapshot()).toMatchObject({ state: 'error', userMessage, catUtxoContent: null });
+    await pass(10 * READ_AGAIN_MAX_MS);
+    expect(index.reads).toBe(0);
+  });
+
+  it('each wait is twice as long as the one before, up to four minutes', async () => {
+    const { index } = await unread();
+    const waits: number[] = [];
+    for (let n = 1, waited = 0; n <= 6; waited += 1_000) {
+      if (index.reads === n) { waits.push(waited); waited = 0; n++; }
+      await pass(1_000);
+    }
+    expect(waits).toEqual([15_000, 30_000, 60_000, 120_000, 240_000, 240_000]);
+    expect(READ_AGAIN_MAX_MS).toBe(240_000);
+  });
+
+  it('once it is read, nothing is asked again', async () => {
+    const { o, index } = await unread();
+    index.answer = reads(VALUE);
+    await pass(READ_AGAIN_FIRST_MS);
+    expect(o.getSnapshot()).toMatchObject(READ);
+    await pass(10 * READ_AGAIN_MAX_MS);
+    expect(index.reads).toBe(1);
+  });
+
+  it('the coin turns out to have another value: the bid is refused and nothing is asked again', async () => {
+    const { o, index } = await unread();
+    index.answer = reads(VALUE + 1);
+    await pass(READ_AGAIN_FIRST_MS);
+    expect(o.getSnapshot()).toMatchObject({ state: 'invalid', failureCode: 'bid-value-differs', userMessage: SENTENCE, preview: null });
+    await pass(10 * READ_AGAIN_MAX_MS);
+    expect(index.reads).toBe(1);
+  });
+
+  it('nobody listens: nothing is asked; the next listener is served at once', async () => {
+    const { o, index, leave } = await unread();
+    leave();
+    await pass(10 * READ_AGAIN_FIRST_MS);
+    expect(index.reads).toBe(0);
+    o.subscribe(() => undefined);
+    await pass(0);
+    expect(index.reads).toBe(1);
+  });
+
+  it('one of two listeners leaves: it is still read again', async () => {
+    const { o, index, leave } = await unread();
+    o.subscribe(() => undefined);
+    leave();
+    await pass(READ_AGAIN_FIRST_MS);
+    expect(index.reads).toBe(1);
+  });
+
+  it('the page is hidden: nothing is asked; shown again, it is served at once', async () => {
+    const { index } = await unread();
+    show('hidden');
+    await pass(10 * READ_AGAIN_FIRST_MS);
+    expect(index.reads).toBe(0);
+    show('visible');
+    await pass(0);
+    expect(index.reads).toBe(1);
+  });
+
+  it('the form is emptied: nothing is asked again', async () => {
+    const { o, index } = await unread();
+    o.reset();
+    await pass(10 * READ_AGAIN_MAX_MS);
+    expect(index.reads).toBe(0);
+    expect(o.getSnapshot()).toMatchObject({ state: 'idle', userMessage: null, pastedBid: null });
+  });
+
+  it('the form is emptied while it is read again: the late answer changes nothing', async () => {
+    const { o, index } = await unread();
+    const waiting: Array<(c: CatUtxoContent) => void> = [];
+    index.answer = { inspectCatUtxo: () => new Promise((resolve) => { waiting.push(resolve); }) };
+    await pass(READ_AGAIN_FIRST_MS);
+    expect(waiting).toHaveLength(1);
+    o.reset();
+    waiting[0](await reads(VALUE).inspectCatUtxo(''));
+    await pass(0);
+    expect(o.getSnapshot()).toMatchObject({ state: 'idle', catUtxoContent: null, preview: null });
+  });
+
+  it('the price floor changes: it is read at once, and the wait starts anew', async () => {
+    const { o, index } = await unread();
+    await pass(READ_AGAIN_FIRST_MS - 1);
+    o.setFloorPriceSats(PRICE - 1);
+    await pass(0);
+    expect(index.reads).toBe(1);
+    await pass(READ_AGAIN_FIRST_MS - 1);
+    expect(index.reads).toBe(1);
+    await pass(1);
+    expect(index.reads).toBe(2);
+  });
 });

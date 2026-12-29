@@ -38,6 +38,8 @@ import { OneSend } from '../history/one-send.js';
 import type { OpenSends } from '../history/open-sends.js';
 import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, bidUnreadableFailure, bidValueDiffersFailure, failureOutlivesWallet, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { sameInput } from '../cat21-core/orchestrator-support.js';
+import { ReadAgain } from '../cat21-core/read-again.js';
+import { isWithoutAnswer } from '../cat21-core/unanswered-read.js';
 import { awaitsClick, readsAgainAsIs, retryAsIs, type RetrySnapshotFields } from '../cat21-core/awaits-click.js';
 
 /**
@@ -205,6 +207,9 @@ export class Cat21AcceptBidOrchestrator {
     channel: null,
   };
   private readonly listeners = new Set<(s: AcceptBidSnapshot) => void>();
+  private readonly again = new ReadAgain(() => {
+    if (this.snap.preview) void this.readCatUtxo(this.snap.preview.catUtxo, 'error');
+  });
 
   constructor(private readonly deps: AcceptBidOrchestratorDeps) {
     this.send = new OneSend(deps.openSends, { action: 'accept', network: deps.network });
@@ -216,8 +221,12 @@ export class Cat21AcceptBidOrchestrator {
 
   subscribe(listener: (s: AcceptBidSnapshot) => void): () => void {
     this.listeners.add(listener);
+    this.again.setAudience(true);
     listener(this.snap);
-    return () => this.listeners.delete(listener);
+    return () => {
+      this.listeners.delete(listener);
+      this.again.setAudience(this.listeners.size > 0);
+    };
   }
 
   /**
@@ -507,6 +516,7 @@ export class Cat21AcceptBidOrchestrator {
 
   private revalidate(): void {
     this.isRefusedCoin = false;
+    this.again.stop();
     const paste = this.snap.pastedBid;
     if (!paste) {
       // An error without a pasted bid outlived its wallet (`setWallet`); a change to the form does not answer it.
@@ -563,15 +573,22 @@ export class Cat21AcceptBidOrchestrator {
         ...(sameCoin && this.snap.assetConsentRequest ? {} : NOTHING_REFUSED),
         state: 'parsed',
       });
-      void this.readCatUtxo(expectedCat);
+      void this.readCatUtxo(expectedCat, 'parsed');
     } else {
       this.patch({ validationResult: validation, ...NO_TX_FAILURE, preview: null, unverifiedPreview: null, catUtxoContent: null, ...NOTHING_REFUSED, state: 'invalid' });
     }
   }
 
-  /** Reads the seller's cat UTXO for the parsed bid; a newer revalidation supersedes it. */
-  private async readCatUtxo(cat: CatOutpoint): Promise<void> {
+  /**
+   * Reads the seller's cat UTXO for the parsed bid; a newer revalidation
+   * supersedes it. A read without a usable answer is repeated (`ReadAgain`),
+   * and its sentence stays until the coin is read. `from` is the state the
+   * read starts in; what it finds counts only while the form is still there.
+   */
+  private async readCatUtxo(cat: CatOutpoint, from: 'parsed' | 'error'): Promise<void> {
     const seq = ++this.readSeq;
+    const { preview } = this.snap;
+    const isCurrent = () => seq === this.readSeq && this.snap.state === from && this.snap.preview === preview;
     const outpoint = `${cat.txid}:${cat.vout}`;
     try {
       // The indexes may still call a coin free that this page has spent.
@@ -583,12 +600,13 @@ export class Cat21AcceptBidOrchestrator {
         this.deps.catUtxoContent,
         'accept',
       );
-      if (seq !== this.readSeq || this.snap.state !== 'parsed' || !this.snap.preview) return;
+      if (!isCurrent() || !preview) return;
       assertCatCoinUnspent(outpoint, 'accept');
-      assertSellerCoinValue({ bidPsbt: this.snap.preview.psbtBytes, expectedSellerUtxo: cat }, content);
-      this.patch({ catUtxoContent: content, ...this.acceptStateOf(content, namedCoinContentOf(this.snap)) });
+      assertSellerCoinValue({ bidPsbt: preview.psbtBytes, expectedSellerUtxo: cat }, content);
+      this.again.stop();
+      this.patch({ state: 'parsed', ...NO_TX_FAILURE, catUtxoContent: content, ...this.acceptStateOf(content, namedCoinContentOf(this.snap)) });
     } catch (err) {
-      if (seq !== this.readSeq || this.snap.state !== 'parsed') return;
+      if (!isCurrent()) return;
       if (err instanceof BidValueDiffersError) {
         this.patch({
           catUtxoContent: null, preview: null, ...NOTHING_REFUSED, state: 'invalid', ...bidValueDiffersFailure(err.detail),
@@ -597,6 +615,8 @@ export class Cat21AcceptBidOrchestrator {
         return;
       }
       this.patch({ catUtxoContent: null, ...NOTHING_REFUSED, state: 'error', canRetryAsIs: false, ...catUtxoAwareFailure(err, previewFailure, errorMessage(err)) });
+      if (err instanceof CatUtxoRefusedError && isWithoutAnswer(err.unknownCause)) this.again.failed();
+      else this.again.stop();
     }
   }
 

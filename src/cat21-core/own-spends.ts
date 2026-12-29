@@ -20,6 +20,7 @@ import { Network, toScureNetwork } from '../network.js';
 import { checkedUtxos } from './dedupe-utxos.js';
 import { beingSent, byOutpoint, byTxid, isOwnSpend, type OwnSpend } from './own-spent-coins.js';
 import { awaitsClick, type RetrySnapshotFields } from './awaits-click.js';
+import { WatchedTimer } from './watched-timer.js';
 
 export { isOwnSpend };
 
@@ -261,11 +262,9 @@ export function ownChangeUnderway(paymentAddress: string, network: Network, requ
  */
 export class OwnSpendWatch {
   private waitingFor: string[] = [];
-  private hasAudience = false;
-  private timer: ReturnType<typeof setTimeout> | null = null;
   private nextAt = 0;
   private turn = 0;
-  private readonly onVisibility = () => this.arrange();
+  private readonly timer = new WatchedTimer(() => void this.tick());
 
   constructor(private readonly deps: { network: Network; txStatus(txid: string): Promise<TxChainStatus>; doubted(): string[]; reload(): Promise<void> }) {}
 
@@ -290,22 +289,11 @@ export class OwnSpendWatch {
 
   /** Whether anybody listens to the orchestrator. */
   setAudience(hasAudience: boolean): void {
-    this.hasAudience = hasAudience;
-    this.arrange();
+    this.timer.setAudience(hasAudience);
   }
 
   private arrange(): void {
-    if (this.timer !== null) clearTimeout(this.timer);
-    this.timer = null;
-    const page = globalThis.document as Document | undefined;
-    if (this.waitingFor.length === 0 || !this.hasAudience) {
-      page?.removeEventListener('visibilitychange', this.onVisibility);
-      return;
-    }
-    // Adding a listener that is there already does nothing.
-    page?.addEventListener('visibilitychange', this.onVisibility);
-    if (page?.visibilityState === 'hidden') return;
-    this.timer = setTimeout(() => void this.tick(), Math.max(0, this.nextAt - Date.now()));
+    this.timer.set(this.waitingFor.length === 0 ? null : this.nextAt);
   }
 
   private async tick(): Promise<void> {
