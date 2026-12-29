@@ -155,6 +155,9 @@ describe('an inscription inside a sentence to confirm', () => {
   it.each<[string, Partial<AssetConsentRequestInput>]>([
     ['in one sentence', { reinscription: { items: [ID, TWIN, OTHER].map(inscription), destination: RECIPIENT } }],
     ['one sentence each, to one place', { items: [ID, TWIN, OTHER].map((id) => leaving(id, RECIPIENT)) }],
+    ['in the sentence of a reinscription and in one of its own', { reinscription: { items: [ID, OTHER].map(inscription), destination: RECIPIENT }, items: [leaving(TWIN, FEE)] }],
+    ['in one of its own and in the one about an unknown sat', { items: [leaving(ID, FEE)], ...unchecked([TWIN, OTHER].map(inscription)) }],
+    ['in the sentence of a reinscription and in the one about an unknown sat', { reinscription: { items: [inscription(ID)], destination: RECIPIENT }, ...unchecked([TWIN, OTHER].map(inscription)) }],
     ['one sentence each, to different places', { items: [leaving(ID, RECIPIENT), leaving(TWIN, FEE), leaving(OTHER, FEE)] }],
   ])('two that read the same when shortened, %s: both in full, a third one short', (_, over) => {
     const { statements, statementDetails } = assetConsentRequest(input(over));

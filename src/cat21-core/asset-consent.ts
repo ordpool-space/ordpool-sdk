@@ -362,12 +362,24 @@ function itemStatement(item: AssetConsentItem, mention: AssetMention): ToldSente
 
 const assetOfItem = ({ kind, id, text, link }: AssetConsentItem): NamedAsset => ({ kind, id, name: text, link });
 
+/** How the statements of one request name its assets. */
+type Mentions = (assets: ReadonlyArray<NamedAsset>) => AssetMention[];
+
+/**
+ * The names for one request, compared across every asset in it: its statements
+ * stand under one checkbox, so two inscriptions that read the same when
+ * shortened are written in full wherever they stand.
+ */
+function mentionsFor({ reinscription, items, unchecked }: AssetConsentRequestInput): Mentions {
+  const all = [...(reinscription?.items ?? []), ...items.map(assetOfItem), ...(unchecked?.known ?? [])];
+  const inFull = new Set(distinctMentions(mentionsOf(all)).filter((m) => m.name === m.asset.name).map((m) => m.asset.id));
+  return (assets) => mentionsOf(assets).map((m) => (m.asset.kind === 'inscription' && inFull.has(m.asset.id) ? { ...m, name: m.asset.name } : m));
+}
+
 /** One statement per item; items of one kind with one destination are counted in one once they are too many to read. */
-function itemStatements(items: ReadonlyArray<AssetConsentItem>): ToldSentence[] {
-  // Compared across all of them: the statements stand under one checkbox.
-  const mentions = distinctMentions(mentionsOf(items.map(assetOfItem)));
+function itemStatements(items: ReadonlyArray<AssetConsentItem>, mentions: Mentions): ToldSentence[] {
   const groups = new Map<string, Array<{ item: AssetConsentItem; mention: AssetMention }>>();
-  for (const [i, mention] of mentions.entries()) {
+  for (const [i, mention] of mentions(items.map(assetOfItem)).entries()) {
     const item = items[i];
     const key = JSON.stringify([item.kind, destinationKey(item.destination), item.carrying ?? null]);
     groups.set(key, [...(groups.get(key) ?? []), { item, mention }]);
@@ -394,14 +406,14 @@ function joinPhrases(phrases: ReadonlyArray<string>): string {
   return phrases.length <= 1 ? (phrases[0] ?? '') : `${phrases.slice(0, -1).join(', ')} and ${phrases[phrases.length - 1]}`;
 }
 
-function reinscriptionStatement(r: NonNullable<AssetConsentRequestInput['reinscription']>): ToldSentence {
-  return tell`I know that this is a reinscription: the new inscription goes onto a sat that already carries ${joinAssetNames(mentionsOf(r.items))}, and ${r.items.length > 1 ? 'all' : 'both'} go to ${destinationPhrase(r.destination)}.`;
+function reinscriptionStatement(r: NonNullable<AssetConsentRequestInput['reinscription']>, mentions: Mentions): ToldSentence {
+  return tell`I know that this is a reinscription: the new inscription goes onto a sat that already carries ${joinAssetNames(mentions(r.items))}, and ${r.items.length > 1 ? 'all' : 'both'} go to ${destinationPhrase(r.destination)}.`;
 }
 
 /** A coin of a transfer or an accepted bid of which only a part could be read: that part by name, and that there may be more. */
-function partReadStatement(unchecked: NonNullable<AssetConsentRequestInput['unchecked']>, moved: ReadonlyArray<NamedAsset>, action: AssetConsentAction, list: string): ToldSentence {
+function partReadStatement(unchecked: NonNullable<AssetConsentRequestInput['unchecked']>, moved: ReadonlyArray<NamedAsset>, action: AssetConsentAction, list: string, mentions: Mentions): ToldSentence {
   const rareSats = unchecked.known.filter((a) => a.kind === 'rare-sat');
-  const others = joinAssetNames(mentionsOf(unchecked.moreRareSats ? unchecked.known.filter((a) => a.kind !== 'rare-sat') : unchecked.known), ', ', unchecked.moreRareSats ? ', ' : ' and ');
+  const others = joinAssetNames(mentions(unchecked.moreRareSats ? unchecked.known.filter((a) => a.kind !== 'rare-sat') : unchecked.known), ', ', unchecked.moreRareSats ? ', ' : ' and ');
   const read = unchecked.moreRareSats
     ? joinTold([...(others.text ? [others] : []), countAssets('rare-sat', rareSats, false)], ' and ')
     : others;
@@ -409,14 +421,14 @@ function partReadStatement(unchecked: NonNullable<AssetConsentRequestInput['unch
   return tell`I know that this coin carries ${read}, that the rest of its contents could not be checked${catUnread} and that ${unchecked.partStays ? 'whatever of it leaves' : 'all of it'} goes to ${list}.`;
 }
 
-function uncheckedStatement(unchecked: NonNullable<AssetConsentRequestInput['unchecked']>, action: AssetConsentAction): ToldSentence {
+function uncheckedStatement(unchecked: NonNullable<AssetConsentRequestInput['unchecked']>, action: AssetConsentAction, mentions: Mentions): ToldSentence {
   const list = destinationList(unchecked.destinations);
   // Some sats of the coin may stay with the person, so this names what can happen, not what will.
   const possible = (it: string) => joinPhrases(unchecked.destinations.map((d) => (d.kind === 'fee' ? `the miner as fee, where ${it} would be lost` : destinationPhrase(d))));
   if (unchecked.known.length === 0 && unchecked.nothingLandsHere) {
     return tell`I know that the contents of this coin could not be checked, and that whatever is on it can go to ${possible('it')}.`;
   }
-  if (unchecked.moved && (unchecked.known.length > 0 || unchecked.moreRareSats)) return partReadStatement(unchecked, unchecked.moved, action, list);
+  if (unchecked.moved && (unchecked.known.length > 0 || unchecked.moreRareSats)) return partReadStatement(unchecked, unchecked.moved, action, list, mentions);
   if (unchecked.known.length === 0 && action === 'transfer' && !unchecked.moved?.length) {
     return tell`I know that the contents of this coin could not be checked, so the cat may not be on it, and whatever is on it goes to ${list}.`;
   }
@@ -426,9 +438,9 @@ function uncheckedStatement(unchecked: NonNullable<AssetConsentRequestInput['unc
   const made = action === 'mint' ? 'cat' : 'inscription';
   if (unchecked.nothingLandsHere) {
     const it = many ? 'they' : 'it';
-    return tell`I know that this coin carries ${joinAssetNames(mentionsOf(unchecked.known))}, but not on which of its sats, and that ${it} can go to ${possible(it)}.`;
+    return tell`I know that this coin carries ${joinAssetNames(mentions(unchecked.known))}, but not on which of its sats, and that ${it} can go to ${possible(it)}.`;
   }
-  return tell`I know that this coin carries ${joinAssetNames(mentionsOf(unchecked.known))}, but not on which of its sats, so the new ${made} may go onto ${many ? 'one of them' : 'it'}, and ${many ? 'they go' : 'it goes'} to ${list}.`;
+  return tell`I know that this coin carries ${joinAssetNames(mentions(unchecked.known))}, but not on which of its sats, so the new ${made} may go onto ${many ? 'one of them' : 'it'}, and ${many ? 'they go' : 'it goes'} to ${list}.`;
 }
 
 /**
@@ -437,11 +449,12 @@ function uncheckedStatement(unchecked: NonNullable<AssetConsentRequestInput['unc
  * (`keepNumbersOnOneLine`); the token binds the request, not the wording.
  */
 export function assetConsentRequest(input: AssetConsentRequestInput): AssetConsentRequest {
+  const mentions = mentionsFor(input);
   const statementDetails = [
-    ...(input.reinscription ? [reinscriptionStatement(input.reinscription)] : []),
-    ...itemStatements(input.items),
+    ...(input.reinscription ? [reinscriptionStatement(input.reinscription, mentions)] : []),
+    ...itemStatements(input.items, mentions),
     ...(input.moreRareSats ? [moreRareSatsStatement(input.moreRareSats)] : []),
-    ...(input.unchecked ? [uncheckedStatement(input.unchecked, input.action)] : []),
+    ...(input.unchecked ? [uncheckedStatement(input.unchecked, input.action, mentions)] : []),
   ].map((told) => formatTold(told, keepNumbersOnOneLine));
   return { ...input, statements: statementDetails.map((s) => s.text), statementDetails, token: assetConsentToken(input) };
 }
