@@ -34,6 +34,7 @@ export { awaitsClick } from './cat21-core/awaits-click.js';
 export * from './wallet/address-types.js';
 export * from './format/mempool-format.js';
 export * from './format/amount-sentence.js';
+export * from './format/bitcoin-rate.js';
 export * from './wallet/connect-ui.js';
 export { connectFailureText, WalletConnectError } from './wallet/connect-failure.js';
 export * from './inscribe/inscription-properties.js';

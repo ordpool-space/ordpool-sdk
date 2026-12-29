@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from '@jest/globals';
 
-import { formatCount, formatFiatAmount, formatInSats, formatSatAmount, formatSats, formatSatsWithFiat, formatSatsWithUsd, isSatAmount } from './mempool-format.js';
+import { formatCount, formatFiatAmount, formatInSats, formatSatAmount, formatSats, formatSatsWithFiat, formatSatsWithUsd, isSatAmount, satAmountParts } from './mempool-format.js';
 
 it.each<[unknown, boolean]>([
   [0, true], [1, true], [Number.MAX_SAFE_INTEGER, true], [0n, true], [2_100_000_000_000_000n, true],
@@ -17,7 +17,7 @@ it.each<[unknown, boolean]>([
 });
 
 const WRITERS: Array<[string, (sats: number) => unknown]> = [
-  ['formatSats', formatSats], ['formatCount', formatCount], ['formatSatAmount', formatSatAmount], ['formatInSats', formatInSats],
+  ['formatSats', formatSats], ['formatCount', formatCount], ['formatSatAmount', formatSatAmount], ['formatInSats', formatInSats], ['satAmountParts', satAmountParts],
   ['formatFiatAmount', (s) => formatFiatAmount(s, 65_000, { currency: 'USD' })],
   ['formatFiatAmount without a rate', (s) => formatFiatAmount(s, null, { currency: 'USD' })],
   ['formatSatsWithFiat', (s) => formatSatsWithFiat(s, 65_000, { currency: 'EUR' })],
