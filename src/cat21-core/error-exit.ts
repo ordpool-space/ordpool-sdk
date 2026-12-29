@@ -44,11 +44,14 @@ export class ErrorExit {
     return this.failed === 'may-be-out' || ((this.failed === 'unsent' || this.failed === 'coin-gone') && !this.hasChanged);
   }
 
-  /** A preview failed: what to write of it, nothing while the failure of an attempt stands. */
-  previewFailed<T extends object>(failure: T): T | Nothing {
+  /**
+   * A preview failed: what to write of it, nothing while the failure of an
+   * attempt stands. `canRetryAsIs` belongs to an attempt, so it ends here.
+   */
+  previewFailed<T extends object>(failure: T): (T & { canRetryAsIs: false }) | Nothing {
     if (this.attemptStands) return {};
     this.failed = 'preview';
-    return failure;
+    return { ...failure, canRetryAsIs: false };
   }
 
   /** A preview worked: what to write beside its result. */

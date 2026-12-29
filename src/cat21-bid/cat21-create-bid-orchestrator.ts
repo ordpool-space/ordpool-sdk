@@ -46,7 +46,7 @@ import { isRelayableFeeRate } from '../cat21-fee/min-relay-fee.js';
 import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, coinsUnavailableFailure, failureOutlivesWallet, previewFailure, sendFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { PreviewSnapshotFields, refuseStalePreview, sameInput } from '../cat21-core/orchestrator-support.js';
 import { unfundedError } from '../cat21-core/coin-details.js';
-import { awaitsClick, retryAsIs, type RetrySnapshotFields } from '../cat21-core/awaits-click.js';
+import { awaitsClick, readsAgainAsIs, retryAsIs, type RetrySnapshotFields } from '../cat21-core/awaits-click.js';
 import { ErrorExit } from '../cat21-core/error-exit.js';
 
 /**
@@ -473,7 +473,8 @@ export class Cat21CreateBidOrchestrator {
       await assertBidAcceptable(this.deps.catUtxoContent, `${params.targetCat.txid}:${params.targetCat.vout}`, names, 'create-bid');
     } catch (err) {
       this.exit.clear();
-      this.patch(this.exit.previewFailed({ state: 'error' as const, ...preSignFailure(err, previewFailure, `Could not read the cat's coin: ${errorMessage(err)}`) }));
+      const failed = preSignFailure(err, previewFailure, `Could not read the cat's coin: ${errorMessage(err)}`);
+      this.patch({ ...this.exit.previewFailed({ state: 'error' as const, ...failed }), canRetryAsIs: readsAgainAsIs({ failureCode: failed.failureCode, isWalletAsked: false }) });
       throw err;
     }
 

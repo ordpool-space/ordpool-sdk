@@ -10,8 +10,9 @@ describe('awaitsClick', () => {
   it.each([
     ['error', 'pair-not-saved', true, true], ['error', 'pair-not-saved', false, false], ['minting', 'pair-not-saved', true, false],
     ['error', 'package-rejected', true, true], ['error', 'package-rejected', false, false],
+    ['error', 'preview-failed', true, true], ['error', 'preview-failed', false, false],
     // The field of an earlier try, beside the code of what failed since.
-    ['error', 'preview-failed', true, false], ['error', 'coins-unavailable', true, false], ['error', 'fee-below-relay-minimum', true, false], ['error', null, true, false],
+    ['error', 'coins-unavailable', true, false], ['error', 'fee-below-relay-minimum', true, false], ['error', null, true, false],
   ] as const)('%s with %s, canRetryAsIs %s: %s', (state, failureCode, canRetryAsIs, isOffered) => {
     expect(awaitsClick({ state, failureCode, canRetryAsIs })).toBe(isOffered);
   });

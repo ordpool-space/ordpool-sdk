@@ -367,6 +367,19 @@ describe.each(FLOWS)('$name: a failure on screen', (flow) => {
     expect(shown(o)).toEqual(READY);
   });
 
+  it('an attempt that can be repeated as it is, then another fee whose preview fails: the button is off', async () => {
+    const world = new World();
+    const { o, act } = await filled(flow, world);
+    world.node = TOO_LONG;
+    await act();
+    await settle();
+    expect(shown(o)).toMatchObject({ state: 'error', button: true });
+    world.previewFails = true;
+    o.setFeeRate(20);
+    await settle();
+    expect(shown(o)).toMatchObject({ state: 'error', failureCode: 'preview-failed', button: false });
+  });
+
   it('another form took the coin: said so, and once the coins are read again the next click takes another one', async () => {
     const world = new World();
     const [first, second] = [await filled(flow, world), await filled(flow, world)];

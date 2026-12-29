@@ -119,6 +119,22 @@ describe('Cat21CreateBidOrchestrator — buyer sign (signer mocked)', () => {
       .toEqual({ signed: 0, state: 'error', failureCode: 'preview-failed', userMessage: 'This could not be prepared right now, so nothing is spent. Try again in a moment.' });
   });
 
+  it('createBid() after such a silent read: the button stays on, and the next click reads the coin again and has the buyer sign', async () => {
+    let fail = false;
+    const port: CatUtxoContentPort = {
+      inspectCatUtxo: async (o) => { if (fail) throw new Error('fetch failed'); return oneCatUtxoPort.inspectCatUtxo(o); },
+    };
+    mockSignBidCreatePsbt.mockReturnValue(throwError(() => new Error('buyer rejected')));
+    const o = new Cat21CreateBidOrchestrator(deps({ catUtxoContent: port }));
+    await ready(o);
+    fail = true;
+    await expect(o.createBid()).rejects.toMatchObject({ reason: 'content-unknown' });
+    expect([awaitsClick(o.getSnapshot()), mockSignBidCreatePsbt.mock.calls.length]).toEqual([true, 0]);
+    fail = false;
+    await expect(o.createBid()).rejects.toThrow('buyer rejected');
+    expect(mockSignBidCreatePsbt).toHaveBeenCalledTimes(1);
+  });
+
   it('createBid() failure: the buyer signer rejects -> state error', async () => {
     mockSignBidCreatePsbt.mockReturnValue(throwError(() => new Error('buyer rejected')));
     const o = new Cat21CreateBidOrchestrator(deps());

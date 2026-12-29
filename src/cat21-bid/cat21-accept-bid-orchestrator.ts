@@ -38,7 +38,7 @@ import { OneSend } from '../history/one-send.js';
 import type { OpenSends } from '../history/open-sends.js';
 import { TxFailurePatch, TxFailureSnapshotFields, NO_TX_FAILURE, bidUnreadableFailure, bidValueDiffersFailure, failureOutlivesWallet, previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { sameInput } from '../cat21-core/orchestrator-support.js';
-import { awaitsClick, retryAsIs, type RetrySnapshotFields } from '../cat21-core/awaits-click.js';
+import { awaitsClick, readsAgainAsIs, retryAsIs, type RetrySnapshotFields } from '../cat21-core/awaits-click.js';
 
 /**
  * FRAMEWORK-AGNOSTIC seller-side accept-bid API. Plain class.
@@ -467,8 +467,10 @@ export class Cat21AcceptBidOrchestrator {
       const failed = preSignFailure(err, failure, errorMessage(err));
       this.send.failed(err, failed, wallet.paymentAddress, exported());
       const nothingSent = exported() === null && !failureOutlivesWallet(failed);
+      // With a new list to confirm, the checkbox is the way on, not the next click.
+      const readsAgain = refused === null && readsAgainAsIs({ failureCode: failed.failureCode, isWalletAsked });
       this.patch({
-        state: 'error', ...failed, canRetryAsIs: retryAsIs({ failureCode: failed.failureCode, nothingSent }),
+        state: 'error', ...failed, canRetryAsIs: readsAgain || retryAsIs({ failureCode: failed.failureCode, nothingSent }),
         ...(refused ? { catUtxoContent: null, ...askedBy(refused) } : {}),
       });
       this.isRefusedCoin = refused !== null;
@@ -594,7 +596,7 @@ export class Cat21AcceptBidOrchestrator {
         });
         return;
       }
-      this.patch({ catUtxoContent: null, ...NOTHING_REFUSED, state: 'error', ...catUtxoAwareFailure(err, previewFailure, errorMessage(err)) });
+      this.patch({ catUtxoContent: null, ...NOTHING_REFUSED, state: 'error', canRetryAsIs: false, ...catUtxoAwareFailure(err, previewFailure, errorMessage(err)) });
     }
   }
 

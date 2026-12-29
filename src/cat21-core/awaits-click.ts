@@ -33,6 +33,14 @@ export function retryAsIs({ failureCode, nothingSent, refusedFor = '' }: { failu
 }
 
 /**
+ * `canRetryAsIs` of a click that ended before the wallet was asked, because the
+ * coin read right before it got no usable answer (`preSignFailure`). The next
+ * click reads the coin again, with every check, so it is the way on.
+ */
+export const readsAgainAsIs = ({ failureCode, isWalletAsked }: { failureCode: string; isWalletAsked: boolean }): boolean =>
+  !isWalletAsked && failureCode === 'preview-failed';
+
+/**
  * Whether a page may offer its action button, as far as the state of the
  * snapshot goes; the same for minting, transferring, bidding, accepting a bid
  * and inscribing. Whether the form can be paid for and everything is confirmed
@@ -53,6 +61,6 @@ export function awaitsClick({ state, failureCode, canRetryAsIs }: { state: strin
   if (state === 'ready' || state === 'parsed') return true;
   if (state !== 'error' || failureCode === null) return false;
   if (failureCode === 'wallet-declined' || failureCode === 'repeat-not-confirmed') return true;
-  // The code is asked again, because a preview that fails later writes its own and leaves the field.
-  return canRetryAsIs && (failureCode === 'package-rejected' || HELP_IS_OUTSIDE_THE_FORM.has(failureCode));
+  // The code is asked again, because coins that cannot be read later write their own and leave the field.
+  return canRetryAsIs && (failureCode === 'package-rejected' || failureCode === 'preview-failed' || HELP_IS_OUTSIDE_THE_FORM.has(failureCode));
 }

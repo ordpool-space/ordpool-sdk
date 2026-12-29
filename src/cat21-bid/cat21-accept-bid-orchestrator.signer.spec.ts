@@ -502,6 +502,77 @@ describe('Cat21AcceptBidOrchestrator — seller sign + broadcast (signer mocked)
     });
   });
 
+  describe('an index is silent at the click, after the coin was read and its runes were confirmed', () => {
+    const NOT_NOW = 'This could not be prepared right now, so nothing is spent. Try again in a moment.';
+    const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
+    /** What the page's button asks. */
+    const page = (o: Cat21AcceptBidOrchestrator) => {
+      const s = o.getSnapshot();
+      return { state: s.state, told: s.userMessage, button: awaitsClick(s) && s.acceptRefusal === null && s.catUtxoContent !== null && s.assetConsentGiven };
+    };
+    const clicked = async () => {
+      const world = { isSilent: false, runeNames: ['UNCOMMON•GOODS'], reads: 0 };
+      const o = new Cat21AcceptBidOrchestrator(deps({ catUtxoContent: { inspectCatUtxo: async () => {
+        world.reads++;
+        if (world.isSilent) throw new Error('socket hang up');
+        return { ...SAME_SAT_SET, runeNames: world.runeNames, runeBalances: null };
+      } } }));
+      parsed(o);
+      o.setExpectedNames({ catIds: [ONE_CAT_ID], inscriptionIds: [INSC_C] });
+      await settle();
+      o.setAssetConsents([{ token: o.getSnapshot().assetConsentRequest?.token ?? '' }]);
+      expect(page(o)).toEqual({ state: 'parsed', told: null, button: true });
+      world.isSilent = true;
+      await expect(o.acceptBid()).rejects.toMatchObject({ reason: 'content-unknown' });
+      expect(page(o)).toEqual({ state: 'error', told: NOT_NOW, button: true });
+      return { o, world };
+    };
+
+    it('the next click reads the coin again and sells the cat', async () => {
+      const { o, world } = await clicked();
+      const before = world.reads;
+      await expect(o.acceptBid()).rejects.toMatchObject({ reason: 'content-unknown' });
+      expect([page(o), world.reads - before, mockSignBidAccept.mock.calls.length]).toEqual([{ state: 'error', told: NOT_NOW, button: true }, 1, 0]);
+      world.isSilent = false;
+      mockSignBidAccept.mockImplementation((input: { psbtBytes: Uint8Array; broadcast: (h: string) => any }) =>
+        input.broadcast(settleHex(input.psbtBytes)).pipe(map((txid: string) => ({ txId: txid }))),
+      );
+      await o.acceptBid();
+      expect([o.getSnapshot().state, mockSignBidAccept.mock.calls.length]).toEqual(['success', 1]);
+    });
+
+    it('what the coin carries has changed by the next click: refused before the wallet, and the new list is asked', async () => {
+      const { o, world } = await clicked();
+      Object.assign(world, { isSilent: false, runeNames: ['UNCOMMON•GOODS', 'DOG•GO•TO•THE•MOON'] });
+      await expect(o.acceptBid()).rejects.toMatchObject({ code: 'asset-consent-stale' });
+      expect([page(o).button, o.getSnapshot().assetConsentGiven, mockSignBidAccept.mock.calls.length]).toEqual([false, false, 0]);
+      expect(o.getSnapshot().assetConsentRequest?.statements.join(' ')).toContain('DOG•GO•TO•THE•MOON');
+    });
+
+    it('the same error after the wallet was asked: the button is off', async () => {
+      const { o, world } = await clicked();
+      world.isSilent = true;
+      const silent = await o.acceptBid().catch((err: unknown) => err);
+      world.isSilent = false;
+      mockSignBidAccept.mockImplementation(() => throwError(() => silent));
+      await expect(o.acceptBid()).rejects.toBe(silent);
+      expect([mockSignBidAccept.mock.calls.length, page(o).button]).toEqual([1, false]);
+    });
+
+    it('the box is cleared: the button is off', async () => {
+      const { o } = await clicked();
+      o.setAssetConsents([]);
+      expect(page(o).button).toBe(false);
+    });
+
+    it('the form is checked again and that read fails too: the button is off', async () => {
+      const { o } = await clicked();
+      o.setFloorPriceSats(1);
+      await settle();
+      expect({ awaits: awaitsClick(o.getSnapshot()), again: o.getSnapshot().canRetryAsIs, state: o.getSnapshot().state }).toEqual({ awaits: false, again: false, state: 'error' });
+    });
+  });
+
   it('acceptBid() failure: the seller signer rejects -> state error', async () => {
     mockSignBidAccept.mockReturnValue(throwError(() => new Error('seller rejected')));
     const o = new Cat21AcceptBidOrchestrator(deps());
