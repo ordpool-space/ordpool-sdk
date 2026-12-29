@@ -11,10 +11,10 @@ import { txidOf } from './wire-txid.js';
 export const PARSE = { allowUnknownInputs: true, allowUnknownOutputs: true, disableScriptCheck: true };
 export const KEY = new Uint8Array(32).fill(0xab);
 export const paymentPublicKey = secp256k1.getPublicKey(KEY, true);
-export const payment = btc.p2wpkh(paymentPublicKey, btc.NETWORK);
-export const recipient = btc.p2tr(schnorr.getPublicKey(new Uint8Array(32).fill(0xcd)), undefined, btc.NETWORK);
+export const payment: ReturnType<typeof btc.p2wpkh> = btc.p2wpkh(paymentPublicKey, btc.NETWORK);
+export const recipient: ReturnType<typeof btc.p2tr> = btc.p2tr(schnorr.getPublicKey(new Uint8Array(32).fill(0xcd)), undefined, btc.NETWORK);
 /** The wallet's own ordinals address, another one than the recipient. */
-export const ordinals = btc.p2tr(schnorr.getPublicKey(new Uint8Array(32).fill(0xce)), undefined, btc.NETWORK);
+export const ordinals: ReturnType<typeof btc.p2tr> = btc.p2tr(schnorr.getPublicKey(new Uint8Array(32).fill(0xce)), undefined, btc.NETWORK);
 export const [paymentAddress, recipientAddress, ordinalsAddress] = [payment.address, recipient.address, ordinals.address].map((a) => { if (!a) throw new Error('no address'); return a; });
 export const COIN = { txid: 'c'.repeat(64), vout: 0, status: { confirmed: true }, value: 100_000 };
 export const OTHER = { txid: 'd'.repeat(64), vout: 1, value: 50_000 };
