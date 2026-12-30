@@ -30,6 +30,21 @@
     ],
     "esModuleInterop": true
   },
+  // The barrel of `ordpool-sdk/testing` and every module it exports, by name: `exclude` does not apply to `files`.
+  // Below a node_modules folder (a pnpm install) tsc does not emit a file that only an import reaches.
+  "files": [
+    "src/testing.ts",
+    "src/cat21-mint/utxo-content.fixtures.ts",
+    "src/cat21-mint/coin-answers.fixtures.ts",
+    "src/cat21-mint/rune-answers.fixtures.ts",
+    "src/cat21-mint/recommended-fees.fixtures.ts",
+    "src/cat21-mint/precise-fees.fixtures.ts",
+    "src/cat21-mint/electrs-utxo.fixtures.ts",
+    "src/cat21-ord/cats-at-output.fixtures.ts",
+    "src/testing/bid-psbt.ts",
+    "src/testing/json-shape.ts",
+    "src/testing/bip322-signer.ts"
+  ],
   "include": [
     "src/**/*.ts"
   ],
@@ -37,7 +52,7 @@
     "node_modules",
     "**/*.spec.ts",
     "**/*.angular.spec.ts",
-    // Test data is built only where `src/testing.ts` reaches it: tsc follows its imports, and leaves out the rest.
+    // Test data is built only where `files` names it.
     "**/*.fixtures.ts",
     "src/testing/**",
     "e2e"
