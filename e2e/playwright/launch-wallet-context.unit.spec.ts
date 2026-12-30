@@ -6,7 +6,7 @@
  *         signature), returning a placeholder browser or context that records the default timeouts set on it
  *         (BrowserContext's setters, Browser's newContext / newPage); net.connect in the refusal case, emitting the 'connect' a listener sends
  * Proves: the exceptions come from the regtest environment and nothing else, the switches spell them the way
- *         Chromium matches them, a wallet gets its own launch switches, a browser without an extension gets the
+ *         Chromium matches them, every launch turns the spell check off, a wallet gets its own launch switches, a browser without an extension gets the
  *         same offline switches and net log, the net log lands where the env says, every context a launch opens
  *         (and every context an offline browser opens later) gets e2eTimeoutMs as its action and navigation
  *         default, and every launch refuses to start when the dead proxy port answers
@@ -101,6 +101,7 @@ describe('offlineLaunchArgs', () => {
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1, EXCLUDE ::1, EXCLUDE ord.regtest.test',
       '--proxy-server=http://127.0.0.1:9',
       '--proxy-bypass-list=localhost;127.0.0.1;[::1];ord.regtest.test',
+      '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4,spellCheckEnabledByDefault=false',
     ]);
   });
 });
@@ -110,6 +111,7 @@ describe('walletLaunchArgs', () => {
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1, EXCLUDE ::1',
     '--proxy-server=http://127.0.0.1:9',
     '--proxy-bypass-list=localhost;127.0.0.1;[::1]',
+    '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4,spellCheckEnabledByDefault=false',
   ];
 
   it('loads the one extension, keeps the browser offline, adds OKX its anti-automation switch', () => {
@@ -146,6 +148,7 @@ describe('walletLaunchArgs', () => {
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1, EXCLUDE ::1, EXCLUDE app.local',
       '--proxy-server=http://127.0.0.1:9',
       '--proxy-bypass-list=localhost;127.0.0.1;[::1];app.local',
+      '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4,spellCheckEnabledByDefault=false',
     ]);
   });
 });
@@ -202,6 +205,7 @@ describe('launchWalletContext', () => {
         '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1, EXCLUDE ::1',
         '--proxy-server=http://127.0.0.1:9',
         '--proxy-bypass-list=localhost;127.0.0.1;[::1]',
+        '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4,spellCheckEnabledByDefault=false',
         '--disable-blink-features=AutomationControlled',
       ],
     }]);
@@ -222,6 +226,7 @@ describe('offlineBrowserArgs', () => {
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1, EXCLUDE ::1',
       '--proxy-server=http://127.0.0.1:9',
       '--proxy-bypass-list=localhost;127.0.0.1;[::1]',
+      '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4,spellCheckEnabledByDefault=false',
       '--x',
     ]);
     expect(walletLaunchArgs({ extensionPath: '/e', args: ['--x'] }, {}).slice(2)).toEqual(offlineBrowserArgs({ args: ['--x'] }, {}));
@@ -232,6 +237,7 @@ describe('offlineBrowserArgs', () => {
       '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1, EXCLUDE ::1, EXCLUDE ord.regtest.test, EXCLUDE app.local',
       '--proxy-server=http://127.0.0.1:9',
       '--proxy-bypass-list=localhost;127.0.0.1;[::1];ord.regtest.test;app.local',
+      '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4,spellCheckEnabledByDefault=false',
     ]);
   });
 });
@@ -256,6 +262,7 @@ const OFFLINE_SWITCHES = [
   '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1, EXCLUDE ::1',
   '--proxy-server=http://127.0.0.1:9',
   '--proxy-bypass-list=localhost;127.0.0.1;[::1]',
+  '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4,spellCheckEnabledByDefault=false',
 ];
 
 describe('launchOfflineBrowser', () => {

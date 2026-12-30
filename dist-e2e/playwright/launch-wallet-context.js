@@ -79,6 +79,27 @@ exports.NET_LOG_DIR_ENV = 'ORDPOOL_E2E_NET_LOG_DIR';
 const WALLET_ARGS = {
     okx: ['--disable-blink-features=AutomationControlled'],
 };
+/**
+ * `--blink-settings` for every test browser. Chromium takes the last
+ * `--blink-settings` it is given, so this one also carries what Playwright
+ * passes to a headless browser: a mouse that can hover.
+ *
+ * `spellCheckEnabledByDefault=false`: no text field is spell-checked unless
+ * its page asks for it with `spellcheck="true"`. On Linux the first check of a
+ * typed text, made when the page is idle, starts Chromium's spellcheck
+ * service, and that service requests its dictionary from
+ * `redirector.gvt1.com` at once. Whether a test types and then rests long
+ * enough is a matter of timing, and the request fails the net-log check.
+ * The profile setting `browser.enable_spellchecking` does not stop it: the
+ * service loads its dictionaries without reading it.
+ */
+const BLINK_SETTINGS = [
+    'primaryHoverType=2',
+    'availableHoverTypes=2',
+    'primaryPointerType=4',
+    'availablePointerTypes=4',
+    'spellCheckEnabledByDefault=false',
+].join(',');
 /** The host part of a URL (`URL.hostname`: IPv6 bracketed). */
 function hostOf(url) {
     return new URL(url).hostname;
@@ -109,6 +130,8 @@ function reachableHosts(env = process.env, extraHosts = []) {
  *   probe after a failed navigation, which queries `google.com` through its
  *   own resolver and a public DNS server. The bypass list spells IPv6
  *   bracketed (`[::1]`).
+ * - `--blink-settings`: no spell check, so Chromium never asks for a
+ *   dictionary (`BLINK_SETTINGS`).
  */
 function offlineLaunchArgs(hosts) {
     const exclude = hosts.map((h) => `EXCLUDE ${h.replace(/^\[(.*)\]$/, '$1')}`).join(', ');
@@ -116,6 +139,7 @@ function offlineLaunchArgs(hosts) {
         `--host-resolver-rules=MAP * ~NOTFOUND, ${exclude}`,
         `--proxy-server=http://${exports.DEAD_PROXY_HOST}:${exports.DEAD_PROXY_PORT}`,
         `--proxy-bypass-list=${hosts.join(';')}`,
+        `--blink-settings=${BLINK_SETTINGS}`,
     ];
 }
 /**

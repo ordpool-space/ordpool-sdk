@@ -44,6 +44,8 @@ export declare function reachableHosts(env?: NodeJS.ProcessEnv, extraHosts?: rea
  *   probe after a failed navigation, which queries `google.com` through its
  *   own resolver and a public DNS server. The bypass list spells IPv6
  *   bracketed (`[::1]`).
+ * - `--blink-settings`: no spell check, so Chromium never asks for a
+ *   dictionary (`BLINK_SETTINGS`).
  */
 export declare function offlineLaunchArgs(hosts: readonly string[]): string[];
 export interface LaunchWalletContextOptions {
