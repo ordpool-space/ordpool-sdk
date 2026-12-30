@@ -77,6 +77,20 @@ function waitFor(o: InscribeMintOrchestrator, pred: (s: InscribeSnapshot) => boo
   });
 }
 
+/**
+ * One turn of the event loop. No preview here waits for a clock or a server,
+ * so by the next turn it has taken every step it can take, however slow the
+ * machine is: what is not ready then waits for something that does not come.
+ */
+const turn = () => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+
+function snapshotOf(o: InscribeMintOrchestrator): InscribeSnapshot {
+  let snap: InscribeSnapshot | null = null;
+  o.subscribe((s) => { snap = s; })();
+  if (snap === null) throw new Error('the orchestrator told a new listener nothing');
+  return snap;
+}
+
 describe('selectPaddingUtxo', () => {
   const coins = [coin('a', 100_000), coin('b', 400), coin('c', 250), coin('d', 20)];
 
@@ -205,10 +219,10 @@ describe('InscribeMintOrchestrator: sourcing the padding coin', () => {
     expect([failed.padding, failed.errorMessage]).toEqual([null, expect.stringContaining('no spendable coin covers it')]);
     isBack = true;
     o.setFeeRate(11);
-    const s = await waitFor(o, (x) => x.padding !== null);
-    expect(s.padding).toEqual({ utxo: coin('c', 250), shortfallSats: SHORTFALL, automatic: true });
-    // A coin that is not asked about again never becomes the padding, so the wait has a short end.
-  }, 5_000);
+    await turn();
+    const s = snapshotOf(o);
+    expect([s.previewUpToDate, s.padding]).toEqual([true, { utxo: coin('c', 250), shortfallSats: SHORTFALL, automatic: true }]);
+  });
 
   describe('a preview that is overtaken while its checks are open', () => {
     const TEN = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].map((id) => coin(id, 250));
@@ -229,28 +243,31 @@ describe('InscribeMintOrchestrator: sourcing the padding coin', () => {
       await o.setWallet(wallet);
       o.setContent(content());
       o.setFeeRate(10);
-      while (held.length < 5) await new Promise((r) => setTimeout(r, 1));
+      await turn();
+      expect({ held: held.length, previewUpToDate: snapshotOf(o).previewUpToDate }).toEqual({ held: 5, previewUpToDate: false });
       isHeld = false;
       change(o);
-      const newer = await waitFor(o, (x) => x.previewUpToDate);
+      await turn();
+      const newer = snapshotOf(o);
+      if (!newer.previewUpToDate) {
+        throw new Error(`the newer preview is not ready while ${held.length} checks of the overtaken one are open; it asked about ${asked - held.length} coins itself`);
+      }
       const before = asked;
       held.forEach((refuse) => refuse(new Error('the index refused')));
-      await new Promise((r) => setTimeout(r, 20));
-      let after: InscribeSnapshot | null = null;
-      o.subscribe((x) => { after = x; })();
-      return { newer, after, more: asked - before };
+      await turn();
+      return { newer, after: snapshotOf(o), more: asked - before };
     }
 
     it('asks about no further coin', async () => {
       const { newer, after, more } = await overtake((o) => o.setFeeRate(11));
       expect({ more, padding: newer.padding?.utxo.value, after }).toEqual({ more: 0, padding: 250, after: newer });
-    }, 5_000);
+    });
 
     it('leaves the coin alone that was chosen meanwhile', async () => {
       const { newer, after } = await overtake((o) => o.setContent({ ...content(), paddingUtxo: TEN[3] }));
       expect(newer.padding).toEqual({ utxo: TEN[3], shortfallSats: SHORTFALL, automatic: false });
       expect(after).toEqual(newer);
-    }, 5_000);
+    });
   });
 
   it('never offers the padding coin as funding as well', async () => {
