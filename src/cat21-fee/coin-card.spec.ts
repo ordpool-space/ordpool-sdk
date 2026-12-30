@@ -574,6 +574,33 @@ describe('expertRequiredListLine', () => {
     });
   });
 
+  describe('for a page without a checkbox for a coin whose assets it cannot list to the end', () => {
+    const whole = { bucket: 'assets' as const, assets: named, landingRefusal: { code: 'funding-assets-leave', userMessage: 'Confirm it below to use this coin.', userMessageCounts: [], kind: 'confirm' as const } };
+    const sentence = { text: 'The coin carries more than 1\u00a0000 rare sats.', counts: [] };
+    const open = (s: typeof sentence | null) => ({ ...whole, landingRefusal: { ...whole.landingRefusal, openCount: { sentence: s } } });
+    const line = (recommended: ReturnType<typeof open> | typeof whole, ...others: Array<ReturnType<typeof open> | typeof whole>) =>
+      expertRequiredListLine({ status: 'expert-required', recommended, candidates: [recommended, ...others] }, { wholeListsOnly: true });
+    const PICK = 'Pick one of the coins below to pay with it, or send plain bitcoin to your payment address.';
+
+    it('such a coin is no way on, alone or beside another one like it', () => {
+      const text = `${sentence.text} Send plain bitcoin to your payment address.`;
+      expect([line(open(sentence)), line(open(sentence), open(null))]).toEqual([text, text]);
+    });
+
+    it('a coin the checkbox is offered for is one, recommended or not', () => {
+      expect([line(whole), line(open(sentence), whole)]).toEqual([PICK, PICK]);
+    });
+
+    it('without a sentence for what the coin carries: it could not be checked, never the one that says to confirm', () => {
+      expect(line(open(null))).toBe('What these coins carry could not be checked. Check again, or send plain bitcoin to your payment address.');
+    });
+
+    it('on a page that offers every checkbox the coin is a way on', () => {
+      const rec = { status: 'expert-required' as const, recommended: open(sentence), candidates: [open(sentence)] };
+      expect([expertRequiredListLine(rec), expertRequiredListLine(rec, {}), expertRequiredListLine(rec, { wholeListsOnly: false })]).toEqual([PICK, PICK, PICK]);
+    });
+  });
+
   it('null without a recommendation', () => {
     expect(expertRequiredListLine(null)).toBeNull();
     expect(expertRequiredListLine({ status: 'expert-required', recommended: null, candidates: [] })).toBeNull();

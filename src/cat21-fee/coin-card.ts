@@ -511,42 +511,58 @@ export interface ExpertRequiredList {
 }
 type ExpertListCoin = { bucket: UtxoScanBucket; assets?: UtxoAssetDetail; landingRefusal?: LandingRefusal | null };
 
+export interface ExpertRequiredListOptions {
+  /**
+   * For a page that offers no checkbox for a coin whose assets it cannot list
+   * to the end ("more than 1 000 rare sats"): such a coin is no way on, and
+   * the line never says to pick it. Left out, every coin a checkbox can
+   * release counts, as on a page that shows the checkbox for each of them.
+   */
+  wholeListsOnly?: boolean;
+}
+
+/** Whether nothing the landing check found keeps the person from paying with the coin once it is picked. */
+function leadsOn({ landingRefusal: refusal }: ExpertListCoin, { wholeListsOnly }: ExpertRequiredListOptions): boolean {
+  return !refusal || (refusal.kind === 'confirm' && !(wholeListsOnly && refusal.openCount));
+}
+
 /**
  * Whether a pick from the list leads anywhere. The recommendation points at a
- * coin the landing check refuses outright only when every covering coin was
- * read and needs a checkbox or is refused; then one that needs a checkbox is
- * the way on.
+ * coin that does not lead on only when every covering coin was read and needs
+ * a checkbox or is refused; then one with a checkbox the page offers is the
+ * way on.
  */
-function anyPickLeadsOn(rec: ExpertRequiredList): boolean {
-  return rec.recommended?.landingRefusal?.kind !== 'hard' || rec.candidates.some((c) => c.landingRefusal?.kind === 'confirm');
+function anyPickLeadsOn(rec: ExpertRequiredList, options: ExpertRequiredListOptions): boolean {
+  return !rec.recommended || leadsOn(rec.recommended, options) || rec.candidates.some((c) => c.landingRefusal && leadsOn(c, options));
 }
 
 /**
  * The line above the opened coin list when no coin is spent without the
  * person's pick: how to go on. What the coin carries is said by the notice
- * box ({@link fundingNoticeView}) and the cards. With every covering coin
- * refused outright it gives the reason and never says to pick one. Null in
+ * box ({@link fundingNoticeView}) and the cards. With no covering coin that
+ * leads on it gives the reason and never says to pick one. Null in
  * every other state: nothing else opens the list this way. `counts` are the
  * assets behind a count in the reason.
  */
-export function expertRequiredListDetails(rec: ExpertRequiredList | null): ToldSentence | null {
+export function expertRequiredListDetails(rec: ExpertRequiredList | null, options: ExpertRequiredListOptions = {}): ToldSentence | null {
   if (rec?.status !== 'expert-required') return null;
   const cause = expertRequiredCause(rec);
   if (cause === null) return null;
-  const leadsOn = anyPickLeadsOn(rec);
-  const refusal = leadsOn ? null : rec.recommended?.landingRefusal ?? null;
-  if ((cause === 'unknown-content' && refusal?.code !== COIN_DETAILS_DIFFER_CODE) || refusal?.code === LANDING_CHECK_FAILED) {
-    return toldOf(leadsOn
+  const canPick = anyPickLeadsOn(rec, options);
+  const refusal = canPick ? null : rec.recommended?.landingRefusal ?? null;
+  const reason = refusal && (refusal.openCount ? refusal.openCount.sentence : { text: refusal.userMessage, counts: refusal.userMessageCounts });
+  if ((cause === 'unknown-content' && refusal?.code !== COIN_DETAILS_DIFFER_CODE) || refusal?.code === LANDING_CHECK_FAILED || (refusal && !reason)) {
+    return toldOf(canPick
       ? 'What these coins carry could not be checked. Check again, or pick one below to pay with it anyway.'
       : 'What these coins carry could not be checked. Check again, or send plain bitcoin to your payment address.');
   }
-  if (refusal) return tell`${{ text: refusal.userMessage, counts: refusal.userMessageCounts }} Send plain bitcoin to your payment address.`;
+  if (reason) return tell`${reason} Send plain bitcoin to your payment address.`;
   return toldOf('Pick one of the coins below to pay with it, or send plain bitcoin to your payment address.');
 }
 
 /** The text of {@link expertRequiredListDetails}. */
-export function expertRequiredListLine(rec: ExpertRequiredList | null): string | null {
-  return expertRequiredListDetails(rec)?.text ?? null;
+export function expertRequiredListLine(rec: ExpertRequiredList | null, options: ExpertRequiredListOptions = {}): string | null {
+  return expertRequiredListDetails(rec, options)?.text ?? null;
 }
 
 /**

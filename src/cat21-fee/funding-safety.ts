@@ -17,7 +17,7 @@
  * stays byte-aligned with ord.
  */
 
-import type { SentenceCount } from '../cat21-core/asset-names.js';
+import type { SentenceCount, ToldSentence } from '../cat21-core/asset-names.js';
 import { UtxoScanBucket } from '../cat21-mint/utxo-content.types.js';
 import { carriesManyAssets, namesAssets, UtxoAssetDetail } from '../cat21-core/ports.js';
 import { FundingUtxo } from './coin-selection.helper.js';
@@ -90,6 +90,13 @@ export interface LandingRefusal {
   /** The assets behind every count in `userMessage`. */
   userMessageCounts: SentenceCount[];
   kind: 'hard' | 'confirm';
+  /**
+   * Set when what has to be confirmed counts assets without their whole list
+   * ("more than 1 000 rare sats"). `sentence` names what the coin carries and
+   * that it leaves, without saying to confirm it; null when it could not be
+   * read well enough to say that.
+   */
+  openCount?: { sentence: ToldSentence | null };
 }
 
 /** Assets by id, per kind: the inscription and cat ids, the sat numbers, the rune names. */

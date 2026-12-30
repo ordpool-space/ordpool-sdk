@@ -150,6 +150,52 @@ describe('the line above the coin list, from the real preview', () => {
   });
 });
 
+describe('the line above the coin list, for a page without a checkbox for "more than 1 000 rare sats"', () => {
+  const Y = 'b'.repeat(64);
+  const PICK = 'Pick one of the coins below to pay with it, or send plain bitcoin to your payment address.';
+  const RARE = 'some of which can leave your wallet with this transaction. Send plain bitcoin to your payment address.';
+  const items = Array.from({ length: 1_000 }, (_, i) => ({ sat: String(450_000_000 + i), offset: 20_000 + i, block: 9, kind: 'uncommon' as const }));
+  const rare: UtxoAssetDetail = { ...NOTHING, rareSats: items, moreRareSats: true };
+  const inscribed: UtxoAssetDetail = { ...NOTHING, inscriptionIds: [INSC] };
+  /** `coins`: what the scan names on each covering coin, X first; the inscription of a coin sits in its fee. */
+  const ports = (coins: UtxoAssetDetail[], port?: CatUtxoContentPort) => ({
+    utxos: { spendableUtxos: async () => coins.map((_, i) => ({ txid: [X, Y][i], vout: 0, value: 60_000 + i })) },
+    scan: { classify: async (outpoint: string) => ({ verdict: 'has-assets' as const, assets: coins[outpoint.startsWith(X) ? 0 : 1] }) },
+    catUtxoContent: port ?? { inspectCatUtxo: async (outpoint: string) => {
+      const { inscriptionIds, rareSats, moreRareSats } = coins[outpoint.startsWith(X) ? 0 : 1];
+      return { indexed: true, assets: inscriptionIds.map((id) => ({ ...at(normalizeInscriptionId(id), 59_990), satpoint: `${outpoint}:59990` })), runeNames: [], runeBalances: null, rareSats, moreRareSats, spent: false };
+    } },
+  });
+  const FLOWS = [
+    ['mint', 'mint', (p: ReturnType<typeof ports>) => previewMint(mintParams(), p)],
+    ['inscribe', 'inscription', (p: ReturnType<typeof ports>) => previewInscribe(inscribeParams(), p)],
+  ] as const;
+
+  it.each(FLOWS)('%s: the only covering coin counts them: what it carries, never "pick one" and never "confirm"', async (_name, paying, run) => {
+    const rec = (await run(ports([rare]))).simulation.recommendation;
+    expect(rec.recommended?.landingRefusal?.kind).toBe('confirm');
+    const line = expertRequiredListDetails(rec, { wholeListsOnly: true });
+    expect(line?.text.replace(/\u00a0/g, ' ')).toBe(`The coin paying for this ${paying} carries more than 1 000 rare sats, ${RARE}`);
+    expect(line?.counts.map((c) => ({ listed: c.items.length, complete: c.complete }))).toEqual([{ listed: 1_000, complete: false }]);
+    expect(expertRequiredListLine(rec, { wholeListsOnly: true })).toBe(line?.text);
+    // A page that offers the checkbox goes on as before.
+    expect(expertRequiredListLine(rec)).toBe(PICK);
+  });
+
+  it.each(FLOWS)('%s: another covering coin can be confirmed: pick one', async (_name, _paying, run) => {
+    const rec = (await run(ports([rare, inscribed]))).simulation.recommendation;
+    expect(rec.candidates.map((c) => [c.landingRefusal?.kind, c.landingRefusal?.openCount !== undefined])).toEqual([['confirm', true], ['confirm', false]]);
+    expect(expertRequiredListLine(rec, { wholeListsOnly: true })).toBe(PICK);
+  });
+
+  it.each(FLOWS)('%s: the coin could not be read: check again or pick it, as the page has a checkbox for that', async (_name, _paying, run) => {
+    const rec = (await run(ports([{ ...NOTHING, incomplete: true }], reading(new Error('ord down'))))).simulation.recommendation;
+    expect(rec.recommended?.landingRefusal).toMatchObject({ kind: 'confirm' });
+    expect(rec.recommended?.landingRefusal).not.toHaveProperty('openCount');
+    expect(expertRequiredListLine(rec, { wholeListsOnly: true })).toBe('What these coins carry could not be checked. Check again, or pick one below to pay with it anyway.');
+  });
+});
+
 describe('the notice about a coin still to be picked says what happens to its assets', () => {
   const STAY = 'They stay yours when you pay with this coin.';
   const LEAVE = 'When you pay with this coin, they leave your wallet and go to whoever this transaction pays or to the miners. You are asked to confirm that after you pick it.';

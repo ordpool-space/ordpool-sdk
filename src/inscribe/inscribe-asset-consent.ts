@@ -511,6 +511,12 @@ function chosenSatLeaves(rare: string, destination: AssetDestination): ToldSente
   return tell`The new inscription is inscribed on ${rare} you picked, which goes to ${destinationPhrase(destination)} with it.`;
 }
 
+/** "The coin paying for this mint carries …, some of which can leave your wallet with this transaction."; null when the request names nothing that leaves. */
+function carriesSentence(request: AssetConsentRequest): ToldSentence | null {
+  const { lead } = fundingCarries(request);
+  return lead && formatTold(tell`${lead}.`, keepNumbersOnOneLine);
+}
+
 /**
  * The landing check's answer for one coin, from the refusal it threw: a
  * checkbox lifts it when it carries requests (`confirm`), nothing does
@@ -520,7 +526,12 @@ function chosenSatLeaves(rare: string, destination: AssetDestination): ToldSente
 export function landingRefusalOf(err: unknown): LandingRefusal & { fates?: LandingFates } {
   if (err instanceof InscribeInputError) {
     const fates = (err.details as { landingFates?: LandingFates }).landingFates;
-    return { code: err.code, userMessage: err.userMessage, userMessageCounts: err.userMessageCounts, kind: consentRequestsOf(err).length > 0 ? 'confirm' : 'hard', ...(fates ? { fates } : {}) };
+    const requests = consentRequestsOf(err);
+    const open = requests.find((r) => r.role === 'funding' && r.statementDetails.some((s) => s.counts.some((c) => !c.complete)));
+    return {
+      code: err.code, userMessage: err.userMessage, userMessageCounts: err.userMessageCounts, kind: requests.length > 0 ? 'confirm' : 'hard',
+      ...(open ? { openCount: { sentence: carriesSentence(open) } } : {}), ...(fates ? { fates } : {}),
+    };
   }
   return { code: LANDING_CHECK_FAILED, userMessage: err instanceof Error ? err.message : String(err), userMessageCounts: [], kind: 'hard' };
 }
