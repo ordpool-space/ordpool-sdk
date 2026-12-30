@@ -287,13 +287,6 @@ export function createBatchInscribeTransactions(
 }
 
 /**
- * Build the commit and reveal for a batch whose reveal also spends wallet
- * UTXOs: ord's `parents:` in a batchfile, the `satpoints` mode, or both. The
- * reveal then needs the wallet's signatures, like a child inscription's:
- * `revealPsbtForWallet` goes to the wallet (`signChildRevealParentInputs`
- * with `walletInputCount`), and its signatures are merged into `revealPsbt`.
- */
-/**
  * The pieces a batch whose reveal spends wallet UTXOs needs, shared by the
  * builder and the fee preview: the layout, the wallet inputs, what the commit
  * funds, and the reveal builder over them.
@@ -390,6 +383,13 @@ export function simulateBatchInscribeFees(
   };
 }
 
+/**
+ * Build the commit and reveal for a batch whose reveal also spends wallet
+ * UTXOs: ord's `parents:` in a batchfile, the `satpoints` mode, or both. The
+ * reveal then needs the wallet's signatures, like a child inscription's:
+ * `revealPsbtForWallet` goes to the wallet (`signChildRevealParentInputs`
+ * with `walletInputCount`), and its signatures are merged into `revealPsbt`.
+ */
 export function createBatchChildInscribeTransactions(
   args: CreateBatchChildInscribeTransactionsArgs,
 ): CreateBatchChildInscribeTransactionsResult {

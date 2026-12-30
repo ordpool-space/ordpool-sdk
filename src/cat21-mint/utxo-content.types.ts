@@ -74,8 +74,9 @@ export interface Cat21OrdOutputResponse {
    * cat's sat (cat21-ord is the cat indexer); the full-ord instance can lag
    * on an output it hasn't indexed yet, so the scanner reads the cat's sat
    * from here first.
+   *
+   * `null` when ord has no UTXO entry for the output (not indexed yet, or spent).
    */
-  /** `null` when ord has no UTXO entry for the output (not indexed yet, or spent). */
   sat_ranges?: ReadonlyArray<readonly [number, number]> | null;
   /** True once the output is spent in a block the index has seen. */
   spent?: boolean;

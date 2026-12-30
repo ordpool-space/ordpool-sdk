@@ -54,9 +54,9 @@ const scanOf = (details: Record<string, Partial<UtxoAssetDetail>>): ContentScanP
 
 /** Every asset name a coin's scan gives, as the information lines and the notice both write it. */
 const namesOf = (assets: UtxoAssetDetail) => [...assets.inscriptionIds.map((id) => `Inscription ${shortenIdentifier(id)}`), ...assets.cats.map((c) => `Cat #${c.number}`)];
-/** The rule: an asset is named in the information lines or in the notice, never in both. */
 /** The notice's asset lines as one text; the lines keep a number on one line with a non-breaking space, read here as a space. */
 const noticeTextOf = (notice: ReturnType<typeof fundingNoticeView>) => (notice?.assetLines ?? []).map((l) => JSON.stringify(l)).join(' ').replace(/\u00a0/g, ' ');
+/** The rule: an asset is named in the information lines or in the notice, never in both. */
 function namedInBoth(landingInfo: string[], notice: ReturnType<typeof fundingNoticeView>, assets: UtxoAssetDetail): string[] {
   const noticeText = noticeTextOf(notice);
   return namesOf(assets).filter((name) => landingInfo.some((line) => line.includes(name)) && noticeText.includes(name));

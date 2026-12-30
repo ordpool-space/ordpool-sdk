@@ -1,10 +1,9 @@
 import { insufficientFundsOf, type InsufficientFunds } from '../cat21-fee/insufficient-funds.js';
-import { landingInfoFields, type LandingInfoFields, type ToldSentence } from './asset-names.js';
+import type { LandingInfoFields, ToldSentence } from './asset-names.js';
 import { computePsbtVsize } from '../cat21-fee/compute-psbt-vsize.helper.js';
 import { previewFailure } from '../cat21-broadcast/tx-failure-message.js';
 import { resolveCatTxFee } from '../cat21-fee/resolve-cat-tx-fee.helper.js';
 import { AnnotatedFundingUtxo, ExpertRequiredCause, FundingRecommendation, LandingCovered, recommendFunding, WalletAddressTopology } from '../cat21-fee/funding-safety.js';
-import { FundingBlockedError } from '../cat21-fee/funding-blocked-error.js';
 import { assertPinnedFundingHeld } from '../cat21-fee/funding-selection-changed-error.js';
 import { assertAssetSpendPermitted, ExecuteFundingOptions } from '../cat21-fee/asset-spend-not-permitted-error.js';
 import { CandidateFeeRow, resolveCandidateFees } from '../cat21-fee/candidate-fees.js';
@@ -15,7 +14,6 @@ import { CAT21_POSTAGE_SATS } from '../cat21-protocol/cat21-postage.js';
 import {
   BuildCat21MintResult,
   buildCat21MintPsbt,
-  CAT21_MINT_CHANGE_DUST_LIMIT_SATS,
 } from '../cat21-mint/cat21-mint.helper.js';
 import { prepareMintInputForWallet } from '../cat21-mint/cat21-mint-input-adapter.js';
 import {
@@ -32,7 +30,7 @@ import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
 import { broadcastSigned, spendOfSignedTx } from './broadcast-spend.js';
 import type { AssetConsent, AssetConsentRequest } from './asset-consent.js';
 import type { CatUtxoContentPort } from './cat-utxo-content.js';
-import { assertInscribeConsented, consentedLanding, consentRequestsOf, inscribeConsentContext, inscribeLandingCovered, landingInfoOf, landingRefusalOf, nothingLands, type ConsentedLanding, readFundingLanding, singleTxFlowOf } from '../inscribe/inscribe-asset-consent.js';
+import { consentedLanding, consentRequestsOf, inscribeConsentContext, landingInfoOf, landingRefusalOf, nothingLands, type ConsentedLanding, readFundingLanding, singleTxFlowOf } from '../inscribe/inscribe-asset-consent.js';
 import { InscribeInputError, isConsentRefusalCode } from '../inscribe/inscribe-errors.js';
 import { unfundedError, readPayingCoins } from './coin-details.js';
 

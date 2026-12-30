@@ -22,7 +22,6 @@ import {
 
 import {
   AddressNetworkGroup,
-  getAddressNetwork,
   isAddressCompatibleWithNetwork,
 } from '../cat21-script/address-format.js';
 import { Network } from '../network.js';

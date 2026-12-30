@@ -147,25 +147,6 @@ export async function selectFunding<T extends FundingUtxo & Pick<AnnotatedFundin
 }
 
 /**
- * Resolve the funding coin a flow will spend:
- *
- * - the user's EXPLICIT expert-mode pick when it still covers the target and
- *   carries nothing beyond what was shown when it was pinned, honoured even
- *   when it carries assets, because they chose it with those assets in view;
- * - otherwise the recommended coin when the flow may PROCEED, which is `auto`
- *   (a clean coin covers) and `asset-notice` (only a coin with NAMED assets
- *   covers, but the wallet keeps a separate payment address, so the UI informs
- *   rather than obstructs);
- * - otherwise null, which is what BLOCKS the flow: `expert-required` (a
- *   one-address wallet, or a recommended coin whose assets are unnamed or
- *   whose content is unknown because its scan failed; the user must override
- *   deliberately), `scanning`, `insufficient`.
- *
- * Returning the coin on `asset-notice` is the half of the policy that makes it
- * a notice and not a wall. The UI still owes the user the notice; this only
- * decides whether a coin is available to spend.
- */
-/**
  * Why an explicit pick is not the coin that will be spent.
  *
  * `gone`: the outpoint left the candidate set. `below-requirement`: still
@@ -244,6 +225,24 @@ export function pinContentLost(pin: FundingPinContent, current: Pick<AnnotatedFu
 }
 
 /**
+ * Resolve the funding coin a flow will spend:
+ *
+ * - the user's EXPLICIT expert-mode pick when it still covers the target and
+ *   carries nothing beyond what was shown when it was pinned, honoured even
+ *   when it carries assets, because they chose it with those assets in view;
+ * - otherwise the recommended coin when the flow may PROCEED, which is `auto`
+ *   (a clean coin covers) and `asset-notice` (only a coin with NAMED assets
+ *   covers, but the wallet keeps a separate payment address, so the UI informs
+ *   rather than obstructs);
+ * - otherwise null, which is what BLOCKS the flow: `expert-required` (a
+ *   one-address wallet, or a recommended coin whose assets are unnamed or
+ *   whose content is unknown because its scan failed; the user must override
+ *   deliberately), `scanning`, `insufficient`.
+ *
+ * Returning the coin on `asset-notice` is the half of the policy that makes it
+ * a notice and not a wall. The UI still owes the user the notice; this only
+ * decides whether a coin is available to spend.
+ *
  * The pick, plus why an explicit selection was replaced.
  *
  * Rendering only the resolved coin is correct about the spend and silent about

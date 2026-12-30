@@ -9,7 +9,7 @@ import { hex } from '@scure/base';
 
 import { ContentScanPort, CoreFundingUtxo } from '../cat21-core/ports.js';
 import { IndexPorts, PreviewReads } from '../cat21-core/preview-reads.js';
-import { assertPickUnspent, assertPinnedContentFresh, executeFailure, makeUtxosPort, sameSelection, scanWhile, SnapshotStore, toCoreFundingPin, toCoreFundingUtxo, withShownContent } from '../cat21-core/orchestrator-support.js';
+import { assertPickUnspent, assertPinnedContentFresh, executeFailure, makeUtxosPort, sameSelection, scanWhile, SnapshotStore, toCoreFundingPin, withShownContent } from '../cat21-core/orchestrator-support.js';
 import { consentedMint, MintCoreParams, previewMint, MintStatus } from '../cat21-core/mint.core.js';
 import { actionInputRefusalOf, type ActionInputRefusal } from '../inscribe/action-input-check.js';
 import { type AssetConsent, type AssetConsentRequest } from '../cat21-core/asset-consent.js';
@@ -67,7 +67,6 @@ import { GivenConsents } from '../cat21-core/given-consents.js';
 export type MintOrchestratorState =
   | 'idle' | 'loading-utxos' | 'ready' | 'minting' | 'success' | 'error';
 
-/** One row in the per-UTXO simulation grid (the expert picker). */
 /**
  * What a picker row shows about one coin.
  *
@@ -85,6 +84,7 @@ export interface UtxoSimulationView {
   changeAmount: bigint;
 }
 
+/** One row in the per-UTXO simulation grid (the expert picker). */
 export interface UtxoSimulationRow {
   utxo: TxnOutput;
   simulation: UtxoSimulationView | null;
@@ -181,8 +181,7 @@ export interface MintSnapshot extends TxFailureSnapshotFields, RetrySnapshotFiel
    * `selectedUtxo` plus the recommendation, and a consumer computing its own
    * funding policy is what the asset-safety rule forbids: the next asset class
    * added to the scanner would never reach it.
-   */
-  /**
+   *
    * Carries the coin's scan bucket and the assets the scan named on it
    * (`assets`): what an `asset-notice` must show, read off the coin that will
    * be spent, never off `fundingRecommendation.recommended`.
@@ -835,11 +834,6 @@ export class Cat21MintOrchestrator {
     });
   }
 
-  /**
-   * Guess-free realised fee for one funding coin, or null when it can't mint at
-   * the fee rate. Measures the with-change form and falls back to no-change /
-   * absorb, so a coin that genuinely fits is never rejected.
-   */
   /**
    * The picker's per-coin grid, DERIVED from the core's per-candidate fees
    * rather than priced a second time.

@@ -165,10 +165,6 @@ export interface ChildInscribeRevealResult {
 }
 
 /**
- * Build the child reveal PSBT: parent input (unsigned) + commit input
- * (ephemeral-finalized), parent-return output + child output.
- */
-/**
  * Throws unless every parent goes back exactly as it came: parent `i` is
  * input `i`, and output `i` carries exactly that coin's value to the script
  * it was found at. With the parents as inputs `0..n-1` and outputs `0..n-1`
@@ -195,6 +191,10 @@ export function assertParentsReturnHome(tx: btc.Transaction, parents: ReadonlyAr
   }
 }
 
+/**
+ * Build the child reveal PSBT: parent input (unsigned) + commit input
+ * (ephemeral-finalized), parent-return output + child output.
+ */
 export function buildChildInscribeRevealTx(args: ChildInscribeRevealArgs): ChildInscribeRevealResult {
   const scureNetwork = toScureNetwork(args.network);
   const tipValueSats = args.tip?.value ?? 0;

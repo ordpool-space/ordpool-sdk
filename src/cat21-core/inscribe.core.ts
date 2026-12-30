@@ -3,7 +3,6 @@ import { landingInfoFields, type ToldSentence } from './asset-names.js';
 import { firstValueFrom, from } from 'rxjs';
 
 import { AnnotatedFundingUtxo, ExpertRequiredCause, FundingRecommendation, LandingCovered, recommendFunding, WalletAddressTopology } from '../cat21-fee/funding-safety.js';
-import { FundingBlockedError } from '../cat21-fee/funding-blocked-error.js';
 import { assertPinnedFundingHeld } from '../cat21-fee/funding-selection-changed-error.js';
 import { assertAssetSpendPermitted, ExecuteFundingOptions } from '../cat21-fee/asset-spend-not-permitted-error.js';
 import { CandidateFeeRow } from '../cat21-fee/candidate-fees.js';
@@ -214,16 +213,14 @@ interface InscribePlan {
  * from the content + fee rate via `simulateInscribeFees` against a
  * wallet-default-shaped dummy funding input — known before any coin is chosen.
  * Returns null when the content can't be simulated (unbuildable).
- */
-/**
+ *
  * The feasibility target, plus WHY when it cannot be computed.
  *
  * Everything here runs inside a try, because a malformed param set throws deep
- * in address or key handling rather than returning anything. Swallowing that
- * into a bare null is what made a caller's `insufficient` unexplainable: a
- * missing `network`, an address that does not match its network, or a pubkey
- * that is not a curve point all looked identical to "your coin is too small".
- * So the reason travels with the null.
+ * in address or key handling rather than returning anything. With a bare null,
+ * a missing `network`, an address that does not match its network, or a pubkey
+ * that is not a curve point would all look identical to "your coin is too
+ * small". So the reason travels with the null.
  */
 /* jscpd:ignore-start -- per-operation funding-plan and PSBT-build flow. Inscribe mirrors
    the mint/transfer/bid structure but on its own commit+reveal fee model (two-tx split,

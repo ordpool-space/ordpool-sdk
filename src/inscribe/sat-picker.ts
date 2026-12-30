@@ -2,8 +2,8 @@ import { findRareSatInRanges, type SatRarity } from '../cat21-mint/sat-rarity.he
 import type { ContentScanPort, UtxoClassification } from '../cat21-core/ports.js';
 import { classificationAssets, classificationVerdict } from '../cat21-core/ports.js';
 import { coinAssetLines, INCOMPLETE_LINE, type CoinCardContentLine } from '../cat21-fee/coin-card.js';
-import { assertActionInput, judgeActionInput } from './action-input-check.js';
-import { failInscribe, InscribeInputError, type InscribeErrorCode } from './inscribe-errors.js';
+import { judgeActionInput } from './action-input-check.js';
+import { failInscribe, type InscribeErrorCode } from './inscribe-errors.js';
 import type { OrdOutputResponse } from '../cat21-mint/utxo-content.types.js';
 import type { Network } from '../network.js';
 import type { InscribeSatSource } from './inscription-commit.helper.js';

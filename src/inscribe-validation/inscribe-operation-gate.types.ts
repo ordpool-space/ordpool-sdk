@@ -76,12 +76,6 @@ export interface InscribeIntent {
   contentEncoding?: InscriptionContentEncoding;
 }
 
-/**
- * Discriminated union over the inscribe-side operations the gate
- * validates. One variant today (`'inscribe'`); the shape is a
- * discriminated union so a future variant (RBF-the-reveal, etc.)
- * can land without rewriting the caller-side dispatch.
- */
 /** One inscription of a batch: its body and how it is labelled. */
 export interface InscribeBatchEntry {
   /** Body bytes, capped per entry at `maxContentBytes`. */
@@ -112,6 +106,12 @@ export interface InscribeBatchIntent {
   tip?: { address: string; value: number };
 }
 
+/**
+ * Discriminated union over the inscribe-side operations the gate
+ * validates. One variant today (`'inscribe'`); the shape is a
+ * discriminated union so a future variant (RBF-the-reveal, etc.)
+ * can land without rewriting the caller-side dispatch.
+ */
 export type InscribeOperation =
   | { kind: 'inscribe'; intent: InscribeIntent }
   | { kind: 'inscribe_batch'; intent: InscribeBatchIntent };

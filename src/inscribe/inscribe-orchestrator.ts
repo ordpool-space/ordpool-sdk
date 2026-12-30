@@ -1,5 +1,5 @@
 import type { InscribeHistoryEntry } from '../history/wallet-history.js';
-import { Observable, defer, from, map, of, switchMap, throwError } from 'rxjs';
+import { Observable, defer, map, switchMap, throwError } from 'rxjs';
 import type { InscriptionPropertiesInput } from './inscription-properties.js';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
@@ -413,7 +413,6 @@ function signAndBroadcast(
   );
 }
 
-/** Args for {@link inscribeBatchAndBroadcast}: the batch builder's inputs plus signing and broadcast. */
 /** What was read off the action inputs, and what the person confirmed. */
 export interface ActionInputsChecked {
   leavings: ReadonlyArray<InscribeLeaving>;
@@ -456,6 +455,7 @@ export function assertBuiltInscribeConsented(
   );
 }
 
+/** Args for {@link inscribeBatchAndBroadcast}: the batch builder's inputs plus signing and broadcast. */
 export interface InscribeBatchAndBroadcastArgs
   extends Omit<CreateBatchInscribeTransactionsArgs, 'walletType'>, SignAndBroadcastArgs {
   /** See `InscribeAndBroadcastArgs.actionInputs`. */

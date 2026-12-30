@@ -35,14 +35,6 @@ export interface PickFundingUtxoArgs<T extends FundingUtxo> {
 }
 
 /**
- * **OPT-IN strategy (preserve-largest-balance).** Returns the LARGEST-value
- * UTXO that covers `targetSpendSats`; `null` if none does. Reach for
- * largest-first only with a documented reason — e.g. a high-volume autonomous
- * bot that would rather keep spending one big balance than defragment the
- * wallet against every small operation. The action orchestrators select via
- * the content-safe recommendation instead (see the module doc).
- */
-/**
  * Shared filter+sort: every UTXO whose value covers `targetSpendSats`,
  * ordered by value (`'desc'` = largest-first, `'asc'` = smallest-first).
  * Throws on a non-positive target. The three public entry points below
@@ -63,6 +55,14 @@ function sortedCovering<T extends FundingUtxo>(
     .sort((a, b) => sign * (a.value - b.value));
 }
 
+/**
+ * **OPT-IN strategy (preserve-largest-balance).** Returns the LARGEST-value
+ * UTXO that covers `targetSpendSats`; `null` if none does. Reach for
+ * largest-first only with a documented reason, e.g. a high-volume autonomous
+ * bot that would rather keep spending one big balance than defragment the
+ * wallet against every small operation. The action orchestrators select via
+ * the content-safe recommendation instead (see the module doc).
+ */
 export function pickLargestFundingUtxoThatCovers<T extends FundingUtxo>(
   args: PickFundingUtxoArgs<T>,
 ): T | null {

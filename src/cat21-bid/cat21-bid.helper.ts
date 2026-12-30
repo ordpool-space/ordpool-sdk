@@ -239,14 +239,6 @@ export function buildCat21BidPsbt(args: BuildCat21BidArgs): BuildCat21BidResult 
 }
 
 /**
- * Arguments for `validateCat21BidPsbt` (seller-side).
- *
- * Before the seller signs an inbound bid PSBT, the structure is checked
- * against the deal the seller actually agreed to. Any mismatch surfaces as a
- * typed `Cat21BidRejectionReason` so the UI can render a precise reason
- * without leaking unrelated PSBT details.
- */
-/**
  * Hard cap on the raw PSBT bytes passed to the validator. Mirrors the
  * `Cat21OperationGate`'s cap so direct callers (cat21-wallet,
  * scripts) get the same protection. A real CAT-21 bid is <1 KB;
@@ -254,6 +246,14 @@ export function buildCat21BidPsbt(args: BuildCat21BidArgs): BuildCat21BidResult 
  */
 export const MAX_BID_PSBT_BYTES = 128 * 1024;
 
+/**
+ * Arguments for `validateCat21BidPsbt` (seller-side).
+ *
+ * Before the seller signs an inbound bid PSBT, the structure is checked
+ * against the deal the seller actually agreed to. Any mismatch surfaces as a
+ * typed `Cat21BidRejectionReason` so the UI can render a precise reason
+ * without leaking unrelated PSBT details.
+ */
 export interface ValidateCat21BidArgs {
   psbt: Uint8Array;
   expectedSellerUtxo: { txid: string; vout: number };

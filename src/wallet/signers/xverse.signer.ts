@@ -3,7 +3,7 @@ import { askWallet, noteWalletRequest } from '../wallet-waiting.js';
 import { DECLINED_WITHOUT_WORDS, WalletRequestError } from '../wallet-error.js';
 import { captureXverseFailure } from '../xverse-legacy-failure.js';
 import * as btc from '@scure/btc-signer';
-import { defer, from, Observable, map, switchMap } from 'rxjs';
+import { from, Observable, map, switchMap } from 'rxjs';
 import { MessageSigningProtocols, request, RpcErrorCode, signTransaction } from 'sats-connect';
 
 import { toBitcoinNetworkType } from '../../network.js';

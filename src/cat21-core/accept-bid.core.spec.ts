@@ -172,7 +172,6 @@ describe('accept-bid.core — acceptBid', () => {
   });
 });
 
-/** The settled tx a seller wallet hands back: buyer input finalized, a key-path witness on input 0. */
 /** The same bid shape with the buyer paying from a legacy P2PKH coin (nonWitnessUtxo), signed SIGHASH_ALL. */
 function buildLegacyBuyerBidPsbt(): Uint8Array {
   const buyerP2pkh = btc.p2pkh(BUYER_PUB, btc.NETWORK);
@@ -189,6 +188,7 @@ function buildLegacyBuyerBidPsbt(): Uint8Array {
   return tx.toPSBT();
 }
 
+/** The settled tx a seller wallet hands back: buyer input finalized, a key-path witness on input 0. */
 function settleHex(bid: Uint8Array, mutate?: (tx: btc.Transaction) => void): string {
   const tx = btc.Transaction.fromPSBT(bid);
   tx.finalizeIdx(1);

@@ -28,7 +28,9 @@
       "dom",
       "esnext"
     ],
-    "esModuleInterop": true
+    "esModuleInterop": true,
+    // An import nobody uses fails the build.
+    "noUnusedLocals": true
   },
   // The barrel of `ordpool-sdk/testing` and every module it exports, by name: `exclude` does not apply to `files`.
   // Below a node_modules folder (a pnpm install) tsc does not emit a file that only an import reaches.

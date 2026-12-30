@@ -23,7 +23,7 @@ import {
 import { DroppedSelection, FundingPinContent } from '../cat21-core/select-funding.js';
 import { ContentScanPort, CoreFundingUtxo } from '../cat21-core/ports.js';
 import { IndexPorts, PreviewReads } from '../cat21-core/preview-reads.js';
-import { assertPickUnspent, assertPinnedContentFresh, executeFailure, makeUtxosPort, sameSelection, scanWhile, SnapshotStore, toCoreFundingPin, toCoreFundingUtxo, withShownContent } from '../cat21-core/orchestrator-support.js';
+import { assertPickUnspent, assertPinnedContentFresh, executeFailure, makeUtxosPort, sameSelection, scanWhile, SnapshotStore, toCoreFundingPin, withShownContent } from '../cat21-core/orchestrator-support.js';
 import {
   AnnotatedFundingUtxo,
   emptyRecommendation,
@@ -193,8 +193,7 @@ export interface TransferSnapshot extends TxFailureSnapshotFields, RetrySnapshot
    * we choose"; these answer "what happens if you press the button", which is
    * the question a CTA is gated on. `resolvedFundingStatus` is `scanning` while
    * a recompute is in flight and `null` after a failed one.
-   */
-  /**
+   *
    * Carries the coin's scan bucket and the assets the scan named on it
    * (`assets`): what an `asset-notice` must show, read off the coin that will
    * be spent, never off `fundingRecommendation.recommended`.

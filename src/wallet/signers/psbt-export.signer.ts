@@ -13,23 +13,6 @@ import { unsupportedSignMessage } from './unsupported-sign-message.js';
 import { finalizedTxHex, signedPsbtBytes } from '../signed-psbt.js';
 
 /**
- * Watch-only signer. Covers any wallet that doesn't inject into the
- * browser — Sparrow Desktop, Electrum, Bitcoin Core, Specter,
- * Coldcard, Ledger, Trezor.
- *
- * Flow:
- *  1. We hand the unsigned PSBT to `input.promptForSignedPsbt` —
- *     the frontend renders a download / paste dialog and emits the
- *     user's signed PSBT (base64 or hex).
- *  2. We refuse anything but the exported transaction with a new
- *     valid signature (`signedPsbtBytes`), then finalize what is still open.
- *  3. We delegate broadcasting to `input.broadcast(txHex)` — same
- *     mempool-POST path as Leather.
- *
- * One signer implementation, universal reach. PSBT is a spec
- * (BIP-174 / BIP-370); every desktop and hardware wallet speaks it.
- */
-/**
  * Prompt the user for the externally-signed PSBT and decode it to bytes. Only
  * the exported transaction with a new signature passes (`SignedPsbtError`).
  * Throws (via the returned Observable) when no `promptForSignedPsbt` callback
@@ -91,6 +74,23 @@ const legacy = {
   },
 };
 
+/**
+ * Watch-only signer. Covers any wallet that doesn't inject into the
+ * browser: Sparrow Desktop, Electrum, Bitcoin Core, Specter,
+ * Coldcard, Ledger, Trezor.
+ *
+ * Flow:
+ *  1. We hand the unsigned PSBT to `input.promptForSignedPsbt`:
+ *     the frontend renders a download / paste dialog and emits the
+ *     user's signed PSBT (base64 or hex).
+ *  2. We refuse anything but the exported transaction with a new
+ *     valid signature (`signedPsbtBytes`), then finalize what is still open.
+ *  3. We delegate broadcasting to `input.broadcast(txHex)`, same
+ *     mempool-POST path as Leather.
+ *
+ * One signer implementation, universal reach. PSBT is a spec
+ * (BIP-174 / BIP-370); every desktop and hardware wallet speaks it.
+ */
 export const psbtExportSigner: WalletSigner = {
   providerId: KnownOrdinalWalletType.xpub,
   ...operationNamedDefaults(legacy),

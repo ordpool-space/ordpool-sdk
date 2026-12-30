@@ -1,5 +1,4 @@
 import * as btc from '@scure/btc-signer';
-import { schnorr } from '@noble/curves/secp256k1';
 
 import { getDummyKeypair } from '../cat21-fee/dummy-keypair.js';
 import { feeSatsAtRate } from '../cat21-fee/fee-sats.js';
@@ -9,7 +8,7 @@ import type { KnownOrdinalWalletType } from '../wallet/wallet.service.types.js';
 
 import { buildInscribeCommitPsbt, resolveInscribePostage, type InscribeCommitArgs, type InscribeCommitResult } from './inscription-commit.helper.js';
 import { buildInscriptionEnvelope, type OrdEnvelopeField } from './inscription-envelope.js';
-import { buildInscribeRevealTx, deriveRevealPubkeyXonly } from './inscription-reveal.helper.js';
+import { buildInscribeRevealTx } from './inscription-reveal.helper.js';
 import { vsizeWithMaxSignatures } from '../cat21-fee/compute-psbt-vsize.helper.js';
 import { RevealBreakdown, revealBreakdown } from './reveal-breakdown.js';
 import { coinTooSmall, failInscribe } from './inscribe-errors.js';
@@ -338,13 +337,3 @@ export function simulateInscribeFees(args: SimulateInscribeFeesArgs): SimulateIn
  * Re-export for consumers that need to forward the field-array.
  */
 export type { OrdEnvelopeField } from './inscription-envelope.js';
-
-/**
- * Local alias for the Layer-1 funding-input shape referenced in
- * `SimulateInscribeFeesArgs.fundingInput`. The canonical export
- * lives on `./inscription-input-adapter` (`InscribeFundingInput`)
- * so consumers import it from one place; this alias keeps the
- * fee helper's signature self-describing without re-exporting
- * the same name twice through the public barrel.
- */
-type InscribeFundingInput = InscribeCommitArgs['fundingInput'];

@@ -398,10 +398,6 @@ function refusal(
   return { reason, content, unknownCause: null, catIds, inscriptionIds, unitSatpoint: null };
 }
 
-/**
- * Thrown when a transfer or bid would move a cat UTXO ord refuses to move.
- * Carries the reason and the content read, for the notice and for an agent.
- */
 /** A refusal told by its own code and sentence: a stale confirmation, or a coin already spent. */
 export type CatUtxoRefusalCode = ConsentStale | { code: 'outpoint-spent'; userMessage: string };
 
@@ -428,6 +424,10 @@ export function assertCatCoinUnspent(outpoint: string, action: OutpointSpentActi
   if (isOwnSpend(outpoint)) throw spentError(outpoint, refusal('spent', null), action);
 }
 
+/**
+ * Thrown when a transfer or bid would move a cat UTXO ord refuses to move.
+ * Carries the reason and the content read, for the notice and for an agent.
+ */
 export class CatUtxoRefusedError extends Error implements LandingInfoFields {
   readonly reason: CatUtxoRefusalReason;
   readonly content: CatUtxoContent | null;

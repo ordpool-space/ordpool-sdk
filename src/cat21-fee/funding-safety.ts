@@ -93,8 +93,9 @@ export interface LandingRefusal {
   /**
    * Set when what has to be confirmed counts assets without their whole list
    * ("more than 1 000 rare sats"). `sentence` names what the coin carries and
-   * that it leaves, without saying to confirm it; null when it could not be
-   * read well enough to say that.
+   * that it leaves, without saying to confirm it; null when the request names
+   * nothing that leaves. On a coin read only in part it does not mention the
+   * part that was not read.
    */
   openCount?: { sentence: ToldSentence | null };
 }

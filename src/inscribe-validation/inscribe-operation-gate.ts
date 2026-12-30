@@ -10,7 +10,6 @@ import * as btc from '@scure/btc-signer';
 import { addressesEquivalent, allowlistContainsAddress } from '../cat21-script/address-format.js';
 import { INSCRIPTION_CONTENT_ENCODINGS, type InscriptionContentEncoding } from '../inscribe/inscribe-compression.helper.js';
 import { INSCRIBE_POSTAGE_SATS } from '../inscribe/inscription-commit.helper.js';
-import { encodeParentInscriptionId } from '../inscribe/inscription-envelope.js';
 import { BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE } from '../cat21-fee/min-relay-fee.js';
 import { Network, toScureNetwork } from '../network.js';
 

@@ -530,26 +530,6 @@ export function walletCustodyCaveat(
 }
 
 /**
- * Shown for every single-address wallet.
- *
- * States the mechanism, not a verdict, and gives the two ways out: a wallet
- * that separates the two, or a fresh address kept for tools that check a coin
- * before spending it. Ours are named because they are the ones that check;
- * that is a capability claim about our own products, not a ranking of anyone
- * else's.
- *
- * `assets` names what the reader believes they own, so each site says the
- * thing its audience came for: cats on cat21.space, cubes on cubes. It is
- * only the noun; the mechanism is identical, because a single-address wallet
- * can spend the sat ANY asset lives on.
- *
- * The closing clause says "assets" rather than the noun, because the scan is
- * genuinely wider than any one product: inscriptions, runes, rare sats and
- * cats. Worth knowing that every inscribe through this SDK also mints cats
- * (`lockTime: CAT21_LOCK_TIME` in the commit and reveal helpers), so a cube
- * holder owns cats too, whether or not they came for them.
- */
-/**
  * How the caveat opens: named when we know which wallet is connected,
  * generic when we do not.
  *
@@ -570,6 +550,26 @@ function singleAddressCaveatOpener(walletName?: string): string {
     : `Your ${walletName.trim()} wallet`;
 }
 
+/**
+ * Shown for every single-address wallet.
+ *
+ * States the mechanism, not a verdict, and gives the two ways out: a wallet
+ * that separates the two, or a fresh address kept for tools that check a coin
+ * before spending it. Ours are named because they are the ones that check;
+ * that is a capability claim about our own products, not a ranking of anyone
+ * else's.
+ *
+ * `assets` names what the reader believes they own, so each site says the
+ * thing its audience came for: cats on cat21.space, cubes on cubes. It is
+ * only the noun; the mechanism is identical, because a single-address wallet
+ * can spend the sat ANY asset lives on.
+ *
+ * The closing clause says "assets" rather than the noun, because the scan is
+ * genuinely wider than any one product: inscriptions, runes, rare sats and
+ * cats. Worth knowing that every inscribe through this SDK also mints cats
+ * (`lockTime: CAT21_LOCK_TIME` in the commit and reveal helpers), so a cube
+ * holder owns cats too, whether or not they came for them.
+ */
 export function singleAddressCaveat(assets = 'cats', walletName?: string): string {
   return (
     `${singleAddressCaveatOpener(walletName)} keeps your coins and your ${assets} at one address. That is fine here, because `

@@ -115,7 +115,7 @@ import { ErrorExit } from '../cat21-core/error-exit.js';
 import { GivenConsents } from '../cat21-core/given-consents.js';
 import { PreviewSnapshotFields, refuseStalePreview, sameInput } from '../cat21-core/orchestrator-support.js';
 import { ActionInputExpectation, ActionInputRefusal, actionInputRefusalOf, assertNotOwnSpend, parentUncheckedError } from './action-input-check.js';
-import { assertInscribeConsented, consentedLanding, consentRequestsOf, type ChosenRareSat, type ConsentedLanding, inscribeConsentContext, inscribeFlowOf, inscribeLandingCovered, landingInfoOf, landingRefusalOf, nothingLands, readActionInputs, readFundingLanding, type ActionInputsRead, type InscribeConsentContext, type InscribeFlow, type InscribeLeaving } from './inscribe-asset-consent.js';
+import { consentedLanding, consentRequestsOf, type ChosenRareSat, type ConsentedLanding, inscribeConsentContext, inscribeFlowOf, landingInfoOf, landingRefusalOf, nothingLands, readActionInputs, readFundingLanding, type ActionInputsRead, type InscribeLeaving } from './inscribe-asset-consent.js';
 import { type AssetConsent, type AssetConsentRequest } from '../cat21-core/asset-consent.js';
 import type { CatUtxoContentPort } from '../cat21-core/cat-utxo-content.js';
 import { unfundedError } from '../cat21-core/coin-details.js';
@@ -388,10 +388,10 @@ interface InscribeAttempt {
   isWalletAsked: boolean;
 }
 
-/** Everything a consumer template needs, emitted on every state change. */
 /** Mirrors mint.core's three outcomes for the resolved funding answer. */
 export type InscribeFundingStatus = FundingStatus;
 
+/** Everything a consumer template needs, emitted on every state change. */
 export interface InscribeSnapshot extends PreviewSnapshotFields, RetrySnapshotFields, OpenSignatureFields {
   state: InscribeMintState;
   feeRate: number | null;
@@ -425,8 +425,7 @@ export interface InscribeSnapshot extends PreviewSnapshotFields, RetrySnapshotFi
    * honoured, and the verdict that goes with it. `fundingRecommendation`
    * answers "what would we choose"; these answer "what happens if you press
    * the button", which is the question a CTA is gated on.
-   */
-  /**
+   *
    * Carries the coin's scan bucket and the assets the scan named on it
    * (`assets`): what an `asset-notice` must show, read off the coin that will
    * be spent, never off `fundingRecommendation.recommended`.
@@ -765,15 +764,15 @@ export class InscribeMintOrchestrator {
   private previewError: unknown = null;
   /** An input changed in the current tick; the stale-preview refusal names that case. */
   private changedThisTick = false;
+  /** The person's confirmations of what leaves with the action inputs (`setAssetConsents`). */
+  private readonly consents = new GivenConsents();
+  private readonly previewReads = new PreviewReads();
   /**
    * The funding requirement the current `fundingRecommendation` was decided
    * against, written in the same step. `mint()` resolves the pick with it, so
    * the coin spent is the one the snapshot's verdict described. `null` when
    * no requirement could be measured.
    */
-  /** The person's confirmations of what leaves with the action inputs (`setAssetConsents`). */
-  private readonly consents = new GivenConsents();
-  private readonly previewReads = new PreviewReads();
   private fundingTarget: number | null = null;
   // Compressing is the expensive step, so each body's result is kept until the
   // body itself goes away: recompute runs on every fee-rate change and mint
@@ -2258,23 +2257,6 @@ export class InscribeMintOrchestrator {
   }
 
   /**
-   * Patch only while this recompute is still the current one. An older run
-   * finishing after a newer one would otherwise publish a result for inputs
-   * the user has already changed.
-   */
-  /**
-   * Report a recompute that did not finish.
-   *
-   * Two kinds of failure reach here and they are not the same thing. An
-   * `InscribeInputError` describes something the person can change, so it is
-   * shown to them and the flow stays `ready` for them to change it. Anything
-   * else is a defect: its text means nothing to a person, and a consumer
-   * waiting for `state === 'error'` would otherwise wait forever while the
-   * funding panel sat silently empty. So the state goes to `error`, the
-   * developer text stays on `errorMessage` for logs and bug reports, and the
-   * person gets a sentence they can act on.
-   */
-  /**
    * A reveal over the relay limit: the builders' own `reveal-too-heavy`
    * refusal, reported before any click, with the measured weight kept for a
    * page that shows it against the limit.
@@ -2288,6 +2270,17 @@ export class InscribeMintOrchestrator {
   }
 
   /**
+   * Report a recompute that did not finish.
+   *
+   * Two kinds of failure reach here and they are not the same thing. An
+   * `InscribeInputError` describes something the person can change, so it is
+   * shown to them and the flow stays `ready` for them to change it. Anything
+   * else is a defect: its text means nothing to a person, and a consumer
+   * waiting for `state === 'error'` would otherwise wait forever while the
+   * funding panel sat silently empty. So the state goes to `error`, the
+   * developer text stays on `errorMessage` for logs and bug reports, and the
+   * person gets a sentence they can act on.
+   *
    * `priced` is set when the refusal comes after the coins were priced (the
    * coin a pick or the recommendation would spend is refused): the rows and
    * the recommendation stay, so a page can offer another coin; only the
@@ -2323,6 +2316,11 @@ export class InscribeMintOrchestrator {
 
   /* jscpd:ignore-end */
 
+  /**
+   * Patch only while this recompute is still the current one. An older run
+   * finishing after a newer one would otherwise publish a result for inputs
+   * the user has already changed.
+   */
   private patchIfCurrent(seq: number, next: InscribePatch): void {
     if (seq !== this.recomputeSeq) return;
     this.patch(next);

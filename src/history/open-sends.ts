@@ -15,7 +15,7 @@ import { WayBack, amountBackRefusal, type AmountBackBlock, type AmountBackOffer,
 import type { Network } from '../network.js';
 import { errorMessage } from '../wallet/wallet-error.js';
 import { remakerOfEntry, type RevealRemaker } from '../inscribe/reveal-remaker.js';
-import type { AmountReturn, SetAsideCoin } from '../inscribe/set-aside.js';
+import type { SetAsideCoin } from '../inscribe/set-aside.js';
 import { txidOf } from '../inscribe/wire-txid.js';
 import { coinsOf, isDeep, sendReveal, type HistoryNodePorts } from './check-history-entry.js';
 import { shortenIdentifier } from '../format/short-id.js';

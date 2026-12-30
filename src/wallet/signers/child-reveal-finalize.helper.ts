@@ -5,23 +5,6 @@ import { extractWireTxFromPsbt } from '../psbt-extract.js';
 import { assertAskedPsbt } from './asked-transaction.js';
 
 /**
- * Shared tail for the child-inscription reveal, wallet-agnostic.
- *
- * The wallet signs ONLY the parent inputs (0..walletInputCount-1, P2TR key-path
- * spends) on the BARE wallet-facing PSBT — the commit input there has no
- * envelope tap-leaf, which some `signPsbt` implementations reject. This
- * function takes the wallet-signed bare PSBT, lifts each parent input's
- * Schnorr key-path signature, carries them onto the FULL PSBT (whose commit
- * input carries the ephemeral tapScriptSig + envelope leaf), finalizes every
- * input, and broadcasts the wire tx.
- *
- * Each parent input is a P2TR key-path spend whose witness is exactly the 64/65-byte
- * Schnorr sig — read it from the raw `tapKeySig`, or (if the wallet
- * auto-finalized) the single element of the finalized witness. The FULL
- * PSBT is parsed with `allowUnknownInputs` because input 1's envelope
- * tap-leaf is a non-standard script scure won't recognize as owned.
- */
-/**
  * Prepare the wallet-facing PSBT for a bid-ACCEPT where the seller wallet
  * signs ONLY its cat input 0. Some wallets' modern `signPsbt` (Xverse) hang
  * on a PSBT whose input is already signed by another party, and refuse a
@@ -60,6 +43,22 @@ export function prepareBidAcceptWalletFacing(
 }
 
 /**
+ * Shared tail for the child-inscription reveal, wallet-agnostic.
+ *
+ * The wallet signs ONLY the parent inputs (0..walletInputCount-1, P2TR key-path
+ * spends) on the BARE wallet-facing PSBT: the commit input there has no
+ * envelope tap-leaf, which some `signPsbt` implementations reject. This
+ * function takes the wallet-signed bare PSBT, lifts each parent input's
+ * Schnorr key-path signature, carries them onto the FULL PSBT (whose commit
+ * input carries the ephemeral tapScriptSig + envelope leaf), finalizes every
+ * input, and broadcasts the wire tx.
+ *
+ * Each parent input is a P2TR key-path spend whose witness is exactly the 64/65-byte
+ * Schnorr sig: read it from the raw `tapKeySig`, or (if the wallet
+ * auto-finalized) the single element of the finalized witness. The FULL
+ * PSBT is parsed with `allowUnknownInputs` because input 1's envelope
+ * tap-leaf is a non-standard script scure won't recognize as owned.
+ *
  * Puts the wallet's key-path signatures onto the full PSBT and hands on the
  * complete transaction. The wallet's own answer must be that same transaction:
  * a signature over a changed one would only fail at the node.

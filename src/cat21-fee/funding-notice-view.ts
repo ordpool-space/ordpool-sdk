@@ -36,7 +36,6 @@ export interface FundingNoticePick {
   landingFates?: LandingFates;
 }
 
-/** `assets` without what `covered` names: those stay the wallet's own and are told as information. */
 /**
  * Whether the information lines and statements name everything on the coin:
  * a fully checked coin with named assets, nothing left beyond `covered`.
@@ -49,7 +48,7 @@ export function coversEverything(assets: UtxoAssetDetail | undefined, covered: L
   return !namesAssets(rest) && !rest.incomplete;
 }
 
-/** The coin's assets without those an information line or a statement already names (`LandingCovered`). */
+/** The coin's assets without those an information line or a statement already names (`LandingCovered`): those stay the wallet's own and are told as information. */
 function withoutCovered(assets: UtxoAssetDetail, covered: LandingCovered | undefined): UtxoAssetDetail {
   if (!covered) return assets;
   const inscriptions = new Set(covered.inscriptionIds);

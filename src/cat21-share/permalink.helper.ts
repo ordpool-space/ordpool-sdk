@@ -118,10 +118,6 @@ export interface ParsedAskQuery {
 }
 
 /**
- * Build the query params for an ask permalink. Consumer concatenates
- * with its own detail path, e.g. `${origin}/cat/${n}?${new URLSearchParams(query)}`.
- */
-/**
  * Write the cat-outpoint half of a permalink (`catTxid` / `catVout`)
  * into `params`, validating the outpoint first. Read-side mirror of
  * `parseCatOutpointParams`. No-op when `outpoint` is undefined.
@@ -136,6 +132,10 @@ function writeCatOutpointParams(
   params[CAT21_QUERY_KEYS.catVout] = String(outpoint.vout);
 }
 
+/**
+ * Build the query params for an ask permalink. Consumer concatenates
+ * with its own detail path, e.g. `${origin}/cat/${n}?${new URLSearchParams(query)}`.
+ */
 export function buildAskQueryParams(args: AskQueryArgs): Record<string, string> {
   if (!Number.isInteger(args.askSats) || args.askSats <= 0) {
     throw new Error(`askSats must be a positive integer; got ${args.askSats}`);

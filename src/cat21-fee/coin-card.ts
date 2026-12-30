@@ -305,11 +305,6 @@ function countedAbove(items: CoinAssetPart[], count: number, kind: CoinAssetPart
 }
 
 /**
- * One rare sat, linked to its sat page. A block start reads "Uncommon sat
- * from block 73"; a rare palindrome reads "Rare sat: 3D palindrome
- * 1234554321", the form named as in `PALINDROME_KINDS`.
- */
-/**
  * A rare sat as a sentence names it after "on": "the uncommon sat from block
  * 9", "the rare sat 1234321 (3D palindrome)". The same sat as the notice's
  * line, so one asset is never named two ways.
@@ -369,6 +364,11 @@ export function namedAssetLines(
   });
 }
 
+/**
+ * One rare sat, linked to its sat page. A block start reads "Uncommon sat
+ * from block 73"; a rare palindrome reads "Rare sat: 3D palindrome
+ * 1234554321", the form named as in `PALINDROME_KINDS`.
+ */
 function rareSatPart(r: RareSatEntry, link: CoinLinkFor): CoinAssetPart {
   const form = PALINDROME_KINDS.find((k) => k.kind === r.kind);
   const kind = form ? form.label : r.kind.charAt(0).toUpperCase() + r.kind.slice(1);

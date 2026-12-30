@@ -71,6 +71,19 @@ export function toRegtestAddress(mainnetAddress: string, publicKeyHex: string): 
 }
 
 /**
+ * Wallets whose extension natively supports a regtest network, so the
+ * SDK does NOT rewrite their address / wire-network. Every other
+ * (mainnet-only) wallet (Leather / Unisat / Wizz / OKX / …) is shimmed
+ * to its mainnet-HRP equivalent. Single source of truth for both the
+ * address shim and the wire-network arg, which must agree.
+ */
+function isNativeRegtestWallet(walletType: KnownOrdinalWalletType): boolean {
+  return walletType === KnownOrdinalWalletType.xverse
+    || walletType === KnownOrdinalWalletType.cat21wallet
+    || walletType === KnownOrdinalWalletType.alby;
+}
+
+/**
  * Wallet-side address for `signPsbt`-flavoured RPCs that filter by
  * address (Unisat/Wizz/OKX accept a `toSignInputs`/`inputsToSign`
  * shape with `{index, address}` rows and refuse to sign inputs whose
@@ -92,19 +105,6 @@ export function toRegtestAddress(mainnetAddress: string, publicKeyHex: string): 
  * app address is returned unchanged (existing behaviour before the
  * shim landed).
  */
-/**
- * Wallets whose extension natively supports a regtest network, so the
- * SDK does NOT rewrite their address / wire-network. Every other
- * (mainnet-only) wallet (Leather / Unisat / Wizz / OKX / …) is shimmed
- * to its mainnet-HRP equivalent. Single source of truth for both the
- * address shim and the wire-network arg, which must agree.
- */
-function isNativeRegtestWallet(walletType: KnownOrdinalWalletType): boolean {
-  return walletType === KnownOrdinalWalletType.xverse
-    || walletType === KnownOrdinalWalletType.cat21wallet
-    || walletType === KnownOrdinalWalletType.alby;
-}
-
 export function walletSidePaymentAddress(
   walletType: KnownOrdinalWalletType,
   appAddress: string,

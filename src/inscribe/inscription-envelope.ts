@@ -164,6 +164,26 @@ function tagAsScriptItem(tag: number, minimal: boolean): keyof typeof OP | Uint8
 }
 
 /**
+ * Guard a single envelope push against the 520-byte standardness cap.
+ * The remediation depends on the tag: only metadata (0x05) and
+ * properties (0x11) are read back by concatenating repeated same-tag
+ * chunks, so only those can be split with `chunkFieldValue`. Every
+ * other tag (content_type, metaprotocol, note, parent, delegate, rune,
+ * …) is read from its FIRST field only, so splitting silently truncates
+ * it; those values simply must fit in one push.
+ */
+function assertPushWithinCap(tag: number, length: number): void {
+  if (length <= MAX_PUSH_BYTES) return;
+  const chunkable = tag === ORD_TAGS.metadata || tag === ORD_TAGS.properties;
+  const advice = chunkable
+    ? 'Split into repeated same-tag fields with chunkFieldValue.'
+    : 'This tag is read from its first field only and cannot be chunked; the value must fit in one push.';
+  throw new Error(
+    `envelope field value for tag ${tag} is ${length} bytes; max ${MAX_PUSH_BYTES} per push. ${advice}`,
+  );
+}
+
+/**
  * Builds the inscription tapscript: the bytes that hash into a
  * tapscript leaf on the commit address, and that the reveal tx
  * provides as witness when spending via the envelope leaf.
@@ -195,26 +215,6 @@ function tagAsScriptItem(tag: number, minimal: boolean): keyof typeof OP | Uint8
  * Returns the encoded tapscript bytes ready for taproot leaf
  * inclusion via `btc.p2tr(..., { script, leafVersion: 0xc0 })`.
  */
-/**
- * Guard a single envelope push against the 520-byte standardness cap.
- * The remediation depends on the tag: only metadata (0x05) and
- * properties (0x11) are read back by concatenating repeated same-tag
- * chunks, so only those can be split with `chunkFieldValue`. Every
- * other tag (content_type, metaprotocol, note, parent, delegate, rune,
- * …) is read from its FIRST field only, so splitting silently truncates
- * it; those values simply must fit in one push.
- */
-function assertPushWithinCap(tag: number, length: number): void {
-  if (length <= MAX_PUSH_BYTES) return;
-  const chunkable = tag === ORD_TAGS.metadata || tag === ORD_TAGS.properties;
-  const advice = chunkable
-    ? 'Split into repeated same-tag fields with chunkFieldValue.'
-    : 'This tag is read from its first field only and cannot be chunked; the value must fit in one push.';
-  throw new Error(
-    `envelope field value for tag ${tag} is ${length} bytes; max ${MAX_PUSH_BYTES} per push. ${advice}`,
-  );
-}
-
 export function buildInscriptionEnvelope(args: BuildInscriptionEnvelopeArgs): Uint8Array {
   return buildBatchInscriptionScript({
     revealPubkeyXonly: args.revealPubkeyXonly,
