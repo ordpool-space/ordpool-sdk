@@ -39,6 +39,9 @@ on:
       - '.github/workflows/e2e-playwright.yml'
       - '.github/actions/build-cat21-wallet/**'
       - 'src/**'
+      # esbuild (the harness bundle) and Playwright's loader both read it. The
+      # package's own tsconfigs do not reach this suite: it bundles src directly.
+      - 'tsconfig.json'
       - 'package*.json'
   pull_request:
     paths:
@@ -56,6 +59,7 @@ on:
       - '.github/workflows/e2e-playwright.yml'
       - '.github/actions/build-cat21-wallet/**'
       - 'src/**'
+      - 'tsconfig.json'
       - 'package*.json'
 
 permissions:
