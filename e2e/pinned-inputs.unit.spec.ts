@@ -1,13 +1,13 @@
 /**
  * @test-kind unit
- * Real:   package-lock.json, the workflow files, e2e/playwright/playwright-bootstrap.sh run by bash with unzip,
+ * Real:   package-lock.json, the workflow files, e2e/load-shared-base.sh and e2e/playwright/playwright-bootstrap.sh run by bash with unzip,
  *         openssl, node and signed-crx.mjs
- * Faked:  `gh`, which copies a file made here instead of downloading a release asset; the extension, signed with keys
+ * Faked:  `docker`, which writes down what it is asked; `gh`, which copies a file made here instead of downloading a release asset; the extension, signed with keys
  *         made here; its sha256 and its id in a copy of the script
  * Proves: every package of the registry is locked with its checksum, every workflow only reads the repository and
- *         leaves no token behind, and a wallet file is unpacked only when it is the pinned one and signed by the key of
+ *         leaves no token behind, the program that builds the images is pinned by its digest, and a wallet file is unpacked only when it is the pinned one and signed by the key of
  *         its extension, into a folder that holds nobody else's files; a job that starts the stack without building has built
- *         every image it starts
+ *         every image it starts, after loading the image they share
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
@@ -46,6 +46,15 @@ describe('the workflows', () => {
     const checkouts = text.split(/^(?= *- )/m).filter((step) => /uses: actions\/checkout@/.test(step));
     expect(checkouts.length).toBeGreaterThan(0);
     expect(checkouts.filter((step) => !/^ +persist-credentials: false$/m.test(step))).toEqual([]);
+  });
+
+  it('build images with a BuildKit pinned by its digest, the same one everywhere', () => {
+    const builders = files.flatMap((file) => read(`.github/workflows/${file}`).split(/^(?= *- )/m))
+      .filter((step) => /uses: docker\/setup-buildx-action@/.test(step))
+      .map((step) => /^ +driver-opts: image=(.+)$/m.exec(step)?.[1]);
+    expect(builders).toHaveLength(3);
+    expect(builders[0]).toMatch(/^moby\/buildkit:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$/);
+    expect(new Set(builders).size).toBe(1);
   });
 });
 
@@ -86,6 +95,51 @@ describe('the images of the stack', () => {
     const up = commands.filter((c) => / up /.test(c)).flatMap(started);
     expect(up).toContain('rbitcoin');
     expect(up.filter((name) => !made.includes(name))).toEqual([]);
+  });
+
+  it('are built only once the Debian image they share is loaded', () => {
+    const LOADS = /load-shared-base\.sh/;
+    const steps = fs.readdirSync(path.join(ROOT, '.github/workflows')).flatMap((file) => read(`.github/workflows/${file}`).replace(/^ *#.*\n/gm, '').split(/^(?= *- )/m))
+      .filter((step) => /docker compose .*-f e2e\/docker-compose\.regtest\.yml.* build\b/.test(step));
+    expect(steps).toHaveLength(3);
+    const bootstrap = /if \[ "\$BUILDX_CACHE" = 1 \]; then\n([\s\S]*?)\n {2}else/.exec(read('e2e/consumer-environment-bootstrap.sh'))![1];
+    for (const text of [...steps, bootstrap]) {
+      const lines = text.split('\n');
+      const loads = lines.findIndex((line) => LOADS.test(line));
+      expect(loads).toBeGreaterThan(-1);
+      expect(loads).toBeLessThan(lines.findIndex((line) => /(docker compose|COMPOSE\[@\]).* build\b/.test(line)));
+    }
+  });
+
+  describe('load-shared-base.sh', () => {
+    const COMPOSE = ['regtest', 'consumer-environment'].map((name) => `docker-compose.${name}.yml`);
+    /** Runs a copy of the script beside compose files changed by `change`, with a `docker` that keeps its arguments and its input. */
+    function load(change: (text: string) => string = (text) => text) {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'load-shared-base-'));
+      fs.copyFileSync(path.join(ROOT, 'e2e/load-shared-base.sh'), path.join(dir, 'load-shared-base.sh'));
+      fs.writeFileSync(path.join(dir, COMPOSE[0]), read(`e2e/${COMPOSE[0]}`));
+      fs.writeFileSync(path.join(dir, COMPOSE[1]), change(read(`e2e/${COMPOSE[1]}`)));
+      fs.mkdirSync(path.join(dir, 'bin'));
+      fs.writeFileSync(path.join(dir, 'bin/docker'), `#!/bin/bash\n{ echo "$@"; cat; } > "${dir}/asked"\n`, { mode: 0o755 });
+      const r = spawnSync('bash', [path.join(dir, 'load-shared-base.sh')], { env: { PATH: `${dir}/bin:${process.env.PATH}` }, encoding: 'utf8' });
+      const asked = fs.existsSync(`${dir}/asked`) ? fs.readFileSync(`${dir}/asked`, 'utf8') : null;
+      fs.rmSync(dir, { recursive: true });
+      return { status: r.status, stderr: r.stderr, asked };
+    }
+
+    it('loads the image both stacks name', () => {
+      const [, base] = /^ *FROM (debian:\S+)$/m.exec(read(`e2e/${COMPOSE[0]}`))!;
+      expect(load()).toEqual({ status: 0, stderr: '', asked: `buildx build --output type=cacheonly -\nFROM ${base}\nRUN true\n` });
+    });
+
+    it.each([
+      ['two different ones', (text: string) => text.replace(/(FROM debian:\S+@sha256:)[0-9a-f]{64}/, `$1${'0'.repeat(64)}`)],
+      ['one without a digest', (text: string) => text.replace(/(FROM debian:\S+)@sha256:[0-9a-f]{64}/g, '$1')],
+    ])('ends with an error and loads nothing when the stacks name %s', (_, change) => {
+      const r = load(change);
+      expect(r).toMatchObject({ status: 1, asked: null });
+      expect(r.stderr).toContain('load-shared-base: expected one Debian image pinned by digest');
+    });
   });
 });
 

@@ -31,6 +31,7 @@ on:
       - 'e2e/regtest-bootstrap.sh'
       - 'e2e/esplora-tip.sh'
       - 'e2e/fetch-rbitcoin.sh'
+      - 'e2e/load-shared-base.sh'
       - 'e2e/stack-*'
       - 'dist-e2e/**'
       - 'scripts/e2e-slots.mjs'
@@ -51,6 +52,7 @@ on:
       - 'e2e/regtest-bootstrap.sh'
       - 'e2e/esplora-tip.sh'
       - 'e2e/fetch-rbitcoin.sh'
+      - 'e2e/load-shared-base.sh'
       - 'e2e/stack-*'
       - 'dist-e2e/**'
       - 'scripts/e2e-slots.mjs'
@@ -221,6 +223,8 @@ jobs:
       # cache instead of recompiling Rust.
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+        with:
+          driver-opts: image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
 
       - name: Export GitHub Actions runtime for the gha cache backend
         uses: crazy-max/ghaction-github-runtime@3cb05d89e1f492524af3d41a1c98c83bc3025124 # v3.1.0
@@ -253,7 +257,9 @@ jobs:
         env:
           COMPOSE_BAKE: "true"
           COMPOSE_PROFILES: ${{ matrix.wallet == 'cat21wallet' && 'cat21-ord,ord-stock' || '' }}
-        run: docker compose -f e2e/docker-compose.regtest.yml -f e2e/docker-compose.gha-cache-ro.yml build
+        run: |
+          ./e2e/load-shared-base.sh
+          docker compose -f e2e/docker-compose.regtest.yml -f e2e/docker-compose.gha-cache-ro.yml build
 
       # regtest-bootstrap.sh + the curl poll below handle readiness, so no --wait.
       - name: Start the regtest stack

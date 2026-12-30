@@ -134,6 +134,7 @@ if ! docker ps --format '{{.Names}}' | grep -qx "$BITCOIND_CONTAINER"; then
     # buildx bake so the gha overlay's cache_from/to take effect (cat21-ord
     # when --with-cat21-ord is on); bake loads the
     # images (they have `image:` names) for the following --no-build up.
+    "$HERE/load-shared-base.sh" >&2
     COMPOSE_BAKE=true "${COMPOSE[@]}" build >&2
     "${COMPOSE[@]}" up -d --no-build >&2
   else
