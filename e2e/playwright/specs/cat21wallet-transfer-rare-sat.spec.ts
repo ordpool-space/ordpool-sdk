@@ -122,7 +122,7 @@ test('the CAT-21 wallet names the rare sat beside the cat before both are given 
     },
     expectedSignAtIndex: [0, 1],
     assetStatement:
-      `I give away Cat #${cat.catNumber} and the uncommon sat from block ${block} and the 0.0001 BTC they sit on to ` +
+      `I give away Cat #${cat.catNumber} and the uncommon sat from block ${block} and the 10 000 sats they sit on to ` +
       `${destination.slice(0, 8)}…${destination.slice(-8)}.`,
   });
   const transferred = await signing;

@@ -295,7 +295,7 @@ test('transfer a cat21 on regtest via Cat21 Wallet: mint via popup, transfer via
   const destinationShown = `${destinationAddress.slice(0, 8)}…${destinationAddress.slice(-8)}`;
   await approveSignPopup(
     context, transferSignKnown, '03-transfer-sign', /* signAtIndex */ [0, 1],
-    `I give away Cat #${mintedInscription.number} and the 0.00000546 BTC it sits on to ${destinationShown}.`,
+    `I give away Cat #${mintedInscription.number} and the 546 sats it sits on to ${destinationShown}.`,
   );
   const transferred = await transferSignedPromise;
   if (transferred.kind !== 'transfer') throw new Error('expected transfer result');

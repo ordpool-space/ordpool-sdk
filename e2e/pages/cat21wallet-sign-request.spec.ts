@@ -1,7 +1,7 @@
 /**
  * @test-kind e2e
  * Real:   a Chromium page that scrolls, the steps that read a Cat21 Wallet request and a message to their end
- * Faked:  the dialogs, built from the test ids and sentences of cat21-wallet 11ea34a7; the request grows once, as the wallet's does while it reads
+ * Faked:  the dialogs, built from the test ids and sentences of cat21-wallet 2727ace8; the request grows once, as the wallet's does while it reads
  * Proves: Confirm and Sign are free only after the end was in view, a box is ticked only beside the expected sentence,
  *         and a box nobody named, a wrong sentence and a missing box all fail
  */
@@ -10,7 +10,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { E2E_TIMEOUT_ENV } from '../e2e-timeout';
 import { readCat21WalletMessageRequest, readCat21WalletSignRequest } from '../playwright/cat21wallet-sign-popup';
 
-const STATEMENT = 'I give away Cat #7 and the 0.00000546\u00a0BTC it sits on for 0.001\u00a0BTC.';
+const STATEMENT = 'I give away Cat #7 and the 546\u00a0sats it sits on for 100\u00a0000\u00a0sats.';
 
 async function open(page: Page, { box, reads = true }: { box: boolean; reads?: boolean }) {
   await page.setContent(`<!doctype html><body>

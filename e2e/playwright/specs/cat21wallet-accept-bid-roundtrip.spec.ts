@@ -256,7 +256,7 @@ test('accept a CAT-21 bid on regtest via Cat21 Wallet: mint, buyer builds PSBT, 
   const buyerShown = `${buyerAddress.slice(0, 8)}…${buyerAddress.slice(-8)}`;
   await approveSignPopup(
     context, acceptSignKnown, '03-accept-sign', /* signAtIndex */ 0,
-    `I give away Cat #${minteInsc.number} and the 0.00000546 BTC it sits on to ${buyerShown} for 0.00050546 BTC.`,
+    `I give away Cat #${minteInsc.number} and the 546 sats it sits on to ${buyerShown} for 50 546 sats.`,
   );
   const accepted = await acceptPromise;
   if (accepted.kind !== 'acceptBid') throw new Error('expected acceptBid result');

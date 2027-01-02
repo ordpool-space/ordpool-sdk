@@ -133,8 +133,8 @@ test('the CAT-21 wallet names the rare sat beside the cat before a bid takes bot
     expectedSignAtIndex: 0,
     // The seller gets the price and the coin's own 10,000 sats back.
     assetStatement:
-      `I give away Cat #${cat.catNumber} and the uncommon sat from block ${block} and the 0.0001 BTC they sit on to ` +
-      `${buyerAddress.slice(0, 8)}…${buyerAddress.slice(-8)} for 0.0006 BTC.`,
+      `I give away Cat #${cat.catNumber} and the uncommon sat from block ${block} and the 10 000 sats they sit on to ` +
+      `${buyerAddress.slice(0, 8)}…${buyerAddress.slice(-8)} for 60 000 sats.`,
   });
   const accepted = await signing;
   if (accepted.kind !== 'acceptBid') throw new Error('expected acceptBid result');
